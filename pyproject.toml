@@ -25,6 +25,12 @@ build-backend = "flit_core.buildapi"
 frappe = ">=16.0.0,<17.0.0"
 erpnext = ">=16.0.0,<17.0.0"
 
+# bench run-tests imports every test_*.py of the app, the tests without a bench among them, and those import pytest,
+# which neither Frappe nor ERPNext bring. `bench setup requirements --dev` installs it into the bench; the version
+# matches the pytest pin in requirements-dev.txt.
+[tool.bench.dev-dependencies]
+pytest = "9.2.0"
+
 [tool.ruff]
 line-length = 110
 target-version = "py314"

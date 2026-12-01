@@ -1,0 +1,211 @@
+name: App
+
+# The Frappe app: its tests without a bench, the Frappe and Python correctness rules of semgrep, and a real Frappe 16
+# site with ERPNext 16 that installs the app, migrates twice, builds its assets, runs its tests, removes it and
+# checks what is left. There are no path filters: the repository is small and every pull request runs every job.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a pull request makes the running check of the old head worthless, so it is cancelled.
+# Runs on main are never cancelled: every merged commit gets a complete result.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  core:
+    name: Tests without bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install the pinned test tools
+        run: python -m pip install -r requirements-dev.txt
+
+      # testpaths and the 100 % gate of the modules without a Frappe import come from pyproject.toml.
+      - name: Run the tests without bench with coverage
+        run: python -m pytest --cov --cov-report=term-missing
+
+  semgrep:
+    name: Semgrep (Frappe and Python correctness rules)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The rules decide whether the scan passes, so like the actions they come at one commit, and a newer
+      # commit is an update by hand.
+      - name: Check out the Frappe semgrep rules
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: frappe/semgrep-rules
+          ref: 81a6e3d47a328249e8ddf04c586e493dd5553002
+          path: .semgrep/frappe
+          persist-credentials: false
+
+      - name: Check out the Python correctness rules of the Semgrep registry
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: semgrep/semgrep-rules
+          ref: a5ad1714f00c9f7fde980cab0ea1d6dc6d414fd2
+          path: .semgrep/registry
+          sparse-checkout: python/lang/correctness
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      # Pinned here rather than in requirements-dev.txt: no other job needs it.
+      - name: Install semgrep
+        run: python -m pip install semgrep==1.185.0
+
+      # Only the local rules run, so nothing is fetched from or reported to the Semgrep service. A finding the code
+      # needs is kept with a nosemgrep comment that names the rule and gives the reason on the same line.
+      - name: Scan the app
+        run: >-
+          semgrep scan --error --metrics=off
+          --config .semgrep/frappe/rules
+          --config .semgrep/registry/python/lang/correctness
+          stempelwerk
+
+  frappe:
+    name: Frappe site (ERPNext 16)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    # The ports are the ones bench init writes into common_site_config.json for the cache and the queue, so the
+    # services stand in for the Redis processes bench would otherwise configure itself.
+    services:
+      redis-cache:
+        image: redis:8.12-alpine
+        ports:
+          - 13000:6379
+      redis-queue:
+        image: redis:8.12-alpine
+        ports:
+          - 11000:6379
+      mariadb:
+        image: mariadb:11.8
+        env:
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: --health-cmd="mariadb-admin ping" --health-interval=5s --health-timeout=2s --health-retries=3
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      # bench installs the JavaScript dependencies of Frappe and runs its asset build with Node.
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Install the MariaDB client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mariadb-client
+
+      # Frappe and ERPNext come at release tags rather than the moving branch version-16, so a run judges the app
+      # against a known framework and a newer release is an update by hand.
+      - name: Set up a bench with Frappe v16.61.0
+        run: |
+          python -m pip install frappe-bench==5.31.1
+          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" --frappe-branch v16.61.0 ~/frappe-bench
+          mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
+          mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
+
+      # get-app takes the app from this checkout; setup requirements --dev adds the development dependencies the
+      # apps declare in [tool.bench.dev-dependencies], which the test run needs.
+      - name: Get ERPNext v16.61.0 and the app
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench get-app erpnext --branch v16.61.0
+          bench get-app stempelwerk "$GITHUB_WORKSPACE"
+          bench setup requirements --dev
+
+      - name: Make a site and install ERPNext and the app
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench new-site --db-root-password root --admin-password admin test_site
+          bench --site test_site install-app erpnext stempelwerk
+
+      # The first migrate meets a site with the app installed; the second must find nothing left to do. What the
+      # app owns on stock DocTypes, found by its module or the prefix of its fields, is compared around the second
+      # migrate with the time of the last change, so a write that changes no value still shows.
+      - name: Migrate twice
+        working-directory: /home/runner/frappe-bench
+        run: |
+          additions() {
+            for target in "Custom Field:fieldname" "Property Setter:field_name"; do
+              bench --site test_site execute frappe.get_all --kwargs "{'doctype': '${target%%:*}', 'or_filters': {'module': 'Stempelwerk', '${target##*:}': ['like', 'stempelwerk_%']}, 'fields': ['*'], 'order_by': 'name'}"
+            done
+          }
+          bench --site test_site migrate
+          additions > "$RUNNER_TEMP/additions-migrated.json"
+          bench --site test_site migrate
+          additions > "$RUNNER_TEMP/additions-migrated-again.json"
+          diff "$RUNNER_TEMP/additions-migrated.json" "$RUNNER_TEMP/additions-migrated-again.json"
+
+      # The app has no bundle yet, and Frappe's build passes for an app without one. Building here again, after
+      # get-app built once, makes a bundle that does not compile fail this step by name once there is one.
+      - name: Build the assets of the app
+        working-directory: /home/runner/frappe-bench
+        run: bench build --app stempelwerk
+
+      - name: Run the Frappe tests of the app
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench --site test_site set-config allow_tests true
+          bench --site test_site run-tests --app stempelwerk
+
+      # bench execute only runs methods of installed apps, so the check runs as a module from the directory sites,
+      # as the docstring of stempelwerk/tests/ci.py describes. The last migrate shows the site works without the app.
+      - name: Remove the app and check the site without it
+        working-directory: /home/runner/frappe-bench
+        run: |
+          bench --site test_site uninstall-app stempelwerk --yes --no-backup
+          (cd sites && ../env/bin/python -m stempelwerk.tests.ci test_site check_the_site_without_the_app)
+          bench --site test_site migrate
+
+      # A failed step often only says that a command failed; the reason is in the logs of the bench and the site.
+      - name: Show the logs of the bench and the site
+        if: failure()
+        run: |
+          cd ~/frappe-bench || exit 0
+          for log in logs/*.log sites/test_site/logs/*.log; do
+            [ -f "$log" ] || continue
+            echo "::group::$log"
+            tail -n 300 "$log"
+            echo "::endgroup::"
+          done
