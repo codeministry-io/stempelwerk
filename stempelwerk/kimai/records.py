@@ -1,0 +1,334 @@
+"""Kimai time entries as fixed values.
+
+Turns the decoded JSON of `GET /api/timesheets?full=true` of Kimai 2.74.0 into immutable values. The module is pure,
+standard library only, without I/O, logging or state, so the rules that decide what may be billed are tested
+completely without a bench.
+
+An entry that cannot be read with certainty is refused with a `KimaiRecordError` naming the entry and the field, and
+never completed by a guess: what is guessed here could end up on an invoice. Fields the app does not read are
+ignored, because Kimai documents that the attribute set of its API is not stable. Kimai's rates are not modelled;
+the app prices hours from ERPNext.
+"""
+
+import re
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+# Kimai serialises every datetime as 'Y-m-d\TH:i:sO' (config/packages/jms_serializer.yaml), in whole seconds with
+# an offset such as +0100. The colon form and Z mean the same instant and are accepted too. Everything else is
+# refused rather than handed to datetime.fromisoformat, which also takes week dates, fractions of a second, 24:00
+# and an offset of +0160: a fraction would make the duration inexact, a missing offset the instant ambiguous.
+_DATETIME = re.compile(
+	r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])"
+)
+
+_SECOND = timedelta(seconds=1)
+
+_JSON_KINDS = {
+	type(None): "null",
+	bool: "a boolean",
+	int: "a whole number",
+	float: "a fractional number",
+	str: "a string",
+	list: "an array",
+	dict: "an object",
+}
+
+
+class KimaiRecordError(ValueError):
+	"""A Kimai entry, or a page of them, that cannot be read with certainty.
+
+	`entry_id` is the Kimai id of the entry, None when the id itself could not be read; `field` is the dotted path
+	of the field, such as `project.customer.id`, or `entry` and `page` for the whole value."""
+
+	def __init__(self, entry_id: int | None, field: str, reason: str):
+		self.entry_id = entry_id
+		self.field = field
+		self.reason = reason
+		entry = "Kimai entry without a readable id" if entry_id is None else f"Kimai entry {entry_id}"
+		super().__init__(f"{entry}: {field} {reason}")
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiUser:
+	id: int
+	username: str
+	alias: str | None
+
+	@property
+	def display_name(self) -> str:
+		# As User::getDisplayName of Kimai: the alias when one is set, otherwise the username.
+		return self.alias or self.username
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiCustomer:
+	id: int
+	name: str
+	number: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiProject:
+	id: int
+	name: str
+	number: str | None
+	customer: KimaiCustomer
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiActivity:
+	id: int
+	name: str
+	number: str | None
+	# The project the activity belongs to; None for a global activity that serves every project.
+	project_id: int | None
+
+	@property
+	def is_global(self) -> bool:
+		return self.project_id is None
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiEntry:
+	id: int
+	user: KimaiUser
+	project: KimaiProject
+	activity: KimaiActivity
+	begin: datetime
+	end: datetime | None
+	# Seconds between begin and end less the break, computed here; None while the entry is running.
+	duration: int | None
+	# The duration as Kimai reports it. Kimai may have rounded it, and it is null when Kimai never stored one.
+	reported_duration: int | None
+	break_seconds: int
+	description: str
+	exported: bool
+	billable: bool
+	tags: tuple[str, ...]
+
+	@property
+	def running(self) -> bool:
+		return self.end is None
+
+	@property
+	def duration_mismatch(self) -> bool:
+		# Both values stay visible; which one is billed is decided where the decision is made, not while parsing.
+		return self.duration is not None and self.duration != self.reported_duration
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiPage:
+	entries: tuple[KimaiEntry, ...]
+	# One error per entry that was not taken, so the caller can count and report each.
+	refused: tuple[KimaiRecordError, ...]
+
+
+def parse_entry(data: object) -> KimaiEntry:
+	"""One entry of `GET /api/timesheets?full=true`, or a KimaiRecordError."""
+	if not isinstance(data, dict):
+		raise KimaiRecordError(None, "entry", f"must be an object, got {_kind(data)}")
+	entry_id = _identifier(data, "id")
+	try:
+		return _entry(entry_id, data)
+	except KimaiRecordError as error:
+		# The readers below know the field but not the entry; the id is added once, here.
+		raise KimaiRecordError(entry_id, error.field, error.reason) from None
+
+
+def parse_page(data: object) -> KimaiPage:
+	"""A page of `GET /api/timesheets?full=true`: every readable entry, and a refusal for each other one.
+
+	A single unreadable entry does not hold up the rest of the page; a page that is no list at all is refused."""
+	if not isinstance(data, list):
+		raise KimaiRecordError(None, "page", f"must be an array of entries, got {_kind(data)}")
+	parsed: list[KimaiEntry] = []
+	refused: list[KimaiRecordError] = []
+	for item in data:
+		try:
+			parsed.append(parse_entry(item))
+		except KimaiRecordError as error:
+			refused.append(error)
+	# Two copies of one id cannot both be right, and keeping either would be a guess, so every copy is refused.
+	counts = Counter(entry.id for entry in parsed)
+	refused.extend(
+		KimaiRecordError(entry.id, "id", "appears more than once in the page")
+		for entry in parsed
+		if counts[entry.id] > 1
+	)
+	return KimaiPage(
+		entries=tuple(entry for entry in parsed if counts[entry.id] == 1), refused=tuple(refused)
+	)
+
+
+def _entry(entry_id: int, data: dict) -> KimaiEntry:
+	project = _project(_object(data, "project"))
+	activity = _activity(_object(data, "activity"))
+	if activity.project_id is not None and activity.project_id != project.id:
+		# Kimai refuses such an entry when it is saved; one that arrives anyway is inconsistent, not billable.
+		raise KimaiRecordError(
+			None,
+			"activity.project.id",
+			f"is {activity.project_id}, but the entry belongs to project {project.id}",
+		)
+
+	begin = _moment(data, "begin")
+	end = _moment(data, "end", nullable=True)
+	# Kimai's Timesheet::getBreak counts a null break as no break; the same is done here, not a guess.
+	break_seconds = _seconds(data, "break") or 0
+	reported_duration = _seconds(data, "duration")
+	duration = None
+	if end is not None:
+		if end < begin:
+			raise KimaiRecordError(None, "end", "lies before begin")
+		# As Timesheet::getCalculatedDuration of Kimai: end less begin less break, in whole seconds of real time,
+		# so a change of the clock between begin and end is counted correctly.
+		duration = (end - begin) // _SECOND - break_seconds
+		if duration < 0:
+			raise KimaiRecordError(None, "break", "is longer than the time between begin and end")
+
+	return KimaiEntry(
+		id=entry_id,
+		user=_user(_object(data, "user")),
+		project=project,
+		activity=activity,
+		begin=begin,
+		end=end,
+		duration=duration,
+		reported_duration=reported_duration,
+		break_seconds=break_seconds,
+		description=_optional_text(data, "description") or "",
+		exported=_flag(data, "exported"),
+		billable=_flag(data, "billable"),
+		tags=_tags(data, "tags"),
+	)
+
+
+def _user(data: dict) -> KimaiUser:
+	return KimaiUser(
+		id=_identifier(data, "id", "user."),
+		username=_text(data, "username", "user."),
+		alias=_optional_text(data, "alias", "user."),
+	)
+
+
+def _customer(data: dict) -> KimaiCustomer:
+	return KimaiCustomer(
+		id=_identifier(data, "id", "project.customer."),
+		name=_text(data, "name", "project.customer."),
+		number=_optional_text(data, "number", "project.customer."),
+	)
+
+
+def _project(data: dict) -> KimaiProject:
+	return KimaiProject(
+		id=_identifier(data, "id", "project."),
+		name=_text(data, "name", "project."),
+		number=_optional_text(data, "number", "project."),
+		customer=_customer(_object(data, "customer", "project.")),
+	)
+
+
+def _activity(data: dict) -> KimaiActivity:
+	project = _object(data, "project", "activity.", nullable=True)
+	return KimaiActivity(
+		id=_identifier(data, "id", "activity."),
+		name=_text(data, "name", "activity."),
+		number=_optional_text(data, "number", "activity."),
+		project_id=None if project is None else _identifier(project, "id", "activity.project."),
+	)
+
+
+# --- readers: each returns the field in the expected shape or raises with its dotted path ---------------------------
+
+
+def _kind(value: object) -> str:
+	return _JSON_KINDS.get(type(value), type(value).__name__)
+
+
+def _field(data: dict, key: str, prefix: str) -> tuple[object, str]:
+	path = prefix + key
+	if key not in data:
+		raise KimaiRecordError(None, path, "is missing")
+	return data[key], path
+
+
+def _object(data: dict, key: str, prefix: str = "", *, nullable: bool = False) -> dict | None:
+	value, path = _field(data, key, prefix)
+	if value is None and nullable:
+		return None
+	if not isinstance(value, dict):
+		# Without full=true Kimai sends the id of a user, project, activity or customer instead of the object.
+		raise KimaiRecordError(
+			None, path, f"must be an object (Kimai sends one with full=true), got {_kind(value)}"
+		)
+	return value
+
+
+def _whole_number(data: dict, key: str, prefix: str) -> tuple[int | None, str]:
+	value, path = _field(data, key, prefix)
+	# type() and not isinstance(): True is an int in Python, but neither an id nor a number of seconds in JSON.
+	if value is not None and type(value) is not int:
+		raise KimaiRecordError(None, path, f"must be a whole number, got {_kind(value)}")
+	return value, path
+
+
+def _identifier(data: dict, key: str, prefix: str = "") -> int:
+	value, path = _whole_number(data, key, prefix)
+	if value is None or value < 1:
+		raise KimaiRecordError(
+			None, path, f"must be a positive whole number, got {_kind(value) if value is None else value}"
+		)
+	return value
+
+
+def _seconds(data: dict, key: str) -> int | None:
+	value, path = _whole_number(data, key, "")
+	if value is not None and value < 0:
+		raise KimaiRecordError(None, path, f"must not be negative, got {value}")
+	return value
+
+
+def _optional_text(data: dict, key: str, prefix: str = "") -> str | None:
+	value, path = _field(data, key, prefix)
+	if value is not None and not isinstance(value, str):
+		raise KimaiRecordError(None, path, f"must be a string or null, got {_kind(value)}")
+	return value
+
+
+def _text(data: dict, key: str, prefix: str) -> str:
+	value = _optional_text(data, key, prefix)
+	if value is None:
+		raise KimaiRecordError(None, prefix + key, "must be a string, got null")
+	return value
+
+
+def _flag(data: dict, key: str) -> bool:
+	value, path = _field(data, key, "")
+	if not isinstance(value, bool):
+		raise KimaiRecordError(None, path, f"must be a boolean, got {_kind(value)}")
+	return value
+
+
+def _tags(data: dict, key: str) -> tuple[str, ...]:
+	value, path = _field(data, key, "")
+	if not isinstance(value, list):
+		raise KimaiRecordError(None, path, f"must be an array of strings, got {_kind(value)}")
+	if not all(isinstance(tag, str) for tag in value):
+		raise KimaiRecordError(None, path, "must contain strings only")
+	return tuple(value)
+
+
+def _moment(data: dict, key: str, *, nullable: bool = False) -> datetime | None:
+	value, path = _field(data, key, "")
+	if value is None and nullable:
+		return None
+	if not isinstance(value, str) or _DATETIME.fullmatch(value) is None:
+		raise KimaiRecordError(
+			None, path, f"must be a date and time with an offset like 2026-11-03T09:00:00+0100, got {value!r}"
+		)
+	try:
+		return datetime.fromisoformat(value)
+	except ValueError as error:
+		raise KimaiRecordError(None, path, f"is no valid date and time: {error}") from None
