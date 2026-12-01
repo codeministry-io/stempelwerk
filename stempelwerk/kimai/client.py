@@ -16,9 +16,11 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Literal
 
 from stempelwerk import __version__
 
@@ -31,6 +33,18 @@ DEFAULT_TIMEOUT = 15.0
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1"})
 
 MASK = "***"
+
+# The largest page Kimai 2.74.0 serves (src/API/BaseApiController.php, MAX_PAGE_SIZE); fewer pages mean fewer
+# chances for the result to shift between two requests.
+PAGE_SIZE = 500
+
+# A hard stop for one fetch, 100,000 entries at the full page size. It ends a loop over a result that keeps growing,
+# and a fetch that would need more is better narrowed by period than read for minutes.
+MAX_PAGES = 200
+
+# The format of every date-time query parameter of GET /api/timesheets (src/API/BaseApiController.php,
+# DATE_FORMAT_PHP 'Y-m-d\TH:i:s'): whole seconds and no offset.
+KIMAI_DATETIME = "%Y-%m-%dT%H:%M:%S"
 
 
 class ErrorCode(StrEnum):
@@ -50,6 +64,8 @@ class ErrorCode(StrEnum):
 	SERVER_ERROR = "server_error"
 	UNEXPECTED_STATUS = "unexpected_status"
 	NOT_KIMAI = "not_kimai"
+	PAGING_INCONSISTENT = "paging_inconsistent"
+	TOO_MANY_PAGES = "too_many_pages"
 
 
 MESSAGES: Mapping[ErrorCode, str] = {
@@ -86,6 +102,13 @@ MESSAGES: Mapping[ErrorCode, str] = {
 	ErrorCode.SERVER_ERROR: "Kimai answered with a server error. Try again later or check the logs of Kimai.",
 	ErrorCode.UNEXPECTED_STATUS: "Kimai answered in an unexpected way. Check the address and try again.",
 	ErrorCode.NOT_KIMAI: "The address answered, but not like Kimai. Check that the address points to Kimai.",
+	ErrorCode.PAGING_INCONSISTENT: (
+		"Kimai listed the time entries in pages that do not add up, possibly because entries changed during the "
+		"fetch. Nothing is lost: fetch again."
+	),
+	ErrorCode.TOO_MANY_PAGES: (
+		"Kimai has more matching time entries than one fetch reads. Fetch a shorter period at a time."
+	),
 }
 
 
@@ -145,6 +168,111 @@ class KimaiVersion:
 	version: str
 	version_id: int
 	copyright: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class TimesheetQuery:
+	"""Which time entries `KimaiClient.timesheet_pages` reads; the defaults are what billing needs.
+
+	Kimai 2.74.0 reads the three times in two different zones (src/API/TimesheetController.php, cgetAction), so each
+	one only takes the kind of datetime that says unambiguously what is meant:
+
+	- `begin` and `end` are naive wall-clock times in the time zone of the API user: Kimai parses them with the
+	  DateTimeFactory of that user. Both bound the START of an entry (src/Repository/TimesheetRepository.php,
+	  getQueryBuilderForQuery: `t.begin >= :begin` and `t.begin <= :end`), so `end` is inclusive.
+	- `modified_after` is an aware time; it is sent as UTC, the zone Kimai stores and compares `modifiedAt` in, and
+	  matches entries changed at or after it (`t.modifiedAt >= :modified_at`).
+
+	An aware `begin` or a naive `modified_after` is refused instead of converted: the client does not know the zone
+	of the API user, and a naive value names no zone at all. Fractions of a second are refused too, as Kimai's format
+	has none and cutting them off would move the bound.
+	"""
+
+	begin: datetime | None = None
+	end: datetime | None = None
+	modified_after: datetime | None = None
+	# "all" needs the permission view_other_timesheet; without it Kimai silently returns the API user's own entries.
+	user: int | Literal["all"] = "all"
+	# Running entries have no end and no final duration yet.
+	active: bool = False
+	exported: bool = False
+	billable: bool = True
+	# User, project with customer and activity as objects, which records.py reads.
+	full: bool = True
+	size: int = PAGE_SIZE
+
+	def __post_init__(self):
+		_check_time("begin", self.begin, aware=False)
+		_check_time("end", self.end, aware=False)
+		_check_time("modified_after", self.modified_after, aware=True)
+		if self.begin is not None and self.end is not None and self.begin > self.end:
+			raise ValueError("begin must not lie after end")
+		if self.user != "all" and not (type(self.user) is int and self.user > 0):
+			raise ValueError("user must be 'all' or a positive Kimai user id")
+		for name in ("active", "exported", "billable", "full"):
+			if type(getattr(self, name)) is not bool:
+				raise ValueError(f"{name} must be True or False")
+		# Kimai cuts a larger size down to 500 without saying so, which would read as a contradicting page size.
+		if not (type(self.size) is int and 1 <= self.size <= PAGE_SIZE):
+			raise ValueError(f"size must be a whole number from 1 to {PAGE_SIZE}")
+
+	def parameters(self, page: int) -> list[tuple[str, str]]:
+		"""The query string of `GET /api/timesheets` for one page."""
+		parameters = [
+			("user", str(self.user)),
+			("active", _flag(self.active)),
+			("exported", _flag(self.exported)),
+			("billable", _flag(self.billable)),
+			("full", "true" if self.full else "false"),
+		]
+		if self.begin is not None:
+			parameters.append(("begin", self.begin.strftime(KIMAI_DATETIME)))
+		if self.end is not None:
+			parameters.append(("end", self.end.strftime(KIMAI_DATETIME)))
+		if self.modified_after is not None:
+			parameters.append(
+				("modified_after", self.modified_after.astimezone(UTC).strftime(KIMAI_DATETIME))
+			)
+		# Ordered by id: Kimai hands out ids in ascending order, so an entry created while paging sorts behind every
+		# entry already read instead of pushing one of them onto the next page. The default order by begin would let
+		# a backdated entry shift every later page. Kimai's TimesheetQuery.php does not list "id" among its sortable
+		# columns, but BaseQuery::setOrderBy takes any value, the API allows it (orderBy requirement id|begin|end|rate)
+		# and the repository sorts by `t.id` plus `t.id` as tie-breaker (getQueryBuilderForQuery).
+		parameters += [("orderBy", "id"), ("order", "ASC"), ("size", str(self.size)), ("page", str(page))]
+		return parameters
+
+
+@dataclass(frozen=True)
+class TimesheetPage:
+	"""One page of `GET /api/timesheets`: the decoded JSON list as Kimai sent it, plus the paging headers.
+
+	The entries are not parsed here; `records.parse_page` does that."""
+
+	number: int
+	total_pages: int
+	total_count: int
+	per_page: int
+	entries: list
+
+
+def _check_time(name: str, value: object, *, aware: bool) -> None:
+	if value is None:
+		return
+	if not isinstance(value, datetime):
+		raise ValueError(f"{name} must be a datetime, got {type(value).__name__}")
+	if (value.utcoffset() is not None) is not aware:
+		zone = (
+			"an aware datetime, converted to UTC"
+			if aware
+			else "a naive wall-clock time of the Kimai API user"
+		)
+		raise ValueError(f"{name} must be {zone}")
+	if value.microsecond:
+		raise ValueError(f"{name} must be whole seconds")
+
+
+def _flag(value: bool) -> str:
+	return "1" if value else "0"
 
 
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -234,7 +362,7 @@ def _check_token(token: object) -> str:
 class KimaiClient:
 	"""The Kimai REST API for one address and one API token.
 
-	Later steps add the paged list of timesheets and the export flag on top of `_send` and `_json`.
+	A later step adds the export flag on top of `_send` and `_json`.
 	"""
 
 	def __init__(
@@ -270,9 +398,73 @@ class KimaiClient:
 			version=data["version"], version_id=data["versionId"], copyright=data["copyright"]
 		)
 
-	def _send(self, method: str, path: str, body: bytes | None = None) -> Response:
-		"""One request to `<base>/api/<path>`; returns a 2xx answer, raises `KimaiError` for everything else."""
+	def timesheet_pages(
+		self, query: TimesheetQuery | None = None, *, max_pages: int = MAX_PAGES
+	) -> Iterator[TimesheetPage]:
+		"""Every page of `GET /api/timesheets` for `query`, read lazily from the first page to the last.
+
+		Reading stops at the last page the headers name, and at a 404 for a page after the first: Kimai answers so
+		for a page past the end. Everything else that does not add up raises `KimaiError` and fails the fetch rather
+		than lose entries in a short read: a missing or malformed paging header, a header that contradicts another
+		one, the request or the number of entries in the page, and a total that shrinks between two pages, as
+		an entry dropping out of an earlier page pulls a later one onto a page already read. A total that grows is
+		fine: ordered by id, a new entry lands on a later page, and one that turns up earlier (a stopped or newly
+		billable entry) shows up twice at worst, which the caller sorts out by Kimai id. More pages than `max_pages`
+		raise TOO_MANY_PAGES before that page is handed back, which also ends a result that keeps growing.
+
+		Without a query, it reads with the defaults of `TimesheetQuery`.
+		"""
+		if query is None:
+			query = TimesheetQuery()
+		page = 1
+		previous_total = None
+		while True:
+			try:
+				response = self._send("GET", "timesheets", query=query.parameters(page))
+			except KimaiError as error:
+				# On the first page a 404 still means there is no Kimai API at the address.
+				if error.status == 404 and page > 1:
+					return
+				raise
+			data = self._json(response)
+			if not isinstance(data, list):
+				raise KimaiError(
+					ErrorCode.NOT_KIMAI, status=response.status, detail="a page of /api/timesheets is no list"
+				)
+			current = _page(page, query.size, response, data)
+			if previous_total is not None and current.total_count < previous_total:
+				raise KimaiError(
+					ErrorCode.PAGING_INCONSISTENT,
+					status=response.status,
+					detail=f"page {page}: the total fell from {previous_total} to {current.total_count} while paging",
+				)
+			if current.total_pages > max_pages:
+				raise KimaiError(
+					ErrorCode.TOO_MANY_PAGES,
+					status=response.status,
+					detail=f"{current.total_pages} pages of {current.per_page}, at most {max_pages} are read",
+				)
+			yield current
+			if page >= current.total_pages:
+				return
+			previous_total = current.total_count
+			page += 1
+
+	def _send(
+		self,
+		method: str,
+		path: str,
+		body: bytes | None = None,
+		*,
+		query: Mapping[str, str] | Sequence[tuple[str, str]] | None = None,
+	) -> Response:
+		"""One request to `<base>/api/<path>?<query>`; returns a 2xx answer, raises `KimaiError` for everything else.
+
+		Every name and value of the query is percent-encoded, a space as %20 and a slash or colon too, so no value
+		can end the query early or add a parameter of its own."""
 		url = f"{self.base_url}/api/{path}"
+		if query:
+			url += "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
 		request = Request(
 			method=method,
 			url=url,
@@ -323,6 +515,44 @@ _STATUS_CODES = {
 	403: ErrorCode.PERMISSION_MISSING,
 	404: ErrorCode.NOT_FOUND,
 }
+
+
+# Set on every paged answer by src/API/ViewHandler.php of Kimai 2.74.0.
+_PAGING_HEADERS = ("x-page", "x-total-count", "x-total-pages", "x-per-page")
+
+
+def _page(requested: int, size: int, response: Response, entries: list) -> TimesheetPage:
+	"""The page with its headers checked against the request, against each other and against the entries."""
+
+	def refuse(reason: str) -> KimaiError:
+		return KimaiError(
+			ErrorCode.PAGING_INCONSISTENT, status=response.status, detail=f"page {requested}: {reason}"
+		)
+
+	facts = {}
+	for name in _PAGING_HEADERS:
+		value = response.headers.get(name)
+		# isascii: str.isdigit also accepts digits like "²", which int() refuses.
+		if value is None or not (value.isascii() and value.isdigit()):
+			raise refuse(f"header {name} is missing or no whole number: {value!r}")
+		facts[name] = int(value)
+	number, total_count, total_pages, per_page = (facts[name] for name in _PAGING_HEADERS)
+	# Checked first: the page size divides below and must be the one asked for, which is at least 1.
+	if per_page != size:
+		raise refuse(f"X-Per-Page {per_page}, asked for {size}")
+	if number != requested:
+		raise refuse(f"X-Page {number}")
+	# Pagerfanta reports at least one page, also for an empty result.
+	if total_pages != max(1, -(-total_count // per_page)):
+		raise refuse(f"X-Total-Pages {total_pages} does not fit X-Total-Count {total_count}")
+	if number > total_pages:
+		raise refuse(f"past the last page {total_pages}")
+	expected = per_page if number < total_pages else total_count - (number - 1) * per_page
+	if len(entries) != expected:
+		raise refuse(f"{len(entries)} entries, the headers promise {expected}")
+	return TimesheetPage(
+		number=number, total_pages=total_pages, total_count=total_count, per_page=per_page, entries=entries
+	)
 
 
 def _location(url: str, response: Response) -> str:
