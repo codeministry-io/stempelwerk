@@ -73,6 +73,7 @@ testpaths = [
   "stempelwerk/tests/test_about.py",
   "stempelwerk/tests/test_translations.py",
   "stempelwerk/tests/test_rounding.py",
+  "stempelwerk/tests/test_kimai_records.py",
 ]
 addopts = "--strict-markers"
 
@@ -82,6 +83,7 @@ addopts = "--strict-markers"
 source = [
   "stempelwerk.about",
   "stempelwerk.billing.rounding",
+  "stempelwerk.kimai.records",
 ]
 branch = true
 
