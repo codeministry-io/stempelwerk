@@ -78,6 +78,7 @@ testpaths = [
   "stempelwerk/tests/test_app_files.py",
   "stempelwerk/tests/test_report.py",
   "stempelwerk/tests/test_mapping_rules.py",
+  "stempelwerk/tests/test_grouping.py",
 ]
 addopts = "--strict-markers"
 
@@ -91,6 +92,7 @@ source = [
   "stempelwerk.kimai.client",
   "stempelwerk.billing.report",
   "stempelwerk.mapping.rules",
+  "stempelwerk.billing.grouping",
 ]
 branch = true
 
