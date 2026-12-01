@@ -12,3 +12,9 @@ app_license = "AGPL-3.0-or-later"
 
 # Timesheets, Sales Invoices, Items and Customers are ERPNext DocTypes, so the app cannot run without it.
 required_apps = ["frappe/erpnext"]
+
+# What the app adds to stock DocTypes is created on install, brought up to date on every migrate and removed on
+# uninstall, all in one module.
+after_install = "stempelwerk.install.after_install"
+after_migrate = "stempelwerk.install.after_migrate"
+after_uninstall = "stempelwerk.install.after_uninstall"
