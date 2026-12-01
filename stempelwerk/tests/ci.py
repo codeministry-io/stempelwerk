@@ -7,6 +7,7 @@ the bench. A step fails with an AssertionError that names what is left."""
 import sys
 
 import frappe
+from frappe.query_builder import Table
 
 from stempelwerk import install
 
@@ -35,6 +36,17 @@ def check_the_site_without_the_app():
 	left = frappe.get_all("Custom Field", filters={"fieldname": ["like", pattern]}, pluck="name")
 	assert not left, left
 	left = frappe.get_all("Property Setter", filters={"field_name": ["like", pattern]}, pluck="name")
+	assert not left, left
+
+	# The values of the single settings, their encrypted token, and the copy Frappe keeps of every deleted
+	# document name a DocType of the app, not its module.
+	assert not frappe.db.get_singles_dict(install.SETTINGS)
+	auth = Table("__Auth")
+	left = (
+		frappe.qb.from_(auth).select(auth.fieldname).where(auth.doctype == install.SETTINGS).run(pluck=True)
+	)
+	assert not left, left
+	left = frappe.get_all("Deleted Document", filters={"deleted_doctype": install.SETTINGS}, pluck="name")
 	assert not left, left
 
 	# Roles, jobs and the entry on the dock name the app but no module, so Frappe does not remove them.

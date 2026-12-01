@@ -20,6 +20,7 @@ from stempelwerk.tests.translation_sources import (
 	APP,
 	SourceError,
 	collect,
+	field_texts,
 	hooks_texts,
 	is_translatable,
 	json_texts,
@@ -538,3 +539,73 @@ def test_rows_are_read_as_frappe_reads_them(tmp_path):
 		("Line\nbreak", None),
 		("Open", None),
 	]
+
+
+# Field definitions written in Python: the custom fields the app adds to stock DocTypes are dictionaries in a
+# module, not JSON documents, and the form shows their labels, descriptions and select options through `__`.
+
+
+def test_python_field_definitions_give_labels_descriptions_and_select_options():
+	code = """
+FIELDS = (
+	{"fieldname": "demo_section", "fieldtype": "Section Break", "label": "Demo", "depends_on": "eval:doc.x"},
+	{
+		"fieldname": "demo_state",
+		"fieldtype": "Select",
+		"label": "Demo State",
+		"description": "Where the entry stands.",
+		"options": "\\nOpen\\nDone\\n15",
+		**COMMON,
+	},
+	{"fieldname": "naming_series", "fieldtype": "Select", "options": "DEMO-.YYYY.-"},
+	{"fieldname": "demo_help", "fieldtype": "HTML", "options": "<p>Read me.</p>"},
+	{"fieldname": "demo_customer", "fieldtype": "Link", "label": "Customer", "options": "Customer"},
+)
+OTHER = {"label": "Not a field", "fieldtype": "Data"}
+"""
+	assert sorted(texts(field_texts(code, "app/fields.py"))) == [
+		("<p>Read me.</p>", None),
+		("Customer", None),
+		("Demo", None),
+		("Demo State", None),
+		("Done", None),
+		("Open", None),
+		("Where the entry stands.", None),
+	]
+
+
+def test_python_field_texts_carry_the_line_of_their_value():
+	code = '\nFIELD = {\n\t"fieldname": "demo_hours",\n\t"fieldtype": "Float",\n\t"label": "Hours",\n}\n'
+	assert list(field_texts(code, "app/fields.py")) == [(("Hours", None), "app/fields.py:5")]
+
+
+@pytest.mark.parametrize(
+	"value",
+	['"label": LABEL', '"label": f"Hours {unit}"', '"description": "Hours " + unit', '"options": OPTIONS'],
+)
+def test_python_field_text_that_is_not_written_out_stops_the_guard(value):
+	code = f'FIELD = {{"fieldname": "demo_state", "fieldtype": "Select", {value}}}'
+	with pytest.raises(SourceError, match=r"app/fields.py:1: .*must be written out as one string"):
+		list(field_texts(code, "app/fields.py"))
+
+
+def test_python_field_type_that_is_not_written_out_stops_the_guard():
+	with pytest.raises(SourceError, match="fieldtype"):
+		list(
+			field_texts('FIELD = {"fieldname": "demo_state", "fieldtype": KIND, "options": "A"}', "app/f.py")
+		)
+
+
+def test_collect_reads_the_field_definitions_of_python_modules(tmp_path):
+	app = tmp_path / "demo"
+	write(app, "fields.py", 'FIELD = {"fieldname": "demo_hours", "fieldtype": "Float", "label": "Hours"}\n')
+	write(app, "hooks.py", 'FIELD = {"fieldname": "demo_rate", "fieldtype": "Float", "label": "Rate"}\n')
+	assert collect(app) == {
+		("Hours", None): {"demo/fields.py:1"},
+		("Rate", None): {"demo/hooks.py:1"},
+	}
+
+
+def test_the_collector_sees_the_labels_of_the_timesheet_fields(found):
+	assert any(place.startswith("stempelwerk/timesheet_fields.py:") for place in found["Kimai ID", None])
+	assert ("Excluded", None) in found

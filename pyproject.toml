@@ -81,6 +81,8 @@ testpaths = [
   "stempelwerk/tests/test_grouping.py",
   "stempelwerk/tests/test_kimai_paging.py",
   "stempelwerk/tests/test_preview.py",
+  "stempelwerk/tests/test_settings_rules.py",
+  "stempelwerk/tests/test_timesheet_fields.py",
 ]
 addopts = "--strict-markers"
 
@@ -96,6 +98,8 @@ source = [
   "stempelwerk.mapping.rules",
   "stempelwerk.billing.grouping",
   "stempelwerk.billing.preview",
+  "stempelwerk.settings_rules",
+  "stempelwerk.timesheet_fields",
 ]
 branch = true
 

@@ -19,9 +19,12 @@ from stempelwerk.mapping.rules import (
 	MappingTable,
 	MissingPart,
 	completed_by,
+	document_name,
 	missing_reason,
 	parse_missing_reason,
+	read_kimai_id,
 	resolve,
+	target_doctype,
 )
 
 CET = timezone(timedelta(hours=1))
@@ -405,3 +408,71 @@ def test_new_mapping_refuses_a_bad_kind_or_id():
 		completed_by([entry()], table, "Employee", PROJECT_ID, employee_required=True)
 	with pytest.raises(MappingError, match="Kimai id"):
 		completed_by([entry()], table, "Project", 0, employee_required=True)
+
+
+# --- the record of one mapping ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+	("kind", "doctype"),
+	[
+		("Customer", "Customer"),
+		("Project", "Project"),
+		("Activity", "Activity Type"),
+		("User", "Employee"),
+	],
+)
+def test_the_target_doctype_follows_from_the_kind(kind, doctype):
+	assert target_doctype(kind) == doctype
+	assert target_doctype(MappingKind(kind)) == doctype
+
+
+def test_every_kind_has_a_target_doctype():
+	assert [target_doctype(kind) for kind in MappingKind] == [
+		"Customer",
+		"Project",
+		"Activity Type",
+		"Employee",
+	]
+
+
+@pytest.mark.parametrize("kind", ["Employee", "Activity Type", "customer", "", None, 1])
+def test_the_target_doctype_of_an_unknown_kind_is_refused(kind):
+	with pytest.raises(MappingError, match="kind"):
+		target_doctype(kind)
+
+
+@pytest.mark.parametrize(
+	("kind", "kimai_id", "name"),
+	[
+		("Customer", 12, "Customer-12"),
+		(MappingKind.PROJECT, 31, "Project-31"),
+		("Activity", 5, "Activity-5"),
+		("User", 1, "User-1"),
+	],
+)
+def test_the_document_name_carries_the_kind_and_the_kimai_id(kind, kimai_id, name):
+	assert document_name(kind, kimai_id) == name
+
+
+def test_the_document_name_refuses_what_a_mapping_row_refuses():
+	with pytest.raises(MappingError, match="kind"):
+		document_name("Employee", 12)
+	with pytest.raises(MappingError, match="Kimai id"):
+		document_name("Customer", 0)
+	with pytest.raises(MappingError, match="Kimai id"):
+		document_name("Customer", True)
+
+
+@pytest.mark.parametrize(("value", "kimai_id"), [(12, 12), ("12", 12), ("1", 1), (" 7 ", 7)])
+def test_a_kimai_id_from_a_form_is_read_as_a_whole_number(value, kimai_id):
+	assert read_kimai_id(value) == kimai_id
+
+
+@pytest.mark.parametrize(
+	"value", [0, -3, "0", "-3", "012", "12.5", 12.0, "1e3", "", "twelve", None, True, "\u0661\u0662"]
+)
+def test_a_kimai_id_from_a_form_that_is_not_a_positive_whole_number_is_refused(value):
+	# A leading zero would give a second document name for the same Kimai thing, so it is refused, not stripped.
+	with pytest.raises(MappingError, match="Kimai id"):
+		read_kimai_id(value)

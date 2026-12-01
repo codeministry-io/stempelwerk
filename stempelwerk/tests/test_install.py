@@ -15,8 +15,9 @@ from stempelwerk import install
 
 HOOKS = ("after_install", "after_migrate", "after_uninstall")
 
-# The app adds nothing to stock DocTypes yet, so the tests register a field of their own for the length of one test
-# to give the hooks something to create and remove. Timesheet is the DocType the app is going to extend.
+# The tests register a field of their own for the length of one test, so the hooks create, change and remove a field
+# without touching the fields the app keeps on Timesheet (stempelwerk/timesheet_fields.py), which hold the Kimai ids
+# of the site. Timesheet is the DocType the app extends.
 PROBE_DOCTYPE = "Timesheet"
 PROBE = {
 	"fieldname": f"{install.PREFIX}install_probe",
