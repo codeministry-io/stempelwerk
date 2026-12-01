@@ -342,6 +342,8 @@ def test_the_codes_are_stable():
 		"not_kimai",
 		"paging_inconsistent",
 		"too_many_pages",
+		"entry_gone",
+		"export_conflict",
 	}
 
 

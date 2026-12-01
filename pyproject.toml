@@ -83,6 +83,7 @@ testpaths = [
   "stempelwerk/tests/test_preview.py",
   "stempelwerk/tests/test_settings_rules.py",
   "stempelwerk/tests/test_timesheet_fields.py",
+  "stempelwerk/tests/test_kimai_export.py",
 ]
 addopts = "--strict-markers"
 
