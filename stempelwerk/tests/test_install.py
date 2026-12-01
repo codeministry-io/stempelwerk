@@ -1,6 +1,6 @@
 """Installing, migrating and removing the app on a site: the app and its hooks are in place, it brings no role of
-its own, a second install or migrate changes nothing, and removing takes away everything the app added to stock
-DocTypes.
+its own, a second install or migrate changes nothing, the menu of the app is on the site, and removing takes away
+everything the app added to stock DocTypes and every entry on the rail of the desk that leads to the app.
 
 What is left after `bench uninstall-app` can only be seen once the app is gone from the site, outside this test
 run; stempelwerk/tests/ci.py checks that site."""
@@ -51,7 +51,40 @@ def probe_field():
 	)
 
 
+def has_dock() -> bool:
+	# Dock arrived during Frappe 16, so a site of an earlier minor version has none.
+	return bool(frappe.db.exists("DocType", "Dock"))
+
+
+def rows_to_the_sidebar() -> list[str]:
+	"""The docks that hold an entry opening the sidebar of the app."""
+	return frappe.get_all(
+		"Dock Item",
+		filters={"parenttype": "Dock", "link_type": "Sidebar", "link_to": install.SIDEBAR},
+		pluck="parent",
+		order_by="parent",
+	)
+
+
+def restore_menu():
+	"""Import the dock of the app again from its file, the way install and migrate place it, if a test took it off
+	the site. after_uninstall commits, as bench uninstall-app needs, so a rollback cannot bring it back."""
+	if not has_dock() or install.APP in rows_to_the_sidebar():
+		return
+	from frappe.modules.import_file import import_file_by_path
+
+	import_file_by_path(
+		frappe.get_app_path(install.APP, "dock", install.APP, f"{install.APP}.json"), force=True
+	)
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- undoes what after_uninstall already committed
+
+
 class InstallTest(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		# Registered first, so it runs after every other cleanup of the test.
+		self.addCleanup(restore_menu)
+
 	def tearDown(self):
 		frappe.db.rollback()
 		super().tearDown()
@@ -148,6 +181,66 @@ class InstallTest(IntegrationTestCase):
 			frappe.db.set_value("Custom Field", PROBE_NAME, "module", None)
 			install.after_uninstall()
 			self.assertIsNone(probe_field())
+
+	def test_the_menu_of_the_app_is_on_the_site_with_its_icon(self):
+		"""Frappe imports the workspace and the sidebar from the module folder and the dock from the app folder."""
+		self.assertEqual(
+			frappe.get_hooks("app_include_icons", app_name=install.APP),
+			["/assets/stempelwerk/icons/module-icons.svg"],
+		)
+		self.assertEqual(
+			frappe.db.get_value("Workspace", "Stempelwerk", ["module", "icon", "public"], as_dict=True),
+			{"module": install.MODULE, "icon": "stempelwerk", "public": 1},
+		)
+		self.assertEqual(
+			frappe.db.get_value("Sidebar", install.SIDEBAR, ["module", "app", "header_icon"], as_dict=True),
+			{"module": install.MODULE, "app": install.APP, "header_icon": "stempelwerk"},
+		)
+		if not has_dock():
+			self.skipTest("this Frappe has no Dock")
+		dock = frappe.get_doc("Dock", install.APP)
+		self.assertEqual((dock.app, dock.standard, dock.mount_on), (install.APP, 1, "erpnext"))
+		self.assertEqual(
+			[(row.link_type, row.link_to, row.icon) for row in dock.items],
+			[("Sidebar", install.SIDEBAR, "stempelwerk")],
+		)
+
+	def test_removal_takes_the_dock_of_the_app_and_every_entry_that_opens_its_sidebar(self):
+		"""Frappe deletes the sidebar with the module but without its on_trash, and keeps every Dock, which names an
+		app and no module: the app's own dock, and an entry a user put on the rail of another app."""
+		if not has_dock():
+			self.skipTest("this Frappe has no Dock")
+		for layer in frappe.get_all(
+			"Dock", filters={"app": "erpnext", "user": "Administrator"}, pluck="name"
+		):
+			frappe.delete_doc("Dock", layer, ignore_permissions=True, force=True)
+		pinned = frappe.get_doc(
+			{
+				"doctype": "Dock",
+				"app": "erpnext",
+				"user": "Administrator",
+				"standard": 0,
+				"items": [
+					{
+						"link_type": "Sidebar",
+						"link_to": install.SIDEBAR,
+						"icon": "stempelwerk",
+						"title": "Stempelwerk",
+						"added": 1,
+					}
+				],
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(rows_to_the_sidebar(), sorted([install.APP, pinned.name]))
+
+		# Without its commit, so the rollback of the test gives the site its menu back.
+		with mock.patch.object(frappe.local.db, "commit"):
+			install.after_uninstall()
+
+		self.assertEqual(frappe.get_all("Dock", filters={"app": install.APP}, pluck="name"), [])
+		self.assertEqual(rows_to_the_sidebar(), [])
+		# The user's own layer of the other app is theirs; only the entry that led to the app is gone.
+		self.assertTrue(frappe.db.exists("Dock", pinned.name))
 
 	def test_removal_on_a_site_without_the_fields_finds_nothing_to_do(self):
 		with self.registered():
