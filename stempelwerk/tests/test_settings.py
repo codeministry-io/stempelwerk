@@ -1,13 +1,18 @@
 """The DocType Stempelwerk Settings in a site: one single document, an API token that is stored encrypted and never
 read back in clear text, the two roles that may see it, the rules its controller enforces with their messages, and
-what removing the app leaves of it."""
+what removing the app leaves of it, and the connection check of the form against a fake Kimai."""
 
 import json
+from unittest.mock import patch
 
 import frappe
 from frappe.tests import IntegrationTestCase
 
 from stempelwerk import install
+from stempelwerk.kimai import site
+from stempelwerk.kimai.client import MESSAGES, ErrorCode
+from stempelwerk.stempelwerk.doctype.stempelwerk_settings.stempelwerk_settings import check_connection
+from stempelwerk.tests.fake_kimai import BASE_URL, FakeKimai
 
 DOCTYPE = "Stempelwerk Settings"
 # Invented, never the token of a real Kimai.
@@ -15,6 +20,10 @@ TOKEN = "invented-kimai-token-0815"
 ADDRESS_MISSING = "Enter the Kimai address before you switch fetching on."
 ADDRESS_MISSING_DE = "Bitte geben Sie die Kimai-Adresse ein, bevor Sie den Abruf einschalten."
 READER = "stempelwerk-settings-reader@example.com"
+TOKEN_REFUSED_DE = (
+	"Kimai hat das API-Token abgelehnt. Prüfen Sie, ob es vollständig kopiert wurde und nicht abgelaufen ist "
+	"oder gelöscht wurde."
+)
 
 
 class StempelwerkSettingsTest(IntegrationTestCase):
@@ -129,5 +138,186 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 				"data": frappe.get_doc(DOCTYPE).as_json(),
 			}
 		).db_insert()
-		install.remove_deleted_settings()
+		install.remove_deleted_copies()
 		self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_doctype": DOCTYPE}))
+
+
+class CheckConnectionTest(IntegrationTestCase):
+	"""The button "Check Connection" of the settings form, run against the fake Kimai through the transport hook of
+	stempelwerk.kimai.site, so no test opens a socket."""
+
+	def setUp(self):
+		super().setUp()
+		self.kimai = FakeKimai(token=TOKEN)
+		hook = patch.object(site, "transport", self.kimai.transport())
+		hook.start()
+		self.addCleanup(hook.stop)
+		self.error_logs = frappe.db.count("Error Log")
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.local.lang = "en"
+		frappe.db.rollback()
+		super().tearDown()
+
+	def save(self, **values):
+		"""Saves complete settings, switched off as a bookkeeper keeps them while trying the connection."""
+		doc = frappe.get_doc(DOCTYPE)
+		doc.update(
+			{
+				"enabled": 0,
+				"kimai_url": BASE_URL,
+				"api_token": TOKEN,
+				"fetch_interval": "Hourly",
+				"default_item": None,
+				"company": None,
+				**values,
+			}
+		)
+		doc.save()
+
+	def refusal(self) -> str:
+		with self.assertRaises(frappe.ValidationError) as refused:
+			check_connection()
+		text = str(refused.exception)
+		self.assertNotIn(TOKEN, text)
+		return text
+
+	def user(self, *roles: str) -> str:
+		if not frappe.db.exists("User", READER):
+			frappe.get_doc(
+				{"doctype": "User", "email": READER, "first_name": "Settings Reader", "send_welcome_email": 0}
+			).insert(ignore_permissions=True)
+		user = frappe.get_doc("User", READER)
+		user.set("roles", [])
+		user.add_roles(*roles)
+		return READER
+
+	def assert_no_trace_of_the_token(self):
+		self.assertEqual(frappe.db.count("Error Log"), self.error_logs)
+		self.assertFalse(frappe.db.exists("Error Log", {"error": ["like", f"%{TOKEN}%"]}))
+		self.assertNotIn(TOKEN, json.dumps(frappe.local.message_log, default=str))
+
+	def test_a_working_connection_names_the_kimai_version(self):
+		self.save()
+		answer = check_connection()
+		self.assertEqual(answer["version"], "2.74.0")
+		self.assertEqual(answer["message"], "Connected to Kimai 2.74.0.")
+		self.assertEqual([(r.method, r.path) for r in self.kimai.requests], [("GET", "/api/version")])
+
+	def test_the_answer_reaches_the_user_in_german(self):
+		self.save()
+		frappe.local.lang = "de"
+		self.assertEqual(check_connection()["message"], "Verbunden mit Kimai 2.74.0.")
+
+	def test_switched_off_but_complete_settings_can_be_checked(self):
+		self.save(enabled=0)
+		self.assertEqual(check_connection()["version"], "2.74.0")
+
+	def test_the_client_is_built_from_the_saved_settings_with_the_injected_transport(self):
+		self.save()
+		client = site.client()
+		self.assertEqual(client.base_url, BASE_URL)
+		self.assertEqual(client.transport, self.kimai.transport())
+		self.assertNotIn(TOKEN, repr(client))
+
+	def test_a_wrong_token_is_reported(self):
+		self.save()
+		self.kimai.token = "invented-other-kimai-token"
+		self.assertIn(MESSAGES[ErrorCode.TOKEN_REFUSED], self.refusal())
+
+	def test_a_wrong_token_is_reported_in_german(self):
+		self.save()
+		self.kimai.token = "invented-other-kimai-token"
+		frappe.local.lang = "de"
+		self.assertIn(TOKEN_REFUSED_DE, self.refusal())
+
+	def test_a_kimai_user_without_api_access_is_reported(self):
+		self.save()
+		self.kimai.revoke("api_access")
+		self.assertIn(MESSAGES[ErrorCode.PERMISSION_MISSING], self.refusal())
+
+	def test_an_unreachable_address_is_reported(self):
+		self.save()
+		self.kimai.fail_next(ErrorCode.UNREACHABLE)
+		self.assertIn(MESSAGES[ErrorCode.UNREACHABLE], self.refusal())
+
+	def test_an_answer_that_is_not_kimai_is_reported(self):
+		self.save()
+		self.kimai.answer_next(200, {"hello": "world"})
+		self.assertIn(MESSAGES[ErrorCode.NOT_KIMAI], self.refusal())
+
+	def test_each_failure_has_its_own_message(self):
+		self.save()
+		texts = []
+		for provoke in (
+			lambda: setattr(self.kimai, "token", "invented-other-kimai-token"),
+			lambda: self.kimai.revoke("api_access"),
+			lambda: self.kimai.fail_next(ErrorCode.UNREACHABLE),
+			lambda: self.kimai.answer_next(200, {"hello": "world"}),
+		):
+			self.kimai = FakeKimai(token=TOKEN)
+			with patch.object(site, "transport", self.kimai.transport()):
+				provoke()
+				texts.append(self.refusal())
+		self.assertEqual(len(set(texts)), 4)
+
+	def test_settings_without_an_address_are_refused_before_kimai_is_asked(self):
+		self.save(kimai_url=None)
+		self.assertIn("Enter and save the Kimai address in the Stempelwerk Settings first.", self.refusal())
+		self.assertEqual(self.kimai.requests, [])
+
+	def test_settings_without_a_token_are_refused_before_kimai_is_asked(self):
+		self.save(api_token=None)
+		self.assertIn("Enter and save the API token in the Stempelwerk Settings first.", self.refusal())
+		self.assertEqual(self.kimai.requests, [])
+
+	def test_only_those_who_may_edit_the_settings_may_check_the_connection(self):
+		self.save()
+		for role, allowed in (
+			("Accounts User", False),
+			("Projects Manager", False),
+			("Accounts Manager", True),
+			("System Manager", True),
+		):
+			with self.subTest(role=role):
+				frappe.set_user("Administrator")
+				user = self.user(role)
+				frappe.set_user(user)
+				if allowed:
+					self.assertEqual(check_connection()["version"], "2.74.0")
+				else:
+					with self.assertRaises(frappe.PermissionError):
+						check_connection()
+		frappe.set_user("Administrator")
+		# Two allowed roles, two requests: a refused user never got as far as Kimai.
+		self.assertEqual(len(self.kimai.requests), 2)
+
+	def test_neither_the_answer_nor_a_refusal_nor_the_error_log_carries_the_token(self):
+		self.save()
+		self.assertNotIn(TOKEN, json.dumps(check_connection()))
+		for provoke in (
+			lambda: self.kimai.fail_next(ErrorCode.UNREACHABLE),
+			lambda: self.kimai.answer_next(302, {}, {"Location": f"/{TOKEN}"}),
+			lambda: self.kimai.answer_next(500),
+			lambda: self.kimai.answer_next(200, {"hello": "world"}),
+		):
+			provoke()
+			self.refusal()
+		self.kimai.token = "invented-other-kimai-token"
+		self.refusal()
+		self.assert_no_trace_of_the_token()
+
+	def test_the_check_writes_nothing(self):
+		self.save()
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		before = frappe.get_doc(DOCTYPE).as_dict()
+		versions = frappe.db.count("Version", {"ref_doctype": DOCTYPE})
+		check_connection()
+		self.kimai.fail_next(ErrorCode.UNREACHABLE)
+		self.refusal()
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		self.assertEqual(frappe.get_doc(DOCTYPE).as_dict(), before)
+		self.assertEqual(frappe.db.count("Version", {"ref_doctype": DOCTYPE}), versions)
+		self.assertEqual(frappe.get_doc(DOCTYPE).get_password("api_token"), TOKEN)
+		self.assertEqual(frappe.db.count("Error Log"), self.error_logs)

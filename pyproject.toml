@@ -86,6 +86,11 @@ testpaths = [
   "stempelwerk/tests/test_kimai_export.py",
   "stempelwerk/tests/test_overview.py",
   "stempelwerk/tests/test_fake_kimai.py",
+  "stempelwerk/tests/test_kimai_messages.py",
+  "stempelwerk/tests/test_fetch_result.py",
+  "stempelwerk/tests/test_boundary.py",
+  "stempelwerk/tests/test_api_contract.py",
+  "stempelwerk/tests/test_run_rules.py",
 ]
 addopts = "--strict-markers"
 
@@ -103,6 +108,10 @@ source = [
   "stempelwerk.billing.preview",
   "stempelwerk.settings_rules",
   "stempelwerk.timesheet_fields",
+  "stempelwerk.kimai.messages",
+  "stempelwerk.kimai.fetch_result",
+  "stempelwerk.api_contract",
+  "stempelwerk.billing.run_rules",
 ]
 branch = true
 

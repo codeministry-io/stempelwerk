@@ -1,0 +1,102 @@
+"""The texts a person reads when talking to Kimai failed: one for every error code, the same wording the client
+documents, and the secret-free detail where it helps. Without a bench: the translation function is handed in, so an
+identity stands in for Frappe's."""
+
+import pytest
+
+from stempelwerk.kimai import messages
+from stempelwerk.kimai.client import MESSAGES, ErrorCode, KimaiError
+from stempelwerk.tests.fake_kimai import TOKEN, FakeKimai
+
+
+def identity(text: str) -> str:
+	return text
+
+
+def marked(text: str) -> str:
+	"""A translation that shows it was applied, so a test sees every part of a text go through it."""
+	return f"[{text}]"
+
+
+@pytest.mark.parametrize("code", list(ErrorCode))
+def test_every_error_code_has_a_text(code):
+	# A new code without a text fails here, before a person ever meets an untranslated or missing message.
+	assert messages.text(code, identity).strip()
+
+
+@pytest.mark.parametrize("code", list(ErrorCode))
+def test_the_text_is_the_wording_the_client_documents(code):
+	assert messages.text(code, identity) == MESSAGES[code]
+
+
+@pytest.mark.parametrize("code", list(ErrorCode))
+def test_the_text_goes_through_the_translation(code):
+	assert messages.text(code, marked) == f"[{MESSAGES[code]}]"
+
+
+def test_a_value_that_is_no_error_code_has_no_text():
+	with pytest.raises(LookupError):
+		messages.text("made_up", identity)
+
+
+def test_an_error_without_a_helpful_detail_reads_as_its_text():
+	error = KimaiError(ErrorCode.TOKEN_REFUSED, status=401, detail="")
+	assert messages.describe(error, marked) == f"[{MESSAGES[ErrorCode.TOKEN_REFUSED]}]"
+
+
+def test_a_redirect_names_where_it_points():
+	error = KimaiError(ErrorCode.REDIRECTED, status=302, detail="https://kimai.example.com/en/login")
+	assert messages.describe(error, identity) == (
+		f"{MESSAGES[ErrorCode.REDIRECTED]} Kimai redirected to this address: https://kimai.example.com/en/login"
+	)
+
+
+def test_a_redirect_without_a_target_reads_as_its_text():
+	error = KimaiError(ErrorCode.REDIRECTED, status=302, detail="")
+	assert messages.describe(error, identity) == MESSAGES[ErrorCode.REDIRECTED]
+
+
+def test_the_redirect_target_is_escaped_as_the_desk_shows_messages_as_html():
+	error = KimaiError(ErrorCode.REDIRECTED, status=302, detail='https://kimai.example.com/"><img src=x>')
+	described = messages.describe(error, identity)
+	assert "<img" not in described
+	assert "&lt;img src=x&gt;" in described
+
+
+@pytest.mark.parametrize("code", [ErrorCode.SERVER_ERROR, ErrorCode.UNEXPECTED_STATUS])
+def test_an_odd_status_is_named(code):
+	error = KimaiError(code, status=418)
+	assert messages.describe(error, marked) == f"[{MESSAGES[code]}] [Kimai answered with HTTP status 418.]"
+
+
+def test_the_status_is_filled_in_after_the_translation():
+	error = KimaiError(ErrorCode.SERVER_ERROR, status=503)
+	assert messages.describe(error, identity).endswith("Kimai answered with HTTP status 503.")
+
+
+def test_a_server_error_without_a_status_reads_as_its_text():
+	error = KimaiError(ErrorCode.SERVER_ERROR)
+	assert messages.describe(error, identity) == MESSAGES[ErrorCode.SERVER_ERROR]
+
+
+def test_the_status_of_other_errors_is_left_out():
+	error = KimaiError(ErrorCode.NOT_FOUND, status=404)
+	assert messages.describe(error, identity) == MESSAGES[ErrorCode.NOT_FOUND]
+
+
+@pytest.mark.parametrize(
+	"provoke",
+	[
+		lambda fake: fake.fail_next(ErrorCode.UNREACHABLE),
+		lambda fake: fake.answer_next(302, {}, {"Location": f"/{TOKEN}"}),
+		lambda fake: fake.answer_next(500),
+		lambda fake: fake.answer_next(200, {"hello": "world"}),
+		lambda fake: fake.revoke("api_access"),
+	],
+)
+def test_no_description_carries_the_token(provoke):
+	fake = FakeKimai()
+	provoke(fake)
+	with pytest.raises(KimaiError) as raised:
+		fake.client().version()
+	assert TOKEN not in messages.describe(raised.value, identity)

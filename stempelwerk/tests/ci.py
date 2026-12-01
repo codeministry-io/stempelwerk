@@ -46,8 +46,29 @@ def check_the_site_without_the_app():
 		frappe.qb.from_(auth).select(auth.fieldname).where(auth.doctype == install.SETTINGS).run(pluck=True)
 	)
 	assert not left, left
-	left = frappe.get_all("Deleted Document", filters={"deleted_doctype": install.SETTINGS}, pluck="name")
+	left = frappe.get_all(
+		"Deleted Document", filters={"deleted_doctype": ["in", install.DELETED_COPIES]}, pluck="name"
+	)
 	assert not left, left
+
+	# The fetch log's tables go with its DocType, but not the copies of records deleted in the desk nor the
+	# counters of its naming series.
+	left = frappe.get_all(
+		"Deleted Document",
+		filters={"deleted_doctype": ["in", [install.FETCH_LOG, install.FETCH_LOG_DETAIL]]},
+		pluck="name",
+	)
+	assert not left, left
+	series = frappe.qb.DocType("Series")
+	left = (
+		frappe.qb.from_(series)
+		.select(series.name)
+		.where(series.name.like(f"{install.FETCH_LOG_SERIES}%"))
+		.run(pluck=True)
+	)
+	assert not left, left
+	assert not frappe.db.table_exists(install.FETCH_LOG), install.FETCH_LOG
+	assert not frappe.db.table_exists(install.FETCH_LOG_DETAIL), install.FETCH_LOG_DETAIL
 
 	# Roles, jobs and the entry on the dock name the app but no module, so Frappe does not remove them.
 	left = frappe.get_all("Role", filters={"name": ["like", f"%{install.APP}%"]}, pluck="name")
