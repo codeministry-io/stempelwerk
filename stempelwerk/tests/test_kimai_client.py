@@ -340,6 +340,8 @@ def test_the_codes_are_stable():
 		"server_error",
 		"unexpected_status",
 		"not_kimai",
+		"paging_inconsistent",
+		"too_many_pages",
 	}
 
 
