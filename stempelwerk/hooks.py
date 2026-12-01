@@ -22,3 +22,8 @@ app_include_icons = ["/assets/stempelwerk/icons/module-icons.svg"]
 after_install = "stempelwerk.install.after_install"
 after_migrate = "stempelwerk.install.after_migrate"
 after_uninstall = "stempelwerk.install.after_uninstall"
+
+# A billing run names the Sales Invoice drafts it created, and a bookkeeper must still be able to delete such a
+# draft. Frappe refuses to delete a document a Link points at, unless the linking DocType, or for a child table its
+# parent, is listed here (get_linked_docs in frappe/model/delete_doc.py at v16.61.0).
+ignore_links_on_delete = ["Billing Run", "Billing Run Customer"]

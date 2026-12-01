@@ -1,0 +1,239 @@
+{
+ "actions": [],
+ "allow_copy": 1,
+ "allow_import": 0,
+ "allow_rename": 0,
+ "autoname": "KIMAI-FETCH-.YYYY.-.#####",
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "One record per fetch from Kimai: when it ran, how it ended, what it counted and the error of a run that failed. Stempelwerk writes these records itself; nobody can make or change one.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "started",
+  "finished",
+  "column_break_outcome",
+  "outcome",
+  "section_counts",
+  "entries_read",
+  "timesheets_created",
+  "timesheets_updated",
+  "timesheets_unchanged",
+  "timesheets_removed",
+  "column_break_counts",
+  "skipped_running",
+  "refused_unreadable",
+  "not_saved",
+  "unmapped",
+  "exports_caught_up",
+  "section_error",
+  "error_code",
+  "error_message",
+  "section_details",
+  "details",
+  "details_omitted"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "started",
+   "fieldtype": "Datetime",
+   "label": "Started",
+   "reqd": 1,
+   "search_index": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished",
+   "fieldtype": "Datetime",
+   "label": "Finished",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_outcome",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "outcome",
+   "fieldtype": "Select",
+   "label": "Outcome",
+   "options": "Success\nPartial\nFailed",
+   "reqd": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Partial means that some entries could not be read or saved; they are listed below. Failed means that the run ended with an error."
+  },
+  {
+   "fieldname": "section_counts",
+   "fieldtype": "Section Break",
+   "label": "Counts"
+  },
+  {
+   "fieldname": "entries_read",
+   "fieldtype": "Int",
+   "label": "Entries Read",
+   "non_negative": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "description": "Open entries Kimai sent in this run."
+  },
+  {
+   "fieldname": "timesheets_created",
+   "fieldtype": "Int",
+   "label": "Timesheets Created",
+   "non_negative": 1,
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "timesheets_updated",
+   "fieldtype": "Int",
+   "label": "Timesheets Updated",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "timesheets_unchanged",
+   "fieldtype": "Int",
+   "label": "Timesheets Unchanged",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "timesheets_removed",
+   "fieldtype": "Int",
+   "label": "Timesheets Removed",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Unbilled Timesheets of entries that are no longer open in Kimai."
+  },
+  {
+   "fieldname": "column_break_counts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "skipped_running",
+   "fieldtype": "Int",
+   "label": "Skipped While Running",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries whose timer was still running."
+  },
+  {
+   "fieldname": "refused_unreadable",
+   "fieldtype": "Int",
+   "label": "Refused as Unreadable",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "not_saved",
+   "fieldtype": "Int",
+   "label": "Not Saved",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries whose Timesheet ERPNext refused."
+  },
+  {
+   "fieldname": "unmapped",
+   "fieldtype": "Int",
+   "label": "Unmapped",
+   "non_negative": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "description": "Entries still waiting for a mapping after this run."
+  },
+  {
+   "fieldname": "exports_caught_up",
+   "fieldtype": "Int",
+   "label": "Export Marks Caught Up",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_error",
+   "fieldtype": "Section Break",
+   "label": "Error",
+   "depends_on": "eval:doc.error_code"
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_details",
+   "fieldtype": "Section Break",
+   "label": "Entries Not Taken"
+  },
+  {
+   "fieldname": "details",
+   "fieldtype": "Table",
+   "label": "Details",
+   "options": "Kimai Fetch Log Detail",
+   "read_only": 1
+  },
+  {
+   "fieldname": "details_omitted",
+   "fieldtype": "Int",
+   "label": "Further Entries Not Listed",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries that were refused or not saved but are left out of the list above, so that the record stays small."
+  }
+ ],
+ "hide_toolbar": 0,
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Kimai Fetch Log",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "permlevel": 0,
+   "read": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Accounts User",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "started",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

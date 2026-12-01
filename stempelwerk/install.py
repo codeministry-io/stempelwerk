@@ -23,6 +23,16 @@ PREFIX = "stempelwerk_"
 SIDEBAR = "Stempelwerk"
 # The single DocType of the settings, which holds the Kimai address and the API token.
 SETTINGS = "Stempelwerk Settings"
+# The log of the fetch runs and its child table of details.
+FETCH_LOG = "Kimai Fetch Log"
+FETCH_LOG_DETAIL = "Kimai Fetch Log Detail"
+# The fixed start of the naming series in kimai_fetch_log.json; Frappe keeps one counter per year under it.
+FETCH_LOG_SERIES = "KIMAI-FETCH-"
+# The record of a batch run, which names customers, invoices and amounts.
+BILLING_RUN = "Billing Run"
+# The DocTypes whose deleted documents leave a copy that would outlive the app. The rows of a run are kept inside
+# the copy of the run, never in one of their own.
+DELETED_COPIES = (SETTINGS, BILLING_RUN)
 
 # The custom fields of the app per stock DocType, in the form Frappe's create_custom_fields takes, without the
 # module, which ensure_fields sets. Each DocType's definitions live in a module of their own without a Frappe import,
@@ -41,7 +51,8 @@ def after_migrate():
 def after_uninstall():
 	remove_fields()
 	remove_menu()
-	remove_deleted_settings()
+	remove_deleted_copies()
+	remove_fetch_log_traces()
 	# bench uninstall-app commits before it calls this hook and closes the connection after it without a commit,
 	# so what the hook deletes would be rolled back.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see above
@@ -92,12 +103,23 @@ def remove_menu():
 		frappe.delete_doc("Dock", dock, ignore_permissions=True, force=True)
 
 
-def remove_deleted_settings():
-	"""Delete the copy Frappe keeps of the removed settings. bench uninstall-app deletes the single document of a
-	single DocType without delete_permanently, so a Deleted Document with its values, the Kimai address among
-	them, would outlive the app; its encrypted token Frappe removes itself (frappe/installer.py,
-	frappe/model/delete_doc.py at v16.61.0)."""
-	frappe.db.delete("Deleted Document", {"deleted_doctype": SETTINGS})
+def remove_deleted_copies():
+	"""Delete the copies Frappe keeps of deleted documents of the app. bench uninstall-app deletes the single
+	document of a single DocType without delete_permanently, so a Deleted Document with its values, the Kimai
+	address among them, would outlive the app; its encrypted token Frappe removes itself. A billing run that a
+	manager deleted while the app was installed left such a copy too, with its customers and amounts, and dropping
+	the table of the DocType does not touch it (frappe/installer.py, frappe/model/delete_doc.py at v16.61.0)."""
+	frappe.db.delete("Deleted Document", {"deleted_doctype": ["in", DELETED_COPIES]})
+
+
+def remove_fetch_log_traces():
+	"""Delete what the fetch log leaves outside its own tables. bench uninstall-app drops the tables of the log,
+	but a record a person deleted in the desk lives on as a Deleted Document of the log's DocType, and the counters
+	of its naming series stay in the table Series, which names neither the module nor the app
+	(frappe/installer.py, frappe/model/delete_doc.py and frappe/model/naming.py at v16.61.0)."""
+	frappe.db.delete("Deleted Document", {"deleted_doctype": ["in", [FETCH_LOG, FETCH_LOG_DETAIL]]})
+	series = frappe.qb.DocType("Series")
+	frappe.qb.from_(series).delete().where(series.name.like(f"{FETCH_LOG_SERIES}%")).run()
 
 
 def remaining() -> list[str]:

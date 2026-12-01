@@ -1,8 +1,13 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
+from frappe.utils import escape_html
 
+from stempelwerk.kimai import site
+from stempelwerk.kimai.client import KimaiError
 from stempelwerk.settings_rules import Problem, check
+
+DOCTYPE = "Stempelwerk Settings"
 
 
 class StempelwerkSettings(Document):
@@ -60,3 +65,28 @@ def _message(problem: Problem) -> str:
 			)
 		case Problem.DEFAULT_ITEM_MISSING:
 			return _("Choose the default invoice item before you switch fetching on.")
+
+
+@frappe.whitelist(methods=["POST"])
+def check_connection() -> dict[str, str]:
+	"""Ask Kimai for its version with the saved settings, for the button "Check Connection" of the form.
+
+	Returns the version and the sentence the form shows; refuses with the translated reason when the settings are
+	incomplete or Kimai cannot be talked to. It only reads: the check saves nothing and writes no log.
+	"""
+	# The method is reachable by URL, not only through the form, so it checks the permission itself: whoever may
+	# edit the settings may try the token stored in them, nobody else.
+	frappe.has_permission(DOCTYPE, "write", throw=True)
+	try:
+		version = site.client().version()
+	except KimaiError as error:
+		reason = site.describe(error)
+	else:
+		return {
+			"version": version.version,
+			# The version comes from the answering server, and the desk shows the sentence as HTML.
+			"message": _("Connected to Kimai {0}.").format(escape_html(version.version)),
+		}
+	# Raised outside the except block, so the KimaiError is not chained to the refusal: an expected answer, not a
+	# fault, and nothing a traceback in a log should carry.
+	frappe.throw(reason, title=_("No connection to Kimai"))

@@ -71,3 +71,162 @@ The Kimai ID cannot be changed once the row is saved. Delete the row and make a 
 {0} {1} of Kimai is already mapped to {2} in row {3}. Change that row instead.,{0} {1} aus Kimai ist in Zeile {3} bereits {2} zugeordnet. Ändern Sie stattdessen diese Zeile.
 {0} {1} does not exist.,{0} {1} existiert nicht.
 {0} {1} is disabled. Choose a record that is in use.,"{0} {1} ist deaktiviert. Wählen Sie einen Datensatz, der in Gebrauch ist."
+The API token is empty or contains spaces or line breaks. Copy it again from your Kimai user profile.,Das API-Token ist leer oder enthält Leerzeichen oder Zeilenumbrüche. Kopieren Sie es erneut aus Ihrem Benutzerprofil in Kimai.
+The Kimai address must start with https://. Plain http:// is accepted only for a Kimai on this machine.,Die Kimai-Adresse muss mit https:// beginnen. Einfaches http:// ist nur für ein Kimai auf diesem Server zulässig.
+Kimai could not be reached at this address. Check the address and that the server is running.,"Kimai ist unter dieser Adresse nicht erreichbar. Prüfen Sie die Adresse und ob der Server läuft."
+Kimai did not answer in time. Try again later.,Kimai hat nicht rechtzeitig geantwortet. Versuchen Sie es später erneut.
+The secure connection to Kimai failed. Check that the certificate of the server is valid for this address.,"Die sichere Verbindung zu Kimai ist fehlgeschlagen. Prüfen Sie, ob das Zertifikat des Servers für diese Adresse gültig ist."
+The Kimai address redirects to another address. Enter the address Kimai itself answers at.,"Die Kimai-Adresse leitet auf eine andere Adresse weiter. Geben Sie die Adresse ein, unter der Kimai selbst antwortet."
+Kimai refused the API token. Check that it was copied completely and has not expired or been deleted.,"Kimai hat das API-Token abgelehnt. Prüfen Sie, ob es vollständig kopiert wurde und nicht abgelaufen ist oder gelöscht wurde."
+"Kimai accepted the API token, but its user may not use the API. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die API nicht verwenden. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+No Kimai API was found at this address. Enter the address you open Kimai with in the browser.,"Unter dieser Adresse wurde keine Kimai-API gefunden. Geben Sie die Adresse ein, mit der Sie Kimai im Browser öffnen."
+Kimai answered with a server error. Try again later or check the logs of Kimai.,Kimai hat mit einem Serverfehler geantwortet. Versuchen Sie es später erneut oder prüfen Sie die Protokolle von Kimai.
+Kimai answered in an unexpected way. Check the address and try again.,Kimai hat unerwartet geantwortet. Prüfen Sie die Adresse und versuchen Sie es erneut.
+"The address answered, but not like Kimai. Check that the address points to Kimai.","Die Adresse hat geantwortet, aber nicht wie Kimai. Prüfen Sie, ob die Adresse auf Kimai zeigt."
+"Kimai listed the time entries in pages that do not add up, possibly because entries changed during the fetch. Nothing is lost: fetch again.","Kimai hat die Zeiteinträge in Seiten geliefert, die nicht zusammenpassen, vermutlich weil sich Einträge während des Abrufs geändert haben. Es geht nichts verloren: Rufen Sie erneut ab."
+Kimai has more matching time entries than one fetch reads. Fetch a shorter period at a time.,"Kimai hat mehr passende Zeiteinträge, als ein Abruf liest. Rufen Sie jeweils einen kürzeren Zeitraum ab."
+The time entry no longer exists in Kimai; it was deleted there after it was fetched.,Der Zeiteintrag existiert in Kimai nicht mehr; er wurde dort nach dem Abruf gelöscht.
+"The export mark of the time entry was changed in Kimai at the same moment, so it did not end up as wanted. Check the entry in Kimai before trying again.","Die Exportmarkierung des Zeiteintrags wurde im selben Moment in Kimai geändert und steht deshalb nicht wie gewünscht. Prüfen Sie den Eintrag in Kimai, bevor Sie es erneut versuchen."
+Kimai redirected to this address: {0},Kimai hat auf diese Adresse weitergeleitet: {0}
+Kimai answered with HTTP status {0}.,Kimai hat mit dem HTTP-Status {0} geantwortet.
+Enter and save the Kimai address in the Stempelwerk Settings first.,Bitte geben Sie zuerst die Kimai-Adresse in den Stempelwerk-Einstellungen ein und speichern Sie sie.
+Enter and save the API token in the Stempelwerk Settings first.,Bitte geben Sie zuerst das API-Token in den Stempelwerk-Einstellungen ein und speichern Sie es.
+Connected to Kimai {0}.,Verbunden mit Kimai {0}.
+No connection to Kimai,Keine Verbindung zu Kimai
+Check Connection,Verbindung prüfen
+The check uses the saved Kimai address and API token. Save your changes and check the connection?,Die Prüfung verwendet die gespeicherte Kimai-Adresse und das gespeicherte API-Token. Möchten Sie Ihre Änderungen speichern und die Verbindung prüfen?
+Checking the connection to Kimai …,Verbindung zu Kimai wird geprüft …
+Kimai Fetch Log,Kimai-Abrufprotokoll
+Kimai Fetch Log Detail,Kimai-Abrufprotokoll-Eintrag
+"One record per fetch from Kimai: when it ran, how it ended, what it counted and the error of a run that failed. Stempelwerk writes these records itself; nobody can make or change one.","Ein Datensatz je Abruf aus Kimai: wann er lief, wie er endete, was er gezählt hat und der Fehler eines gescheiterten Laufs. Stempelwerk schreibt diese Datensätze selbst; niemand kann einen anlegen oder ändern."
+"One entry a fetch from Kimai did not take, with the reason.","Ein Eintrag, den ein Abruf aus Kimai nicht übernommen hat, mit dem Grund."
+Title,Titel
+Started,Gestartet
+Finished,Beendet
+Outcome,Ergebnis
+Success,Erfolg
+Partial,Teilweise
+Failed,Fehlgeschlagen
+"Partial means that some entries could not be read or saved; they are listed below. Failed means that the run ended with an error.","Teilweise heißt, dass einige Einträge nicht gelesen oder gespeichert werden konnten; sie stehen unten. Fehlgeschlagen heißt, dass der Lauf mit einem Fehler endete."
+Counts,Zahlen
+Entries Read,Gelesene Einträge
+Open entries Kimai sent in this run.,"Offene Einträge, die Kimai in diesem Lauf geliefert hat."
+Timesheets Created,Angelegte Zeiterfassungen
+Timesheets Updated,Aktualisierte Zeiterfassungen
+Timesheets Unchanged,Unveränderte Zeiterfassungen
+Timesheets Removed,Entfernte Zeiterfassungen
+Unbilled Timesheets of entries that are no longer open in Kimai.,"Nicht abgerechnete Zeiterfassungen zu Einträgen, die in Kimai nicht mehr offen sind."
+Skipped While Running,Übersprungen (Uhr läuft noch)
+Entries whose timer was still running.,"Einträge, deren Uhr noch lief."
+Refused as Unreadable,Als unlesbar abgelehnt
+Not Saved,Nicht gespeichert
+Entries whose Timesheet ERPNext refused.,"Einträge, deren Zeiterfassung ERPNext abgelehnt hat."
+Entries still waiting for a mapping after this run.,"Einträge, die nach diesem Lauf noch auf eine Zuordnung warten."
+Export Marks Caught Up,Nachgeholte Exportmarkierungen
+Error,Fehler
+Error Code,Fehlercode
+Error Message,Fehlermeldung
+Entries Not Taken,Nicht übernommene Einträge
+Details,Details
+Further Entries Not Listed,Weitere nicht aufgeführte Einträge
+"Entries that were refused or not saved but are left out of the list above, so that the record stays small.","Einträge, die abgelehnt oder nicht gespeichert wurden, aber in der Liste oben fehlen, damit der Datensatz klein bleibt."
+Kimai Entry,Kimai-Eintrag
+Reason,Grund
+Unreadable,Unlesbar
+Not saved,Nicht gespeichert
+Text,Text
+Only the fetch from Kimai writes a fetch log record.,Nur der Abruf aus Kimai schreibt einen Datensatz des Abrufprotokolls.
+A fetch log record cannot be changed.,Ein Datensatz des Abrufprotokolls lässt sich nicht ändern.
+"Withheld, because the text contained the API token.","Zurückgehalten, weil der Text das API-Token enthielt."
+Fetching from Kimai is not available yet.,Der Abruf aus Kimai ist noch nicht verfügbar.
+Not available yet,Noch nicht verfügbar
+Reading open entries from the site is not available yet.,Das Lesen offener Einträge aus der Site ist noch nicht verfügbar.
+Creating invoice drafts is not available yet.,Das Erstellen von Rechnungsentwürfen ist noch nicht verfügbar.
+Excluding and including entries is not available yet.,Das Ausschließen und Wiederaufnehmen von Einträgen ist noch nicht verfügbar.
+Billing runs are not available yet.,Stapelläufe sind noch nicht verfügbar.
+Saving a mapping from the billing page is not available yet.,Das Speichern einer Zuordnung auf der Abrechnungsseite ist noch nicht verfügbar.
+"You may not read Timesheets, so the billing page has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen die Abrechnungsseite nichts zeigen."
+"You may not create Timesheets, so you cannot fetch time entries from Kimai.","Sie dürfen keine Zeiterfassungen anlegen, daher können Sie keine Zeiteinträge aus Kimai abrufen."
+"You may not change Timesheets, so you cannot exclude or include entries.","Sie dürfen keine Zeiterfassungen ändern, daher können Sie keine Einträge ausschließen oder wieder aufnehmen."
+"You may not create Kimai Mappings, so you cannot map Kimai data here.","Sie dürfen keine Kimai-Zuordnungen anlegen, daher können Sie hier nichts aus Kimai zuordnen."
+"You may not create Sales Invoices, so you cannot create invoice drafts.","Sie dürfen keine Ausgangsrechnungen anlegen, daher können Sie keine Rechnungsentwürfe erstellen."
+"You may not delete Sales Invoices, so you cannot undo a billing run.","Sie dürfen keine Ausgangsrechnungen löschen, daher können Sie keinen Stapellauf zurücknehmen."
+Month,Monat
+First day,Erster Tag
+Last day,Letzter Tag
+Rounding,Rundung
+Grouping,Gruppierung
+Entries,Einträge
+Billing run,Stapellauf
+{0} is missing.,{0} fehlt.
+{0} must be text.,{0} muss ein Text sein.
+{0} must not be blank.,{0} darf nicht leer sein.
+{0} is too long.,{0} ist zu lang.
+{0} must be a month in the form YYYY-MM.,{0} muss ein Monat in der Form JJJJ-MM sein.
+{0} must be a date in the form YYYY-MM-DD.,{0} muss ein Datum in der Form JJJJ-MM-TT sein.
+"Choose either a month or a first and last day, not both.","Wählen Sie entweder einen Monat oder einen ersten und letzten Tag, nicht beides."
+The period ends before it starts.,"Der Zeitraum endet, bevor er beginnt."
+{0} is not one of the choices.,{0} gehört nicht zu den möglichen Werten.
+{0} must be a list of Timesheet names.,{0} muss eine Liste von Namen von Zeiterfassungen sein.
+Select at least one entry.,Wählen Sie mindestens einen Eintrag aus.
+Select at most {0} entries at once.,Wählen Sie höchstens {0} Einträge auf einmal aus.
+The same entry was selected twice.,Derselbe Eintrag wurde zweimal ausgewählt.
+{0} must be a whole number above zero.,{0} muss eine ganze Zahl größer als null sein.
+The billing page of Stempelwerk is open to the roles Accounts Manager and Accounts User. Ask your administrator for one of them.,Die Abrechnungsseite von Stempelwerk steht den Rollen Accounts Manager und Accounts User offen. Bitten Sie Ihren Administrator um eine dieser Rollen.
+A period can cover at most a year.,Ein Zeitraum kann höchstens ein Jahr umfassen.
+Request not accepted,Anfrage nicht angenommen
+Billing Run,Abrechnungslauf
+"The record of one batch that created invoice drafts for every ready customer of a period: its options, its state and what it did for each customer. Stempelwerk writes it; nobody edits it by hand.","Das Protokoll eines Stapellaufs, der für jeden abrechnungsbereiten Kunden eines Zeitraums einen Rechnungsentwurf erstellt hat: seine Optionen, sein Zustand und was er je Kunde getan hat. Stempelwerk schreibt es; von Hand wird es nicht bearbeitet."
+From Date,Von
+To Date,Bis
+Currency,Währung
+"How the run rounded each time entry: not at all, or to 6 or 15 minutes.",Wie der Lauf jeden Zeiteintrag gerundet hat: gar nicht oder auf 6 oder 15 Minuten.
+none,keine
+How the run grouped time entries into invoice lines.,Wie der Lauf die Zeiteinträge zu Rechnungspositionen zusammengefasst hat.
+project,nach Projekt
+activity,nach Tätigkeit
+project_activity,nach Projekt und Tätigkeit
+entry,je Zeiteintrag
+State,Zustand
+Queued,Wartet
+Running,Läuft
+Finished with errors,Mit Fehlern abgeschlossen
+Undone,Zurückgenommen
+Started By,Gestartet von
+Started On,Gestartet am
+Finished On,Abgeschlossen am
+Totals,Summen
+Customers,Kunden
+Drafts Created,Erstellte Entwürfe
+Skipped,Übersprungen
+Failed Customers,Fehlgeschlagene Kunden
+Total Amount,Gesamtbetrag
+The net amount of the drafts the run created.,"Der Nettobetrag der Entwürfe, die der Lauf erstellt hat."
+Total Hours,Stunden gesamt
+Time Entries Billed,Abgerechnete Zeiteinträge
+Result per Customer,Ergebnis je Kunde
+Customers of the Run,Kunden des Laufs
+Billing Run Customer,Kunde des Abrechnungslaufs
+"What a billing run did for one customer: the invoice draft it created, or why it skipped the customer or failed.","Was ein Abrechnungslauf für einen Kunden getan hat: den erstellten Rechnungsentwurf oder warum er den Kunden übersprungen hat oder gescheitert ist."
+Draft created,Entwurf erstellt
+Skipped: blocked,Übersprungen: blockiert
+Skipped: nothing open,Übersprungen: nichts offen
+Skipped: missing rate,Übersprungen: Stundensatz fehlt
+Invoice Draft,Rechnungsentwurf
+"The draft the run created. It keeps its name when a person deletes the draft later, as the record of what the run did.","Der Entwurf, den der Lauf erstellt hat. Sein Name bleibt stehen, wenn jemand den Entwurf später löscht, als Nachweis dessen, was der Lauf getan hat."
+Amount,Betrag
+Hours,Stunden
+Reason Code,Grundcode
+"A fixed code for why the customer got no draft, for example blocked or nothing_open.","Ein fester Code dafür, warum der Kunde keinen Entwurf erhalten hat, zum Beispiel blocked oder nothing_open."
+The period of a billing run must end on or after its first day.,Der Zeitraum eines Abrechnungslaufs darf nicht vor seinem ersten Tag enden.
+The rounding rule {0} is not one the billing page offers.,Die Rundungsregel {0} bietet die Abrechnungsseite nicht an.
+The grouping {0} is not one the billing page offers.,Die Gruppierung {0} bietet die Abrechnungsseite nicht an.
+The {0} of a billing run cannot be changed once it is created.,Das Feld {0} eines Abrechnungslaufs kann nach dem Anlegen nicht mehr geändert werden.
+A billing run starts queued.,Ein Abrechnungslauf beginnt im Zustand „Wartet“.
+A billing run cannot move from {0} to {1}.,Ein Abrechnungslauf kann nicht von {0} nach {1} wechseln.
+A billing run with a failed customer finishes with errors.,Ein Abrechnungslauf mit einem fehlgeschlagenen Kunden endet mit Fehlern.
+Customer {0} appears twice in the billing run.,Kunde {0} kommt im Abrechnungslauf zweimal vor.
+The result for customer {0} is not valid: {1},Das Ergebnis für Kunde {0} ist ungültig: {1}
+A billing run records results only while it is running.,"Ein Abrechnungslauf nimmt Ergebnisse nur auf, solange er läuft."
+Sales Invoice,Ausgangsrechnung
+The billing run has already recorded a result for customer {0}.,Der Abrechnungslauf hat für Kunde {0} bereits ein Ergebnis erfasst.
