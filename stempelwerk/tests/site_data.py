@@ -88,8 +88,28 @@ def fiscal_year(day: datetime.date | str | None = None) -> str:
 	)
 
 
+def _leaf(doctype: str, name_field: str, parent_field: str) -> str:
+	"""A record of a tree DocType that is no group. ERPNext refuses a group where a customer names its Customer
+	Group, so the root will not do; the presets bring leaves, and a site without any gets one made under the root."""
+	existing = frappe.db.get_value(doctype, {"is_group": 0}, "name", order_by="lft asc")
+	if existing:
+		return existing
+	return (
+		frappe.get_doc(
+			{
+				"doctype": doctype,
+				name_field: f"Stempelwerk Test {doctype}",
+				parent_field: get_root_of(doctype),
+				"is_group": 0,
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
 def customer(name: str = CUSTOMER, *, disabled: bool = False) -> str:
-	"""A customer of the type Company in the root Customer Group and Territory. `disabled` applies only when the
+	"""A customer of the type Company in a leaf Customer Group and a leaf Territory. `disabled` applies only when the
 	customer is created; an existing one is returned as it is."""
 	existing = frappe.db.get_value("Customer", {"customer_name": name}, "name")
 	if existing:
@@ -101,8 +121,8 @@ def customer(name: str = CUSTOMER, *, disabled: bool = False) -> str:
 				"doctype": "Customer",
 				"customer_name": name,
 				"customer_type": "Company",
-				"customer_group": get_root_of("Customer Group"),
-				"territory": get_root_of("Territory"),
+				"customer_group": _leaf("Customer Group", "customer_group_name", "parent_customer_group"),
+				"territory": _leaf("Territory", "territory_name", "parent_territory"),
 				"disabled": int(disabled),
 			}
 		)
