@@ -94,14 +94,15 @@ class FetchTwiceTest(FetchCase):
 		self.run_fetch()
 		doc = self.timesheet(entry_id)
 		doc.submit()
-		modified = doc.modified
+		# Read back from the database: the document in memory holds the time as text, a fresh one as a datetime.
+		modified = frappe.utils.get_datetime(self.timesheet(entry_id).modified)
 		self.kimai.update_entry(entry_id, description="Invented later text")
 
 		result = self.run_fetch()
 
 		doc = self.timesheet(entry_id)
 		self.assertEqual(doc.docstatus, 1)
-		self.assertEqual(doc.modified, modified)
+		self.assertEqual(frappe.utils.get_datetime(doc.modified), modified)
 		self.assertEqual(doc.time_logs[0].description, "Invented billed text")
 		self.assertEqual(result.counters.not_saved, 1)
 		[detail] = result.details
