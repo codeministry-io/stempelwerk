@@ -13,6 +13,10 @@ app_license = "AGPL-3.0-or-later"
 # Timesheets, Sales Invoices, Items and Customers are ERPNext DocTypes, so the app cannot run without it.
 required_apps = ["frappe/erpnext"]
 
+# The sprite of the module icon: the desk inserts it into every page and draws the icon `stempelwerk` that the
+# workspace, the sidebar and the entry on the rail name (dock/stempelwerk) from it.
+app_include_icons = ["/assets/stempelwerk/icons/module-icons.svg"]
+
 # What the app adds to stock DocTypes is created on install, brought up to date on every migrate and removed on
 # uninstall, all in one module.
 after_install = "stempelwerk.install.after_install"

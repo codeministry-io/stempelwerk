@@ -4,6 +4,8 @@ This module is the one place that writes outside the app's own DocTypes. Those D
 the module Stempelwerk are Frappe's to remove: `bench uninstall-app` deletes the records of every DocType that links
 to the module, Custom Field and Property Setter among them. The fields created here therefore carry the module, and
 the removal below takes them once more by name, for a field an administrator moved out of the module on the site.
+The menu of the app comes from its files (workspace, sidebar, dock); Frappe imports it on install and migrate, and
+the removal below takes away the part of it that Frappe's module cleanup leaves behind.
 
 The app creates no role: the billing page is meant for the Accounts Manager and the Accounts User of ERPNext."""
 
@@ -13,6 +15,8 @@ APP = "stempelwerk"
 MODULE = "Stempelwerk"
 # Every field the app adds to a stock DocType begins with this, so it cannot collide with a field of another app.
 PREFIX = "stempelwerk_"
+# The sidebar of the module, which the entry of the app on the rail of the desk opens.
+SIDEBAR = "Stempelwerk"
 
 # The custom fields of the app per stock DocType, in the form Frappe's create_custom_fields takes, without the
 # module, which ensure_fields sets. Empty while the app keeps all of its data in DocTypes of its own.
@@ -29,6 +33,7 @@ def after_migrate():
 
 def after_uninstall():
 	remove_fields()
+	remove_menu()
 	# bench uninstall-app commits before it calls this hook and closes the connection after it without a commit,
 	# so what the hook deletes would be rolled back.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see above
@@ -62,6 +67,21 @@ def remove_fields():
 			frappe.delete_doc("Custom Field", name, ignore_permissions=True, force=True)
 	for doctype in CUSTOM_FIELDS:
 		frappe.clear_cache(doctype=doctype)
+
+
+def remove_menu():
+	"""Delete what the menu of the app leaves on the rail of the desk. Frappe removes the workspace and the sidebar
+	with the module, but without the sidebar's on_trash, which would drop every dock row that leads to it; and a
+	Dock names an app, not a module, so the app's own dock and the site's and the users' arrangements of it stay
+	(frappe/installer.py and frappe/desk/doctype/dock/dock.py at v16.61.0)."""
+	# Dock arrived during Frappe 16, so a site of an earlier minor version has none.
+	if not frappe.db.exists("DocType", "Dock"):
+		return
+	from frappe.desk.doctype.dock.dock import remove_sidebar_rows
+
+	remove_sidebar_rows(SIDEBAR)
+	for dock in frappe.get_all("Dock", filters={"app": APP}, pluck="name"):
+		frappe.delete_doc("Dock", dock, ignore_permissions=True, force=True)
 
 
 def remaining() -> list[str]:
