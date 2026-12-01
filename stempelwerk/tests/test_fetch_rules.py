@@ -1,0 +1,387 @@
+"""The pure decisions of the fetch from Kimai: when a run refuses, what it asks Kimai for, how the pages are gathered,
+what the one Timesheet of an entry holds, when a stored Timesheet counts as changed, which drafts are removed, and the
+details a run reports. No bench: the Frappe layer in stempelwerk.kimai.fetch only reads and writes what is decided
+here."""
+
+from datetime import UTC, date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from stempelwerk.kimai import fetch_rules
+from stempelwerk.kimai.fetch_result import Detail, Reason
+from stempelwerk.kimai.fetch_rules import (
+	COMPARED,
+	Collected,
+	Draft,
+	Problem,
+	Refusal,
+	changed,
+	collect,
+	draft_for,
+	hours_of,
+	local_naive,
+	not_saved,
+	query,
+	refusal,
+	running_query,
+	unreadable,
+	vanished,
+)
+from stempelwerk.kimai.records import (
+	KimaiActivity,
+	KimaiCustomer,
+	KimaiEntry,
+	KimaiPage,
+	KimaiProject,
+	KimaiRecordError,
+	KimaiUser,
+)
+from stempelwerk.mapping.rules import (
+	PROJECT_OF_OTHER_CUSTOMER,
+	MappingKind,
+	MappingResult,
+	MissingPart,
+)
+from stempelwerk.timesheet_fields import State, load_references
+
+PLUS_ONE = timezone(timedelta(hours=1))
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+def entry(
+	entry_id: int = 4711,
+	*,
+	begin: datetime = datetime(2026, 11, 3, 9, 0, tzinfo=PLUS_ONE),
+	minutes: int | None = 90,
+	break_seconds: int = 0,
+	reported: int | None = None,
+	description: str = "Invented workshop preparation",
+) -> KimaiEntry:
+	"""One invented Kimai entry; `minutes=None` makes it a running one."""
+	end = None if minutes is None else begin + timedelta(minutes=minutes, seconds=break_seconds)
+	duration = None if minutes is None else minutes * 60
+	return KimaiEntry(
+		id=entry_id,
+		user=KimaiUser(id=7, username="ada.example", alias="Ada Example"),
+		project=KimaiProject(
+			id=31,
+			name="Invented Website",
+			number=None,
+			customer=KimaiCustomer(id=12, name="Invented Customer Ltd", number=None),
+		),
+		activity=KimaiActivity(id=5, name="Invented Consulting", number=None, project_id=None),
+		begin=begin,
+		end=end,
+		duration=duration,
+		reported_duration=duration if reported is None else reported,
+		break_seconds=break_seconds,
+		description=description,
+		exported=False,
+		billable=True,
+		tags=(),
+	)
+
+
+def mapped(entry_id: int = 4711, **changes) -> MappingResult:
+	values = {
+		"entry_id": entry_id,
+		"customer": "Invented Customer Ltd",
+		"project": "PROJ-0031",
+		"activity_type": "Consulting",
+		"employee": "HR-EMP-00007",
+		"missing": (),
+	}
+	values.update(changes)
+	return MappingResult(**values)
+
+
+def draft(**changes) -> Draft:
+	values = {
+		"zone": PLUS_ONE,
+		"settings_company": "Invented Company",
+		"project_company": None,
+		"project_customer": "Invented Customer Ltd",
+		"kept_state": None,
+	}
+	values.update(changes)
+	the_entry = values.pop("entry", entry())
+	result = values.pop("result", mapped(the_entry.id))
+	return draft_for(the_entry, result, **values)
+
+
+class TestRefusal:
+	def settings(self, **changes):
+		values = {
+			"enabled": True,
+			"address": "https://kimai.example.com",
+			"token": "invented-token",
+			"start_date": date(2026, 11, 1),
+			"company": "Invented Company",
+			"default_item": "Invented Service",
+			"interval": "Hourly",
+		}
+		values.update(changes)
+		return refusal(**values)
+
+	def test_complete_switched_on_settings_are_not_refused(self):
+		assert self.settings() is None
+
+	def test_switched_off_settings_refuse_before_anything_else(self):
+		assert self.settings(enabled=False, address=None) is Refusal.DISABLED
+
+	@pytest.mark.parametrize(
+		"missing",
+		[
+			{"address": ""},
+			{"address": "not an address"},
+			{"token": None},
+			{"start_date": None},
+			{"company": None},
+			{"company": "  "},
+			{"default_item": ""},
+			{"interval": "Weekly"},
+		],
+	)
+	def test_incomplete_settings_refuse(self, missing):
+		assert self.settings(**missing) is Refusal.INCOMPLETE
+
+	def test_the_codes_are_stable_and_fit_the_fetch_log(self):
+		assert [code.value for code in Refusal] == ["fetch_disabled", "settings_incomplete"]
+
+
+class TestQuery:
+	def test_the_query_reads_every_stopped_billable_not_exported_entry_since_the_start_date(self):
+		wanted = query(date(2026, 11, 1))
+		assert wanted.begin == datetime(2026, 11, 1, 0, 0)
+		assert wanted.begin.tzinfo is None
+		assert (wanted.end, wanted.modified_after) == (None, None)
+		assert (wanted.user, wanted.active, wanted.exported, wanted.billable, wanted.full) == (
+			"all",
+			False,
+			False,
+			True,
+			True,
+		)
+
+	def test_the_running_query_only_counts_and_asks_for_one_entry_per_page(self):
+		wanted = running_query(date(2026, 11, 1))
+		assert wanted.begin == datetime(2026, 11, 1, 0, 0)
+		assert (wanted.active, wanted.exported, wanted.billable, wanted.full, wanted.size) == (
+			True,
+			False,
+			True,
+			False,
+			1,
+		)
+
+
+class TestTime:
+	def test_the_begin_is_the_wall_clock_time_of_the_site_zone(self):
+		moment = datetime(2026, 11, 3, 9, 0, tzinfo=PLUS_ONE)
+		assert local_naive(moment, UTC) == datetime(2026, 11, 3, 8, 0)
+		assert local_naive(moment, BERLIN) == datetime(2026, 11, 3, 9, 0)
+		assert local_naive(moment, BERLIN).tzinfo is None
+
+	def test_summer_time_is_taken_from_the_zone(self):
+		moment = datetime(2026, 7, 1, 8, 0, tzinfo=UTC)
+		assert local_naive(moment, BERLIN) == datetime(2026, 7, 1, 10, 0)
+
+	@pytest.mark.parametrize(("seconds", "hours"), [(3600, 1.0), (5400, 1.5), (60, 1 / 60), (0, 0.0)])
+	def test_hours_are_the_exact_seconds_as_a_float(self, seconds, hours):
+		assert hours_of(seconds) == hours
+
+	def test_hours_of_refuses_what_is_no_duration(self):
+		for wrong in (-1, 1.5, True, None):
+			with pytest.raises(ValueError, match="seconds"):
+				hours_of(wrong)
+
+
+class TestCollect:
+	def test_entries_of_every_page_in_order(self):
+		pages = [KimaiPage((entry(1), entry(2)), ()), KimaiPage((entry(3),), ())]
+		assert [found.id for found in collect(pages).entries] == [1, 2, 3]
+
+	def test_an_entry_on_two_pages_is_kept_once_as_last_read(self):
+		pages = [
+			KimaiPage((entry(1, description="old"),), ()),
+			KimaiPage((entry(1, description="new"), entry(2)), ()),
+		]
+		collected = collect(pages)
+		assert [(found.id, found.description) for found in collected.entries] == [
+			(1, "new"),
+			(2, entry(2).description),
+		]
+
+	def test_running_entries_are_counted_and_left_out(self):
+		collected = collect([KimaiPage((entry(1), entry(2, minutes=None)), ())])
+		assert ([found.id for found in collected.entries], collected.running) == ([1], 1)
+
+	def test_refused_entries_are_kept_for_the_report(self):
+		error = KimaiRecordError(9, "begin", "is missing")
+		collected = collect([KimaiPage((), (error,)), KimaiPage((entry(1),), ())])
+		assert collected == Collected(entries=(entry(1),), refused=(error,), running=0)
+
+	def test_a_clean_read_has_no_refusal(self):
+		assert collect([KimaiPage((entry(1),), ())]).clean
+		assert not collect([KimaiPage((), (KimaiRecordError(None, "id", "is missing"),))]).clean
+
+
+class TestDraft:
+	def test_a_mapped_entry_is_ready_with_every_value(self):
+		made = draft(entry=entry(break_seconds=900))
+		assert made.kimai_id == "4711"
+		assert (made.employee, made.customer, made.company) == (
+			"HR-EMP-00007",
+			"Invented Customer Ltd",
+			"Invented Company",
+		)
+		assert (made.state, made.missing_part) == (State.READY, "")
+		assert made.from_time == datetime(2026, 11, 3, 9, 0)
+		# The row holds the working time from the begin on: the break is not part of it.
+		assert made.to_time == datetime(2026, 11, 3, 10, 30)
+		assert made.hours == 1.5
+		assert (made.activity_type, made.project, made.description, made.is_billable) == (
+			"Consulting",
+			"PROJ-0031",
+			"Invented workshop preparation",
+			1,
+		)
+		references = load_references(made.references)
+		assert (references.seconds, references.reported_seconds, references.user.name) == (
+			5400,
+			5400,
+			"Ada Example",
+		)
+
+	def test_the_company_of_the_project_comes_before_the_one_of_the_settings(self):
+		assert draft(project_company="Project Company").company == "Project Company"
+
+	def test_the_app_computes_the_hours_and_keeps_kimais_duration_beside_them(self):
+		made = draft(entry=entry(minutes=61, reported=3600))
+		references = load_references(made.references)
+		assert (made.hours, references.seconds, references.reported_seconds) == (61 / 60, 3660, 3600)
+
+	def test_the_end_counts_the_seconds_on_the_wall_clock_also_across_a_change_of_the_clock(self):
+		# 2026-10-25 03:00 summer time is 02:00 winter time in Berlin; the row still spans the hours that are billed.
+		begin = datetime(2026, 10, 25, 1, 30, tzinfo=UTC)
+		made = draft(entry=entry(begin=begin, minutes=60), zone=BERLIN)
+		assert made.to_time - made.from_time == timedelta(hours=1)
+
+	def test_a_missing_part_makes_the_entry_unmapped_and_names_it(self):
+		missing = (MissingPart(MappingKind.ACTIVITY, 5, "Invented Consulting"),)
+		made = draft(result=mapped(activity_type=None, missing=missing))
+		assert (made.state, made.missing_part, made.activity_type) == (State.UNMAPPED, "Activity", None)
+		assert made.project == "PROJ-0031"
+
+	def test_a_project_of_another_customer_is_not_ready(self):
+		made = draft(project_customer="Another Customer")
+		assert (made.state, made.missing_part) == (State.UNMAPPED, PROJECT_OF_OTHER_CUSTOMER)
+
+	def test_a_project_without_a_customer_does_not_contradict_the_customer(self):
+		assert draft(project_customer=None).state is State.READY
+
+	def test_missing_parts_win_over_the_conflict(self):
+		missing = (MissingPart(MappingKind.CUSTOMER, 12, "Invented Customer Ltd"),)
+		made = draft(result=mapped(customer=None, missing=missing), project_customer="Another Customer")
+		assert made.missing_part == "Customer"
+
+	def test_an_excluded_entry_stays_excluded_whatever_its_mapping_says(self):
+		missing = (MissingPart(MappingKind.USER, 7, "Ada Example"),)
+		made = draft(result=mapped(employee=None, missing=missing), kept_state="Excluded")
+		assert (made.state, made.missing_part) == (State.EXCLUDED, "User")
+
+	@pytest.mark.parametrize("kept", ["Ready", "Unmapped", "", None])
+	def test_another_kept_state_is_decided_anew(self, kept):
+		assert draft(kept_state=kept).state is State.READY
+
+	def test_a_running_entry_has_no_draft(self):
+		with pytest.raises(ValueError, match="running"):
+			draft(entry=entry(minutes=None))
+
+
+class TestChanged:
+	def stored(self, made: Draft, **changes) -> dict:
+		values = {name: getattr(made, name) for name in COMPARED}
+		values["state"] = str(made.state)
+		values.update(changes)
+		return values
+
+	def test_the_same_values_are_unchanged(self):
+		made = draft()
+		assert not changed(made, self.stored(made))
+
+	def test_empty_and_none_are_the_same(self):
+		made = draft(entry=entry(description=""), result=mapped(employee=None))
+		assert not changed(made, self.stored(made, description=None, employee="", missing_part=None))
+
+	def test_a_check_given_as_a_boolean_is_the_same_as_its_number(self):
+		made = draft()
+		assert not changed(made, self.stored(made, is_billable=True))
+		assert changed(made, self.stored(made, is_billable=False))
+
+	@pytest.mark.parametrize(
+		"change",
+		[
+			{"description": "Another text"},
+			{"project": "PROJ-0099"},
+			{"activity_type": "Design"},
+			{"employee": None},
+			{"customer": "Another Customer"},
+			{"company": "Another Company"},
+			{"state": "Unmapped"},
+			{"missing_part": "Project"},
+			{"from_time": datetime(2026, 11, 3, 10, 0)},
+			{"references": "{}"},
+			{"is_billable": 0},
+		],
+	)
+	def test_any_compared_value_counts(self, change):
+		made = draft()
+		assert changed(made, self.stored(made, **change))
+
+	def test_the_derived_values_are_not_compared(self):
+		assert {"hours", "to_time", "kimai_id"}.isdisjoint(COMPARED)
+
+
+class TestVanished:
+	def test_drafts_whose_entry_is_no_longer_read_go(self):
+		assert vanished(["1", "2", "3"], {2}, clean=True) == ("1", "3")
+
+	def test_nothing_goes_after_a_read_that_was_not_clean(self):
+		assert vanished(["1", "2"], set(), clean=False) == ()
+
+	def test_a_value_the_app_did_not_write_is_left_alone(self):
+		assert vanished(["07", "x", "", "5"], set(), clean=True) == ("5",)
+
+
+class TestDetails:
+	def test_a_refused_entry_names_only_its_id_and_the_field(self):
+		error = KimaiRecordError(12, "user.alias", "must be a string, got 'Ada Example'")
+		detail = unreadable(error)
+		assert detail == Detail(12, Reason.UNREADABLE, "unreadable: field user.alias could not be read")
+		assert "Ada" not in detail.text
+
+	def test_an_entry_without_a_readable_id_is_reported_without_one(self):
+		assert unreadable(KimaiRecordError(None, "id", "is missing")).entry_id is None
+
+	@pytest.mark.parametrize("problem", list(Problem))
+	def test_every_problem_has_a_short_text_that_starts_with_its_code(self, problem):
+		detail = not_saved(31, problem)
+		assert (detail.entry_id, detail.reason) == (31, Reason.NOT_SAVED)
+		assert detail.text.startswith(f"{problem.value}: ")
+
+	def test_the_problem_codes_are_stable(self):
+		assert [problem.value for problem in Problem] == [
+			"overlap",
+			"missing_link",
+			"mandatory",
+			"validation",
+			"error",
+			"billed_changed",
+			"timesheet_cancelled",
+			"not_removed",
+		]
+
+	def test_every_text_is_written_down_once(self):
+		assert set(fetch_rules.PROBLEM_TEXTS) == set(Problem)

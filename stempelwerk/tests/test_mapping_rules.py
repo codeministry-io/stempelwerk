@@ -12,6 +12,7 @@ import pytest
 
 from stempelwerk.kimai.records import KimaiActivity, KimaiCustomer, KimaiEntry, KimaiProject, KimaiUser
 from stempelwerk.mapping.rules import (
+	PROJECT_OF_OTHER_CUSTOMER,
 	MappingError,
 	MappingKind,
 	MappingResult,
@@ -22,6 +23,7 @@ from stempelwerk.mapping.rules import (
 	document_name,
 	missing_reason,
 	parse_missing_reason,
+	project_conflicts,
 	read_kimai_id,
 	resolve,
 	target_doctype,
@@ -476,3 +478,41 @@ def test_a_kimai_id_from_a_form_that_is_not_a_positive_whole_number_is_refused(v
 	# A leading zero would give a second document name for the same Kimai thing, so it is refused, not stripped.
 	with pytest.raises(MappingError, match="Kimai id"):
 		read_kimai_id(value)
+
+
+# The mapped project against the mapped customer
+
+
+def _result(customer: str | None = "CUST-1", project: str | None = "PROJ-1") -> MappingResult:
+	return MappingResult(
+		entry_id=1, customer=customer, project=project, activity_type="Consulting", employee=None, missing=()
+	)
+
+
+def test_a_project_of_the_mapped_customer_does_not_conflict():
+	assert not project_conflicts(_result(), "CUST-1")
+
+
+def test_a_project_of_another_customer_conflicts():
+	assert project_conflicts(_result(), "CUST-2")
+
+
+def test_a_project_without_a_customer_does_not_conflict():
+	# ERPNext does not require a customer on a project; such a project contradicts no customer.
+	assert not project_conflicts(_result(), None)
+	assert not project_conflicts(_result(), "")
+
+
+@pytest.mark.parametrize("unmapped", [{"customer": None}, {"project": None}])
+def test_without_both_targets_there_is_nothing_to_compare(unmapped):
+	assert not project_conflicts(_result(**unmapped), "CUST-2")
+
+
+def test_the_conflict_reason_is_stable_and_no_list_of_kinds():
+	assert PROJECT_OF_OTHER_CUSTOMER == "Project of other Customer"
+	assert "," not in PROJECT_OF_OTHER_CUSTOMER
+	assert PROJECT_OF_OTHER_CUSTOMER not in tuple(MappingKind)
+
+
+def test_the_conflict_reason_reads_as_the_two_kinds_to_correct():
+	assert parse_missing_reason(PROJECT_OF_OTHER_CUSTOMER) == (MappingKind.CUSTOMER, MappingKind.PROJECT)
