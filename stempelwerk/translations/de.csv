@@ -230,3 +230,8 @@ The result for customer {0} is not valid: {1},Das Ergebnis für Kunde {0} ist un
 A billing run records results only while it is running.,"Ein Abrechnungslauf nimmt Ergebnisse nur auf, solange er läuft."
 Sales Invoice,Ausgangsrechnung
 The billing run has already recorded a result for customer {0}.,Der Abrechnungslauf hat für Kunde {0} bereits ein Ergebnis erfasst.
+The fetch stopped at an unexpected error; nothing of it was kept.,Der Abruf brach an einem unerwarteten Fehler ab; nichts davon wurde behalten.
+This text was withheld because it contained the API token.,"Dieser Text wurde zurückgehalten, weil er das API-Token enthielt."
+Fetching from Kimai is switched off in the Stempelwerk Settings.,Der Abruf aus Kimai ist in den Stempelwerk-Einstellungen ausgeschaltet.
+"The Stempelwerk Settings are incomplete: fetching needs the Kimai address, the API token, the start date, the company and the default item.","Die Stempelwerk-Einstellungen sind unvollständig: Der Abruf braucht die Kimai-Adresse, das API-Token, das Startdatum, das Unternehmen und den Standardartikel."
+A Kimai Mapping record breaks the rules of the mapping; correct it before fetching.,Ein Kimai-Zuordnungsdatensatz verstößt gegen die Regeln der Zuordnung; korrigieren Sie ihn vor dem Abruf.

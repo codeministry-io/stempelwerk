@@ -216,10 +216,28 @@ def missing_reason(parts: Iterable[MissingPart]) -> str:
 	return _SEPARATOR.join(kinds)
 
 
+# The stored "missing part" of an entry whose parts are all mapped, but whose mapped project belongs to another
+# ERPNext customer than its mapped customer: billing it would put one customer's hours on another customer's
+# project. It holds no comma, so it never reads as a list of kinds, and it is no kind itself.
+PROJECT_OF_OTHER_CUSTOMER = "Project of other Customer"
+
+
+def project_conflicts(result: MappingResult, project_customer: str | None) -> bool:
+	"""Whether the mapped project names a customer other than the mapped customer. A project without a customer
+	contradicts none: ERPNext does not require one, and the invoice takes the customer of the mapping."""
+	if result.customer is None or result.project is None or not project_customer:
+		return False
+	return project_customer != result.customer
+
+
 def parse_missing_reason(text: str) -> tuple[MappingKind, ...]:
-	"""The kinds of a stored "missing part", refusing any value `missing_reason` would not have written."""
+	"""The kinds of a stored "missing part", refusing any value `missing_reason` would not have written.
+
+	The conflict of project and customer reads as the two kinds whose mappings disagree, the ones a person corrects."""
 	if text == "":
 		return ()
+	if text == PROJECT_OF_OTHER_CUSTOMER:
+		return (MappingKind.CUSTOMER, MappingKind.PROJECT)
 	try:
 		kinds = tuple(MappingKind(value) for value in text.split(_SEPARATOR))
 	except ValueError:
