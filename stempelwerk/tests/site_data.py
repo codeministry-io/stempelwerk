@@ -35,12 +35,14 @@ ACTIVITY_TYPE = "Stempelwerk Test Consulting"
 EMPLOYEE = "Stempelwerk Test Employee"
 ITEM = "Stempelwerk Test Service"
 UOM = "Hour"
+PRICE_LIST = "Stempelwerk Test Selling"
 
 
 def before_tests() -> None:
-	"""Make the company and the fiscal year of today once for the whole run and keep them."""
+	"""Make the company, the fiscal year of today and the selling price list once for the whole run and keep them."""
 	company()
 	fiscal_year()
+	price_list()
 	frappe.db.commit()
 
 
@@ -60,6 +62,25 @@ def company() -> str:
 			}
 		).insert(ignore_permissions=True)
 	return COMPANY
+
+
+def price_list() -> str:
+	"""The selling price list of the test site in the currency of the test company, set as the default of the
+	Selling Settings. The setup wizard gives a real site one; without it ERPNext refuses a Sales Invoice, a draft
+	included, for want of a price list and its currency."""
+	if not frappe.db.exists("Price List", PRICE_LIST):
+		frappe.get_doc(
+			{
+				"doctype": "Price List",
+				"price_list_name": PRICE_LIST,
+				"currency": CURRENCY,
+				"selling": 1,
+				"enabled": 1,
+			}
+		).insert(ignore_permissions=True)
+	if frappe.db.get_single_value("Selling Settings", "selling_price_list") != PRICE_LIST:
+		frappe.db.set_single_value("Selling Settings", "selling_price_list", PRICE_LIST)
+	return PRICE_LIST
 
 
 def fiscal_year(day: datetime.date | str | None = None) -> str:

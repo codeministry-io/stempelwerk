@@ -40,6 +40,11 @@ def make_draft_invoice(customer: str, company: str) -> str:
 			"set_posting_time": 1,
 			"posting_date": NOVEMBER.last,
 			"due_date": NOVEMBER.last,
+			"currency": site_data.CURRENCY,
+			"conversion_rate": 1,
+			"selling_price_list": site_data.price_list(),
+			"price_list_currency": site_data.CURRENCY,
+			"plc_conversion_rate": 1,
 			"items": [{"item_code": site_data.item(), "qty": 1, "rate": 100}],
 		}
 	)
