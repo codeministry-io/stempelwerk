@@ -1,0 +1,77 @@
+[project]
+name = "stempelwerk"
+# A neutral author: the repository is public, so no person, company or address appears here.
+authors = [{ name = "Stempelwerk contributors" }]
+description = "Bills time tracked in Kimai from ERPNext: finished Kimai time entries become Timesheets and Sales Invoice drafts"
+requires-python = ">=3.14"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+# flit reads the version from stempelwerk/__init__.py, so it is kept in one place only.
+dynamic = ["version"]
+# frappe and erpnext are installed and managed by bench, see [tool.bench.frappe-dependencies]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/codeministry/stempelwerk"
+Repository = "https://github.com/codeministry/stempelwerk.git"
+"Bug Reports" = "https://github.com/codeministry/stempelwerk/issues"
+
+[build-system]
+requires = ["flit_core >=3.12,<5"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.0.0,<17.0.0"
+erpnext = ">=16.0.0,<17.0.0"
+
+[tool.ruff]
+line-length = 110
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+  "F",   # pyflakes
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "I",   # import order
+  "UP",  # modern syntax
+  "B",   # bugbear
+  "RUF", # ruff's own rules
+  "S",   # bandit security checks
+  "SIM", # simplifications
+  "C4",  # comprehensions
+  "T20", # no print statements in library code
+]
+ignore = [
+  "E101", # indentation contains mixed spaces and tabs (Frappe uses tabs)
+  "W191", # indentation contains tabs
+  "E501", # line length is enforced by the formatter
+]
+# Frappe's generated DocType type hints live in frappe.types.DF; ruff treats it like the typing module.
+typing-modules = ["frappe.types.DF"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**/*.py" = ["S101", "S105", "S106", "S314"] # assert is fine in tests, their secrets are invented and they parse the app's own XML
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "tab"
+docstring-code-format = true
+
+[tool.pytest.ini_options]
+# Only the modules without a Frappe import run without a bench; the Frappe tests run with `bench run-tests`.
+# Each test module of that kind is listed here by name once it exists, so a Frappe test is never collected by
+# accident outside a bench.
+testpaths = []
+addopts = "--strict-markers"
+
+[tool.coverage.run]
+# The modules without a Frappe import, which the tests without a bench reach completely. They are listed module by
+# module as they are added; a module that imports Frappe is tested with a bench and stays out of this list.
+source = []
+branch = true
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true

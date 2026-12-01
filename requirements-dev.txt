@@ -1,0 +1,7 @@
+# Tools for the checks without a bench. Every version is pinned exactly so that a local run and CI judge the same
+# code the same way; ruff matches the rev of ruff-pre-commit in .pre-commit-config.yaml.
+coverage==7.17.4
+pre-commit==4.7.0
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.6
