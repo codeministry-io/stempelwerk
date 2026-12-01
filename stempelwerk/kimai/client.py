@@ -66,6 +66,8 @@ class ErrorCode(StrEnum):
 	NOT_KIMAI = "not_kimai"
 	PAGING_INCONSISTENT = "paging_inconsistent"
 	TOO_MANY_PAGES = "too_many_pages"
+	ENTRY_GONE = "entry_gone"
+	EXPORT_CONFLICT = "export_conflict"
 
 
 MESSAGES: Mapping[ErrorCode, str] = {
@@ -108,6 +110,13 @@ MESSAGES: Mapping[ErrorCode, str] = {
 	),
 	ErrorCode.TOO_MANY_PAGES: (
 		"Kimai has more matching time entries than one fetch reads. Fetch a shorter period at a time."
+	),
+	ErrorCode.ENTRY_GONE: (
+		"The time entry no longer exists in Kimai; it was deleted there after it was fetched."
+	),
+	ErrorCode.EXPORT_CONFLICT: (
+		"The export mark of the time entry was changed in Kimai at the same moment, so it did not end up as "
+		"wanted. Check the entry in Kimai before trying again."
 	),
 }
 
@@ -255,6 +264,16 @@ class TimesheetPage:
 	entries: list
 
 
+@dataclass(frozen=True)
+class ExportResult:
+	"""What `KimaiClient.set_exported` did: the entry now has `exported`, and `changed` says whether a toggle was
+	sent for it or the entry already had that state."""
+
+	entry_id: int
+	exported: bool
+	changed: bool
+
+
 def _check_time(name: str, value: object, *, aware: bool) -> None:
 	if value is None:
 		return
@@ -359,11 +378,27 @@ def _check_token(token: object) -> str:
 	return token.strip()
 
 
-class KimaiClient:
-	"""The Kimai REST API for one address and one API token.
+def _check_entry_id(entry_id: object) -> None:
+	# The id ends up in the path, so only a positive whole number may get there; bool is an int to Python.
+	if not (type(entry_id) is int and entry_id > 0):
+		raise ValueError("entry_id must be a positive Kimai time entry id")
 
-	A later step adds the export flag on top of `_send` and `_json`.
-	"""
+
+def _is_kimai_not_found(response: Response) -> bool:
+	"""Whether a 404 carries Kimai's own error body, as for an id it has no entity for.
+
+	Kimai 2.74.0 answers a missing entity with exactly {"code": 404, "message": "Not Found"}
+	(tests/API/APIControllerBaseTestCase.php, assertEntityNotFound). A 404 without it, an HTML page for instance,
+	comes from something that is no Kimai API, which is the wrong address and not a deleted entry."""
+	try:
+		data = json.loads(response.body)
+	except ValueError:
+		return False
+	return isinstance(data, dict) and type(data.get("code")) is int and data["code"] == 404
+
+
+class KimaiClient:
+	"""The Kimai REST API for one address and one API token."""
 
 	def __init__(
 		self,
@@ -450,6 +485,78 @@ class KimaiClient:
 			previous_total = current.total_count
 			page += 1
 
+	def is_exported(self, entry_id: int) -> bool:
+		"""Whether the time entry `entry_id` carries the export mark in Kimai, read with `GET /api/timesheets/{id}`.
+
+		A 404 with Kimai's error body raises ENTRY_GONE, a 403 PERMISSION_MISSING naming the read, and an answer that
+		is not this very entry with a real boolean `exported` raises NOT_KIMAI."""
+		_check_entry_id(entry_id)
+		flag, _ = self._entry_flag("GET", entry_id, f"reading time entry {entry_id}")
+		return flag
+
+	def set_exported(self, entry_id: int, exported: bool) -> ExportResult:
+		"""Gives the time entry `entry_id` the export mark `exported`, sending a toggle only when it differs.
+
+		Kimai 2.74.0 has no call that sets the mark: `PATCH /api/timesheets/{id}/export` toggles it
+		(src/API/TimesheetController.php, exportAction). Toggling unread would take a mark back that is already set,
+		so the entry is read first. The answer of the toggle must then show the wanted state; if it does not, someone
+		toggled in between and Kimai's toggle undid theirs, which raises EXPORT_CONFLICT instead of toggling again,
+		as a second blind toggle could just as well flip it back once more.
+
+		A 403 raises PERMISSION_MISSING with a detail that names the refused action and the Kimai permission behind
+		it: marking needs edit_export_own_timesheet or edit_export_other_timesheet (src/Voter/TimesheetVoter.php),
+		taking the mark back needs edit_exported_timesheet on top, as an exported entry is locked."""
+		_check_entry_id(entry_id)
+		if type(exported) is not bool:
+			raise ValueError("exported must be True or False")
+		if self.is_exported(entry_id) is exported:
+			return ExportResult(entry_id=entry_id, exported=exported, changed=False)
+		if exported:
+			action = (
+				f"marking time entry {entry_id} as exported, which needs the permission "
+				"edit_export_own_timesheet or edit_export_other_timesheet"
+			)
+		else:
+			action = (
+				f"taking back the export mark of time entry {entry_id}, which needs the permission "
+				"edit_exported_timesheet besides edit_export_own_timesheet or edit_export_other_timesheet"
+			)
+		answered, status = self._entry_flag("PATCH", entry_id, action)
+		if answered is not exported:
+			raise KimaiError(
+				ErrorCode.EXPORT_CONFLICT,
+				status=status,
+				detail=f"time entry {entry_id}: toggled to set exported={exported}, Kimai answered exported={answered}",
+			)
+		return ExportResult(entry_id=entry_id, exported=exported, changed=True)
+
+	def _entry_flag(self, method: str, entry_id: int, action: str) -> tuple[bool, int]:
+		"""The `exported` flag of the one entry that a GET of it or a PATCH of its export mark answers with, and the
+		status of that answer. `action` names the request in the detail of a 403."""
+		path = f"timesheets/{entry_id}" if method == "GET" else f"timesheets/{entry_id}/export"
+		url, response = self._exchange(method, path)
+		if response.status == 404 and _is_kimai_not_found(response):
+			raise KimaiError(
+				ErrorCode.ENTRY_GONE, status=404, detail=f"time entry {entry_id} does not exist in Kimai"
+			)
+		if response.status == 403:
+			raise KimaiError(ErrorCode.PERMISSION_MISSING, status=403, detail=f"Kimai refused {action}")
+		self._checked(url, response)
+		data = self._json(response)
+		# Strict on purpose: the flag of another entry, or a flag Kimai would never send, says nothing about this one.
+		if not (
+			isinstance(data, dict)
+			and type(data.get("id")) is int
+			and data["id"] == entry_id
+			and type(data.get("exported")) is bool
+		):
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI,
+				status=response.status,
+				detail=f"the answer for time entry {entry_id} is not that entry with a boolean exported",
+			)
+		return data["exported"], response.status
+
 	def _send(
 		self,
 		method: str,
@@ -462,6 +569,20 @@ class KimaiClient:
 
 		Every name and value of the query is percent-encoded, a space as %20 and a slash or colon too, so no value
 		can end the query early or add a parameter of its own."""
+		url, response = self._exchange(method, path, body, query=query)
+		return self._checked(url, response)
+
+	def _exchange(
+		self,
+		method: str,
+		path: str,
+		body: bytes | None = None,
+		*,
+		query: Mapping[str, str] | Sequence[tuple[str, str]] | None = None,
+	) -> tuple[str, Response]:
+		"""The URL and the answer of one request, whatever its status; only a failed transport raises.
+
+		Kept apart from `_send` for the calls on one entry, which read a 403 or 404 differently."""
 		url = f"{self.base_url}/api/{path}"
 		if query:
 			url += "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
@@ -480,6 +601,10 @@ class KimaiClient:
 		except TransportError as error:
 			# from None: the original exception stays out of a logged traceback, whatever text it carries.
 			raise KimaiError(error.code, detail=self._mask(error.detail)) from None
+		return url, response
+
+	def _checked(self, url: str, response: Response) -> Response:
+		"""The answer when it is a 2xx, otherwise the `KimaiError` its status stands for."""
 		status = response.status
 		if 200 <= status < 300:
 			return response
