@@ -9,7 +9,6 @@ Frappe validates the type hints of a whitelisted function in a request (frappe/_
 name every form an argument may arrive in, and the contract decides what is meant. Every argument defaults to None:
 a missing one is refused by the contract with its field, not by Python with a TypeError the page cannot show."""
 
-from collections.abc import Callable
 from contextlib import contextmanager
 from types import MappingProxyType
 
@@ -37,48 +36,92 @@ NEEDS: MappingProxyType[str, tuple[str, str]] = MappingProxyType(
 	}
 )
 
-# The texts are written out in each lambda so the translation is looked up in the language of the request, and so
-# the translation guard finds each one as a literal.
-_REFUSALS: dict[str, Callable[[], str]] = {
-	"read": lambda: _("You may not read Timesheets, so the billing page has nothing to show you."),
-	"fetch": lambda: _("You may not create Timesheets, so you cannot fetch time entries from Kimai."),
-	"change": lambda: _("You may not change Timesheets, so you cannot exclude or include entries."),
-	"map": lambda: _("You may not create Kimai Mappings, so you cannot map Kimai data here."),
-	"draft": lambda: _("You may not create Sales Invoices, so you cannot create invoice drafts."),
-	"undo": lambda: _("You may not delete Sales Invoices, so you cannot undo a billing run."),
-}
+# The texts are literal calls of _ inside functions rather than entries of tables at module level: a function looks
+# each text up when it is asked, in the language of the current request and site, whereas module state outlives both
+# (the multitenancy rule of the Frappe semgrep rules). The translation guard finds each one as a literal.
 
-_LABELS: dict[Field, Callable[[], str]] = {
-	Field.MONTH: lambda: _("Month"),
-	Field.FIRST: lambda: _("First day"),
-	Field.LAST: lambda: _("Last day"),
-	Field.CUSTOMER: lambda: _("Customer"),
-	Field.RULE: lambda: _("Rounding"),
-	Field.GROUPING: lambda: _("Grouping"),
-	Field.TIMESHEETS: lambda: _("Entries"),
-	Field.REASON: lambda: _("Reason"),
-	Field.KIND: lambda: _("Kind"),
-	Field.KIMAI_ID: lambda: _("Kimai ID"),
-	Field.TARGET: lambda: _("Target"),
-	Field.RUN: lambda: _("Billing run"),
-}
 
-_MESSAGES: dict[Code, Callable[[], str]] = {
-	Code.MISSING: lambda: _("{0} is missing."),
-	Code.NOT_TEXT: lambda: _("{0} must be text."),
-	Code.BLANK: lambda: _("{0} must not be blank."),
-	Code.TOO_LONG: lambda: _("{0} is too long."),
-	Code.NOT_A_MONTH: lambda: _("{0} must be a month in the form YYYY-MM."),
-	Code.NOT_A_DATE: lambda: _("{0} must be a date in the form YYYY-MM-DD."),
-	Code.BOTH_PERIODS: lambda: _("Choose either a month or a first and last day, not both."),
-	Code.REVERSED: lambda: _("The period ends before it starts."),
-	Code.UNKNOWN_CHOICE: lambda: _("{0} is not one of the choices."),
-	Code.NOT_A_LIST: lambda: _("{0} must be a list of Timesheet names."),
-	Code.EMPTY_LIST: lambda: _("Select at least one entry."),
-	Code.TOO_MANY: lambda: _("Select at most {0} entries at once."),
-	Code.DUPLICATE: lambda: _("The same entry was selected twice."),
-	Code.NOT_AN_ID: lambda: _("{0} must be a whole number above zero."),
-}
+def _refusal(need: str) -> str:
+	"""Why the current user may not make a call of the kind `need`; LookupError for a kind NEEDS does not name."""
+	match need:
+		case "read":
+			return _("You may not read Timesheets, so the billing page has nothing to show you.")
+		case "fetch":
+			return _("You may not create Timesheets, so you cannot fetch time entries from Kimai.")
+		case "change":
+			return _("You may not change Timesheets, so you cannot exclude or include entries.")
+		case "map":
+			return _("You may not create Kimai Mappings, so you cannot map Kimai data here.")
+		case "draft":
+			return _("You may not create Sales Invoices, so you cannot create invoice drafts.")
+		case "undo":
+			return _("You may not delete Sales Invoices, so you cannot undo a billing run.")
+	raise LookupError(f"no refusal for the kind of call {need!r}")
+
+
+def _label(field: Field) -> str:
+	"""The translated label of a field the contract names; LookupError for a value that is no field."""
+	match field:
+		case Field.MONTH:
+			return _("Month")
+		case Field.FIRST:
+			return _("First day")
+		case Field.LAST:
+			return _("Last day")
+		case Field.CUSTOMER:
+			return _("Customer")
+		case Field.RULE:
+			return _("Rounding")
+		case Field.GROUPING:
+			return _("Grouping")
+		case Field.TIMESHEETS:
+			return _("Entries")
+		case Field.REASON:
+			return _("Reason")
+		case Field.KIND:
+			return _("Kind")
+		case Field.KIMAI_ID:
+			return _("Kimai ID")
+		case Field.TARGET:
+			return _("Target")
+		case Field.RUN:
+			return _("Billing run")
+	raise LookupError(f"no label for the field {field!r}")
+
+
+def _template(code: Code) -> str:
+	"""The translated sentence for a contract code, with {0} for the label or the limit; LookupError for a value
+	that is no code."""
+	match code:
+		case Code.MISSING:
+			return _("{0} is missing.")
+		case Code.NOT_TEXT:
+			return _("{0} must be text.")
+		case Code.BLANK:
+			return _("{0} must not be blank.")
+		case Code.TOO_LONG:
+			return _("{0} is too long.")
+		case Code.NOT_A_MONTH:
+			return _("{0} must be a month in the form YYYY-MM.")
+		case Code.NOT_A_DATE:
+			return _("{0} must be a date in the form YYYY-MM-DD.")
+		case Code.BOTH_PERIODS:
+			return _("Choose either a month or a first and last day, not both.")
+		case Code.REVERSED:
+			return _("The period ends before it starts.")
+		case Code.UNKNOWN_CHOICE:
+			return _("{0} is not one of the choices.")
+		case Code.NOT_A_LIST:
+			return _("{0} must be a list of Timesheet names.")
+		case Code.EMPTY_LIST:
+			return _("Select at least one entry.")
+		case Code.TOO_MANY:
+			return _("Select at most {0} entries at once.")
+		case Code.DUPLICATE:
+			return _("The same entry was selected twice.")
+		case Code.NOT_AN_ID:
+			return _("{0} must be a whole number above zero.")
+	raise LookupError(f"no message for the code {code!r}")
 
 
 def check_access(need: str) -> None:
@@ -93,7 +136,7 @@ def check_access(need: str) -> None:
 			frappe.PermissionError,
 		)
 	if not frappe.has_permission(doctype, right):
-		frappe.throw(_REFUSALS[need](), frappe.PermissionError)
+		frappe.throw(_refusal(need), frappe.PermissionError)
 
 
 def message(error: api_contract.ContractError) -> str:
@@ -101,8 +144,8 @@ def message(error: api_contract.ContractError) -> str:
 	if error.code is Code.TOO_LONG and error.field is Field.LAST:
 		return _("A period can cover at most a year.")
 	if error.code is Code.TOO_MANY:
-		return _MESSAGES[error.code]().format(api_contract.MAX_TIMESHEETS)
-	return _MESSAGES[error.code]().format(_LABELS[error.field]())
+		return _template(error.code).format(api_contract.MAX_TIMESHEETS)
+	return _template(error.code).format(_label(error.field))
 
 
 @contextmanager

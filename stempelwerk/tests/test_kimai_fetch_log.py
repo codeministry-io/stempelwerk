@@ -209,6 +209,9 @@ class KimaiFetchLogTest(IntegrationTestCase):
 
 	def test_retention_deletes_old_records_and_their_details_only(self):
 		now = now_datetime().astimezone(ZoneInfo(get_system_timezone()))
+		# Every store first deletes what is past the retention, so the old record is stored last of the two: stored
+		# first, the store of the younger one would already delete it, before the newest run is the one to do so.
+		kept = fetch_log.store(run(now - timedelta(days=fetch_log.RETENTION_DAYS - 1)))
 		old = fetch_log.store(
 			run(
 				now - timedelta(days=fetch_log.RETENTION_DAYS + 3),
@@ -216,8 +219,9 @@ class KimaiFetchLogTest(IntegrationTestCase):
 				details=[Detail(3, Reason.UNREADABLE, "no begin")],
 			)
 		)
-		kept = fetch_log.store(run(now - timedelta(days=fetch_log.RETENTION_DAYS - 1)))
 		self.assertTrue(frappe.db.exists(DOCTYPE, old))
+		self.assertTrue(frappe.db.exists(DETAIL, {"parent": old}))
+		self.assertTrue(frappe.db.exists(DOCTYPE, kept))
 
 		newest = fetch_log.store(run(now - timedelta(minutes=5)))
 

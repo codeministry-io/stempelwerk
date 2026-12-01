@@ -15,6 +15,7 @@ from stempelwerk.billing.preview import Period
 from stempelwerk.billing.rounding import RoundingRule
 from stempelwerk.billing.run_rules import CustomerOutcome, Outcome, RunState, UndoRefusal
 from stempelwerk.stempelwerk.doctype.billing_run import billing_run
+from stempelwerk.tests import site_data
 
 DOCTYPE = "Billing Run"
 RIGHTS = ("read", "write", "create", "delete", "submit", "cancel", "amend")
@@ -28,36 +29,8 @@ MANAGER = "billing-run-manager@example.com"
 NOVEMBER = Period(datetime.date(2026, 11, 1), datetime.date(2026, 11, 30))
 
 
-def any_name(doctype: str) -> str | None:
-	names = frappe.get_all(doctype, pluck="name", limit=1, order_by="creation asc")
-	return names[0] if names else None
-
-
-def make_customer(name: str) -> str:
-	if not frappe.db.exists("Customer", name):
-		frappe.get_doc({"doctype": "Customer", "customer_name": name, "customer_type": "Company"}).insert(
-			ignore_permissions=True, ignore_mandatory=True
-		)
-	return name
-
-
-def make_item() -> str:
-	name = "Billing Run Test Service"
-	if not frappe.db.exists("Item", name):
-		frappe.get_doc(
-			{
-				"doctype": "Item",
-				"item_code": name,
-				"item_name": name,
-				"item_group": any_name("Item Group"),
-				"stock_uom": any_name("UOM"),
-				"is_stock_item": 0,
-			}
-		).insert(ignore_permissions=True)
-	return name
-
-
 def make_draft_invoice(customer: str, company: str) -> str:
+	site_data.fiscal_year(NOVEMBER.last)
 	invoice = frappe.get_doc(
 		{
 			"doctype": "Sales Invoice",
@@ -65,7 +38,7 @@ def make_draft_invoice(customer: str, company: str) -> str:
 			"company": company,
 			"posting_date": NOVEMBER.last,
 			"due_date": NOVEMBER.last,
-			"items": [{"item_code": make_item(), "qty": 1, "rate": 100}],
+			"items": [{"item_code": site_data.item(), "qty": 1, "rate": 100}],
 		}
 	)
 	invoice.set_missing_values()
@@ -85,10 +58,10 @@ def make_user(email: str, role: str) -> str:
 
 class TestBillingRun(IntegrationTestCase):
 	def setUp(self):
-		self.company = any_name("Company")
-		self.ready = make_customer("Billing Run Ready Customer")
-		self.other = make_customer("Billing Run Second Customer")
-		self.blocked = make_customer("Billing Run Blocked Customer")
+		self.company = site_data.company()
+		self.ready = site_data.customer("Billing Run Ready Customer")
+		self.other = site_data.customer("Billing Run Second Customer")
+		self.blocked = site_data.customer("Billing Run Blocked Customer")
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

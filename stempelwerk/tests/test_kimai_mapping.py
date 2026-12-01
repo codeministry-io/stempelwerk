@@ -9,6 +9,7 @@ from frappe.tests import IntegrationTestCase
 
 from stempelwerk.mapping import site
 from stempelwerk.mapping.rules import MappingKind, MappingRow, document_name
+from stempelwerk.tests import site_data
 
 DOCTYPE = "Kimai Mapping"
 RIGHTS = ("read", "write", "create", "delete", "submit", "cancel", "amend")
@@ -25,60 +26,6 @@ _IDS = itertools.count(970001)
 
 def fresh_id() -> int:
 	return next(_IDS)
-
-
-def any_name(doctype: str) -> str | None:
-	names = frappe.get_all(doctype, pluck="name", limit=1, order_by="creation asc")
-	return names[0] if names else None
-
-
-def make_customer(name: str = "Kimai Mapping Test Customer", disabled: int = 0) -> str:
-	if not frappe.db.exists("Customer", name):
-		frappe.get_doc(
-			{"doctype": "Customer", "customer_name": name, "customer_type": "Company", "disabled": disabled}
-		).insert(ignore_permissions=True, ignore_mandatory=True)
-	return name
-
-
-def make_project() -> str:
-	existing = frappe.db.get_value("Project", {"project_name": "Kimai Mapping Test Project"})
-	if existing:
-		return existing
-	project = frappe.get_doc(
-		{
-			"doctype": "Project",
-			"project_name": "Kimai Mapping Test Project",
-			"company": any_name("Company"),
-		}
-	).insert(ignore_permissions=True, ignore_mandatory=True)
-	return project.name
-
-
-def make_activity_type() -> str:
-	name = "Kimai Mapping Test Consulting"
-	if not frappe.db.exists("Activity Type", name):
-		frappe.get_doc({"doctype": "Activity Type", "activity_type": name}).insert(
-			ignore_permissions=True, ignore_mandatory=True
-		)
-	return name
-
-
-def make_employee() -> str:
-	existing = frappe.db.get_value("Employee", {"first_name": "Kimai Mapping Test"})
-	if existing:
-		return existing
-	employee = frappe.get_doc(
-		{
-			"doctype": "Employee",
-			"first_name": "Kimai Mapping Test",
-			"company": any_name("Company"),
-			"gender": any_name("Gender"),
-			"date_of_birth": "1990-04-12",
-			"date_of_joining": "2026-01-05",
-			"status": "Active",
-		}
-	).insert(ignore_permissions=True, ignore_mandatory=True)
-	return employee.name
 
 
 def mapping(kind: str, target: str, kimai_id: int | None = None, **values) -> frappe.model.document.Document:
@@ -99,10 +46,10 @@ class KimaiMappingTest(IntegrationTestCase):
 	def setUpClass(cls):
 		super().setUpClass()
 		cls.targets = {
-			"Customer": ("Customer", make_customer()),
-			"Project": ("Project", make_project()),
-			"Activity": ("Activity Type", make_activity_type()),
-			"User": ("Employee", make_employee()),
+			"Customer": ("Customer", site_data.customer("Kimai Mapping Test Customer")),
+			"Project": ("Project", site_data.project("Kimai Mapping Test Project")),
+			"Activity": ("Activity Type", site_data.activity_type("Kimai Mapping Test Consulting")),
+			"User": ("Employee", site_data.employee("Kimai Mapping Test")),
 		}
 
 	def tearDown(self):
@@ -129,7 +76,7 @@ class KimaiMappingTest(IntegrationTestCase):
 		_doctype, customer = self.targets["Customer"]
 		kimai_id = fresh_id()
 		mapping("Customer", customer, kimai_id).insert()
-		other = make_customer("Kimai Mapping Other Customer")
+		other = site_data.customer("Kimai Mapping Other Customer")
 		with self.assertRaises(frappe.DuplicateEntryError):
 			mapping("Customer", other, kimai_id).insert()
 		# The same id of another kind is another Kimai thing.
@@ -170,7 +117,7 @@ class KimaiMappingTest(IntegrationTestCase):
 			mapping("Customer", "No Such Customer Anywhere").insert()
 
 	def test_a_disabled_target_is_refused(self):
-		disabled = make_customer("Kimai Mapping Disabled Customer", disabled=1)
+		disabled = site_data.customer("Kimai Mapping Disabled Customer", disabled=True)
 		frappe.db.set_value("Customer", disabled, "disabled", 1)
 		with self.assertRaises(frappe.ValidationError):
 			mapping("Customer", disabled).insert()
@@ -198,7 +145,7 @@ class KimaiMappingTest(IntegrationTestCase):
 		_doctype, customer = self.targets["Customer"]
 		row = mapping("Customer", customer).insert()
 		row.kimai_name = "Invented Customer, renamed in Kimai"
-		row.target = make_customer("Kimai Mapping Other Customer")
+		row.target = site_data.customer("Kimai Mapping Other Customer")
 		row.save()
 		saved = frappe.get_doc(DOCTYPE, row.name)
 		self.assertEqual(
@@ -216,7 +163,7 @@ class KimaiMappingTest(IntegrationTestCase):
 
 	def test_the_table_follows_a_changed_target(self):
 		row = mapping("Customer", self.targets["Customer"][1]).insert()
-		row.target = make_customer("Kimai Mapping Other Customer")
+		row.target = site_data.customer("Kimai Mapping Other Customer")
 		row.save()
 		self.assertEqual(
 			site.mapping_table().target_of(MappingKind.CUSTOMER, row.kimai_id), "Kimai Mapping Other Customer"

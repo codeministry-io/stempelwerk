@@ -9,6 +9,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 
 from stempelwerk import install, timesheet_fields
+from stempelwerk.tests import site_data
 from stempelwerk.timesheet_fields import DOCTYPE, FIELDS, KIMAI_ID, NAMES, STATE, State, kimai_id_value
 
 PROPERTIES = (
@@ -42,15 +43,11 @@ def custom_fields() -> dict[str, dict]:
 	}
 
 
-def company() -> str | None:
-	return frappe.db.get_value("Company", {}, "name")
-
-
 def timesheet(kimai_id: str | None = None):
 	"""A Timesheet without time logs, the way a person or another app makes one, or with a Kimai id as the fetch
 	sets it."""
 	doc = frappe.new_doc(DOCTYPE)
-	doc.company = company()
+	doc.company = site_data.company()
 	if kimai_id is not None:
 		doc.set(KIMAI_ID, kimai_id)
 		doc.set(STATE, State.UNMAPPED)
