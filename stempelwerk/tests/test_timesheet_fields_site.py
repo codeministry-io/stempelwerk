@@ -82,7 +82,7 @@ class TimesheetFieldsTest(IntegrationTestCase):
 					self.assertEqual(row[key] or UNSET.get(key, 0), expected, key)
 
 	def test_the_kimai_id_has_a_unique_index_on_a_nullable_column(self):
-		self.assertTrue(frappe.db.get_column_index(DOCTYPE, KIMAI_ID, unique=True))
+		self.assertTrue(frappe.db.get_column_index(f"tab{DOCTYPE}", KIMAI_ID, unique=True))
 		column = frappe.db.sql(f"show columns from `tab{DOCTYPE}` where Field = %s", KIMAI_ID, as_dict=True)[
 			0
 		]

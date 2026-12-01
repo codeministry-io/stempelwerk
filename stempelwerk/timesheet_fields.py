@@ -83,8 +83,7 @@ _FIELDS = (
 		"fieldname": STATE,
 		"fieldtype": "Select",
 		"label": "Billing State",
-		"description": "Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excluded: "
-		"a person left the entry out of billing.",
+		"description": "Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excluded: a person left the entry out of billing.",
 		# The empty first option keeps the state empty on a Timesheet a person creates in the desk.
 		"options": "\nUnmapped\nReady\nExcluded",
 		**_COMMON,
@@ -93,8 +92,7 @@ _FIELDS = (
 		"fieldname": MISSING_PART,
 		"fieldtype": "Data",
 		"label": "Missing Mapping",
-		"description": "The kinds of Kimai values without a mapping, such as Project,User. Empty when nothing is "
-		"missing.",
+		"description": "The kinds of Kimai values without a mapping, such as Project,User. Empty when nothing is missing.",
 		**_COMMON,
 	},
 	{
