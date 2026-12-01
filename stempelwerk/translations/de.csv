@@ -1,1 +1,73 @@
 Stempelwerk,Stempelwerk
+Stempelwerk Settings,Stempelwerk-Einstellungen
+"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and what invoice drafts are created with.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und womit Rechnungsentwürfe erstellt werden."
+Connection to Kimai,Verbindung zu Kimai
+Fetch time entries from Kimai,Zeiteinträge aus Kimai abrufen
+"When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.","Wenn angehakt, ruft Stempelwerk abgeschlossene Zeiteinträge im unten gewählten Abstand aus Kimai ab. Lassen Sie den Haken weg, solange Sie diese Einstellungen noch ausfüllen."
+Kimai address,Kimai-Adresse
+"The address you open Kimai with in the browser, for example https://kimai.example.com. A pasted /api at the end is removed when you save.","Die Adresse, mit der Sie Kimai im Browser öffnen, zum Beispiel https://kimai.example.com. Ein mitkopiertes /api am Ende wird beim Speichern entfernt."
+API token,API-Token
+The API token of the Kimai user Stempelwerk fetches with; create it in that user's profile in Kimai. It is stored encrypted and not shown again after saving.,"Das API-Token des Kimai-Benutzers, mit dem Stempelwerk abruft; Sie erstellen es im Profil dieses Benutzers in Kimai. Es wird verschlüsselt gespeichert und nach dem Speichern nicht mehr angezeigt."
+Fetching,Abruf
+Fetch interval,Abrufintervall
+Every 15 minutes,Alle 15 Minuten
+Hourly,Stündlich
+Every 6 hours,Alle 6 Stunden
+Daily,Täglich
+How often Stempelwerk fetches new and changed time entries from Kimai.,Wie oft Stempelwerk neue und geänderte Zeiteinträge aus Kimai abruft.
+Start date,Startdatum
+"Time entries that began before this day are never fetched. Set it to the day you start billing from ERPNext, so that time already billed in your previous system does not come back.","Zeiteinträge, die vor diesem Tag begonnen haben, werden nie abgerufen. Setzen Sie hier den Tag, ab dem Sie aus ERPNext abrechnen, damit bereits im bisherigen System abgerechnete Zeit nicht noch einmal auftaucht."
+Invoice drafts,Rechnungsentwürfe
+Company,Unternehmen
+The company invoice drafts are created for when the project of a time entry names no company.,"Das Unternehmen, für das Rechnungsentwürfe erstellt werden, wenn das Projekt eines Zeiteintrags kein Unternehmen nennt."
+Default invoice item,Standardartikel für Rechnungen
+"The item the hours are billed with on an invoice draft, for example a service item for consulting.","Der Artikel, mit dem die Stunden auf einem Rechnungsentwurf berechnet werden, zum Beispiel ein Dienstleistungsartikel für Beratung."
+Employees,Mitarbeiter
+Users must be mapped to employees,Benutzer müssen Mitarbeitern zugeordnet sein
+"When ticked, a time entry is billed only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to bill the entries of users without an employee as well.","Wenn angehakt, wird ein Zeiteintrag erst abgerechnet, wenn sein Kimai-Benutzer einem Mitarbeiter in ERPNext zugeordnet ist; bis dahin wartet er als nicht zugeordnet. Entfernen Sie den Haken, um auch die Einträge von Benutzern ohne Mitarbeiter abzurechnen."
+Enter the Kimai address before you switch fetching on.,"Bitte geben Sie die Kimai-Adresse ein, bevor Sie den Abruf einschalten."
+"The Kimai address is not a complete web address. Enter it the way you open Kimai in the browser, for example https://kimai.example.com.","Die Kimai-Adresse ist keine vollständige Webadresse. Geben Sie sie so ein, wie Sie Kimai im Browser öffnen, zum Beispiel https://kimai.example.com."
+Enter the API token before you switch fetching on.,"Bitte geben Sie das API-Token ein, bevor Sie den Abruf einschalten."
+Choose how often Stempelwerk fetches from Kimai.,"Bitte wählen Sie, wie oft Stempelwerk aus Kimai abruft."
+"Enter the start date before you switch fetching on, so that no time entry from before it is fetched.","Bitte geben Sie das Startdatum ein, bevor Sie den Abruf einschalten, damit kein Zeiteintrag von davor abgerufen wird."
+Choose the default invoice item before you switch fetching on.,"Bitte wählen Sie den Standardartikel für Rechnungen, bevor Sie den Abruf einschalten."
+Kimai ID,Kimai-ID
+The ID of the time entry in Kimai. Empty on a Timesheet that does not come from Kimai.,"Die ID des Zeiteintrags in Kimai. Bleibt leer bei einer Zeiterfassung, die nicht aus Kimai stammt."
+Billing State,Abrechnungsstand
+Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excluded: a person left the entry out of billing.,Nicht zugeordnet: Für einen Wert aus Kimai fehlt noch die Zuordnung. Bereit: Der Eintrag kann abgerechnet werden. Ausgeschlossen: Jemand hat den Eintrag von der Abrechnung ausgenommen.
+Unmapped,Nicht zugeordnet
+Ready,Bereit
+Excluded,Ausgeschlossen
+Missing Mapping,Fehlende Zuordnung
+"The kinds of Kimai values without a mapping, such as Project,User. Empty when nothing is missing.","Die Arten von Kimai-Werten ohne Zuordnung, etwa Project,User. Leer, wenn nichts fehlt."
+Exclusion Reason,Ausschlussgrund
+Why a person left the entry out of billing.,Warum der Eintrag von der Abrechnung ausgenommen wurde.
+Last Seen in Kimai,Zuletzt in Kimai gesehen
+When a fetch from Kimai last returned the entry.,Wann ein Abruf aus Kimai den Eintrag zuletzt geliefert hat.
+Kimai Export Pending,Kimai-Export ausstehend
+"The invoice is submitted, but Kimai could not be told yet. The next fetch tries again.","Die Rechnung ist gebucht, aber Kimai konnte noch nicht benachrichtigt werden. Der nächste Abruf versucht es erneut."
+Kimai References,Kimai-Bezüge
+Kimai Mapping,Kimai-Zuordnung
+"Tells Stempelwerk which customer, project, activity type or employee in ERPNext a customer, project, activity or user of Kimai stands for. Every later fetch from Kimai uses these rows.","Legt fest, für welchen Kunden, welches Projekt, welche Tätigkeitsart oder welchen Mitarbeiter in ERPNext ein Kunde, Projekt, eine Tätigkeit oder ein Benutzer aus Kimai steht. Jeder spätere Abruf aus Kimai verwendet diese Zeilen."
+Kind,Art
+"Whether this row stands for a customer, a project, an activity or a user in Kimai. It cannot be changed once the row is saved.","Ob diese Zeile für einen Kunden, ein Projekt, eine Tätigkeit oder einen Benutzer in Kimai steht. Nach dem Speichern lässt sich das nicht mehr ändern."
+Customer,Kunde
+Project,Projekt
+Activity,Tätigkeit
+User,Benutzer
+"The number Kimai gives this customer, project, activity or user. It cannot be changed once the row is saved.","Die Nummer, die Kimai diesem Kunden, Projekt, dieser Tätigkeit oder diesem Benutzer gibt. Nach dem Speichern lässt sie sich nicht mehr ändern."
+Kimai Name,Name in Kimai
+"The name Kimai showed when the row was made, so that people recognise it. It is for reading only and does not decide anything.","Der Name, den Kimai beim Anlegen der Zeile zeigte, damit man sie wiedererkennt. Er dient nur zum Lesen und entscheidet nichts."
+Target Type,Zielart
+"Follows from the kind: a customer goes to a Customer, a project to a Project, an activity to an Activity Type and a user to an Employee.","Ergibt sich aus der Art: Ein Kunde führt zu einem Kunden, ein Projekt zu einem Projekt, eine Tätigkeit zu einer Tätigkeitsart und ein Benutzer zu einem Mitarbeiter."
+Target,Ziel
+"The record in ERPNext that time booked in Kimai on this customer, project, activity or user is billed to. Several Kimai rows may point at the same record.","Der Datensatz in ERPNext, auf den die in Kimai für diesen Kunden, dieses Projekt, diese Tätigkeit oder diesen Benutzer erfasste Zeit abgerechnet wird. Mehrere Kimai-Zeilen dürfen auf denselben Datensatz zeigen."
+Kimai ID must be a positive whole number without leading zeros.,Die Kimai-ID muss eine positive ganze Zahl ohne führende Nullen sein.
+Choose the record in ERPNext this row points at.,"Wählen Sie den Datensatz in ERPNext, auf den diese Zeile zeigt."
+"This row must be named {0}, after its kind and Kimai ID.",Diese Zeile muss nach ihrer Art und Kimai-ID {0} heißen.
+"Kind must be one of Customer, Project, Activity or User.","Die Art muss Kunde, Projekt, Tätigkeit oder Benutzer sein."
+The kind cannot be changed once the row is saved. Delete the row and make a new one.,Die Art lässt sich nach dem Speichern nicht mehr ändern. Löschen Sie die Zeile und legen Sie eine neue an.
+The Kimai ID cannot be changed once the row is saved. Delete the row and make a new one.,Die Kimai-ID lässt sich nach dem Speichern nicht mehr ändern. Löschen Sie die Zeile und legen Sie eine neue an.
+{0} {1} of Kimai is already mapped to {2} in row {3}. Change that row instead.,{0} {1} aus Kimai ist in Zeile {3} bereits {2} zugeordnet. Ändern Sie stattdessen diese Zeile.
+{0} {1} does not exist.,{0} {1} existiert nicht.
+{0} {1} is disabled. Choose a record that is in use.,"{0} {1} ist deaktiviert. Wählen Sie einen Datensatz, der in Gebrauch ist."

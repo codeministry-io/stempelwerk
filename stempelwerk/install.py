@@ -9,7 +9,11 @@ the removal below takes away the part of it that Frappe's module cleanup leaves 
 
 The app creates no role: the billing page is meant for the Accounts Manager and the Accounts User of ERPNext."""
 
+from collections.abc import Mapping
+
 import frappe
+
+from stempelwerk import timesheet_fields
 
 APP = "stempelwerk"
 MODULE = "Stempelwerk"
@@ -17,10 +21,13 @@ MODULE = "Stempelwerk"
 PREFIX = "stempelwerk_"
 # The sidebar of the module, which the entry of the app on the rail of the desk opens.
 SIDEBAR = "Stempelwerk"
+# The single DocType of the settings, which holds the Kimai address and the API token.
+SETTINGS = "Stempelwerk Settings"
 
 # The custom fields of the app per stock DocType, in the form Frappe's create_custom_fields takes, without the
-# module, which ensure_fields sets. Empty while the app keeps all of its data in DocTypes of its own.
-CUSTOM_FIELDS: dict[str, tuple[dict, ...]] = {}
+# module, which ensure_fields sets. Each DocType's definitions live in a module of their own without a Frappe import,
+# so they are tested without a bench.
+CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {timesheet_fields.DOCTYPE: timesheet_fields.FIELDS}
 
 
 def after_install():
@@ -34,6 +41,7 @@ def after_migrate():
 def after_uninstall():
 	remove_fields()
 	remove_menu()
+	remove_deleted_settings()
 	# bench uninstall-app commits before it calls this hook and closes the connection after it without a commit,
 	# so what the hook deletes would be rolled back.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see above
@@ -82,6 +90,14 @@ def remove_menu():
 	remove_sidebar_rows(SIDEBAR)
 	for dock in frappe.get_all("Dock", filters={"app": APP}, pluck="name"):
 		frappe.delete_doc("Dock", dock, ignore_permissions=True, force=True)
+
+
+def remove_deleted_settings():
+	"""Delete the copy Frappe keeps of the removed settings. bench uninstall-app deletes the single document of a
+	single DocType without delete_permanently, so a Deleted Document with its values, the Kimai address among
+	them, would outlive the app; its encrypted token Frappe removes itself (frappe/installer.py,
+	frappe/model/delete_doc.py at v16.61.0)."""
+	frappe.db.delete("Deleted Document", {"deleted_doctype": SETTINGS})
 
 
 def remaining() -> list[str]:

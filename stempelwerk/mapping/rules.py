@@ -9,6 +9,7 @@ billable only when nothing required is missing. Texts for people are not written
 missing parts into translated sentences.
 """
 
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -50,6 +51,42 @@ def _kimai_id(value: object) -> int:
 	if type(value) is not int or value < 1:
 		raise MappingError(f"Kimai id must be a positive whole number, got {value!r}")
 	return value
+
+
+# The ERPNext DocType a row of each kind points at. The Kimai Mapping record derives its target DocType from here and
+# never takes it from the request, so a row of one kind cannot point at a document of another.
+TARGET_DOCTYPES: Mapping[MappingKind, str] = MappingProxyType(
+	{
+		MappingKind.CUSTOMER: "Customer",
+		MappingKind.PROJECT: "Project",
+		MappingKind.ACTIVITY: "Activity Type",
+		MappingKind.USER: "Employee",
+	}
+)
+
+# A Kimai id as a form or the REST API may send it: ASCII digits without a leading zero. int() would also take
+# "012", "1_2" or the digits of other scripts, and each of those would give the same Kimai thing a second name.
+_DIGITS = re.compile(r"[1-9][0-9]*")
+
+
+def target_doctype(kind: object) -> str:
+	"""The ERPNext DocType a mapping row of this kind points at."""
+	return TARGET_DOCTYPES[_kind(kind)]
+
+
+def document_name(kind: object, kimai_id: object) -> str:
+	"""The name of the Kimai Mapping record of a Kimai thing, as its naming rule `{kind}-{kimai_id}` builds it.
+
+	The name is the primary key of the table, so carrying both values in it makes the database itself refuse a
+	second row for the same Kimai thing, whatever path the row takes into the table."""
+	return f"{_kind(kind)}-{_kimai_id(kimai_id)}"
+
+
+def read_kimai_id(value: object) -> int:
+	"""A Kimai id as a form or the REST API sends it, as a whole number, or MappingError."""
+	if isinstance(value, str) and _DIGITS.fullmatch(value.strip()):
+		return int(value.strip())
+	return _kimai_id(value)
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,6 +7,9 @@ the desk and the server look up:
 - Python: calls of `_`, `_lt` and `N_`, bare or as `frappe._` and so on, the keywords of Frappe's own extraction
   (`frappe/gettext/translate.py`, PYTHON_KEYWORDS). `N_` translates nothing; it marks a text that the code passes
   through `_` or `__` later, for instance a label kept in a constant or a word the server sends to the page.
+- Python field definitions: the label, description and select options of every dictionary with the keys
+  `fieldname` and `fieldtype`, such as the custom fields the app adds to Timesheet. Frappe extracts none of them,
+  yet the form shows them through `__`, as it does the fields of a DocType.
 - JavaScript, TypeScript and the script blocks of Vue files: calls of `__`, the function of the desk.
 - Vue templates, HTML and Jinja templates, and the template of a Print Format: calls of `__` and of `_`.
 - The JSON documents of the app, each by its `doctype`, with the values the extractors under
@@ -107,8 +110,10 @@ def texts_of_file(relative: Path, code: str, where: str) -> Found:
 	elif relative == Path("hooks.py"):
 		yield from hooks_texts(code, where)
 		yield from python_texts(code, where)
+		yield from field_texts(code, where)
 	elif relative.suffix == ".py":
 		yield from python_texts(code, where)
+		yield from field_texts(code, where)
 	elif relative.suffix in {".js", ".ts"}:
 		yield from script_texts(code, where)
 	elif relative.suffix == ".vue":
@@ -162,6 +167,50 @@ def _python_key(node: ast.Call, context_position: int, place: str) -> Key | None
 	if isinstance(context, ast.Constant) and isinstance(context.value, str):
 		return text.value, context.value
 	raise SourceError(f"{place}: the context of a translated text must be one string")
+
+
+def field_texts(code: str, where: str) -> Found:
+	"""The texts of the field definitions of a Python module: every dictionary written with the keys `fieldname`
+	and `fieldtype`, as the custom fields the app adds to stock DocTypes are. Frappe has no extractor for them, but
+	the form shows their label, description and select options through `__` all the same, so they count like the
+	fields of a DocType document (`_doctype` below). The module is read without running it, so these values must
+	be written out; a field name kept in a constant is fine, it only decides whether select options are values."""
+	for node in ast.walk(ast.parse(code, filename=where)):
+		if not isinstance(node, ast.Dict):
+			continue
+		values = {
+			key.value: value
+			for key, value in zip(node.keys, node.values, strict=True)
+			if isinstance(key, ast.Constant) and isinstance(key.value, str)
+		}
+		if not {"fieldname", "fieldtype"} <= values.keys():
+			continue
+		fieldtype = _written_out(values["fieldtype"], "fieldtype", where)
+		name = values["fieldname"]
+		fieldname = name.value if isinstance(name, ast.Constant) else None
+		for key in ("label", "description"):
+			if key in values:
+				yield (_written_out(values[key], key, where), None), f"{where}:{values[key].lineno}"
+		options = values.get("options")
+		if options is None or fieldtype not in {"Select", "HTML"}:
+			continue
+		text = _written_out(options, "options", where)
+		place = f"{where}:{options.lineno}"
+		if fieldtype == "HTML":
+			yield (text, None), place
+		elif fieldname not in EXCLUDE_SELECT_OPTIONS:
+			yield from (
+				((option, None), place) for option in text.split("\n") if option and not option.isdigit()
+			)
+
+
+def _written_out(node: ast.expr, key: str, where: str) -> str:
+	if not (isinstance(node, ast.Constant) and isinstance(node.value, str)):
+		raise SourceError(
+			f"{where}:{node.lineno}: the {key} of a field definition must be written out as one string, "
+			"since the guard reads it without running the module"
+		)
+	return node.value
 
 
 # hooks.py and modules.txt

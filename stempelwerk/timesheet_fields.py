@@ -1,0 +1,276 @@
+"""The fields Stempelwerk adds to the stock DocType Timesheet, and the values it keeps in them.
+
+Each finished Kimai time entry becomes one draft Timesheet with one row. The Kimai id on that Timesheet is what
+makes a repeated fetch find the Timesheet it made before instead of making a second one; the other fields carry
+where the entry stands for billing. The states "on a draft" and "billed" are not stored: they are derived from the
+invoices, so they can never disagree with ERPNext.
+
+Nobody edits these fields in the desk, and a duplicated or amended Timesheet leaves them behind. install.py
+registers them in CUSTOM_FIELDS and sets their module, so install, migrate and uninstall handle them. The module is
+pure, standard library only, so it is tested without a bench."""
+
+import json
+import re
+from dataclasses import dataclass
+from enum import StrEnum
+from types import MappingProxyType
+
+from stempelwerk.kimai.records import KimaiEntry
+from stempelwerk.mapping.rules import MappingKind
+
+DOCTYPE = "Timesheet"
+# The last entry of field_order of Timesheet in ERPNext (erpnext/projects/doctype/timesheet/timesheet.json at
+# v16.61.0), so the section of the app comes after every field of ERPNext, at the end of the tab "Billing".
+AFTER = "amended_from"
+
+SECTION = "stempelwerk_section"
+# The Kimai id is the only unique field. Evidence for its type, Frappe v16.61.0:
+# - frappe/database/schema.py, DbColumn.get_definition: Int is one of NOT_NULL_TYPES and gets NOT NULL DEFAULT 0,
+#   so every Timesheet without a Kimai id would hold 0 and the second of them would break the unique index.
+# - The same function makes a Data column nullable without a default, with UNIQUE when the field is unique.
+# - frappe/model/document.py, BaseDocument.get_valid_dict: a unique field whose value is empty or blank is written
+#   as None, so a Timesheet saved with '' stores NULL as well.
+# - A unique index of MariaDB holds any number of NULLs, so every Timesheet that does not come from Kimai keeps an
+#   empty Kimai id, and two Timesheets with the same Kimai id are refused by the database itself.
+# The id is therefore stored as its decimal text; kimai_id_value and parse_kimai_id are the only ways in and out.
+KIMAI_ID = "stempelwerk_kimai_id"
+STATE = "stempelwerk_state"
+# The machine-readable reason of mapping.rules.missing_reason, such as "Project,User".
+MISSING_PART = "stempelwerk_missing_part"
+EXCLUSION_REASON = "stempelwerk_exclusion_reason"
+LAST_SEEN = "stempelwerk_last_seen"
+EXPORT_PENDING = "stempelwerk_export_pending"
+REFERENCES = "stempelwerk_kimai_references"
+
+
+class State(StrEnum):
+	"""Where a fetched entry stands for billing. The values are the select options of the state field and are
+	stored, so they never change."""
+
+	UNMAPPED = "Unmapped"
+	READY = "Ready"
+	EXCLUDED = "Excluded"
+
+
+# Read-only for people, left behind by duplicate and amend, kept off printouts, and never offered for translation:
+# the values are Kimai data or the words a person typed.
+_COMMON = {"read_only": 1, "no_copy": 1, "print_hide": 1, "translatable": 0}
+# Changed by the app after the invoice is submitted and the Timesheet with it: the fetch still sees an entry whose
+# export mark is pending, and the export mark is settled only then.
+_AFTER_SUBMIT = {"allow_on_submit": 1}
+
+# Every label, description and option is written out here, because the translation guard reads them from the source
+# without running the module (stempelwerk/tests/translation_sources.py).
+_FIELDS = (
+	{
+		"fieldname": SECTION,
+		"fieldtype": "Section Break",
+		"label": "Stempelwerk",
+		"collapsible": 1,
+		# An ordinary Timesheet shows no empty section of the app.
+		"depends_on": f"eval:doc.{KIMAI_ID}",
+		**_COMMON,
+	},
+	{
+		"fieldname": KIMAI_ID,
+		"fieldtype": "Data",
+		"label": "Kimai ID",
+		"description": "The ID of the time entry in Kimai. Empty on a Timesheet that does not come from Kimai.",
+		"unique": 1,
+		**_COMMON,
+	},
+	{
+		"fieldname": STATE,
+		"fieldtype": "Select",
+		"label": "Billing State",
+		"description": "Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excluded: "
+		"a person left the entry out of billing.",
+		# The empty first option keeps the state empty on a Timesheet a person creates in the desk.
+		"options": "\nUnmapped\nReady\nExcluded",
+		**_COMMON,
+	},
+	{
+		"fieldname": MISSING_PART,
+		"fieldtype": "Data",
+		"label": "Missing Mapping",
+		"description": "The kinds of Kimai values without a mapping, such as Project,User. Empty when nothing is "
+		"missing.",
+		**_COMMON,
+	},
+	{
+		"fieldname": EXCLUSION_REASON,
+		"fieldtype": "Small Text",
+		"label": "Exclusion Reason",
+		"description": "Why a person left the entry out of billing.",
+		**_COMMON,
+	},
+	{
+		"fieldname": LAST_SEEN,
+		"fieldtype": "Datetime",
+		"label": "Last Seen in Kimai",
+		"description": "When a fetch from Kimai last returned the entry.",
+		**_COMMON,
+		**_AFTER_SUBMIT,
+	},
+	{
+		"fieldname": EXPORT_PENDING,
+		"fieldtype": "Check",
+		"label": "Kimai Export Pending",
+		"description": "The invoice is submitted, but Kimai could not be told yet. The next fetch tries again.",
+		**_COMMON,
+		**_AFTER_SUBMIT,
+	},
+	{
+		# The ids and names of the entry's user, customer, project and activity and its durations, as JSON, so the
+		# billing page can say which Kimai value is not mapped without asking Kimai again.
+		"fieldname": REFERENCES,
+		"fieldtype": "Long Text",
+		"label": "Kimai References",
+		"hidden": 1,
+		**_COMMON,
+		**_AFTER_SUBMIT,
+	},
+)
+
+
+def _chained(fields: tuple[dict, ...]) -> tuple[MappingProxyType, ...]:
+	"""Each field after the one before it, the section after the last field of ERPNext, and none of them open to a
+	change by a caller, since install.py hands the same definitions to every site."""
+	chained = [{**fields[0], "insert_after": AFTER}]
+	for field in fields[1:]:
+		chained.append({**field, "insert_after": chained[-1]["fieldname"]})
+	return tuple(MappingProxyType(field) for field in chained)
+
+
+FIELDS = _chained(_FIELDS)
+NAMES = tuple(field["fieldname"] for field in FIELDS)
+
+
+# The Kimai id as stored
+
+# Exactly what str() of a positive int writes: ASCII digits, no sign, no leading zero, no space.
+_KIMAI_ID = re.compile(r"[1-9][0-9]*")
+
+
+def kimai_id_value(entry_id: int) -> str:
+	"""The stored value of the Kimai id of an entry."""
+	if type(entry_id) is not int or entry_id < 1:
+		raise ValueError(f"a Kimai id must be a positive whole number, got {entry_id!r}")
+	return str(entry_id)
+
+
+def parse_kimai_id(stored: str) -> int:
+	"""The Kimai id of a stored value, refusing any value kimai_id_value would not have written."""
+	if not (isinstance(stored, str) and _KIMAI_ID.fullmatch(stored)):
+		raise ValueError(f"not a stored Kimai id: {stored!r}")
+	return int(stored)
+
+
+# The Kimai references
+
+
+class ReferencesError(ValueError):
+	"""Kimai references that cannot be kept or read with certainty."""
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiReference:
+	id: int
+	name: str
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiReferences:
+	"""What the Timesheet remembers of its Kimai entry beyond the id."""
+
+	user: KimaiReference
+	customer: KimaiReference
+	project: KimaiReference
+	activity: KimaiReference
+	# The seconds Stempelwerk computed from begin, end and break, and the duration as Kimai reported it, which is
+	# None when Kimai never stored one.
+	seconds: int
+	reported_seconds: int | None
+
+	def of(self, kind: MappingKind | str) -> KimaiReference:
+		"""The reference a mapping of this kind maps, for the sentence that names an unmapped value."""
+		return getattr(self, MappingKind(kind).name.lower())
+
+
+_PARTS = ("activity", "customer", "project", "user")
+_KEYS = frozenset({*_PARTS, "seconds", "reported_seconds"})
+
+
+def references_of(entry: KimaiEntry) -> KimaiReferences:
+	"""The references of a finished entry; a running entry is never kept."""
+	if entry.duration is None:
+		raise ReferencesError(f"Kimai entry {entry.id} is still running")
+	project = entry.project
+	return KimaiReferences(
+		user=KimaiReference(entry.user.id, entry.user.display_name),
+		customer=KimaiReference(project.customer.id, project.customer.name),
+		project=KimaiReference(project.id, project.name),
+		activity=KimaiReference(entry.activity.id, entry.activity.name),
+		seconds=entry.duration,
+		reported_seconds=entry.reported_duration,
+	)
+
+
+def dump_references(references: KimaiReferences) -> str:
+	"""The stored text: compact, keys sorted, letters kept, so the same references always give the same text."""
+	data = {part: {"id": ref.id, "name": ref.name} for part in _PARTS for ref in (getattr(references, part),)}
+	data["seconds"] = references.seconds
+	data["reported_seconds"] = references.reported_seconds
+	# Checked on the way in as on the way out, so nothing is stored that load_references would refuse.
+	_references(data)
+	return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def load_references(text: str) -> KimaiReferences:
+	"""The references of a stored text, refusing anything dump_references would not have written."""
+	if not isinstance(text, str):
+		raise ReferencesError(f"stored Kimai references must be text, got {type(text).__name__}")
+	try:
+		data = json.loads(text, object_pairs_hook=_unique_keys, parse_constant=_no_constant)
+	except ValueError as error:
+		raise ReferencesError(f"stored Kimai references are not JSON: {error}") from None
+	return _references(data)
+
+
+def _unique_keys(pairs: list[tuple[str, object]]) -> dict:
+	data = dict(pairs)
+	if len(data) != len(pairs):
+		raise ReferencesError("stored Kimai references repeat a key")
+	return data
+
+
+def _no_constant(name: str):
+	raise ReferencesError(f"stored Kimai references hold {name}")
+
+
+def _references(data: object) -> KimaiReferences:
+	if not isinstance(data, dict) or data.keys() != _KEYS:
+		raise ReferencesError(f"stored Kimai references must be an object with the keys {sorted(_KEYS)}")
+	reported = data["reported_seconds"]
+	return KimaiReferences(
+		**{part: _reference(part, data[part]) for part in _PARTS},
+		seconds=_seconds("seconds", data["seconds"]),
+		reported_seconds=None if reported is None else _seconds("reported_seconds", reported),
+	)
+
+
+def _reference(part: str, data: object) -> KimaiReference:
+	if not isinstance(data, dict) or data.keys() != {"id", "name"}:
+		raise ReferencesError(f"{part} must be an object with the keys id and name")
+	ref_id, name = data["id"], data["name"]
+	if type(ref_id) is not int or ref_id < 1:
+		raise ReferencesError(f"{part}.id must be a positive whole number, got {ref_id!r}")
+	if not isinstance(name, str) or not name.strip():
+		raise ReferencesError(f"{part}.name must be a text that is not blank, got {name!r}")
+	return KimaiReference(ref_id, name)
+
+
+def _seconds(key: str, value: object) -> int:
+	if type(value) is not int or value < 0:
+		raise ReferencesError(f"{key} must be a whole number of seconds, got {value!r}")
+	return value

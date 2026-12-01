@@ -1,0 +1,111 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "format:{kind}-{kimai_id}",
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "Tells Stempelwerk which customer, project, activity type or employee in ERPNext a customer, project, activity or user of Kimai stands for. Every later fetch from Kimai uses these rows.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "kind",
+  "kimai_id",
+  "kimai_name",
+  "column_break_target",
+  "target_doctype",
+  "target"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Customer\nProject\nActivity\nUser",
+   "reqd": 1,
+   "set_only_once": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Whether this row stands for a customer, a project, an activity or a user in Kimai. It cannot be changed once the row is saved."
+  },
+  {
+   "fieldname": "kimai_id",
+   "fieldtype": "Int",
+   "label": "Kimai ID",
+   "reqd": 1,
+   "set_only_once": 1,
+   "non_negative": 1,
+   "description": "The number Kimai gives this customer, project, activity or user. It cannot be changed once the row is saved."
+  },
+  {
+   "fieldname": "kimai_name",
+   "fieldtype": "Data",
+   "label": "Kimai Name",
+   "in_list_view": 1,
+   "description": "The name Kimai showed when the row was made, so that people recognise it. It is for reading only and does not decide anything."
+  },
+  {
+   "fieldname": "column_break_target",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "target_doctype",
+   "fieldtype": "Link",
+   "label": "Target Type",
+   "options": "DocType",
+   "read_only": 1,
+   "description": "Follows from the kind: a customer goes to a Customer, a project to a Project, an activity to an Activity Type and a user to an Employee."
+  },
+  {
+   "fieldname": "target",
+   "fieldtype": "Dynamic Link",
+   "label": "Target",
+   "options": "target_doctype",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1,
+   "description": "The record in ERPNext that time booked in Kimai on this customer, project, activity or user is billed to. Several Kimai rows may point at the same record."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Kimai Mapping",
+ "naming_rule": "Expression (old style)",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "Accounts Manager",
+   "permlevel": 0,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "Accounts User",
+   "permlevel": 0,
+   "read": 1,
+   "create": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "kimai_name,target",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -1,0 +1,121 @@
+"""One row of the mapping: which ERPNext document a customer, project, activity or user of Kimai stands for.
+
+Every decision that needs no site lives in stempelwerk.mapping.rules; this controller only feeds it the values of
+the record and checks what only the site can tell, whether the target exists and may still be used."""
+
+import frappe
+from frappe import _
+from frappe.model.document import Document
+
+from stempelwerk.mapping import rules
+
+
+class KimaiMapping(Document):
+	# begin: auto-generated types
+	# This code is auto-generated. Do not modify anything in this block.
+
+	from typing import TYPE_CHECKING
+
+	if TYPE_CHECKING:
+		from frappe.types import DF
+
+		kimai_id: DF.Int
+		kimai_name: DF.Data | None
+		kind: DF.Literal["Customer", "Project", "Activity", "User"]
+		target: DF.DynamicLink
+		target_doctype: DF.Link | None
+	# end: auto-generated types
+
+	def _validate_links(self):
+		# Frappe checks the links on insert and save before any hook of the controller runs, and the Dynamic Link
+		# is checked against the DocType in target_doctype; it must be the one of the kind by then, never a value
+		# from the request (frappe/model/document.py, insert and _save, at v16.61.0).
+		self.set_target_doctype()
+		super()._validate_links()
+
+	def validate(self):
+		self.check_kind_and_kimai_id_unchanged()
+		self.set_target_doctype()
+		try:
+			self.kimai_id = rules.read_kimai_id(self.kimai_id)
+		except rules.MappingError:
+			frappe.throw(
+				_("Kimai ID must be a positive whole number without leading zeros."), frappe.ValidationError
+			)
+		if not (self.target or "").strip():
+			frappe.throw(_("Choose the record in ERPNext this row points at."), frappe.MandatoryError)
+		# Kind, Kimai ID and target are checked by now; the row of the pure table holds them to the same rules
+		# the fetch applies when it reads the table.
+		row = rules.MappingRow(self.kind, self.kimai_id, self.target)
+		name = rules.document_name(row.kind, row.kimai_id)
+		if self.name != name:
+			# The name is the primary key that keeps one row per Kimai thing; a row named otherwise, by an import
+			# or a posted name, would slip past it.
+			frappe.throw(
+				_("This row must be named {0}, after its kind and Kimai ID.").format(frappe.bold(name)),
+				frappe.ValidationError,
+			)
+		self.check_unique()
+		self.check_target()
+
+	def set_target_doctype(self):
+		try:
+			self.target_doctype = rules.target_doctype(self.kind)
+		except rules.MappingError:
+			frappe.throw(
+				_("Kind must be one of Customer, Project, Activity or User."), frappe.ValidationError
+			)
+
+	def check_kind_and_kimai_id_unchanged(self):
+		"""Frappe refuses a changed set-only-once field only after validate, so a changed kind would first be
+		refused for its target; this names the real cause."""
+		before = None if self.is_new() else self.get_doc_before_save()
+		if not before:
+			return
+		messages = {
+			"kind": _("The kind cannot be changed once the row is saved. Delete the row and make a new one."),
+			"kimai_id": _(
+				"The Kimai ID cannot be changed once the row is saved. Delete the row and make a new one."
+			),
+		}
+		for fieldname, message in messages.items():
+			# str(): the REST API may send the Kimai ID as text, which is the same number.
+			if str(self.get(fieldname)) != str(before.get(fieldname)):
+				frappe.throw(message, frappe.CannotChangeConstantError)
+
+	def check_unique(self):
+		"""The primary key decides a race; this names the cause before it, with the row that is already there."""
+		if not self.is_new():
+			return
+		existing = frappe.db.get_value(
+			"Kimai Mapping", {"kind": self.kind, "kimai_id": self.kimai_id}, ["name", "target"], as_dict=True
+		)
+		if existing:
+			frappe.throw(
+				_("{0} {1} of Kimai is already mapped to {2} in row {3}. Change that row instead.").format(
+					_(self.kind), self.kimai_id, frappe.bold(existing.target), existing.name
+				),
+				frappe.DuplicateEntryError,
+			)
+
+	def check_target(self):
+		"""The target exists in the DocType of the kind and is not disabled, so no later fetch books time on a
+		record nobody may use any more. Frappe's own link check is skipped with ignore_links, this one is not."""
+		# Customer and Activity Type carry the flag. Project and Employee carry a status instead, which this row
+		# does not judge: a completed project or a former employee may still have time left to bill.
+		fields = (
+			["name", "disabled"] if frappe.get_meta(self.target_doctype).has_field("disabled") else ["name"]
+		)
+		values = frappe.db.get_value(self.target_doctype, self.target, fields, as_dict=True)
+		if not values:
+			frappe.throw(
+				_("{0} {1} does not exist.").format(_(self.target_doctype), frappe.bold(self.target)),
+				frappe.LinkValidationError,
+			)
+		if values.get("disabled"):
+			frappe.throw(
+				_("{0} {1} is disabled. Choose a record that is in use.").format(
+					_(self.target_doctype), frappe.bold(self.target)
+				),
+				frappe.ValidationError,
+			)
