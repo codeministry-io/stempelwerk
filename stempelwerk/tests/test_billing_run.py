@@ -36,6 +36,8 @@ def make_draft_invoice(customer: str, company: str) -> str:
 			"doctype": "Sales Invoice",
 			"customer": customer,
 			"company": company,
+			# Without this flag ERPNext replaces the posting date with today, which lies after the due date below.
+			"set_posting_time": 1,
 			"posting_date": NOVEMBER.last,
 			"due_date": NOVEMBER.last,
 			"items": [{"item_code": site_data.item(), "qty": 1, "rate": 100}],
