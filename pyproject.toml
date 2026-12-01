@@ -69,7 +69,7 @@ docstring-code-format = true
 # Only the modules without a Frappe import run without a bench; the Frappe tests run with `bench run-tests`.
 # Each test module of that kind is listed here by name once it exists, so a Frappe test is never collected by
 # accident outside a bench.
-testpaths = ["stempelwerk/tests/test_about.py"]
+testpaths = ["stempelwerk/tests/test_about.py", "stempelwerk/tests/test_translations.py"]
 addopts = "--strict-markers"
 
 [tool.coverage.run]
