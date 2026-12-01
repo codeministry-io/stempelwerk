@@ -69,13 +69,17 @@ docstring-code-format = true
 # Only the modules without a Frappe import run without a bench; the Frappe tests run with `bench run-tests`.
 # Each test module of that kind is listed here by name once it exists, so a Frappe test is never collected by
 # accident outside a bench.
-testpaths = ["stempelwerk/tests/test_about.py", "stempelwerk/tests/test_translations.py"]
+testpaths = ["stempelwerk/tests/test_about.py", "stempelwerk/tests/test_translations.py",
+  "stempelwerk/tests/test_rounding.py",
+]
 addopts = "--strict-markers"
 
 [tool.coverage.run]
 # The modules without a Frappe import, which the tests without a bench reach completely. They are listed module by
 # module as they are added; a module that imports Frappe is tested with a bench and stays out of this list.
-source = ["stempelwerk.about"]
+source = ["stempelwerk.about",
+  "stempelwerk.billing.rounding",
+]
 branch = true
 
 [tool.coverage.report]
