@@ -27,8 +27,10 @@ customer, so the overview and the preview of any one customer can never disagree
 No Frappe import, so it is tested completely without a bench.
 """
 
+import calendar
 import datetime
-from collections.abc import Iterable
+import decimal
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -420,5 +422,320 @@ def preview_as_json(preview: Preview) -> dict:
 			"billed": len(preview.entries),
 			"left_out": len(preview.left_out),
 			**{reason.value: count for reason, count in preview.counts.items()},
+		},
+	}
+
+
+# --- the period of the billing page -----------------------------------------------------------------------------
+
+
+def _day(name: str, value: object) -> datetime.date:
+	# A datetime is a date too, but it carries a time and maybe a zone, and which day it means would depend on both.
+	if not isinstance(value, datetime.date) or isinstance(value, datetime.datetime):
+		raise TypeError(f"the {name} is a date, not {type(value).__name__}")
+	return value
+
+
+@dataclass(frozen=True, slots=True)
+class Period:
+	"""The days the billing page covers, `first` and `last` both included, as calendar dates in the site's zone.
+
+	A whole month and a custom range are the same value: `calendar_month` and `previous_month` build the first,
+	`Period(first, last)` the second. A range that ends before it starts is refused rather than read as empty,
+	because it means the two fields were swapped, and an empty page would hide that.
+	"""
+
+	first: datetime.date
+	last: datetime.date
+
+	def __post_init__(self) -> None:
+		_day("first day of a period", self.first)
+		_day("last day of a period", self.last)
+		if self.last < self.first:
+			raise ValueError(f"a period cannot end on {self.last}, before it starts on {self.first}")
+
+	def contains(self, begin: datetime.datetime, zone: ZoneInfo) -> bool:
+		"""Whether an entry begun at `begin` falls into the period, its day taken in `zone`, the site's zone.
+
+		The day is the one a person in that zone saw: 23:30 UTC on 31 October is 1 November in Berlin. It is the
+		same day the preview dates the entry with, so an entry never shows in one month and is billed in another.
+		"""
+		if not isinstance(begin, datetime.datetime):
+			raise TypeError(f"the begin of an entry is a datetime, not {type(begin).__name__}")
+		if begin.tzinfo is None or begin.utcoffset() is None:
+			raise ValueError("the begin of an entry has no time zone; a naive datetime is not an instant")
+		if not isinstance(zone, ZoneInfo):
+			raise TypeError(f"zone must be a zoneinfo.ZoneInfo, not {type(zone).__name__}")
+		return self.first <= begin.astimezone(zone).date() <= self.last
+
+	@property
+	def month(self) -> tuple[int, int] | None:
+		"""Year and number of the calendar month the period is exactly, or None for any other range."""
+		if self.first.day == 1 and self.last == calendar_month(self.first.year, self.first.month).last:
+			return (self.first.year, self.first.month)
+		return None
+
+
+def _number(name: str, value: object) -> int:
+	# bool is a subclass of int, but True for a month is a bug upstream, never January.
+	if isinstance(value, bool) or not isinstance(value, int):
+		raise TypeError(f"the {name} is an int, not {type(value).__name__}")
+	return value
+
+
+def calendar_month(year: int, number: int) -> Period:
+	"""The calendar month `number` (1 to 12) of `year`, from its first to its last day."""
+	_number("year", year)
+	if not 1 <= _number("month", number) <= 12:
+		raise ValueError(f"a month is numbered 1 to 12, got {number}")
+	_weekday, days = calendar.monthrange(year, number)
+	return Period(datetime.date(year, number, 1), datetime.date(year, number, days))
+
+
+def previous_month(today: datetime.date) -> Period:
+	"""The calendar month before the one `today` lies in: what the billing page opens on, since work is billed
+	once the month is over. `today` is a date the caller took in the site's zone, never a datetime."""
+	last = _day("day the previous month is counted from", today).replace(day=1) - datetime.timedelta(days=1)
+	return Period(last.replace(day=1), last)
+
+
+def period_as_json(period: Period) -> dict:
+	"""The period as plain values for the page: ISO dates, and the month when it is exactly one, so the picker can
+	show "November 2026" and step to the neighbouring months instead of showing two dates."""
+	month = period.month
+	return {
+		"first": period.first.isoformat(),
+		"last": period.last.isoformat(),
+		"month": None if month is None else {"year": month[0], "number": month[1]},
+	}
+
+
+# --- the overview of all customers ------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerRow:
+	"""One customer of the overview, every figure taken from its preview.
+
+	`duration` is the rounding total of the billed entries, so its billed seconds are the hours on the invoice.
+	`billed` counts the entries on the invoice and the four counts after it those left out per reason; together
+	they are `entries`, every open entry of the customer.
+	"""
+
+	customer: str
+	status: CustomerStatus
+	duration: RoundedDuration
+	amount: Decimal
+	billed: int
+	unmapped: int
+	excluded: int
+	zero_duration: int
+	no_rate: int
+
+	@property
+	def entries(self) -> int:
+		return self.billed + self.unmapped + self.excluded + self.zero_duration + self.no_rate
+
+
+@dataclass(frozen=True, slots=True)
+class UnassignedRow:
+	"""The entries whose Kimai customer has no ERPNext customer yet: how many, and the seconds recorded on them.
+
+	There is no amount and no billed duration: nothing unmapped is ever priced, and without a customer there is not
+	even a rate to price it with.
+	"""
+
+	entries: int
+	recorded: int
+
+
+@dataclass(frozen=True, slots=True)
+class OverviewTotals:
+	"""The figures of the KPI bar. `unmapped` counts the unmapped entries of the customers and every entry without a
+	customer, because both wait for the same thing: a mapping somebody still has to add."""
+
+	duration: RoundedDuration
+	amount: Decimal
+	ready: int
+	blocked: int
+	nothing_open: int
+	unmapped: int
+
+
+# Blocked customers first, because they need somebody to act; then the ready ones, which can be billed; customers
+# with nothing open last, where the page folds them away.
+_STATUS_ORDER = {CustomerStatus.BLOCKED: 0, CustomerStatus.READY: 1, CustomerStatus.NOTHING_OPEN: 2}
+
+
+def _amount_total(amounts: Iterable[Decimal], unit: Decimal) -> Decimal:
+	# As grouping sums lines: from zero in the unit's exponent, so an empty sum still prints with the currency's
+	# decimals, and in a context of its own that refuses to round, since a sum of whole units is always exact.
+	context = decimal.Context(prec=50, traps=[decimal.InvalidOperation, decimal.Overflow, decimal.Inexact])
+	result = context.multiply(unit, Decimal(0))
+	for amount in amounts:
+		result = context.add(result, amount)
+	return result
+
+
+@dataclass(frozen=True, slots=True)
+class Overview:
+	"""All customers of a period: one row each in the page's order, the entries without a customer, and the totals.
+
+	The totals are derived from the rows, not stored, so the KPI bar always equals the list beneath it.
+	"""
+
+	rule: RoundingRule
+	grouping: Grouping
+	unit: Decimal
+	rows: tuple[CustomerRow, ...]
+	unassigned: UnassignedRow
+
+	@property
+	def totals(self) -> OverviewTotals:
+		statuses = [row.status for row in self.rows]
+		return OverviewTotals(
+			duration=total(row.duration for row in self.rows),
+			amount=_amount_total((row.amount for row in self.rows), self.unit),
+			ready=statuses.count(CustomerStatus.READY),
+			blocked=statuses.count(CustomerStatus.BLOCKED),
+			nothing_open=statuses.count(CustomerStatus.NOTHING_OPEN),
+			unmapped=sum(row.unmapped for row in self.rows) + self.unassigned.entries,
+		)
+
+
+def _customer(value: object) -> str:
+	if not isinstance(value, str):
+		raise TypeError(f"a customer name is a string, not {type(value).__name__}")
+	if not value.strip():
+		raise ValueError("a customer name cannot be blank")
+	return value
+
+
+def _lacks_customer(entry: OpenEntry) -> bool:
+	return MappingKind.CUSTOMER in entry.missing
+
+
+def _row(customer: str, preview: Preview) -> CustomerRow:
+	counts = preview.counts
+	return CustomerRow(
+		customer=customer,
+		status=preview.status,
+		duration=preview.totals.duration,
+		amount=preview.invoice.total,
+		billed=len(preview.entries),
+		unmapped=counts[LeftOutReason.UNMAPPED],
+		excluded=counts[LeftOutReason.EXCLUDED],
+		zero_duration=counts[LeftOutReason.ZERO_DURATION],
+		no_rate=counts[LeftOutReason.NO_RATE],
+	)
+
+
+def build_overview(
+	entries_by_customer: Mapping[str, Iterable[OpenEntry]],
+	unassigned: Iterable[OpenEntry],
+	*,
+	rule: RoundingRule,
+	grouping: Grouping,
+	unit: Decimal,
+	zone: ZoneInfo,
+) -> Overview:
+	"""The overview of the billing page: one row per ERPNext customer in `entries_by_customer`, computed by calling
+	`build_preview` with that customer's open entries and the same choices, and the entries in `unassigned`, whose
+	customer mapping is still missing, counted apart.
+
+	A customer given with no entries gets a row with nothing open. Rows are ordered blocked, ready, nothing open,
+	each by name ignoring case, then by the exact name, so the result is the same for any order of the input.
+
+	Refused, besides what `build_preview` refuses: anything but a mapping, a blank customer name, the same reference
+	twice anywhere, an entry missing its customer filed under a customer, and an entry in `unassigned` that does not
+	miss its customer. A misfiled entry would leave a row that does not say its customer is blocked.
+	"""
+	# Checked by the same function that checks them for every row, so they are refused even without a customer.
+	build_preview((), rule=rule, grouping=grouping, unit=unit, zone=zone)
+	if not isinstance(entries_by_customer, Mapping):
+		raise TypeError(
+			f"the entries by customer are a mapping from name to entries, not {type(entries_by_customer).__name__}"
+		)
+
+	seen: set[str] = set()
+
+	def once(entry: OpenEntry) -> None:
+		if entry.reference in seen:
+			raise ValueError(f"entry {entry.reference!r} appears twice")
+		seen.add(entry.reference)
+
+	without: list[OpenEntry] = []
+	for entry in unassigned:
+		if not isinstance(entry, OpenEntry):
+			raise TypeError(f"an overview is built from OpenEntry values, not {type(entry).__name__}")
+		if not _lacks_customer(entry):
+			raise ValueError(f"entry {entry.reference} has a customer and belongs in that customer's row")
+		once(entry)
+		without.append(entry)
+
+	rows = []
+	for name, entries in entries_by_customer.items():
+		customer = _customer(name)
+		preview = build_preview(entries, rule=rule, grouping=grouping, unit=unit, zone=zone)
+		for value in (*preview.entries, *preview.left_out):
+			if _lacks_customer(value.entry):
+				raise ValueError(f"entry {value.entry.reference} has no customer, yet it was filed under one")
+			once(value.entry)
+		rows.append(_row(customer, preview))
+
+	rows.sort(key=lambda row: (_STATUS_ORDER[row.status], row.customer.casefold(), row.customer))
+	return Overview(
+		rule=rule,
+		grouping=grouping,
+		unit=unit,
+		rows=tuple(rows),
+		unassigned=UnassignedRow(entries=len(without), recorded=sum(entry.seconds for entry in without)),
+	)
+
+
+def overview_as_json(overview: Overview) -> dict:
+	"""The overview as plain values for the page, in the same form as `preview_as_json`: Decimals as fixed-point
+	text, durations with their seconds, exact and display hours and clock text. Every row keeps its counts per
+	reason, so a filter chip and the row it filters always show the same numbers."""
+	totals = overview.totals
+	recorded = overview.unassigned.recorded
+	return {
+		"rule": overview.rule.value,
+		"grouping": overview.grouping.value,
+		"unit": _decimal(overview.unit),
+		"customers": [
+			{
+				"customer": row.customer,
+				"status": row.status.value,
+				"amount": _decimal(row.amount),
+				"duration": _duration_json(row.duration),
+				"counts": {
+					"entries": row.entries,
+					"billed": row.billed,
+					"left_out": row.entries - row.billed,
+					LeftOutReason.UNMAPPED.value: row.unmapped,
+					LeftOutReason.EXCLUDED.value: row.excluded,
+					LeftOutReason.ZERO_DURATION.value: row.zero_duration,
+					LeftOutReason.NO_RATE.value: row.no_rate,
+				},
+			}
+			for row in overview.rows
+		],
+		"unassigned": {
+			"entries": overview.unassigned.entries,
+			"recorded": recorded,
+			"recorded_text": clock(recorded),
+			"recorded_hours": _decimal(hours(recorded)),
+			"recorded_hours_display": _decimal(hours_for_display(recorded)),
+		},
+		"totals": {
+			"duration": _duration_json(totals.duration),
+			"amount": _decimal(totals.amount),
+			"customers": {
+				CustomerStatus.READY.value: totals.ready,
+				CustomerStatus.BLOCKED.value: totals.blocked,
+				CustomerStatus.NOTHING_OPEN.value: totals.nothing_open,
+			},
+			"unmapped": totals.unmapped,
 		},
 	}
