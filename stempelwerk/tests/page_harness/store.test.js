@@ -462,6 +462,57 @@ describe("more entries", () => {
 	});
 });
 
+describe("the next page and a list that is read again", () => {
+	function paged(answers = {}) {
+		return make({ entries: ({ page: number }) => ok(page(number, [entry(number)], { total: 250 })), ...answers });
+	}
+
+	test("no next page is asked for while the list is read again, and the new list is shown", async () => {
+		const { api, store, state, start } = paged();
+		await start();
+		const hold = deferred();
+		api.answers.entries = () => hold.promise;
+		const result = store.on_fetch({ last_run: null, running: false, queued: false });
+		expect(state.list_loading).toBe(true);
+		api.calls.length = 0;
+		const more = store.load_more();
+		expect(sent(api, "entries")).toEqual([]);
+		expect(state.loading_more).toBe(false);
+		hold.resolve(ok(page(1, [entry(7)], { total: 250 })));
+		expect(await more).toBe(false);
+		await result;
+		expect(state.list_loading).toBe(false);
+		expect(state.list.entries).toEqual([entry(7)]);
+	});
+
+	test("a read of the list that comes back overtaken with no newer one under way is over", async () => {
+		const { api, store, state, start } = paged();
+		await start();
+		api.answers.entries = () => STALE;
+		await store.refresh();
+		expect(state.list_loading).toBe(false);
+		expect(state.list.entries).toEqual([entry(1)]);
+	});
+
+	test("a read of the list that a newer one has overtaken leaves the list loading for that one", async () => {
+		const { api, store, state, start } = paged();
+		await start();
+		const first = deferred();
+		const second = deferred();
+		const answers = [first, second];
+		api.answers.entries = () => answers.shift().promise;
+		const older = store.refresh();
+		const newer = store.refresh();
+		first.resolve(STALE);
+		await older;
+		expect(state.list_loading).toBe(true);
+		second.resolve(ok(page(1, [entry(9)])));
+		await newer;
+		expect(state.list_loading).toBe(false);
+		expect(state.list.entries).toEqual([entry(9)]);
+	});
+});
+
 describe("fetching", () => {
 	test("a fetch is asked for once and stays running until its result arrives", async () => {
 		const { api, store, state, start } = make();

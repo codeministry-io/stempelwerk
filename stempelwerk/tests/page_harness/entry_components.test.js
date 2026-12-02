@@ -155,6 +155,8 @@ describe("EntryList", () => {
 		const html = await list("tablet");
 		expect(text_of(html)).toContain("Load more (48 left)");
 		expect(await list("tablet", { loading_more: true })).toMatch(/<button[^>]*disabled[^>]*>Load more \(48 left\)/);
+		// While the list is read again the next page would overtake that read, so it is not offered either.
+		expect(await list("tablet", { list_loading: true })).toMatch(/<button[^>]*disabled[^>]*>Load more \(48 left\)/);
 		expect(text_of(await list("tablet", { list: { ...LIST, more: false, remaining: 0 } }))).not.toContain("Load more");
 	});
 
