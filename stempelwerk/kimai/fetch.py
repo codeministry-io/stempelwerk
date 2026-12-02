@@ -613,6 +613,7 @@ class _Writer:
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.timesheet_events import FETCH_REMOVES
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
 		fetched = {entry.id for entry in collected.entries}
@@ -625,7 +626,11 @@ class _Writer:
 		for kimai_id in gone:
 			frappe.db.savepoint(_SAVEPOINT)
 			try:
-				frappe.delete_doc("Timesheet", drafts[kimai_id].name, ignore_permissions=True)
+				# Past the release of the export mark (stempelwerk.timesheet_events): these drafts carry no mark, and
+				# the fetch asks Kimai about none of the drafts it removes.
+				frappe.delete_doc(
+					"Timesheet", drafts[kimai_id].name, ignore_permissions=True, flags={FETCH_REMOVES: True}
+				)
 			except Exception:
 				frappe.db.rollback(save_point=_SAVEPOINT)
 				frappe.clear_messages()

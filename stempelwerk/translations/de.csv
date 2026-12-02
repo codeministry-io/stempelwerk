@@ -704,3 +704,7 @@ The API token contains a character that no Kimai token has. Copy the token from 
 1 further entry without a customer is not visible to you.,1 weiterer Eintrag ohne Kunden ist für Sie nicht sichtbar.
 {0} further entries without a customer are not visible to you.,{0} weitere Einträge ohne Kunden sind für Sie nicht sichtbar.
 The Stempelwerk Settings cannot be saved under another name.,Die Stempelwerk-Einstellungen lassen sich nicht unter einem anderen Namen speichern.
+Timesheet not deleted,Zeiterfassung nicht gelöscht
+"The Timesheet was not deleted, because the export mark of its time entry could not be taken back in Kimai. Without the Timesheet, the marked entry would never be fetched again.","Die Zeiterfassung wurde nicht gelöscht, weil die Exportmarkierung ihres Zeiteintrags in Kimai nicht zurückgenommen werden konnte. Ohne die Zeiterfassung würde der markierte Eintrag nie wieder abgerufen."
+A fetch is working on the export mark of this time entry right now. Try again in a moment.,Ein Abruf bearbeitet gerade die Exportmarkierung dieses Zeiteintrags. Versuchen Sie es gleich noch einmal.
+"The cache of the site did not answer, so a fetch that sets the export mark of this time entry at the same moment cannot be ruled out. Try again later.","Der Cache der Site hat nicht geantwortet, daher lässt sich nicht ausschließen, dass ein Abruf im selben Moment die Exportmarkierung dieses Zeiteintrags setzt. Versuchen Sie es später erneut."

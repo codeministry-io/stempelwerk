@@ -24,6 +24,9 @@ stable code, which the fetch counts and names in its log; no attempt carries the
 for an error no rule foresaw as well (`_settle_guarded`): it goes to the Error Log, and the round goes on with the
 next entry. Frappe is imported inside the functions, so the pure modules of the package stay importable without a
 bench.
+
+The mark is taken back in one place: when a Timesheet is deleted (`release_for_delete`, called by the on_trash hook
+in stempelwerk.timesheet_events). There a failure does raise, since the delete it refuses has not happened yet.
 """
 
 import contextlib
@@ -68,6 +71,129 @@ def settle(names: list[str], client) -> tuple[export_rules.Attempt, ...]:
 				stopped = attempt.code
 		attempts.append(attempt)
 	return tuple(attempts)
+
+
+def releases_on_delete() -> bool:
+	"""Whether deleting a Timesheet takes the export mark of its entry back in Kimai. The one place that answers it,
+	as fetch.MARKS_AFTER_IMPORT answers whether a fetch sets the mark; switched off, a Timesheet is deleted without
+	a request and its entry stays marked."""
+	return True
+
+
+def release_for_delete(doc) -> None:
+	"""Take the export mark of the Kimai entry of a Timesheet back before the Timesheet is deleted, or raise
+	`frappe.ValidationError` with the reason, so that the delete does not happen: an entry that stayed marked in
+	Kimai without a Timesheet would never be fetched again.
+
+	What the Timesheet says about its mark is read from the database with a locking read, which answers the last
+	committed values whatever read view the transaction has (`frappe.delete_doc` holds the row lock already): the
+	copy in memory may be older than a flag a round committed in between.
+
+	The entry's cache lock keeps a marking round away, as in `_settle_one`: a round that holds it refuses the delete
+	(export_rules.BUSY there, a sentence here). Once Kimai shows no mark the lock is kept until the transaction of
+	the delete ends (`_hold`): a round reading the still committed pending flag of a Timesheet that is about to go
+	would otherwise mark its entry again, and the delete would then leave it marked. A delete that is refused frees
+	the lock at once. A release whose delete is rolled back afterwards, by a link another document holds for
+	instance, leaves a Timesheet whose entry is back in Kimai's open set: the next fetch finds both and marks the
+	entry again.
+
+	Nothing is written and nothing is committed here. Kimai is asked while the row lock of the delete is held, two
+	requests of up to the client's timeout each; a round that wants to write the flag of this Timesheet meanwhile
+	answers export_rules.LOCKED and tries again."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk.kimai import messages
+	from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT, KIMAI_ID
+
+	if not releases_on_delete():
+		return
+	stored = frappe.db.get_value(
+		"Timesheet", doc.name, [KIMAI_ID, EXPORTED_AT, EXPORT_PENDING], as_dict=True, for_update=True
+	)
+	if not stored:
+		return
+	target = export_rules.release_target(
+		doc.name, stored[KIMAI_ID], exported_at=stored[EXPORTED_AT], pending=stored[EXPORT_PENDING]
+	)
+	if target is None:
+		return
+	reason = _release(target)
+	if reason is not None:
+		frappe.throw(messages.release_refused_text(reason, _), title=messages.release_title(_))
+
+
+def free_held() -> None:
+	"""Free the cache locks of the entries whose mark this transaction took back. It runs when the transaction ends,
+	by commit or rollback (`_hold`)."""
+	held = _held()
+	while held:
+		_name, lock = held.popitem()
+		# A lock that expired already refuses the release, and so it is free either way.
+		with contextlib.suppress(Exception):
+			lock.release()
+
+
+def _held() -> dict:
+	"""The cache locks this transaction keeps, by Timesheet. They live in the flags of the request or job, which
+	holds one transaction at a time."""
+	import frappe
+
+	if frappe.flags.stempelwerk_released is None:
+		frappe.flags.stempelwerk_released = {}
+	return frappe.flags.stempelwerk_released
+
+
+def _hold(timesheet: str, lock) -> None:
+	"""Keep the lock of a released entry until the transaction ends. Exactly one of the two callbacks runs, as a
+	commit drops the rollback callbacks and a rollback the commit ones (frappe/database/database.py:1227-1268 at
+	v16.61.0); a rollback to a savepoint runs neither, so the lock outlives it, and a second delete in the same
+	transaction finds it in `_held`. The lock expires after ENTRY_LOCK_SECONDS should the worker die."""
+	import frappe
+
+	held = _held()
+	if timesheet in held:
+		return
+	held[timesheet] = lock
+	frappe.db.after_commit.add(free_held)
+	frappe.db.after_rollback.add(free_held)
+
+
+def _release(target: export_rules.Target) -> str | None:
+	"""Ask Kimai to take the mark of one entry back, under the entry's cache lock. None when Kimai shows no mark
+	afterwards, else the translated reason why that is not certain. Settings without an address or a token raise
+	their own `frappe.ValidationError` (stempelwerk.kimai.site.client), which refuses the delete as well."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk.kimai import messages, site
+	from stempelwerk.kimai.client import KimaiError
+
+	lock = _held().get(target.timesheet)
+	if lock is None:
+		lock = frappe.cache.lock(entry_lock_key(target.timesheet), timeout=ENTRY_LOCK_SECONDS, blocking=False)
+		try:
+			acquired = lock.acquire()
+		except Exception:
+			# The error class belongs to the Redis client under Frappe's cache, which the app does not import.
+			return messages.release_lock_text(_)
+		if not acquired:
+			return messages.release_busy_text(_)
+	done = False
+	try:
+		try:
+			site.client().set_exported(target.entry_id, False)
+		except KimaiError as error:
+			if not export_rules.released(error.code.value):
+				return site.describe(error)
+		done = True
+		return None
+	finally:
+		if done:
+			_hold(target.timesheet, lock)
+		elif target.timesheet not in _held():
+			with contextlib.suppress(Exception):
+				lock.release()
 
 
 def entry_lock_key(timesheet: str) -> bytes:
