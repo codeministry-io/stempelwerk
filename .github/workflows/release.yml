@@ -20,7 +20,7 @@ jobs:
   check:
     name: Check the tag against the version and main
     # A fork that copies the repository with its tags must not cut releases of its own.
-    if: github.repository == 'codeministry/stempelwerk'
+    if: github.repository == 'codeministry-io/stempelwerk'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
