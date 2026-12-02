@@ -12,8 +12,9 @@
 		}
 	</style>
 	<!-- Mark: the card with a cut corner, two round punches (r 1.5 at 9,9 and 13,9) and the total bar
-	     (x 7.5, y 14, 9 by 3, radius 1.5), cut out by the even-odd rule. -->
-	<path fill-rule="evenodd" d="M6 2H15L20 7V20A2 2 0 0 1 18 22H6A2 2 0 0 1 4 20V4A2 2 0 0 1 6 2Z M7.5 9A1.5 1.5 0 1 0 10.5 9A1.5 1.5 0 1 0 7.5 9Z M11.5 9A1.5 1.5 0 1 0 14.5 9A1.5 1.5 0 1 0 11.5 9Z M9 14H15A1.5 1.5 0 0 1 15 17H9A1.5 1.5 0 0 1 9 14Z"/>
+	     (x 7.5, y 14, 9 by 3, radius 1.5) with a short tick rising to y 12 at its right end, a slight smile,
+	     cut out by the even-odd rule. -->
+	<path fill-rule="evenodd" d="M6 2H15L20 7V20A2 2 0 0 1 18 22H6A2 2 0 0 1 4 20V4A2 2 0 0 1 6 2Z M7.5 9A1.5 1.5 0 1 0 10.5 9A1.5 1.5 0 1 0 7.5 9Z M11.5 9A1.5 1.5 0 1 0 14.5 9A1.5 1.5 0 1 0 11.5 9Z M9 14H14.5V13A1 1 0 0 1 16.5 13V15.5A1.5 1.5 0 0 1 15 17H9A1.5 1.5 0 0 1 9 14Z"/>
 	<!-- Wordmark: "Stempelwerk" in Inter Tight SemiBold (SIL Open Font License 1.1), tracking -0.01em, converted
 	     to paths, one per letter. The cap height is the mark's height divided by 1.4, the caps are centred on
 	     the card, and the S starts half the mark's height to the right of it. -->
