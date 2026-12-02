@@ -1,14 +1,79 @@
-"""A mark Kimai does not take leaves the Timesheet stored and its flag set, and the next fetch catches it up. The
-token appears in neither the Error Log nor the fetch log."""
+"""A mark Kimai does not take leaves the Timesheet stored and its flag set, and the next fetch catches it up. Until
+then the mark shows as pending on the Timesheet and in the fetch log of the run, with its counter and one detail per
+entry. The token appears in neither the Error Log nor the fetch log."""
 
 import frappe
 
+from stempelwerk.kimai import fetch
 from stempelwerk.kimai.client import ErrorCode
 from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.tests.mark_case import MarkCase
+from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT
+
+FETCH_LOG = "Kimai Fetch Log"
 
 
 class ExportRetryTest(MarkCase):
+	def logged_fetch(self):
+		"""One run as the scheduler makes it, and the record it left in the fetch log."""
+		# The lock of a run is released when its transaction ends, which in a test is the end of the test.
+		frappe.cache.delete(fetch.lock_key())
+		self.addCleanup(frappe.cache.delete, fetch.lock_key())
+		name = fetch.fetch_and_log()
+		self.assertIsNotNone(name)
+		return frappe.get_doc(FETCH_LOG, name)
+
+	def export_rows(self, log) -> list[tuple[int, str]]:
+		return sorted(
+			(row.entry_id, row.text.split(":")[0]) for row in log.details if row.reason == "Export mark"
+		)
+
+	def test_a_mark_that_fails_once_shows_as_pending_on_the_timesheet_and_in_the_fetch_log_until_the_next_fetch(
+		self,
+	):
+		ids = [self.entry(), self.entry()]
+		self.kimai.revoke("edit_export_other_timesheet")
+
+		failed = self.logged_fetch()
+
+		# The Timesheets stay, each one saying that its mark is pending, in a field a person sees on the form.
+		for entry_id in ids:
+			doc = self.timesheet(entry_id)
+			self.assertEqual(doc.docstatus, 0)
+			self.assertEqual((doc.get(EXPORT_PENDING), doc.get(EXPORTED_AT)), (1, None))
+			self.assertFalse(self.exported(entry_id))
+		for fieldname in (EXPORT_PENDING, EXPORTED_AT):
+			self.assertFalse(frappe.get_meta("Timesheet").get_field(fieldname).hidden)
+		# The fetch log of the run counts the pending marks and names each entry with the reason.
+		self.assertEqual(failed.outcome, "Partial")
+		self.assertEqual(
+			(
+				failed.timesheets_created,
+				failed.entries_marked,
+				failed.exports_pending,
+				failed.exports_caught_up,
+			),
+			(2, 0, 2, 0),
+		)
+		self.assertEqual(self.export_rows(failed), [(entry_id, "permission_missing") for entry_id in ids])
+		self.assertIsNone(failed.error_code)
+		for fieldname in ("exports_pending", "exports_caught_up"):
+			self.assertFalse(frappe.get_meta(FETCH_LOG).get_field(fieldname).hidden)
+
+		self.kimai.grant("edit_export_other_timesheet")
+		settled = self.logged_fetch()
+
+		# The next fetch caught both up: Kimai shows the marks, the Timesheets say when, and its log has nothing open.
+		for entry_id in ids:
+			doc = self.timesheet(entry_id)
+			self.assertEqual(doc.get(EXPORT_PENDING), 0)
+			self.assertIsNotNone(doc.get(EXPORTED_AT))
+			self.assertTrue(self.exported(entry_id))
+		self.assertEqual(settled.outcome, "Success")
+		self.assertEqual((settled.exports_pending, settled.exports_caught_up), (0, 2))
+		self.assertEqual(self.export_rows(settled), [])
+		self.assertEqual(self.kimai_timesheets(), 2)
+
 	def fetch_catches_up(self, ids: list[int], caught_up: int):
 		result = self.run_fetch()
 		self.assert_caught_up(result, caught_up, 0)
