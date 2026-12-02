@@ -540,26 +540,36 @@ def test_the_page_script_hands_the_wrapper_to_the_bundle_and_fails_politely_with
 
 def test_the_page_script_leaves_the_address_of_the_page_to_the_bundle():
 	# The filters live in the query string, which the bundle writes itself; a route set from here would render the
-	# page anew. The two entries of the menu lead away from the page and are the only routes the script sets.
+	# page anew.
 	script = PAGE_SCRIPT.read_text(encoding="utf-8")
-	assert re.findall(r"frappe\.set_route\(([^)]*)\)", script) == [
-		'"List", "Kimai Fetch Log"',
-		'"Form", "Stempelwerk Settings"',
-	]
+	assert "set_route" not in script
 	assert "pushState" not in script and "replaceState" not in script
 	assert "route_options" not in script
 
 
-def test_the_menu_of_the_page_leads_to_the_fetch_log_and_for_those_who_may_read_them_to_the_settings():
+def test_the_menu_of_the_page_is_filled_in_one_place_the_bundle():
+	# The bundle knows who may open the settings and holds the shortcuts, so it alone fills the menu of the page
+	# head: the page script adds no item, the shell adds the items of one list, and that list names each once.
 	script = PAGE_SCRIPT.read_text(encoding="utf-8")
-	assert re.findall(r'add_menu_item\(__\("([^"]+)"\)', script) == [
-		"Kimai Fetch Log",
+	assert "add_menu_item" not in script
+	assert "can_read" not in script
+	source = APP / "public" / "js" / "import"
+	adding = {
+		path.relative_to(source).as_posix(): path.read_text(encoding="utf-8").count("add_menu_item(")
+		for path in sorted(source.rglob("*"))
+		if path.suffix in {".js", ".vue"} and "add_menu_item(" in path.read_text(encoding="utf-8")
+	}
+	assert adding == {"Import.vue": 1}
+	menu = (source / "menu.js").read_text(encoding="utf-8")
+	assert re.findall(r'label: __\("([^"]+)"\)', menu) == [
+		"Keyboard shortcuts",
+		"Fetch log",
 		"Stempelwerk Settings",
 	]
-	settings = script.index('add_menu_item(__("Stempelwerk Settings")')
-	guard = script.rindex("if (", 0, settings)
-	assert 'frappe.model.can_read("Stempelwerk Settings")' in script[guard:settings]
-	assert script.index('add_menu_item(__("Kimai Fetch Log")') < guard
+	# Whether the user may read the fetch log is asked of the desk, by the name of the DocType.
+	bundle = (source / BUNDLE).read_text(encoding="utf-8")
+	assert "frappe.model.can_read(" in bundle
+	assert 'FETCH_LOG_DOCTYPE = "Kimai Fetch Log"' in (source / "store.js").read_text(encoding="utf-8")
 
 
 def test_the_workspace_and_the_sidebar_lead_to_the_page():

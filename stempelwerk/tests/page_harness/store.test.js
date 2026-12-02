@@ -607,6 +607,16 @@ describe("the mapping form and the live region", () => {
 		expect(state.announcement).toBe("Done.");
 	});
 
+	test("the desk is asked once whether the user may read the fetch log, and without an answer nobody may", () => {
+		const asked = [];
+		const allowed = make({}, { options: { can_read: (doctype) => (asked.push(doctype), true) } });
+		expect(allowed.state.can_read_fetch_log).toBe(true);
+		expect(asked).toEqual(["Kimai Fetch Log"]);
+		expect(make({}, { options: { can_read: () => false } }).state.can_read_fetch_log).toBe(false);
+		expect(make({}, { options: { can_read: () => undefined } }).state.can_read_fetch_log).toBe(false);
+		expect(make().state.can_read_fetch_log).toBe(false);
+	});
+
 	test("the store works with its defaults alone", async () => {
 		const api = fake_api();
 		const store = create_store({ reactive: (value) => value, api, default_period: () => TODAY });
