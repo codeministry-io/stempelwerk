@@ -285,6 +285,14 @@ html .stempelwerk-import .indicator.gray::before {
 	background: var(--text-on-gray);
 }
 
+html .stempelwerk-import .indicator.red::before {
+	background: var(--text-on-red);
+}
+
+html .stempelwerk-import .indicator.blue::before {
+	background: var(--text-on-blue);
+}
+
 .stempelwerk-import__announcer {
 	position: absolute;
 	width: 1px;

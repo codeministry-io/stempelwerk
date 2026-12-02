@@ -230,7 +230,7 @@ describe("the accent of the focus ring and of what is pressed", () => {
 });
 
 // The desk colours the dot of a bare .indicator in dark with the dark background of a pill, which all but vanishes
-// on the dark page. The page gives every colour a dot of its can take the light theme's choice in both themes.
+// on the dark page. Every colour a dot of the page can take keeps the light theme's choice in both themes.
 describe("the dots of the page", () => {
 	test("every colour the fetch status and the rows can take keeps its contrast in the dark theme", async () => {
 		const css = (await Bun.file(path.resolve(import.meta.dir, "../../public/js/import/Import.vue")).text()).replace(/\/\*[\s\S]*?\*\//g, "");
