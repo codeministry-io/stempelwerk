@@ -28,11 +28,33 @@ FETCH_LOG = "Kimai Fetch Log"
 FETCH_LOG_DETAIL = "Kimai Fetch Log Detail"
 # The fixed start of the naming series in kimai_fetch_log.json; Frappe keeps one counter per year under it.
 FETCH_LOG_SERIES = "KIMAI-FETCH-"
-# The record of a batch run, which names customers, invoices and amounts.
+# The record of a batch run, which names customers, invoices and amounts, and its child table of customers.
 BILLING_RUN = "Billing Run"
-# The DocTypes whose deleted documents leave a copy that would outlive the app. The rows of a run are kept inside
-# the copy of the run, never in one of their own.
-DELETED_COPIES = (SETTINGS, BILLING_RUN)
+BILLING_RUN_CUSTOMER = "Billing Run Customer"
+# The rows that tie a Kimai customer, project, activity or user to a record in ERPNext.
+MAPPING = "Kimai Mapping"
+# Every DocType of the app. The records that other DocTypes keep about them name them, not the module, so the
+# removal needs the names after Frappe has deleted the DocTypes; a bench test compares the list with the module.
+DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, BILLING_RUN, BILLING_RUN_CUSTOMER)
+# The DocTypes among them that keep their values in the table Singles instead of a table of their own.
+SINGLES = (SETTINGS,)
+# The workspace of the module and the billing page; the page's name is also the key under which a user's settings
+# of the page are kept (stempelwerk/public/js/billing/settings.js).
+WORKSPACE = "Stempelwerk"
+PAGE = "stempelwerk-billing"
+# The stock DocTypes whose records name a DocType of the app in a link to DocType, with the field of that link: the
+# copy of a deleted document, the changes of a tracked one, comments and shares on a record, and what Customize Form
+# and Role Permissions Manager keep for a DocType. None of them names the module, so bench uninstall-app leaves them
+# all (frappe/installer.py at v16.61.0); the copies of deleted documents come first, the order of removal.
+TRACES = (
+	("Deleted Document", "deleted_doctype"),
+	("Version", "ref_doctype"),
+	("Comment", "reference_doctype"),
+	("DocShare", "share_doctype"),
+	("Property Setter", "doc_type"),
+	("Custom Field", "dt"),
+	("Custom DocPerm", "parent"),
+)
 
 # The custom fields of the app per stock DocType, in the form Frappe's create_custom_fields takes, without the
 # module, which ensure_fields sets. Each DocType's definitions live in a module of their own without a Frappe import,
@@ -51,8 +73,9 @@ def after_migrate():
 def after_uninstall():
 	remove_fields()
 	remove_menu()
-	remove_deleted_copies()
+	remove_traces()
 	remove_fetch_log_traces()
+	remove_user_settings()
 	remove_scheduled_jobs()
 	# bench uninstall-app commits before it calls this hook and closes the connection after it without a commit,
 	# so what the hook deletes would be rolled back.
@@ -79,12 +102,18 @@ def ensure_fields():
 
 
 def remove_fields():
-	"""Delete the registered fields. Frappe keeps the column of a deleted custom field, so the values stay in the
-	table of the DocType, but no form, report or API shows them any more."""
+	"""Delete the registered fields and what Customize Form keeps about them. Frappe keeps the column of a deleted
+	custom field, so the values stay in the table of the DocType, but no form, report or API shows them any more.
+
+	A Property Setter of a registered field, for example one that hides it, goes with the field when the field is
+	deleted as a document (on_trash in custom_field.py at v16.61.0). bench uninstall-app deletes the fields of the
+	module first and without their on_trash (_delete_linked_documents in frappe/installer.py at v16.61.0), so by the
+	time this runs the field is gone and its Property Setters are not; they are taken here by the registry."""
 	for doctype, fieldname in owned_fields():
 		name = frappe.db.get_value("Custom Field", {"dt": doctype, "fieldname": fieldname})
 		if name:
 			frappe.delete_doc("Custom Field", name, ignore_permissions=True, force=True)
+		frappe.db.delete("Property Setter", {"doc_type": doctype, "field_name": fieldname})
 	for doctype in CUSTOM_FIELDS:
 		frappe.clear_cache(doctype=doctype)
 
@@ -104,13 +133,23 @@ def remove_menu():
 		frappe.delete_doc("Dock", dock, ignore_permissions=True, force=True)
 
 
+def remove_traces():
+	"""Delete every record of the stock DocTypes in TRACES that names a DocType of the app. Frappe drops the tables
+	of the app's DocTypes and deletes the DocTypes, but not these records, which name a DocType and no module. They
+	are deleted as rows, without the on_trash of their DocType: a Custom Field's would look for the DocType it
+	extends, and that DocType is gone."""
+	for doctype, fieldname in TRACES:
+		frappe.db.delete(doctype, {fieldname: ["in", DOCTYPES]})
+
+
 def remove_deleted_copies():
-	"""Delete the copies Frappe keeps of deleted documents of the app. bench uninstall-app deletes the single
-	document of a single DocType without delete_permanently, so a Deleted Document with its values, the Kimai
-	address among them, would outlive the app; its encrypted token Frappe removes itself. A billing run that a
-	manager deleted while the app was installed left such a copy too, with its customers and amounts, and dropping
-	the table of the DocType does not touch it (frappe/installer.py, frappe/model/delete_doc.py at v16.61.0)."""
-	frappe.db.delete("Deleted Document", {"deleted_doctype": ["in", DELETED_COPIES]})
+	"""Delete the copies Frappe keeps of deleted documents of the app, the first of the TRACES. bench uninstall-app
+	deletes the single document of a single DocType without delete_permanently, so a Deleted Document with its
+	values, the Kimai address among them, would outlive the app; its encrypted token Frappe removes itself. A billing
+	run or a mapping that someone deleted while the app was installed left such a copy too, with customers and
+	amounts, and dropping the table of the DocType does not touch it (frappe/installer.py, frappe/model/delete_doc.py
+	at v16.61.0). The rows of a run are kept inside the copy of the run, never in one of their own."""
+	frappe.db.delete("Deleted Document", {"deleted_doctype": ["in", DOCTYPES]})
 
 
 def remove_fetch_log_traces():
@@ -121,6 +160,24 @@ def remove_fetch_log_traces():
 	frappe.db.delete("Deleted Document", {"deleted_doctype": ["in", [FETCH_LOG, FETCH_LOG_DETAIL]]})
 	series = frappe.qb.DocType("Series")
 	frappe.qb.from_(series).delete().where(series.name.like(f"{FETCH_LOG_SERIES}%")).run()
+
+
+def user_settings_keys() -> tuple[str, ...]:
+	"""The keys under which Frappe keeps a user's settings of the app: those of a list or report of each DocType,
+	and those of the billing page under the page's name."""
+	return (*DOCTYPES, PAGE)
+
+
+def remove_user_settings():
+	"""Delete what users saved for the views of the app. Frappe keeps a user's settings per key in the table
+	__UserSettings and in the cache, and writes the cache back to the table from time to time (sync_user_settings in
+	frappe/model/utils/user_settings.py at v16.61.0); neither names a module, so bench uninstall-app leaves both. The
+	cache goes too, so that no later sync writes a row back."""
+	from frappe.model.utils.user_settings import clear_user_settings_cache
+
+	frappe.db.delete("__UserSettings", {"doctype": ["in", user_settings_keys()]})
+	for key in user_settings_keys():
+		clear_user_settings_cache(key)
 
 
 def remove_scheduled_jobs():

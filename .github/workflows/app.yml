@@ -1,8 +1,8 @@
 name: App
 
 # The Frappe app: its tests without a bench, the Frappe and Python correctness rules of semgrep, and a real Frappe 16
-# site with ERPNext 16 that installs the app, migrates twice, builds its assets, runs its tests, removes it and
-# checks what is left. There are no path filters: the repository is small and every pull request runs every job.
+# site with ERPNext 16 that installs the app, migrates twice, builds its assets, runs its tests, checks what the app
+# put on the site, removes it and checks what is left. There are no path filters: the repository is small and every pull request runs every job.
 on:
   push:
     branches: [main]
@@ -192,6 +192,13 @@ jobs:
         run: |
           bench --site test_site set-config allow_tests true
           bench --site test_site run-tests --app stempelwerk
+
+      # The other half of the proof of the removal: everything the check after it finds gone must be here first.
+      # The step makes and commits one invented example of each kind that only exists once the app was used, so
+      # that the removal has something to remove; both checks read one list of kinds in stempelwerk/tests/ci.py.
+      - name: Check the site with the app
+        working-directory: /home/runner/frappe-bench
+        run: (cd sites && ../env/bin/python -m stempelwerk.tests.ci test_site check_the_site_with_the_app)
 
       # bench execute only runs methods of installed apps, so the check runs as a module from the directory sites,
       # as the docstring of stempelwerk/tests/ci.py describes. The last migrate shows the site works without the app.
