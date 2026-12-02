@@ -15,6 +15,7 @@ from frappe.utils.user import get_users_with_role
 from stempelwerk import api, api_contract
 from stempelwerk.api import PAGE_ROLES
 from stempelwerk.billing import batch, batch_rules, drafts
+from stempelwerk.billing.draft_plan import DraftRefusal
 from stempelwerk.billing.grouping import Grouping
 from stempelwerk.billing.preview import calendar_month
 from stempelwerk.billing.rounding import RoundingRule
@@ -264,3 +265,31 @@ class TestBatchRefusals(BatchCase):
 		frappe.clear_messages()
 		self.assertEqual(frappe.db.count(DOCTYPE), 0)
 		self.enqueue.assert_not_called()
+
+	def test_a_refused_activity_report_fails_the_customer_under_its_own_code_and_sentence(self):
+		unexpected = batch._reason(batch_rules.UNEXPECTED_ERROR)
+		sentences = {
+			code: batch._reason(code.value) for code in (DraftRefusal.REPORT_DIFFERS, DraftRefusal.NO_REPORT)
+		}
+		self.assertNotIn(unexpected, sentences.values())
+		self.assertEqual(len(set(sentences.values())), 2)
+		original = drafts.create_draft
+
+		def refusing(customer, *args):
+			if customer == self.customer:
+				error = frappe.ValidationError("invented: the report could not be made")
+				error.refusal = DraftRefusal.NO_REPORT.value
+				raise error
+			return original(customer, *args)
+
+		run = self.start()
+		with patch.object(drafts, "create_draft", side_effect=refusing), patch("frappe.log_error") as log:
+			self.work(run)
+		row = self.rows(run)[self.customer]
+		self.assertEqual(
+			(row["outcome"], row["reason_code"], row["invoice"]),
+			(Outcome.FAILED, DraftRefusal.NO_REPORT.value, None),
+		)
+		self.assertEqual(row["reason_text"], sentences[DraftRefusal.NO_REPORT])
+		# A refusal the app names is no unexpected error, so nothing goes to the Error Log.
+		log.assert_not_called()

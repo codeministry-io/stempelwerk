@@ -120,14 +120,24 @@ def test_the_seconds_are_a_whole_number_of_at_least_zero(seconds):
 
 
 def test_the_progress_payload_has_the_keys_of_the_contract():
-	assert progress("BR-0001", 1, 3, False) == {"run": "BR-0001", "done": 1, "total": 3, "finished": False}
-	assert progress("BR-0001", 3, 3, True) == {"run": "BR-0001", "done": 3, "total": 3, "finished": True}
-	assert progress("BR-0001", 0, 0, True)["finished"] is True
+	assert progress("SW-RUN-2026-00001", 1, 3, False) == {
+		"run": "SW-RUN-2026-00001",
+		"done": 1,
+		"total": 3,
+		"finished": False,
+	}
+	assert progress("SW-RUN-2026-00001", 3, 3, True) == {
+		"run": "SW-RUN-2026-00001",
+		"done": 3,
+		"total": 3,
+		"finished": True,
+	}
+	assert progress("SW-RUN-2026-00001", 0, 0, True)["finished"] is True
 
 
 def test_the_progress_after_a_customer_also_names_the_customer_and_its_outcome():
-	assert progress("BR-0001", 1, 3, False, "Example Customer", Outcome.DRAFT_CREATED) == {
-		"run": "BR-0001",
+	assert progress("SW-RUN-2026-00001", 1, 3, False, "Example Customer", Outcome.DRAFT_CREATED) == {
+		"run": "SW-RUN-2026-00001",
 		"done": 1,
 		"total": 3,
 		"finished": False,
@@ -135,7 +145,7 @@ def test_the_progress_after_a_customer_also_names_the_customer_and_its_outcome()
 		"outcome": "Draft created",
 	}
 	assert (
-		progress("BR-0001", 2, 3, False, "Other Customer", "Skipped: blocked")["outcome"]
+		progress("SW-RUN-2026-00001", 2, 3, False, "Other Customer", "Skipped: blocked")["outcome"]
 		== "Skipped: blocked"
 	)
 
@@ -152,7 +162,7 @@ def test_the_progress_after_a_customer_also_names_the_customer_and_its_outcome()
 )
 def test_the_progress_of_a_customer_names_both_the_customer_and_a_known_outcome(customer, outcome, named):
 	with pytest.raises(RunError, match=named):
-		progress("BR-0001", 1, 3, False, customer, outcome)
+		progress("SW-RUN-2026-00001", 1, 3, False, customer, outcome)
 
 
 @pytest.mark.parametrize("run", ["", "  ", None, 7])
@@ -166,21 +176,21 @@ def test_the_progress_names_its_run(run):
 )
 def test_the_progress_counts_are_whole_numbers_with_done_up_to_total(done, total):
 	with pytest.raises(RunError, match="progress"):
-		progress("BR-0001", done, total, False)
+		progress("SW-RUN-2026-00001", done, total, False)
 
 
 @pytest.mark.parametrize("finished", [0, 1, None, "yes"])
 def test_finished_is_a_boolean(finished):
 	with pytest.raises(RunError, match="finished"):
-		progress("BR-0001", 1, 1, finished)
+		progress("SW-RUN-2026-00001", 1, 1, finished)
 
 
 # --- the id of the job -------------------------------------------------------------------------------------------
 
 
 def test_each_run_has_a_job_id_of_its_own():
-	assert job_id("BR-0001") == f"{JOB_PREFIX}BR-0001"
-	assert job_id("BR-0001") != job_id("BR-0002")
+	assert job_id("SW-RUN-2026-00001") == f"{JOB_PREFIX}SW-RUN-2026-00001"
+	assert job_id("SW-RUN-2026-00001") != job_id("SW-RUN-2026-00002")
 
 
 @pytest.mark.parametrize("run", ["", " ", None])

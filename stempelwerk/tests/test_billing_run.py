@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils import now_datetime
 
 from stempelwerk import install
 from stempelwerk.billing.grouping import Grouping
@@ -243,3 +244,19 @@ class TestBillingRun(IntegrationTestCase):
 			billing_run.record_outcome(
 				name, CustomerOutcome(self.ready, Outcome.DRAFT_CREATED, invoice="ACC-SINV-NOT-THERE")
 			)
+
+	def test_a_run_is_named_by_a_series_of_its_own_whose_counters_the_removal_takes(self):
+		self.assertEqual(frappe.get_meta(DOCTYPE).autoname, f"{install.BILLING_RUN_SERIES}.YYYY.-.#####")
+		name = self.new_run()
+		self.assertTrue(name.startswith(f"{install.BILLING_RUN_SERIES}{now_datetime():%Y}-"), name)
+		series = frappe.qb.DocType("Series")
+		counters = (
+			frappe.qb.from_(series)
+			.select(series.name)
+			.where(series.name.like(f"{install.BILLING_RUN_SERIES}%"))
+		)
+		self.assertEqual(counters.run(pluck=True), [f"{install.BILLING_RUN_SERIES}{now_datetime():%Y}-"])
+
+		install.remove_billing_run_series()
+
+		self.assertEqual(counters.run(pluck=True), [])

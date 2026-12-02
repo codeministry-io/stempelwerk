@@ -27,7 +27,7 @@ from stempelwerk.billing.preview import (
 )
 from stempelwerk.billing.report import ActivityReport, build_report
 from stempelwerk.billing.rounding import RoundedDuration, RoundingRule, hours
-from stempelwerk.mapping.rules import MappingKind
+from stempelwerk.mapping.rules import MappingKind, MissingPart
 
 CENT = Decimal("0.01")
 MINUTE = 60
@@ -692,3 +692,70 @@ def test_the_projection_loses_no_line_amount_or_reference(seed, grouping):
 	]
 	assert plain["totals"]["billed"] == typed.totals.billed
 	assert plain["status"] == typed.status.value
+
+
+# --- the Kimai values of the missing parts ----------------------------------------------------------------------
+
+WEBSITE = MissingPart(MappingKind.PROJECT, 200, "Invented Website")
+WORKSHOP = MissingPart(MappingKind.ACTIVITY, 300, "Invented Workshop")
+
+
+def test_an_open_entry_names_its_missing_parts_with_their_kimai_values_only_among_its_missing_kinds():
+	entry = unmapped("TS-0001", missing=(MappingKind.PROJECT, MappingKind.ACTIVITY))
+	assert entry.missing_parts == ()
+	assert dataclasses.replace(entry, missing_parts=(WEBSITE, WORKSHOP)).missing_parts == (WEBSITE, WORKSHOP)
+	# A part of a kind the entry does not miss, or one kind twice, was not read from what the fetch stored.
+	with pytest.raises(ValueError, match="missing part"):
+		dataclasses.replace(unmapped("TS-0001"), missing_parts=(WEBSITE,))
+	with pytest.raises(ValueError, match="missing part"):
+		dataclasses.replace(unmapped("TS-0001"), missing_parts=(WORKSHOP, WORKSHOP))
+
+
+@pytest.mark.parametrize("parts", [[WORKSHOP], ("Activity",), ((MappingKind.ACTIVITY, 300, "x"),)])
+def test_the_missing_parts_with_their_kimai_values_must_be_a_tuple_of_missing_parts(parts):
+	with pytest.raises(TypeError, match="missing parts"):
+		dataclasses.replace(unmapped("TS-0001"), missing_parts=parts)
+
+
+def test_the_projection_names_each_missing_part_by_its_kimai_value_and_counts_the_entries_sharing_it():
+	day = datetime.timedelta(days=1)
+	renamed = MissingPart(MappingKind.ACTIVITY, 300, "Invented Workshop, renamed")
+	entries = [
+		dataclasses.replace(
+			unmapped("TS-0001", missing=(MappingKind.PROJECT, MappingKind.ACTIVITY)),
+			missing_parts=(WEBSITE, WORKSHOP),
+		),
+		dataclasses.replace(unmapped("TS-0002", begin=MONDAY + day), missing_parts=(renamed,)),
+		# Its Kimai value could not be read: the kind stays named, the value is not guessed.
+		unmapped("TS-0003", begin=MONDAY + 2 * day),
+		excluded("TS-0004", begin=MONDAY + 3 * day),
+		open_entry("TS-0005", begin=MONDAY + 4 * day),
+	]
+	result = preview_as_json(preview(entries))
+	left_out = {value["reference"]: value for value in result["left_out"]}
+	assert left_out["TS-0001"]["missing"] == ["Project", "Activity"]
+	assert left_out["TS-0001"]["missing_parts"] == [
+		{"kind": "Project", "kimai_id": 200, "kimai_name": "Invented Website"},
+		{"kind": "Activity", "kimai_id": 300, "kimai_name": "Invented Workshop"},
+	]
+	assert left_out["TS-0003"]["missing"] == ["Activity"]
+	assert left_out["TS-0003"]["missing_parts"] == []
+	assert left_out["TS-0004"]["missing_parts"] == []
+	# One row per Kimai value in the fixed order of the kinds, named as the newest entry names it.
+	assert result["missing_values"] == [
+		{"kind": "Project", "kimai_id": 200, "kimai_name": "Invented Website", "entries": 1},
+		{"kind": "Activity", "kimai_id": 300, "kimai_name": "Invented Workshop, renamed", "entries": 2},
+	]
+	assert list(result).index("missing_values") == list(result).index("left_out") + 1
+	assert preview_as_json(preview([]))["missing_values"] == []
+
+
+def test_the_missing_values_are_ordered_by_kind_then_kimai_id_whatever_the_order_of_the_entries():
+	other = MissingPart(MappingKind.ACTIVITY, 7, "Invented Review")
+	day = datetime.timedelta(days=1)
+	entries = [
+		dataclasses.replace(unmapped("TS-0001"), missing_parts=(WORKSHOP,)),
+		dataclasses.replace(unmapped("TS-0002", begin=MONDAY + day), missing_parts=(other,)),
+	]
+	values = preview_as_json(preview(entries))["missing_values"]
+	assert [(value["kind"], value["kimai_id"]) for value in values] == [("Activity", 7), ("Activity", 300)]

@@ -29,11 +29,12 @@ const names = (rows) => rows.map((entry) => entry.customer);
 
 describe("the status vocabulary", () => {
 	test("always a text beside the colour", () => {
-		expect(status_badge(row("A", "ready"))).toEqual({ indicator: "green", label: "Ready", text: "Ready" });
+		expect(status_badge(row("A", "ready"))).toEqual({ indicator: "green", label: "Ready", text: "Ready", reasons: [] });
 		expect(status_badge(row("A", "nothing_open"))).toEqual({
 			indicator: "gray",
 			label: "Nothing open",
 			text: "Nothing open",
+			reasons: [],
 		});
 	});
 
@@ -44,18 +45,19 @@ describe("the status vocabulary", () => {
 			indicator: "orange",
 			label: "Blocked",
 			text: "Blocked",
+			reasons: [],
 		});
 	});
 
 	test("a status the page does not know is grey and named as it came", () => {
-		expect(status_badge(row("A", "drafted"))).toEqual({ indicator: "gray", label: "drafted", text: "drafted" });
+		expect(status_badge(row("A", "drafted"))).toEqual({ indicator: "gray", label: "drafted", text: "drafted", reasons: [] });
 	});
 });
 
 describe("the customer view", () => {
 	test("all: the unassigned entry pinned, blocked then ready in the server's order, nothing open apart", () => {
 		const view = customer_view(OVERVIEW, { filter: "all", query: "" });
-		expect(view.pinned).toEqual({ entries: 4, hours: "2.50", text: "2:30" });
+		expect(view.pinned).toEqual({ entries: 4, hours: "2.50", text: "2:30", reasons: "" });
 		expect(names(view.rows)).toEqual(["Gamma KG", "Epsilon SE", "Alpha AG", "Delta e.K."]);
 		expect(names(view.quiet)).toEqual(["Beta GmbH", "Zeta OHG"]);
 		expect(view.quiet_open).toBe(false);

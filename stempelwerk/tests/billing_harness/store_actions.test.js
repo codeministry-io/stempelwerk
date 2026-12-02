@@ -15,6 +15,7 @@ function setup(answers = {}) {
 	const base = {
 		overview: () => ({ ok: true, value: OVERVIEW }),
 		fetch_status: () => ({ ok: true, value: { last_run: { name: "FL-1" } } }),
+		setup_status: () => ({ ok: true, value: null }),
 		entries: () => ({ ok: true, value: ENTRIES }),
 		preview: () => ({ ok: true, value: READY_PREVIEW }),
 		exclude: () => ({ ok: true, value: { timesheets: [] } }),
@@ -34,7 +35,6 @@ function setup(answers = {}) {
 		reactive,
 		api,
 		settings: { load: () => Promise.resolve({}), save: () => Promise.resolve(true) },
-		today: "2026-12-02",
 	});
 	return { store, calls, names: () => calls.map(([name]) => name) };
 }

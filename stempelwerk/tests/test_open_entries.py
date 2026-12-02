@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from stempelwerk.billing.open_entries import (
+	NotOpen,
 	ReadEntry,
 	UnreadableEntry,
 	UnreadableReason,
@@ -20,12 +21,13 @@ from stempelwerk.billing.open_entries import (
 	rate_of,
 	read_entries,
 	read_entry,
+	read_selection,
 	sort_out,
 	unit_of,
 	without_customer,
 )
 from stempelwerk.billing.preview import EntryState, UnreadableTimesheet, calendar_month
-from stempelwerk.mapping.rules import MappingKind
+from stempelwerk.mapping.rules import MappingKind, MissingPart
 from stempelwerk.timesheet_fields import KimaiReference, KimaiReferences, dump_references
 
 ZONE = ZoneInfo("Europe/Berlin")
@@ -429,3 +431,62 @@ def test_the_entries_are_sorted_out_for_the_overview_and_for_the_entries_without
 		"TS-0005",
 		"TS-0006",
 	]
+
+
+# --- the Kimai values of the missing parts ----------------------------------------------------------------------
+
+
+def test_an_unmapped_row_names_each_missing_part_with_the_kimai_id_and_name_of_its_references():
+	value = read(
+		state="Unmapped", missing_part="Project,Activity", project=None, project_name=None, activity_type=None
+	)
+	assert value.entry.missing_parts == (
+		MissingPart(MappingKind.PROJECT, 200, "Invented Website"),
+		MissingPart(MappingKind.ACTIVITY, 300, "Invented Consulting"),
+	)
+	conflict = read(state="Unmapped", missing_part="Project of other Customer")
+	assert conflict.entry.missing_parts == (
+		MissingPart(MappingKind.CUSTOMER, 100, "Invented Customer Ltd"),
+		MissingPart(MappingKind.PROJECT, 200, "Invented Website"),
+	)
+	assert read().entry.missing_parts == ()
+	excluded = read(state="Excluded", missing_part="Activity", exclusion_reason="Internal meeting")
+	assert excluded.entry.missing_parts == ()
+
+
+# --- a selection of entries -------------------------------------------------------------------------------------
+
+
+def test_a_selection_is_read_in_the_order_asked_whatever_period_its_entries_fall_into():
+	rows = [
+		row(name="TS-0001"),
+		row(name="TS-0002", log="log-0002", from_time=datetime.datetime(2025, 1, 6, 8, 0)),
+		row(name="TS-0003", log="log-0003", state="Excluded", exclusion_reason="Invented reason"),
+	]
+	found = read_selection(rows, [], ("TS-0003", "TS-0001", "TS-0002"), zone=ZONE, item=ITEM)
+	assert [entry.reference for entry in found] == ["TS-0003", "TS-0001", "TS-0002"]
+	assert [entry.seconds for entry in found] == [3000, 3000, 3000]
+
+
+def test_a_selection_refuses_every_name_that_is_not_an_open_entry_read_with_certainty():
+	rows = [
+		row(name="TS-0001"),
+		row(name="TS-0002", log="log-0002", sales_invoice="ACC-SINV-2026-00001"),
+		row(name="TS-0003", log="log-0003", references="not json"),
+		row(name="TS-0004", log="log-0004"),
+		row(name="TS-0005", log="log-0005"),
+		row(name="TS-0005", log="log-0006"),
+	]
+	invoiced = [{"time_sheet": "TS-0004", "timesheet_detail": "log-0004"}]
+	names = ("TS-0009", "TS-0001", "TS-0002", "TS-0003", "TS-0004", "TS-0005")
+	with pytest.raises(NotOpen) as caught:
+		read_selection(rows, invoiced, names, zone=ZONE, item=ITEM)
+	assert caught.value.names == ("TS-0002", "TS-0003", "TS-0004", "TS-0005", "TS-0009")
+	assert isinstance(caught.value, ValueError)
+
+
+def test_a_selection_refuses_choices_that_were_not_made_as_reading_does():
+	with pytest.raises(TypeError, match="zone"):
+		read_selection([row()], [], ("TS-0001",), zone="Europe/Berlin", item=ITEM)
+	with pytest.raises(ValueError, match="item"):
+		read_selection([row()], [], ("TS-0001",), zone=ZONE, item=" ")

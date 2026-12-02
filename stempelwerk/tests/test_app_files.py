@@ -507,3 +507,10 @@ def test_the_workspace_and_the_sidebar_lead_to_the_billing_page():
 	]
 	links = [(item["link_type"], item["link_to"]) for item in read_json(SIDEBAR)["items"]]
 	assert ("Page", PAGE_NAME) in links
+
+
+def test_a_billing_run_is_named_by_a_naming_series_of_its_own():
+	# A series of its own keeps its counter in a row of the table Series that the removal can take
+	# (stempelwerk.install.BILLING_RUN_SERIES); a "format:" name shares its counter with every other one.
+	doctype = read_json(MODULE_FOLDER / "doctype" / "billing_run" / "billing_run.json")
+	assert (doctype["autoname"], doctype["naming_rule"]) == ("SW-RUN-.YYYY.-.#####", "Expression (old style)")

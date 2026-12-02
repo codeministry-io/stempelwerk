@@ -3,7 +3,7 @@ import { reactive } from "vue";
 import { STORE_KEY, create_store, page_status } from "../../public/js/billing/store.js";
 
 const OVERVIEW = {
-	period: { month: "2026-11" },
+	period: { first: "2026-11-01", last: "2026-11-30", month: { year: 2026, number: 11 } },
 	customers: [{ customer: "Muster GmbH", status: "ready" }],
 	unassigned: { entries: 0 },
 };
@@ -27,11 +27,12 @@ function fake_api(answers = {}) {
 	return new Proxy({}, handler);
 }
 
-function setup({ answers = {}, saved = {}, today = "2026-12-02" } = {}) {
+function setup({ answers = {}, saved = {} } = {}) {
 	const api = fake_api({
 		overview: () => ({ ok: true, value: OVERVIEW }),
 		fetch_status: () => ({ ok: true, value: { last_run: { name: "FL-1", status: "Success" } } }),
 		entries: () => ({ ok: true, value: { entries: [] } }),
+		setup_status: () => ({ ok: true, value: { enabled: true, complete: true, ready: true, problems: [], can_open_settings: true } }),
 		preview: () => ({ ok: true, value: { lines: [] } }),
 		...answers,
 	});
@@ -48,7 +49,6 @@ function setup({ answers = {}, saved = {}, today = "2026-12-02" } = {}) {
 		reactive,
 		api,
 		settings,
-		today,
 		write_route: (query, mode) => routes.push([query, mode]),
 	});
 	return { store, api, saves, routes };
@@ -60,8 +60,9 @@ describe("the page's status", () => {
 		expect(page_status({ ...EMPTY, unassigned: { entries: 2 } }, null)).toBe("ready");
 		expect(page_status(EMPTY, { name: "FL-1" })).toBe("empty");
 		expect(page_status(EMPTY, undefined)).toBe("empty");
-		expect(page_status(EMPTY, null)).toBe("not_set_up");
-		expect(page_status({}, null)).toBe("not_set_up");
+		expect(page_status(EMPTY, null)).toBe("empty");
+		expect(page_status({}, null)).toBe("empty");
+		expect(page_status(null)).toBe("empty");
 	});
 });
 
@@ -82,6 +83,7 @@ describe("starting", () => {
 		expect(api.calls).toEqual([
 			["overview", { period: { month: "2026-10" }, rule: "6", grouping: "entry" }],
 			["fetch_status", undefined],
+			["setup_status", undefined],
 		]);
 		expect(store.state.status).toBe("ready");
 		expect(store.state.overview).toEqual(OVERVIEW);
@@ -93,33 +95,24 @@ describe("starting", () => {
 		const { store, api, routes } = setup();
 		await store.start("period=2026-11&customer=Muster+GmbH&tab=preview&rule=15&grouping=project");
 		expect(routes).toEqual([]);
-		expect(api.calls.at(-1)).toEqual([
+		expect(api.calls.find(([name]) => name === "preview")).toEqual([
 			"preview",
 			{ customer: "Muster GmbH", period: { month: "2026-11" }, rule: "15", grouping: "project" },
 		]);
 		expect(store.state.preview).toEqual({ lines: [] });
 	});
 
-	test("without the site's date the page says so and asks nothing of the server", async () => {
-		const { store, api } = setup({ today: null });
-		await store.start("");
-		expect(store.state.status).toBe("error");
-		expect(store.state.error).toContain("date of the site");
-		expect(api.calls).toEqual([]);
-	});
-
-	test("an empty period and a site that never fetched are told apart", async () => {
-		const empty = setup({ answers: { overview: () => ({ ok: true, value: EMPTY }) } });
-		await empty.store.start("");
-		expect(empty.store.state.status).toBe("empty");
-		const unset = setup({
-			answers: {
-				overview: () => ({ ok: true, value: EMPTY }),
-				fetch_status: () => ({ ok: true, value: { last_run: null } }),
-			},
-		});
-		await unset.store.start("");
-		expect(unset.store.state.status).toBe("not_set_up");
+	test("an empty period is empty whether or not the site ever fetched: the setup status says what is missing", async () => {
+		for (const last_run of [{ name: "FL-1" }, null]) {
+			const { store } = setup({
+				answers: {
+					overview: () => ({ ok: true, value: EMPTY }),
+					fetch_status: () => ({ ok: true, value: { last_run } }),
+				},
+			});
+			await store.start("");
+			expect(store.state.status).toBe("empty");
+		}
 	});
 });
 
@@ -260,8 +253,8 @@ describe("stale answers", () => {
 test("a store without a route writer still navigates", async () => {
 	const settings = { load: () => Promise.resolve({}), save: () => Promise.resolve(true) };
 	const answer = () => Promise.resolve({ ok: true, value: OVERVIEW });
-	const api = { overview: answer, fetch_status: answer, entries: answer };
-	const store = create_store({ reactive: (value) => value, api, settings, today: "2026-12-02" });
+	const api = { overview: answer, fetch_status: answer, entries: answer, setup_status: answer };
+	const store = create_store({ reactive: (value) => value, api, settings });
 	await store.start("");
 	await store.select_customer("A");
 	expect(store.state.route.customer).toBe("A");

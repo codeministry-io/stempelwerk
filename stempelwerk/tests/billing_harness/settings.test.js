@@ -1,5 +1,25 @@
 import { expect, test } from "bun:test";
-import { SETTINGS_KEY, create_settings, read_saved } from "../../public/js/billing/settings.js";
+import { MAX_WIDTH, SETTINGS_KEY, create_settings, read_saved } from "../../public/js/billing/settings.js";
+
+test("saved column widths are kept when they are whole pixels, each column on its own", () => {
+	expect(read_saved({ widths: { customers: 352, preview: 480, other: 3 } })).toEqual({
+		widths: { customers: 352, preview: 480 },
+	});
+	expect(read_saved({ widths: { customers: 352.5, preview: -1 } })).toEqual({});
+	expect(read_saved({ widths: { customers: "352", preview: MAX_WIDTH + 1 } })).toEqual({});
+	expect(read_saved({ widths: { preview: 480 } })).toEqual({ widths: { preview: 480 } });
+	expect(read_saved({ widths: null })).toEqual({});
+});
+
+test("the column widths are saved as one setting, only as whole pixels", async () => {
+	const { frappe, saves } = fake_frappe({});
+	const settings = create_settings(frappe);
+	expect(await settings.save_widths({ customers: 352, preview: 480, entries: 600 })).toBe(true);
+	expect(await settings.save_widths({ customers: 352.5, preview: 480 })).toBe(false);
+	expect(await settings.save_widths(null)).toBe(false);
+	expect(saves).toEqual([[SETTINGS_KEY, "widths", { customers: 352, preview: 480 }]]);
+	expect(await create_settings({}).save_widths({ customers: 352, preview: 480 })).toBe(false);
+});
 
 function fake_frappe(saved, { fail = false } = {}) {
 	const saves = [];

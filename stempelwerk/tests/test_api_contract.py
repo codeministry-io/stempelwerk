@@ -17,7 +17,7 @@ from stempelwerk import api_contract as contract
 from stempelwerk.api_contract import Code, ContractError, Field, SetupProblem
 from stempelwerk.billing.grouping import Grouping
 from stempelwerk.billing.preview import EntryState, Period, calendar_month
-from stempelwerk.billing.rounding import RoundingRule
+from stempelwerk.billing.rounding import RoundingRule, clock
 from stempelwerk.billing.run_rules import (
 	CustomerOutcome,
 	Outcome,
@@ -275,6 +275,7 @@ def test_the_table_names_each_method_of_the_plan_once_with_one_verb():
 		"batch_runs",
 		"retry_batch",
 		"setup_status",
+		"selection_total",
 	]
 	reads = {method.name for method in contract.METHODS if method.verb == "GET"}
 	assert reads == {
@@ -285,6 +286,7 @@ def test_the_table_names_each_method_of_the_plan_once_with_one_verb():
 		"batch_status",
 		"batch_runs",
 		"setup_status",
+		"selection_total",
 	}
 	assert {method.verb for method in contract.METHODS} == {"GET", "POST"}
 	assert all(set(method.arguments) <= {field.value for field in Field} for method in contract.METHODS)
@@ -551,3 +553,86 @@ def test_the_setup_status_names_each_problem_by_its_code_in_a_fixed_order():
 		"price_list_currency",
 		"fiscal_year_missing",
 	]
+
+
+# The code of a refusal in the error response, and the total of a selection
+
+
+def test_the_refusal_of_an_error_is_what_the_page_reads_from_the_error_response():
+	error = ValueError("invented")
+	assert contract.refusal_of(error) == {}
+	error.refusal = "no_rate"
+	assert contract.refusal_of(error) == {"refusal": "no_rate"}
+	error.refused = {}
+	assert contract.refusal_of(error) == {"refusal": "no_rate"}
+	error.refused = {"TS-0001": "on_invoice", "TS-0002": "cancelled"}
+	assert contract.refusal_of(error) == {
+		"refusal": "no_rate",
+		"refused": {"TS-0001": "on_invoice", "TS-0002": "cancelled"},
+	}
+	assert tuple(contract.refusal_of(error)) == contract.REFUSAL_KEYS
+
+
+@pytest.mark.parametrize("code", [None, "", 7, ("no_rate",)])
+def test_an_error_without_a_code_of_text_delivers_no_refusal(code):
+	error = ValueError("invented")
+	error.refusal = code
+	error.refused = {"TS-0001": "on_invoice"}
+	assert contract.refusal_of(error) == {}
+
+
+def test_refused_timesheets_that_are_no_mapping_are_not_delivered():
+	error = ValueError("invented")
+	error.refusal = "on_invoice"
+	error.refused = ["TS-0001"]
+	assert contract.refusal_of(error) == {"refusal": "on_invoice"}
+
+
+REFUSING = ("exclude", "include", "map", "create_draft", "create_batch", "retry_batch")
+
+
+def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the_one_helper():
+	functions = whitelisted_functions()
+	for name in REFUSING:
+		wrapped = [
+			node
+			for node in ast.walk(functions[name])
+			if isinstance(node, ast.With)
+			and any(ast.unparse(item.context_expr) == "refusal_codes()" for item in node.items)
+		]
+		assert len(wrapped) == 1, name
+		assert f"operations.{name}(" in ast.unparse(wrapped[0]), name
+	for name in set(functions) - set(REFUSING):
+		assert "refusal_codes()" not in ast.unparse(functions[name]), name
+
+
+def test_a_selection_is_a_list_of_timesheets_bounded_below_a_change_so_it_fits_into_a_get_request():
+	assert contract.MAX_SELECTION < contract.MAX_TIMESHEETS
+	names = [f"TS-{number:05d}" for number in range(contract.MAX_SELECTION)]
+	assert contract.read_selection(json.dumps(names)) == tuple(names)
+	with pytest.raises(ContractError) as caught:
+		contract.read_selection([*names, "TS-99999"])
+	assert (caught.value.code, caught.value.field, caught.value.limit) == (
+		Code.TOO_MANY,
+		Field.TIMESHEETS,
+		contract.MAX_SELECTION,
+	)
+	with pytest.raises(ContractError) as caught:
+		contract.read_timesheets([f"TS-{number:05d}" for number in range(contract.MAX_TIMESHEETS + 1)])
+	assert caught.value.limit == contract.MAX_TIMESHEETS
+	assert refused(contract.read_selection, None) == (Code.MISSING, Field.TIMESHEETS)
+	assert ContractError(Code.MISSING, Field.RULE).limit is None
+
+
+def test_the_total_of_a_selection_rounds_each_entry_as_the_preview_does_and_adds_them_up():
+	answer = contract.SelectionTotal.of([50 * 60, 7 * 60, 0], RoundingRule.FIFTEEN).as_json()
+	assert answer == {
+		"entries": 3,
+		"recorded_seconds": 57 * 60,
+		"billed_seconds": 75 * 60,
+		"recorded_text": clock(57 * 60),
+		"billed_text": clock(75 * 60),
+	}
+	assert tuple(answer) == answer_of("selection_total")
+	empty = contract.SelectionTotal.of([], RoundingRule.NONE).as_json()
+	assert (empty["entries"], empty["billed_seconds"], empty["billed_text"]) == (0, 0, clock(0))

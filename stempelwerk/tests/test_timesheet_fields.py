@@ -335,3 +335,11 @@ def test_references_cannot_be_written_with_values_load_references_would_refuse()
 
 def test_the_module_imports_no_frappe():
 	assert "frappe" not in timesheet_fields.__dict__
+
+
+def test_the_pending_export_names_both_things_kimai_still_has_to_be_told():
+	# Submitting an invoice marks its entries as exported in Kimai, cancelling it releases them again; the flag is
+	# set for either until Kimai has been told.
+	description = next(field for field in FIELDS if field["fieldname"] == EXPORT_PENDING)["description"]
+	assert "submitted" in description
+	assert "cancelled" in description

@@ -1,5 +1,21 @@
 import { expect, test } from "bun:test";
-import { BREAKPOINTS, layout_class, layout_for, watch_width } from "../../public/js/billing/layout.js";
+import {
+	BREAKPOINTS,
+	LAYOUTS,
+	layout_class,
+	layout_for,
+	layout_traits,
+	watch_width,
+} from "../../public/js/billing/layout.js";
+
+test("each layout says how it arranges the regions", () => {
+	expect(LAYOUTS).toEqual(["mobile", "tablet", "desktop"]);
+	expect(layout_traits("mobile")).toEqual({ columns: 1, levels: true, tabs: true, splitters: false, kpi: false });
+	expect(layout_traits("tablet")).toEqual({ columns: 2, levels: false, tabs: true, splitters: false, kpi: false });
+	expect(layout_traits("desktop")).toEqual({ columns: 3, levels: false, tabs: false, splitters: true, kpi: true });
+	expect(layout_traits(null)).toBeNull();
+	expect(layout_traits("watch")).toBeNull();
+});
 
 test("the breakpoints are those of the design", () => {
 	expect(BREAKPOINTS).toEqual({ tablet: 768, desktop: 1200 });

@@ -215,14 +215,16 @@ def found_user_settings() -> list[str]:
 	return sorted({f"table {doctype}::{user}" for doctype, user in rows} | {f"cache {key}" for key in cached})
 
 
-def _fetch_log_series() -> list[str]:
-	series = frappe.qb.DocType("Series")
-	return (
-		frappe.qb.from_(series)
-		.select(series.name)
-		.where(series.name.like(f"{install.FETCH_LOG_SERIES}%"))
-		.run(pluck=True)
-	)
+def _series(prefix: str) -> Callable[[], list[str]]:
+	"""The counters of a naming series in the table Series, by the fixed start of the series."""
+
+	def found() -> list[str]:
+		series = frappe.qb.DocType("Series")
+		return (
+			frappe.qb.from_(series).select(series.name).where(series.name.like(f"{prefix}%")).run(pluck=True)
+		)
+
+	return found
 
 
 def _roles() -> list[str]:
@@ -316,8 +318,15 @@ KINDS = (
 	),
 	Kind(
 		"counters of the fetch log's naming series",
-		_fetch_log_series,
+		_series(install.FETCH_LOG_SERIES),
 		lambda: [f"{install.FETCH_LOG_SERIES}{now_datetime():%Y}-"],
+		used=True,
+	),
+	# The example run of make_examples counts in it.
+	Kind(
+		"counters of the billing run's naming series",
+		_series(install.BILLING_RUN_SERIES),
+		lambda: [f"{install.BILLING_RUN_SERIES}{now_datetime():%Y}-"],
 		used=True,
 	),
 	# The app brings no role: the billing page is for the Accounts Manager and the Accounts User of ERPNext.

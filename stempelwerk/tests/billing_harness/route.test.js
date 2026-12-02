@@ -4,7 +4,6 @@ import {
 	MAX_NAME,
 	QUERY_KEYS,
 	change_period,
-	default_period,
 	fill_options,
 	history_mode,
 	parse_customer,
@@ -12,7 +11,6 @@ import {
 	parse_query,
 	period_args,
 	period_text,
-	previous_month,
 	same_route,
 	select_customer,
 	serialise,
@@ -24,8 +22,6 @@ import {
 	switch_tab,
 	toggle_tab,
 } from "../../public/js/billing/route.js";
-
-const TODAY = "2026-12-02";
 
 function route(overrides = {}) {
 	return {
@@ -85,16 +81,6 @@ describe("periods", () => {
 		});
 	});
 
-	test("the default is the month before the site's today", () => {
-		expect(previous_month("2026-12-02")).toBe("2026-11");
-		expect(previous_month("2027-01-31")).toBe("2026-12");
-		expect(default_period("2026-03-01")).toEqual({ month: "2026-02" });
-	});
-
-	test.each([[null], [""], ["2026-13-01"], ["02.12.2026"]])("no default period without a valid today (%p)", (today) => {
-		expect(() => previous_month(today)).toThrow("today");
-	});
-
 	test("the site's today comes from the desk's clock in the system time zone", () => {
 		const frappe = { datetime: { system_datetime: () => "2026-12-02 00:15:00" } };
 		expect(site_today(frappe)).toBe("2026-12-02");
@@ -146,7 +132,7 @@ describe("periods", () => {
 describe("the route", () => {
 	test("a full query is read", () => {
 		const query = "?period=2026-10&customer=Muster+GmbH&tab=preview&filter=blocked&rule=6&grouping=entry";
-		expect(parse_query(query, TODAY)).toEqual({
+		expect(parse_query(query)).toEqual({
 			period: { month: "2026-10" },
 			customer: "Muster GmbH",
 			tab: "preview",
@@ -158,8 +144,8 @@ describe("the route", () => {
 
 	test("an empty query gives the defaults and leaves rounding and grouping to the user's settings", () => {
 		for (const query of ["", "?", undefined, null]) {
-			expect(parse_query(query, TODAY)).toEqual({
-				period: { month: "2026-11" },
+			expect(parse_query(query)).toEqual({
+				period: null,
 				customer: null,
 				tab: "entries",
 				filter: "all",
@@ -172,18 +158,18 @@ describe("the route", () => {
 	test("every invalid value falls back to its default on its own", () => {
 		const query =
 			"period=2026-13&customer=%20%20&tab=invoice&filter=done&rule=30&grouping=customer&other=1";
-		expect(parse_query(query, TODAY)).toEqual(parse_query("", TODAY));
+		expect(parse_query(query)).toEqual(parse_query(""));
 	});
 
 	test("a key given twice is ambiguous and falls back too", () => {
-		const parsed = parse_query("period=2026-10&period=2026-09&customer=A&customer=B&rule=6&rule=15", TODAY);
-		expect(parsed.period).toEqual({ month: "2026-11" });
+		const parsed = parse_query("period=2026-10&period=2026-09&customer=A&customer=B&rule=6&rule=15");
+		expect(parsed.period).toBeNull();
 		expect(parsed.customer).toBeNull();
 		expect(parsed.rule).toBeNull();
 	});
 
 	test("a tab without a customer is the default tab", () => {
-		expect(parse_query("tab=preview", TODAY).tab).toBe("entries");
+		expect(parse_query("tab=preview").tab).toBe("entries");
 	});
 
 	test("a customer name is trimmed and at most as long as a document name", () => {
@@ -214,8 +200,8 @@ describe("the route", () => {
 			route({ customer: "A=B?C#D", grouping: "project_activity" }),
 		];
 		for (const each of routes) {
-			expect(parse_query(serialise(each), TODAY)).toEqual(each);
-			expect(same_route(parse_query(`?${serialise(each)}`, TODAY), each)).toBe(true);
+			expect(parse_query(serialise(each))).toEqual(each);
+			expect(same_route(parse_query(`?${serialise(each)}`), each)).toBe(true);
 		}
 	});
 
