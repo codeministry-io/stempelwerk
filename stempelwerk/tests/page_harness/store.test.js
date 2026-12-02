@@ -513,6 +513,34 @@ describe("the next page and a list that is read again", () => {
 	});
 });
 
+describe("a state of the fetch that cannot be read", () => {
+	test("is kept apart from a failed fetch, and reading it again starts no fetch", async () => {
+		const { api, store, state, start } = make({ fetch_status: () => failed("No status.") });
+		await start();
+		expect(state.fetch_read_error).toBe("No status.");
+		expect(state.fetch_error).toBeNull();
+		expect(state.fetch).toBeUndefined();
+		api.calls.length = 0;
+		await store.read_fetch();
+		expect(state.fetch_read_error).toBe("No status.");
+		api.answers.fetch_status = () => ok({ last_run: { name: "FETCH-3", status: "success" }, running: false, queued: false, export_mark: true });
+		await store.read_fetch();
+		expect(sent(api, "fetch_status")).toHaveLength(2);
+		expect(sent(api, "fetch_now")).toEqual([]);
+		expect(state.fetch_read_error).toBeNull();
+		expect(state.fetch).toEqual({ name: "FETCH-3", status: "success" });
+		expect(state.fetching).toBe(false);
+	});
+
+	test("a fetch the server refuses is the failure of a fetch, not of the reading", async () => {
+		const { store, state, start } = make({ fetch_now: () => failed("Switched off.") });
+		await start();
+		await store.fetch_now();
+		expect(state.fetch_error).toBe("Switched off.");
+		expect(state.fetch_read_error).toBeNull();
+	});
+});
+
 describe("fetching", () => {
 	test("a fetch is asked for once and stays running until its result arrives", async () => {
 		const { api, store, state, start } = make();

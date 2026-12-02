@@ -88,6 +88,15 @@ describe("FetchStatus", () => {
 		}
 	});
 
+	test("the retry of a failed fetch fetches; the retry of a state that could not be read reads it again", async () => {
+		const failed = await status("desktop", { fetch_error: "The fetch is switched off." });
+		expect(failed).toMatch(/<button[^>]*data-retry="fetch"[^>]*>Retry/);
+		const unread = await status("desktop", { fetch: undefined, fetch_read_error: "Lost." });
+		expect(text_of(unread)).toContain("The state of the fetch could not be read: Lost.");
+		expect(unread).toMatch(/<button[^>]*data-retry="read"[^>]*>Retry/);
+		expect(unread).not.toContain('data-retry="fetch"');
+	});
+
 	test("never fetched is a gray line without details", async () => {
 		const html = await status("mobile", { fetch: null });
 		expect(text_of(html)).toContain("Nothing has been fetched from Kimai yet.");

@@ -159,6 +159,33 @@ describe("a fetch that failed", () => {
 	});
 });
 
+describe("a state of the fetch that could not be read", () => {
+	test("is told apart from a failed fetch: its retry reads the state again and starts no fetch", () => {
+		expect(line({ fetch: undefined, fetch_read_error: "The server could not be reached. Try again." })).toMatchObject({
+			state: "unread",
+			indicator: "red",
+			text: "The state of the fetch could not be read: The server could not be reached. Try again.",
+			counts: [],
+			retry: true,
+			reread: true,
+			details: null,
+			busy: false,
+		});
+	});
+
+	test("it stands before the last run the page knows, which may be old by now", () => {
+		expect(line({ fetch_read_error: "Lost." })).toMatchObject({ state: "unread", reread: true });
+	});
+
+	test("a fetch under way and a fetch the server refused come first; their retry is a fetch", () => {
+		expect(line({ fetching: true, fetch_read_error: "Lost." }).state).toBe("running");
+		expect(line({ fetch_error: "The fetch is switched off.", fetch_read_error: "Lost." })).toMatchObject({ state: "failed", retry: true, reread: false });
+		const failed = { ...CLEAN, status: "failed", error: { code: "unreachable", message: "Kimai did not answer." } };
+		expect(line({ fetch: failed })).toMatchObject({ retry: true, reread: false });
+		expect(line().reread).toBe(false);
+	});
+});
+
 describe("before any fetch", () => {
 	test("never fetched is a gray line", () => {
 		expect(line({ fetch: null })).toMatchObject({ state: "never", indicator: "gray", text: "Nothing has been fetched from Kimai yet.", details: null, retry: false });
