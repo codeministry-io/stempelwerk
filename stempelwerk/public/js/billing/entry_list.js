@@ -52,9 +52,15 @@ function notice_of(entry, state, missing) {
 }
 
 // The Timesheets of the customer the user may not read: the server counts them and never sends them, so the list
-// can only say how many there are and who bills the customer. Older answers carry no count, which means none.
-function hidden_text(count) {
+// can only say how many there are and who bills the customer. Older answers carry no count, which means none. The
+// entries without a customer belong to no customer and are billed by no one, so their notice says only how many.
+function hidden_text(count, unassigned) {
 	if (!count) return "";
+	if (unassigned) {
+		return count === 1
+			? __("1 further entry without a customer is not visible to you.")
+			: __("{0} further entries without a customer are not visible to you.", [count]);
+	}
 	return count === 1
 		? __("1 further entry of this customer is not visible to you; the customer is billed by someone who may see all of them.")
 		: __("{0} further entries of this customer are not visible to you; the customer is billed by someone who may see all of them.", [count]);
@@ -155,8 +161,9 @@ function unmapped_banner(rows) {
 // - selectable: the keys a selection can hold, the order of ranges and of the header checkbox;
 // - unmapped, first_unmapped and banner: for the notice above the list and its "Go to the first";
 // - first_other_company: where the summary bar's "Go to the first" leads when another company blocks the draft;
-// - hidden and hidden_text: the entries the user may not see, for the notice above the rows.
-export function entry_view(answer) {
+// - hidden and hidden_text: the entries the user may not see, for the notice above the rows, worded for the entries
+//   without a customer when `unassigned` says the answer is theirs.
+export function entry_view(answer, { unassigned = false } = {}) {
 	const billed = (answer && answer.entries) || [];
 	const left_out = (answer && answer.left_out) || [];
 	const hidden = (answer && answer.counts && answer.counts.hidden) || 0;
@@ -178,7 +185,7 @@ export function entry_view(answer) {
 		banner: unmapped.length ? unmapped_banner(unmapped) : "",
 		first_other_company: other_company ? other_company.key : null,
 		hidden,
-		hidden_text: hidden_text(hidden),
+		hidden_text: hidden_text(hidden, unassigned),
 	};
 }
 

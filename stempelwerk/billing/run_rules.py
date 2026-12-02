@@ -240,6 +240,16 @@ class RetryRefusal(StrEnum):
 	NOT_ALL_VISIBLE = "not_all_visible"
 
 
+def hidden_customers(
+	customers: Iterable[str], existing: Iterable[str], readable: Iterable[str]
+) -> frozenset[str]:
+	"""The customers among `customers` that still exist and that the reader may not read. A row of a run keeps the
+	name of a customer deleted since (hooks.py lists Billing Run under ignore_links_on_delete): no permission can be
+	read for it any more, it hides nothing from anyone, and a retry records it as having nothing open, so it never
+	keeps a reader of the rest from a retry or an undo."""
+	return frozenset(customers) & frozenset(existing) - frozenset(readable)
+
+
 def failed_customers(outcomes: Iterable[CustomerOutcome]) -> tuple[str, ...]:
 	"""The customers a retry attempts again: those whose row failed, in the order of the run."""
 	return tuple(row.customer for row in outcomes if row.failed)

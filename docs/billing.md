@@ -267,9 +267,23 @@ blocked with the reason code `other_company`.
 - **Retry** attempts again the customers that failed, only for a run that finished with errors and has failed
   customers, and only by a user who may read every one of them.
 
+A customer named in a run can be deleted later (`stempelwerk/hooks.py` lists the Billing Run under
+`ignore_links_on_delete`). Such a customer is hidden from no one: it never refuses a retry or an undo, and a retry
+records it as Skipped: nothing open (`hidden_customers` in `stempelwerk/billing/run_rules.py`). A customer with an
+invoice cannot be deleted, so an undo never meets a draft of a deleted customer.
+
+The progress of a run goes in full to the person the job runs as and to the person who started the run, and with its
+counts alone to every other user of the page who may read the run: the right to read Billing Runs and the run's
+Company, the rule `batch_status` applies. A user restricted to another company gets no event of the run.
+
 Start, retry and undo take their locks in one order: the Company row of the run first, then the rows of dead runs
 they close (`_lock_company`, then `_close_stale` in `stempelwerk/billing/batch.py`), so two of them never wait for
-each other in a circle.
+each other in a circle. After the Company lock, a start or retry reads the queued and running runs of an overlapping
+period with a locking read (`_refuse_overlap`). Frappe sets no isolation level for MariaDB
+(`frappe/database/mariadb/database.py` at v16.61.0 names none, and `begin` in `frappe/database/database.py` issues
+a bare `START TRANSACTION`), so InnoDB's default REPEATABLE READ holds: a plain read would see the snapshot of the
+request's first read, taken before the wait on the lock, and miss a run another start committed meanwhile. A locking
+read sees the newest committed rows (Locking Reads in the MariaDB and MySQL InnoDB manuals).
 
 ### Freed Timesheets
 

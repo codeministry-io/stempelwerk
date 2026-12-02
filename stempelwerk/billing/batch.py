@@ -19,10 +19,13 @@ with User Permissions on its Company), and inside a run only the rows of custome
 undone or retried only by someone who may read every customer it would act on (run_rules.undo_for_reader,
 run_rules.retry_refusal): anyone else would delete or work customers they cannot see. The progress event names
 customers, so its full message goes only to the person the job runs as and to the person who started the run; every
-other user of the page gets the same event with the counts alone, and their page reloads batch_status.
+other user of the page who may read the run gets the same event with the counts alone, and their page reloads
+batch_status. A customer deleted since the run (hooks.py lets a Billing Run keep its name) hides nothing from anyone:
+it never refuses a retry or an undo, and a retry records it as having nothing open.
 
 One run at a time: a start reads the Company row of the run with a row lock, held until its request commits, so two
-starts at the same moment are worked one after the other and the second sees the first run. A run of an overlapping
+starts at the same moment are worked one after the other, and it reads the runs of an overlapping period with a
+locking read after that, so the second sees the first run (_refuse_overlap). A run of an overlapping
 period that is queued or running refuses the start, unless batch_rules.is_stale finds it dead: such a run is closed
 as finished with errors first, its rows saying how far it got. start, retry and undo take their locks in one order,
 the Company row first and the rows of dead runs after it (_lock_company, then _close_stale), so two of them never
@@ -103,22 +106,31 @@ def _lock_company(company: str) -> None:
 
 
 def _refuse_overlap(period: Period) -> None:
-	"""Refuse when a run of an overlapping period is queued or running; the caller closed the dead ones first."""
+	"""Refuse when a run of an overlapping period is queued or running; the caller closed the dead ones first.
+
+	A locking read, taken after the Company lock: Frappe sets no isolation level for MariaDB
+	(frappe/database/mariadb/database.py at v16.61.0 names none), so InnoDB's default REPEATABLE READ holds, and a
+	plain read sees the snapshot of the request's first read, taken before the wait on the Company lock, without the
+	run a second start committed meanwhile. A locking read sees the newest committed rows ("Locking Reads" in the
+	MariaDB and MySQL InnoDB manuals). frappe.get_all takes no for_update (frappe/model/db_query.py at v16.61.0);
+	frappe.db.get_values does (frappe/database/database.py:614-633 at v16.61.0)."""
 	import frappe
 	from frappe import _
 
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
-	running = frappe.get_all(
+	running = frappe.db.get_values(
 		records.DOCTYPE,
 		filters={
 			"state": ["in", list(_OPEN)],
 			"from_date": ["<=", period.last],
 			"to_date": [">=", period.first],
 		},
-		pluck="name",
+		fieldname="name",
 		order_by="creation asc",
 		limit=1,
+		pluck=True,
+		for_update=True,
 	)
 	if running:
 		frappe.throw(
@@ -173,7 +185,7 @@ def retry(run: str) -> BatchStarted:
 	doc = frappe.get_doc(records.DOCTYPE, run)
 	outcomes = doc.outcomes()
 	failed = failed_customers(outcomes)
-	refusal = retry_refusal(doc.state, outcomes, _hidden_count(failed))
+	refusal = retry_refusal(doc.state, outcomes, len(_hidden(failed)))
 	if refusal is RetryRefusal.NOT_ALL_VISIBLE:
 		frappe.throw(
 			_(
@@ -198,12 +210,17 @@ def retry(run: str) -> BatchStarted:
 	return BatchStarted(run=run)
 
 
-def _hidden_count(customers) -> int:
-	"""How many of the customers the session user may not read (site.readable_customers)."""
+def _hidden(customers, readable=None) -> frozenset[str]:
+	"""The customers the session user may not read among those that still exist (run_rules.hidden_customers): a
+	customer deleted since the run hides nothing and is left to the job, which records it as having nothing open
+	(_gone). One query for existence; `readable` when the caller has read site.readable_customers already."""
 	from stempelwerk.billing import site
+	from stempelwerk.billing.run_rules import hidden_customers
 
 	wanted = set(customers)
-	return len(wanted - set(site.readable_customers(wanted)))
+	if readable is None:
+		readable = site.readable_customers(wanted)
+	return hidden_customers(wanted, site.existing_customers(wanted), readable)
 
 
 def _refuse_unknown(run: str) -> None:
@@ -229,16 +246,26 @@ def _refuse_unreadable(run: str) -> None:
 
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
-	company = frappe.db.get_value(records.DOCTYPE, run, "company")
-	# A run without a company, or with one that no longer exists, is readable by no one (fail closed).
-	if not frappe.has_permission(records.DOCTYPE, "read") or not (
-		company
-		and frappe.db.exists("Company", company)
-		and frappe.has_permission("Company", "read", doc=company)
-	):
+	if not _reads_runs_of(frappe.db.get_value(records.DOCTYPE, run, "company")):
 		frappe.throw(
 			_("You may not read the billing run {0}.").format(frappe.bold(run)), frappe.PermissionError
 		)
+
+
+def _reads_runs_of(company: str | None, user: str | None = None) -> bool:
+	"""Whether `user`, the session user by default, may read the runs of `company`: the right to read billing runs and
+	the right to read that company. A run without a company, or with one that no longer exists, is readable by no
+	one (fail closed)."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	return bool(
+		frappe.has_permission(records.DOCTYPE, "read", user=user)
+		and company
+		and frappe.db.exists("Company", company)
+		and frappe.has_permission("Company", "read", doc=company, user=user)
+	)
 
 
 def close_stale_runs() -> None:
@@ -303,7 +330,7 @@ def job(run: str, retry: bool = False) -> None:
 	if not retry:
 		records.move_state(run, RunState.RUNNING)
 		_commit()
-	audience = _audience(doc.started_by)
+	audience = _audience(doc.started_by, doc.company)
 	try:
 		rows = site.overview(period, rule, grouping).rows
 	except Exception:
@@ -318,9 +345,10 @@ def job(run: str, retry: bool = False) -> None:
 		by_customer = {row.customer: row for row in rows}
 		failed = failed_customers(doc.outcomes())
 		# The job runs as the person retrying: a failed customer they may not read is neither worked nor recorded as
-		# having nothing open, which their overview, missing it, would otherwise claim. Its failed row stays.
-		readable = set(site.readable_customers(failed))
-		work = [(customer, by_customer.get(customer)) for customer in failed if customer in readable]
+		# having nothing open, which their overview, missing it, would otherwise claim. Its failed row stays. A
+		# customer deleted since hides nothing: the overview no longer lists it, so it is recorded by _gone.
+		hidden = _hidden(failed)
+		work = [(customer, by_customer.get(customer)) for customer in failed if customer not in hidden]
 	total = len(work)
 	_publish(run, 0, total, False, audience)
 	for done, (customer, row) in enumerate(work, start=1):
@@ -444,11 +472,16 @@ def _reason(code: str) -> str:
 			return _("The draft stopped at an unexpected error; the Error Log has the details.")
 
 
-def _audience(starter: str | None) -> tuple[frozenset[str], frozenset[str]]:
+def _audience(starter: str | None, company: str | None) -> tuple[frozenset[str], frozenset[str]]:
 	"""Who gets the progress of a run, read once per job: first the users the full message goes to, the person the
 	job runs as (who started or retried the run, see the module docstring) and the person who started it; then every
-	other enabled user with a role of the page, who gets the counts alone. A user is found by a Has Role row of the
-	User, as frappe.get_roles reads them (frappe/utils/user.py at v16.61.0)."""
+	other enabled user with a role of the page who may read the run (_reads_runs_of, the rule batch_status and
+	batch_runs apply), who gets the counts alone. A user is found by a Has Role row of the User, as frappe.get_roles
+	reads them (frappe/utils/user.py at v16.61.0).
+
+	The right to read is checked per user with frappe.has_permission, since Frappe lists users by role but not by
+	User Permission on one document. That is one check per user with a role of the page, a handful to some dozens on
+	a site, once per job and not per customer."""
 	import frappe
 
 	from stempelwerk.api import PAGE_ROLES
@@ -467,7 +500,8 @@ def _audience(starter: str | None) -> tuple[frozenset[str], frozenset[str]]:
 		.where(user.enabled == 1)
 		.run(pluck=True)
 	)
-	return full, frozenset(page_users) - full - {"Guest"}
+	others = frozenset(page_users) - full - {"Guest"}
+	return full, frozenset(other for other in others if _reads_runs_of(company, other))
 
 
 def _publish(
@@ -537,13 +571,14 @@ def _undo_for_user(run: str, decision):
 	every customer the run made a draft for undoes it, by the same User Permissions the rows of batch_status follow."""
 	import frappe
 
-	from stempelwerk.billing import site
 	from stempelwerk.billing.run_rules import Outcome, undo_for_reader
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	outcomes = frappe.get_doc(records.DOCTYPE, run).outcomes()
 	customers = {outcome.customer for outcome in outcomes if outcome.outcome is Outcome.DRAFT_CREATED}
-	return undo_for_reader(decision, outcomes, site.readable_customers(customers))
+	# A customer deleted since counts as readable: ERPNext keeps a customer with an invoice from being deleted, so
+	# its draft is gone already and the undo deletes nothing of it.
+	return undo_for_reader(decision, outcomes, customers - _hidden(customers))
 
 
 def _summary(record) -> RunSummary:
@@ -581,16 +616,19 @@ def status(run: str) -> RunStatus:
 	doc = frappe.get_doc(records.DOCTYPE, run)
 	code = doc.currency or frappe.get_cached_value("Company", doc.company, "default_currency")
 	outcomes = doc.outcomes()
-	# Only the rows of customers the user may read; the run's own counts in batch_runs name no customer.
-	readable = set(site.readable_customers({outcome.customer for outcome in outcomes}))
+	# Only the rows of customers the user may read; the run's own counts in batch_runs name no customer. A customer
+	# deleted since is read by no one, so its row is not shown, but it hides nothing either (_hidden).
+	customers = {outcome.customer for outcome in outcomes}
+	readable = set(site.readable_customers(customers))
+	hidden = _hidden(customers, readable)
 	return RunStatus(
 		summary=_summary(doc),
 		outcomes=tuple(outcome for outcome in outcomes if outcome.customer in readable),
 		# Undo and retry are offered only to a reader of every customer they would act on; anyone else is told why
 		# (not_all_visible) and no invoice of a customer they may not read is named.
-		undo=undo_for_reader(records.undo_decision(run), outcomes, readable),
+		undo=undo_for_reader(records.undo_decision(run), outcomes, customers - hidden),
 		currency=site.currency_of(code),
-		hidden_failed=sum(1 for customer in set(failed_customers(outcomes)) if customer not in readable),
+		hidden_failed=len(set(failed_customers(outcomes)) & hidden),
 	)
 
 

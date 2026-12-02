@@ -39,11 +39,14 @@ export const STATUSES = ["loading", "ready", "empty", "error"];
 // The status an overview gives. Empty means nothing is open, not that no customer is listed: the overview lists
 // every customer of the period, those with nothing open too, so only a ready or blocked customer (or any status the
 // page does not know, which fails closed) or an entry without its customer makes the workspace worth showing.
+// Entries the user may not see are open work too, of a customer or without one: the server counts them, and the list
+// shows their count, so the page never claims the period is done while work it cannot show is open.
 export function page_status(overview) {
 	const customers = (overview && overview.customers) || [];
 	const unassigned = (overview && overview.unassigned && overview.unassigned.entries) || 0;
-	const open = customers.some((row) => row.status !== "nothing_open");
-	return open || unassigned ? "ready" : "empty";
+	const unassigned_hidden = (overview && overview.unassigned_counts && overview.unassigned_counts.hidden) || 0;
+	const open = customers.some((row) => row.status !== "nothing_open" || (row.counts && row.counts.hidden));
+	return open || unassigned || unassigned_hidden ? "ready" : "empty";
 }
 
 // What a change of the route needs from the server: everything for another period, rounding or grouping, the

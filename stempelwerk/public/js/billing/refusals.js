@@ -79,17 +79,27 @@ function hidden_text(count) {
 		: __("{0} entries of this customer are not visible to you. Only someone who may see all of its open entries can create the draft.", [count]);
 }
 
-// Why the preview cannot become a draft, in the order the server refuses: { code, count, text }, or null when
-// nothing in the preview stands in the way. Without a preview the page does not know and lets the server decide.
-// Another company comes first: nothing of it may ever go out, whatever else is wrong. Entries the user may not see
-// come next: no mapping by this user can clear them. An answer without that count has none. Stale entries never block.
+// The order in which the server refuses a draft: refusal() in stempelwerk/billing/draft_plan.py checks entries the
+// user may not see first, then another company, a blocked customer, a missing rate and nothing billable. The page
+// names the reason the server would answer with, so the summary bar never sends the user to clear one that is not it.
+export const DRAFT_BLOCK_ORDER = Object.freeze([
+	"hidden_entries",
+	"other_company",
+	"blocked",
+	"no_rate",
+	"nothing_billable",
+]);
+
+// Why the preview cannot become a draft, in DRAFT_BLOCK_ORDER: { code, count, text }, or null when nothing in the
+// preview stands in the way. Without a preview the page does not know and lets the server decide. An answer without
+// the count of hidden entries has none. Stale entries never block.
 export function draft_block(preview) {
 	if (!preview) return null;
 	const counts = preview.counts || {};
+	if (counts.hidden) return { code: "hidden_entries", count: counts.hidden, text: hidden_text(counts.hidden) };
 	if (counts.other_company) {
 		return { code: "other_company", count: counts.other_company, text: other_company_text(counts.other_company) };
 	}
-	if (counts.hidden) return { code: "hidden_entries", count: counts.hidden, text: hidden_text(counts.hidden) };
 	if (preview.status === "blocked" || counts.unmapped) {
 		return { code: "blocked", count: counts.unmapped || 0, text: unmapped_text(counts.unmapped) };
 	}

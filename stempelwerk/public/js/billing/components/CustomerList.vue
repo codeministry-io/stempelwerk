@@ -54,7 +54,7 @@
 					<span class="stempelwerk-billing__customer-name"><span class="indicator orange">{{ __("Unmapped") }}</span></span>
 					<span class="stempelwerk-billing__customer-amount">{{ hours_text(view.pinned.hours, numbers) || view.pinned.text }}</span>
 					<span class="stempelwerk-billing__customer-line">
-						<span class="stempelwerk-billing__customer-meta">{{ entries_without_customer(view.pinned.entries) }}</span>
+						<span class="stempelwerk-billing__customer-meta">{{ view.pinned.label }}</span>
 						<span v-if="view.pinned.reasons" class="stempelwerk-billing__customer-meta stempelwerk-billing__customer-reasons">{{ view.pinned.reasons }}</span>
 					</span>
 				</li>
@@ -164,10 +164,6 @@ function tab_index(key) {
 
 function entry_count(count) {
 	return count === 1 ? __("1 entry") : __("{0} entries", [count]);
-}
-
-function entries_without_customer(count) {
-	return count === 1 ? __("1 entry without a customer") : __("{0} entries without a customer", [count]);
 }
 
 // A dot with its text in the three columns, a pill where the row is narrow.

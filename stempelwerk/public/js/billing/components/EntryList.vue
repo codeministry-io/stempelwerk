@@ -150,6 +150,7 @@ import {
 	toggle,
 	toggle_all,
 } from "../entry_list.js";
+import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
 import EntryRow from "./EntryRow.vue";
 import ExcludeForm from "./ExcludeForm.vue";
@@ -165,7 +166,7 @@ const excluded_open = ref(false);
 const TOTAL_DELAY = 250;
 
 const answer = computed(() => entry_source(state));
-const view = computed(() => entry_view(answer.value));
+const view = computed(() => entry_view(answer.value, { unassigned: is_unassigned(state.route) }));
 const model = computed(() => ({ selection: state.selection || [], anchor: state.anchor || null }));
 const selected = computed(() => new Set(model.value.selection));
 const summary = computed(() => selection_summary(model.value.selection, view.value));

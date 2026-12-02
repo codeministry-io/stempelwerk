@@ -364,6 +364,17 @@ def readable_customers(customers) -> list[str]:
 	return _readable("Customer", customers)
 
 
+def existing_customers(customers) -> list[str]:
+	"""The customers among `customers` that still exist, in one query and whatever the user may read: a run's rows
+	keep the name of a customer deleted since (run_rules.hidden_customers)."""
+	import frappe
+
+	wanted = sorted(set(customers))
+	if not wanted:
+		return []
+	return frappe.get_all("Customer", filters={"name": ["in", wanted]}, pluck="name")
+
+
 def _invoiced(rows: list[dict]) -> list[dict]:
 	"""The rows of the Timesheet tables of every draft or submitted Sales Invoice that name one of these Timesheets.
 	A cancelled invoice keeps its table, but its time logs are open again."""

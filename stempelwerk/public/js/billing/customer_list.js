@@ -92,6 +92,17 @@ function unassigned_reasons(counts) {
 	return reasons.join(" · ");
 }
 
+// The line of the pinned entry: how many entries without a customer it holds; when the user may see none of them,
+// how many there are that they may not see, never "0 entries".
+function pinned_label(entries, hidden) {
+	if (!entries) {
+		return hidden === 1
+			? __("1 entry without a customer that you may not see")
+			: __("{0} entries without a customer that you may not see", [hidden]);
+	}
+	return entries === 1 ? __("1 entry without a customer") : __("{0} entries without a customer", [entries]);
+}
+
 // The title of the open selection: the customer's name, or what the entries without a customer are called.
 export function selection_title(route) {
 	return route.customer === UNASSIGNED ? __("Unmapped") : route.customer || "";
@@ -155,6 +166,7 @@ export function customer_view(overview, { filter = "all", query = "" } = {}) {
 		(unassigned.entries || unassigned_hidden) && !needle && (filter === "all" || filter === "unassigned")
 			? {
 					entries: unassigned.entries || 0,
+					label: pinned_label(unassigned.entries || 0, unassigned_hidden),
 					hours: unassigned.recorded_hours_display,
 					text: unassigned.recorded_text,
 					reasons: unassigned_reasons(overview.unassigned_counts),
