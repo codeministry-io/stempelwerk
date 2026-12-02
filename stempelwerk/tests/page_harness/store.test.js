@@ -960,6 +960,87 @@ describe("a fetch whose result never arrives", () => {
 		expect(time.running()).toEqual([2]);
 	});
 
+	// The reading of a fetch under way has given up after too many failures in a row.
+	async function given_up(answers = {}) {
+		const all = made(answers);
+		await all.start();
+		await all.store.fetch_now();
+		all.api.answers.fetch_status = () => failed("The server could not be reached. Try again.");
+		for (let count = 1; count <= FETCH_POLL_FAILURES; count += 1) await all.time.tick();
+		expect(all.state).toMatchObject({ fetching: false, fetch_read_error: "The server could not be reached. Try again." });
+		all.api.calls.length = 0;
+		return all;
+	}
+
+	test("reading the state again after the reading gave up takes the result of a fetch that ended meanwhile: totals and list are read again", async () => {
+		const { api, store, state } = await given_up();
+		api.answers.fetch_status = () => ok(IDLE);
+		api.answers.overview = () => ok(overview({ customer: "after" }));
+		api.answers.entries = (values) => ok(page(values.page, [entry(1), entry(7)]));
+		await store.read_fetch();
+		expect(sent(api, "fetch_status")).toHaveLength(1);
+		expect(sent(api, "fetch_now")).toEqual([]);
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(sent(api, "entries")).toHaveLength(1);
+		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(state.overview.customer).toBe("after");
+		expect(state.list.entries).toEqual([entry(1), entry(7)]);
+		expect(state.fresh).toEqual(["TS-7"]);
+		expect(state).toMatchObject({ fetching: false, fetch_read_error: null, fetch_error: null });
+		// The result is taken once: reading the state once more reads the state alone.
+		api.calls.length = 0;
+		await store.read_fetch();
+		expect(api.calls.map(([name]) => name)).toEqual(["fetch_status"]);
+	});
+
+	test("reading the state again after the reading gave up follows a fetch that still runs, and its end is taken as ever", async () => {
+		const { time, api, store, state } = await given_up();
+		api.answers.fetch_status = () => ok({ last_run: null, running: true, queued: false, export_mark: true });
+		await store.read_fetch();
+		expect(api.calls.map(([name]) => name)).toEqual(["fetch_status"]);
+		expect(state).toMatchObject({ fetching: true, fetch_read_error: null });
+		expect(time.running()).toEqual([2]);
+		api.calls.length = 0;
+		api.answers.fetch_status = () => ok(IDLE);
+		await time.tick();
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(sent(api, "entries")).toHaveLength(1);
+		expect(state.fetch).toEqual(IDLE.last_run);
+	});
+
+	test("a result the event brought after the reading gave up is not taken a second time", async () => {
+		const { api, store, state } = await given_up();
+		await store.on_fetch(IDLE);
+		expect(state.fetch_read_error).toBeNull();
+		api.calls.length = 0;
+		api.answers.fetch_status = () => ok(IDLE);
+		await store.read_fetch();
+		expect(api.calls.map(([name]) => name)).toEqual(["fetch_status"]);
+	});
+
+	test("an event that overtakes the reading after it gave up leaves the answer nothing to take", async () => {
+		const { api, store, state } = await given_up();
+		const held = deferred();
+		api.answers.fetch_status = () => held.promise;
+		const reading = store.read_fetch();
+		await store.on_fetch(IDLE);
+		api.calls.length = 0;
+		held.resolve(ok(IDLE));
+		await reading;
+		expect(api.calls).toEqual([]);
+		expect(state.fetch).toEqual(IDLE.last_run);
+	});
+
+	test("a state that could not be read with no fetch followed is read again alone: nothing else is loaded", async () => {
+		const { api, store, state, start } = made({ fetch_status: () => failed("No status.") });
+		await start();
+		api.calls.length = 0;
+		api.answers.fetch_status = () => ok(IDLE);
+		await store.read_fetch();
+		expect(api.calls.map(([name]) => name)).toEqual(["fetch_status"]);
+		expect(state.fetch).toEqual(IDLE.last_run);
+	});
+
 	test("the page that goes lets go of the interval, and nothing is set after it", async () => {
 		const { time, store, start } = made();
 		await start();
