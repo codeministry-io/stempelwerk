@@ -1,0 +1,10 @@
+# The tests run against the page's own modules under stempelwerk/public/js/billing; setup.js stands in for the
+# one global of the desk those modules use, the translation function `__`.
+[test]
+preload = ["./setup.js"]
+root = "."
+# The page's modules are tested completely, as the repository keeps its modules without a Frappe import.
+coverage = true
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["setup.js"]
+coverageThreshold = { lines = 1.0, functions = 1.0 }

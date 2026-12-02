@@ -93,6 +93,7 @@ testpaths = [
   "stempelwerk/tests/test_run_rules.py",
   "stempelwerk/tests/test_fetch_rules.py",
   "stempelwerk/tests/test_open_entries.py",
+  "stempelwerk/tests/test_billing_page_contract.py",
 ]
 addopts = "--strict-markers"
 
