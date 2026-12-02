@@ -56,8 +56,18 @@ frappe.pages["stempelwerk-import"].on_page_load = function (wrapper) {
 		.catch(unavailable);
 };
 
+// The brand mark stands before the title. The title of a desk page is the last crumb of the trail in its title area,
+// and Page.set_title takes the name of an icon to draw before it, which a later set_title without an icon keeps
+// (frappe/public/js/frappe/ui/page.js:1086-1108 at v16.61.0; the crumb draws it with frappe.utils.icon, hidden from
+// screen readers, frappe/public/js/frappe/ui/components/breadcrumbs.js:38-57 and frappe/public/js/frappe/utils/
+// utils.js:1551-1589). The icon is the large symbol of the app's sprite (app_include_icons in hooks.py); its colour
+// per theme and its size come from stempelwerk_import.css beside this file.
+// It is set here and not in on_page_load, because the desk writes the trail anew right after on_page_load and
+// would drop the icon (frappe/public/js/frappe/views/pageview.js:118-119); on_page_show follows on every showing
+// of the page, the first included (pageview.js:122-126).
 // Shown again, from a link, the sidebar or the history of the browser, the overview reads its address anew.
 frappe.pages["stempelwerk-import"].on_page_show = function (wrapper) {
+	wrapper.page.set_title(wrapper.page.title, "stempelwerk-lg");
 	if (wrapper.overview && wrapper.overview.show) {
 		wrapper.overview.show();
 	}

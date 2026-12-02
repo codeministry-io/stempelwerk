@@ -1,0 +1,32 @@
+/* The brand mark in the head of the page "Import overview". The desk reads this file with the page and puts it into
+   the document (load_assets in frappe/core/doctype/page/page.py:271-275 and frappe/public/js/frappe/views/
+   pageview.js:114 at v16.61.0), so every rule names the element of this page, which the desk gives the id
+   "page-" and the name of the page (add_page in frappe/public/js/frappe/views/container.js:38-41).
+
+   The violet of the logo is the one colour of its own the page has. The desk resolves the theme to light or dark on
+   the root element (frappe.ui.set_theme in frappe/public/js/frappe/ui/theme_switcher.js:174-183). */
+
+#page-stempelwerk-import {
+	--stempelwerk-brand: #4b3bc4;
+}
+
+[data-theme="dark"] #page-stempelwerk-import {
+	--stempelwerk-brand: #9d8cff;
+}
+
+/* The title is the last crumb of the trail in the title area, and the mark is the icon Page.set_title puts before
+   it (frappe/public/js/frappe/ui/page.js:1086-1108, frappe/public/js/frappe/ui/components/breadcrumbs.js:38-57).
+   The symbol fills with currentColor and draws no stroke. */
+#page-stempelwerk-import .title-area .es-breadcrumbs__item[aria-current="page"] > svg {
+	width: 24px;
+	height: 24px;
+	flex-shrink: 0;
+	color: var(--stempelwerk-brand);
+}
+
+@media (max-width: 767px) {
+	#page-stempelwerk-import .title-area .es-breadcrumbs__item[aria-current="page"] > svg {
+		width: 20px;
+		height: 20px;
+	}
+}
