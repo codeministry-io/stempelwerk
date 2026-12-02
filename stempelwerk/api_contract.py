@@ -273,12 +273,42 @@ def read_entries(
 
 # --- the answers ------------------------------------------------------------------------------------------------
 
-# The realtime event the server publishes to named users (frappe.publish_realtime with user=): it goes to the user
-# who started the fetch and carries the fetch_status answer of the run once it ends.
+# The realtime event the server publishes to named users (frappe.publish_realtime with user=): it goes to every
+# user of the page and to the user who started the fetch, and carries the fetch_status answer of the run once it
+# ends, as FetchStatus: `running` is false in it, and `queued` says whether another fetch waits behind the run.
 FETCH_EVENT = "stempelwerk_fetch"
 
-# The last run of the fetch log, or None before the first run. "counts" holds the numbers the log keeps per run.
+# The last run of the fetch log, or None before the first run: the name of its record, when it started and
+# finished as "YYYY-MM-DD HH:MM:SS.ffffff" in the site's zone, `status`, one of RUN_STATES, `counts`, the numbers
+# the log keeps per run under COUNT_KEYS, and `error`, None or the stable code and the message of what ended it.
 LAST_RUN_KEYS = ("name", "started", "finished", "status", "counts", "error")
+ERROR_KEYS = ("code", "message")
+# How a run ended: `partial` when entries were refused or not saved or an export mark is still pending.
+# The values are those of stempelwerk.kimai.fetch_result.Outcome, written out because the contract imports nothing
+# of the fetch; a test holds the two together, as it does the counters and fetch_result.Counters.
+RUN_STATES = ("success", "partial", "failed")
+# The counters of a run. `unmapped` counts the entries still waiting for a mapping after it.
+COUNT_KEYS = (
+	"read",
+	"created",
+	"updated",
+	"unchanged",
+	"removed",
+	"skipped_running",
+	"refused",
+	"not_saved",
+	"unmapped",
+	"marked",
+	"export_caught_up",
+	"export_pending",
+	"users",
+	"own_only",
+)
+# The counters of the export mark among them: `marked`, the entries the run stored and Kimai then showed as
+# exported; `export_caught_up`, the marks Kimai did not take before and the run settled; `export_pending`, the
+# marks still pending after the run. A run with the export mark switched off counts 0 for each; the page shows
+# none of them while `export_mark` of the fetch status is false, as it hides the mark in the overview.
+MARK_COUNT_KEYS = ("marked", "export_caught_up", "export_pending")
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,7 +333,14 @@ METHODS: tuple[Method, ...] = (
 		"Queues a fetch from Kimai unless one is queued or running already; the result follows as FETCH_EVENT.",
 		FETCH_EVENT,
 	),
-	Method("fetch_status", "GET", (), ("last_run",), "The last fetch run with LAST_RUN_KEYS, or None."),
+	Method(
+		"fetch_status",
+		"GET",
+		(),
+		("last_run", "running", "queued", "export_mark"),
+		"The state of the fetch, as FetchStatus: the last run with LAST_RUN_KEYS, or None before the first; whether "
+		"a fetch is running now; whether one waits in the queue; and whether the export mark is switched on.",
+	),
 	Method(
 		"overview",
 		"GET",
@@ -381,6 +418,29 @@ class FetchQueued:
 
 	def as_json(self) -> dict:
 		return {"queued": self.queued, "job": self.job}
+
+
+@dataclass(frozen=True, slots=True)
+class FetchStatus:
+	"""The answer of fetch_status and the message of FETCH_EVENT: `last_run`, the last run of the fetch log with
+	LAST_RUN_KEYS, or None before the first; `running`, whether a fetch runs at this moment, the scheduler's or one
+	asked for; `queued`, whether a fetch asked for with fetch_now waits in the queue or has just been taken from it;
+	and `export_mark`, whether the export mark is switched on now, as the overview says it. The page shows a fetch
+	as under way while either `running` or `queued` is true."""
+
+	last_run: Mapping | None
+	running: bool
+	queued: bool
+	export_mark: bool
+
+	def as_json(self) -> dict:
+		last = None if self.last_run is None else {key: self.last_run[key] for key in LAST_RUN_KEYS}
+		return {
+			"last_run": last,
+			"running": bool(self.running),
+			"queued": bool(self.queued),
+			"export_mark": bool(self.export_mark),
+		}
 
 
 @dataclass(frozen=True, slots=True)
@@ -727,6 +787,7 @@ def describe() -> dict:
 		"entry_states": [state.value for state in EntryState],
 		"stale_reasons": [reason.value for reason in StaleReason],
 		"marks": [mark.value for mark in Mark],
+		"run_states": list(RUN_STATES),
 		"kinds": [kind.value for kind in MappingKind],
 		"setup_problems": [problem.value for problem in SetupProblem],
 		"codes": [code.value for code in Code],
@@ -742,6 +803,8 @@ def describe() -> dict:
 			"day": list(DAY_KEYS),
 			"last_run": list(LAST_RUN_KEYS),
 			"affected": list(AFFECTED_KEYS),
+			"counts": list(COUNT_KEYS),
+			"mark_counts": list(MARK_COUNT_KEYS),
 		},
 		"methods": [
 			{
