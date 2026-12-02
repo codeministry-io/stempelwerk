@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- The import overview on a stand-in desk (desk.js), served by `bun serve.mjs` after `bun build.mjs`. The style
+     below is a plain stand-in for the custom properties and the few classes of the desk the page uses, so the
+     arrangement can be judged; it is not Frappe's stylesheet, and colours and type are only near it. -->
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Import overview (harness)</title>
+		<style>
+			:root {
+				--text-color: #1f272e;
+				--text-muted: #6c7680;
+				--card-bg: #fff;
+				--fg-color: #fff;
+				--subtle-fg: #f3f3f3;
+				--border-color: #e2e6e9;
+				--border-radius: 6px;
+				--border-radius-lg: 10px;
+				--primary: #171717;
+				--text-base: 14px;
+				--text-sm: 12px;
+				--text-lg: 16px;
+				--orange-500: #e86c13;
+				--text-on-green: #278f5e;
+				--text-on-orange: #db7706;
+				--text-on-gray: #7c7c7c;
+			}
+			[data-theme="dark"] {
+				--text-color: #f8f8f8;
+				--text-muted: #999;
+				--card-bg: #1c1c1c;
+				--fg-color: #0f0f0f;
+				--subtle-fg: #262626;
+				--border-color: #333;
+				--primary: #f8f8f8;
+			}
+			* { box-sizing: border-box; }
+			body { margin: 0; padding: 0 16px 24px; background: var(--fg-color); color: var(--text-color); font: 14px/1.4 system-ui, sans-serif; }
+			h1 { margin: 0; padding: 12px 0; font-size: 18px; }
+			.btn { padding: 4px 8px; background: var(--subtle-fg); border: 1px solid transparent; border-radius: var(--border-radius); color: var(--text-color); font: inherit; cursor: pointer; }
+			.btn-xs { padding: 2px 6px; font-size: 12px; }
+			.btn-primary { background: var(--primary); color: var(--fg-color); }
+			.form-control { width: 100%; padding: 4px 8px; background: var(--subtle-fg); border: 0; border-radius: var(--border-radius); color: inherit; font: inherit; }
+			.indicator::before { display: inline-block; width: 8px; height: 8px; margin-right: 4px; border-radius: 50%; background: var(--text-muted); content: ""; }
+			.indicator-pill { padding: 1px 8px; border-radius: 10px; background: var(--subtle-fg); color: var(--text-muted); font-size: 12px; }
+			a { color: inherit; }
+		</style>
+	</head>
+	<body>
+		<h1 id="title"></h1>
+		<div id="page"></div>
+		<script type="module" src="desk.js"></script>
+	</body>
+</html>

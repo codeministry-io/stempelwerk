@@ -1,0 +1,297 @@
+// The state of the import overview and what changes it. Everything the store needs from outside is handed in:
+// Vue's `reactive`, the API module, the running month, the clock and a function that writes the route to the URL.
+// So the store imports neither Vue nor the desk, and stempelwerk/tests/page_harness tests it as it is;
+// import.bundle.js passes the real ones.
+//
+// Components get the store with `inject(STORE_KEY)` (the bundle provides it on the app) and read `store.state`;
+// they change it only through the store's functions, which keep the URL and the server's answers in step.
+
+import {
+	change_period,
+	history_mode,
+	parse_query,
+	period_text,
+	reset_filters,
+	serialise,
+	set_customer,
+	set_state,
+	shift_period,
+	toggle_state,
+} from "./route.js";
+
+export const STORE_KEY = "stempelwerk.import.store";
+
+// The status of the overview: loading before the first one, ready with entries, empty when the period holds none,
+// error when the first overview failed. A failure after data was shown keeps the data and the status and sets
+// `error`. Which state the page shows from all of it is decided in states.js.
+export const STATUSES = ["loading", "ready", "empty", "error"];
+
+// The status an overview gives. Empty means the period holds no entry at all: `customers` and `without_customer`
+// follow the period alone, so a customer or a state that matches nothing leaves the page ready and the list says
+// that its filter is empty.
+export function page_status(overview) {
+	const answer = overview || {};
+	const all = (answer.totals && answer.totals.all && answer.totals.all.entries) || 0;
+	const without = (answer.without_customer && answer.without_customer.entries) || 0;
+	return all || without || (answer.customers || []).length ? "ready" : "empty";
+}
+
+// The days of the pages shown, each once: a day cut by the end of a page comes with both pages and with the same
+// total, that of all its matching entries.
+export function merge_days(before, added) {
+	const days = new Map(before.map((day) => [day.date, day]));
+	for (const day of added) days.set(day.date, day);
+	return [...days.values()];
+}
+
+// The parts of the route each read depends on. A read notes them before it asks and drops its answer when the route
+// has moved on meanwhile: api.js tells staleness per method only, and the list is asked page by page.
+const OVERVIEW_PARTS = ["period", "customer"];
+const LIST_PARTS = [...OVERVIEW_PARTS, "state"];
+
+function route_key(route, parts) {
+	return parts.map((part) => (part === "period" ? period_text(route.period) : route[part])).join("|");
+}
+
+export function create_store({ reactive, api, default_period, write_route = () => {}, now = () => new Date() }) {
+	const state = reactive({
+		route: parse_query(""),
+		status: "loading",
+		// The server's sentence of a failed overview, its kind (exc_type, "PermissionError" for no access) and the
+		// stable code of its refusal, if it has one.
+		error: null,
+		error_type: null,
+		error_refusal: null,
+		loading: false,
+		overview: null,
+		// When the overview shown arrived, for "as of 08:12" above data a later read could not replace.
+		loaded_at: null,
+		// The entries of the pages shown: { page, total, remaining, more, entries, days }, null while the first page
+		// of a route is on its way.
+		list: null,
+		list_loading: false,
+		list_error: null,
+		loading_more: false,
+		// The setup_status answer, or the failure ({ message, type }) that kept it from being read.
+		setup: null,
+		setup_error: null,
+		// The last run of the fetch log: undefined before it was read, null before the first run.
+		fetch: undefined,
+		fetch_error: null,
+		fetching: false,
+		// The open mapping form: { timesheet, kind }.
+		form: null,
+		announcement: "",
+	});
+
+	function announce(text) {
+		state.announcement = text;
+	}
+
+	function filters() {
+		return { period: state.route.period, customer: state.route.customer };
+	}
+
+	async function load_overview() {
+		state.loading = true;
+		const asked = route_key(state.route, OVERVIEW_PARTS);
+		const answer = await api.overview(filters());
+		if (answer.stale || route_key(state.route, OVERVIEW_PARTS) !== asked) return;
+		state.loading = false;
+		if (!answer.ok) {
+			state.error = answer.error.message;
+			state.error_type = answer.error.type;
+			state.error_refusal = answer.error.refusal;
+			if (!state.overview) state.status = "error";
+			return;
+		}
+		state.overview = answer.value;
+		state.loaded_at = now();
+		state.error = null;
+		state.error_type = null;
+		state.error_refusal = null;
+		state.status = page_status(answer.value);
+	}
+
+	function as_list(answer, before) {
+		return {
+			page: answer.page,
+			total: answer.total,
+			remaining: answer.remaining,
+			more: answer.more,
+			entries: before ? [...before.entries, ...answer.entries] : answer.entries,
+			days: before ? merge_days(before.days, answer.days) : answer.days,
+		};
+	}
+
+	// Replaces the list. A next page still on its way belonged to the list before and is dropped when it arrives.
+	function show_list(list) {
+		state.list = list;
+		state.loading_more = false;
+	}
+
+	// Loads the list anew, as many pages as `pages` says, so a reload after a fetch keeps what was scrolled to. The
+	// rows shown stay until all of them are there; a page that fails leaves them and says why.
+	async function load_list(pages = 1) {
+		state.list_loading = true;
+		const asked = route_key(state.route, LIST_PARTS);
+		let list = null;
+		for (let page = 1; page <= pages; page += 1) {
+			const answer = await api.entries({ ...filters(), state: state.route.state, page });
+			if (answer.stale || route_key(state.route, LIST_PARTS) !== asked) return;
+			if (!answer.ok) {
+				state.list_loading = false;
+				state.list_error = answer.error.message;
+				return;
+			}
+			list = as_list(answer.value, list);
+			if (!list.more) break;
+		}
+		state.list_loading = false;
+		state.list_error = null;
+		show_list(list);
+	}
+
+	async function load_setup() {
+		const answer = await api.setup_status();
+		if (answer.stale) return;
+		if (answer.ok) {
+			state.setup = answer.value;
+			state.setup_error = null;
+			return;
+		}
+		state.setup = null;
+		state.setup_error = { message: answer.error.message, type: answer.error.type };
+	}
+
+	async function load_fetch() {
+		const answer = await api.fetch_status();
+		if (answer.stale) return;
+		if (answer.ok) {
+			state.fetch = (answer.value && answer.value.last_run) || null;
+			state.fetch_error = null;
+			return;
+		}
+		state.fetch_error = answer.error.message;
+	}
+
+	function refresh() {
+		return Promise.all([load_overview(), load_list()]);
+	}
+
+	// What a change of the route needs from the server: totals and entries for another period or customer, the
+	// entries alone for another state, since the totals never follow the state.
+	function reload(before, after) {
+		show_list(null);
+		state.form = null;
+		const moved = route_key(before, OVERVIEW_PARTS) !== route_key(after, OVERVIEW_PARTS);
+		return moved ? refresh() : load_list();
+	}
+
+	// Moves to another route made by the page itself: writes it to the URL and loads what it needs.
+	function navigate(next) {
+		const before = state.route;
+		const mode = history_mode(before, next);
+		if (!mode) return Promise.resolve();
+		state.route = next;
+		write_route(serialise(next), mode);
+		return reload(before, next);
+	}
+
+	// The route of a query string. The server requires a period, so a URL without one gets the running month, and
+	// the URL says so from then on.
+	function route_of(search) {
+		const route = parse_query(search);
+		if (route.period) return route;
+		const named = { ...route, period: default_period() };
+		write_route(serialise(named), "replace");
+		return named;
+	}
+
+	return {
+		state,
+		announce,
+		refresh,
+
+		// Reads the URL and loads everything once: the overview, the first page, the setup and the last fetch.
+		start(search) {
+			state.route = route_of(search);
+			return Promise.all([load_setup(), load_fetch(), refresh()]);
+		},
+
+		// The URL changed without the page changing it (back, forward, a link to the page): it is the truth.
+		apply_query(search) {
+			const before = state.route;
+			const next = route_of(search);
+			if (!history_mode(before, next)) return Promise.resolve();
+			state.route = next;
+			return reload(before, next);
+		},
+
+		change_period: (period) => navigate(change_period(state.route, period)),
+		shift_period: (step) => navigate(change_period(state.route, shift_period(state.route.period, step))),
+		set_customer: (name) => navigate(set_customer(state.route, name)),
+		set_state: (name) => navigate(set_state(state.route, name)),
+		toggle_state: (name) => navigate(toggle_state(state.route, name)),
+		reset_filters: () => navigate(reset_filters(state.route)),
+
+		// Adds the next page below the entries shown; answers whether it did.
+		async load_more() {
+			const list = state.list;
+			if (!list || !list.more || state.loading_more) return false;
+			state.loading_more = true;
+			const answer = await api.entries({ ...filters(), state: state.route.state, page: list.page + 1 });
+			// A list replaced meanwhile, by another route or a reload, has let go of this page (show_list).
+			if (state.list !== list) return false;
+			state.loading_more = false;
+			if (answer.stale) return false;
+			if (!answer.ok) {
+				state.list_error = answer.error.message;
+				announce(answer.error.message);
+				return false;
+			}
+			state.list_error = null;
+			state.list = as_list(answer.value, list);
+			announce(__("{0} more entries loaded.", [answer.value.entries.length]));
+			return true;
+		},
+
+		// Asks for a fetch from Kimai, the one action of the page. Its result follows as the realtime event
+		// (on_fetch); until then the fetch counts as running, whether this call queued it or one ran already.
+		async fetch_now() {
+			if (state.fetching) return false;
+			state.fetching = true;
+			const answer = await api.fetch_now();
+			if (answer.ok) return true;
+			state.fetching = false;
+			state.fetch_error = answer.error.message;
+			announce(answer.error.message);
+			return false;
+		},
+
+		// The realtime event of a finished fetch, which carries the fetch_status answer of the run: the totals and
+		// every page shown are read again with the same filters, without a reload of the page.
+		async on_fetch(payload) {
+			state.fetching = false;
+			state.fetch_error = null;
+			if (payload && "last_run" in payload) state.fetch = payload.last_run;
+			await Promise.all([load_overview(), load_list(state.list ? state.list.page : 1)]);
+			announce(__("The fetch has finished. The overview was updated."));
+		},
+
+		// Opens the mapping form for an unmapped entry of the list: on the kind given, else on the first kind the
+		// entry misses. Answers whether it opened.
+		open_mapping(timesheet, kind) {
+			const entries = state.list ? state.list.entries : [];
+			const entry = entries.find((each) => each.timesheet === timesheet && each.state === "unmapped");
+			if (!entry) return false;
+			const chosen = kind || entry.missing[0];
+			if (!entry.missing.includes(chosen)) return false;
+			state.form = { timesheet, kind: chosen };
+			return true;
+		},
+		close_form() {
+			state.form = null;
+		},
+	};
+}
