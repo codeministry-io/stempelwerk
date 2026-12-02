@@ -14,7 +14,7 @@ stempelwerk.billing.export does the reading and writing; this module decides:
 - whether the pending flag may be cleared once Kimai has answered (`clears_flag`, `rechecked`). Kimai is asked
   without a row lock held, so an invoice may be submitted or cancelled while it answers; the invoices are read again
   just before the flag is cleared, and a state that changed meanwhile keeps the flag for the next round.
-- what a round reports (`summarise`, `details`).
+- what a round reports (`summarise`, `details`) and what of it is told to the person who submitted (`reported`).
 
 A credit note (Sales Invoice with is_return) never changes the mark. ERPNext lets it clear `sales_invoice` on the
 time logs of the invoice it returns (erpnext/accounts/doctype/sales_invoice/sales_invoice.py:596 and :971-990 at
@@ -40,6 +40,9 @@ SETTINGS_INCOMPLETE = "settings_incomplete"
 # one the invoices ask for.
 BUSY = "busy"
 STATE_CHANGED = "state_changed"
+# The code of an attempt whose flag is left set because an invoice that lists the Timesheet was locked by another
+# transaction at the moment the flag was to be written: Kimai was set, and the next round only confirms it.
+LOCKED = "locked"
 
 # The client's code of an entry deleted in Kimai (stempelwerk.kimai.client.ErrorCode.ENTRY_GONE).
 ENTRY_GONE = "entry_gone"
@@ -172,6 +175,12 @@ def rechecked(attempt: Attempt, wanted_now: bool) -> Attempt:
 	return Attempt(Target(target.timesheet, target.entry_id, wanted_now), Outcome.PENDING, STATE_CHANGED)
 
 
+def locked(attempt: Attempt) -> Attempt:
+	"""The attempt as it stands when the invoices listing its Timesheet could not be read under a lock at once: its
+	flag stays set, and the next round asks Kimai again, which then answers that the entry has the state already."""
+	return Attempt(attempt.target, Outcome.PENDING, LOCKED)
+
+
 @dataclass(frozen=True, slots=True)
 class Summary:
 	"""What one round did, for the notice to the person and the fetch log."""
@@ -209,6 +218,19 @@ def summarise(attempts: Iterable[Attempt]) -> Summary:
 		gone=count(Outcome.GONE),
 		to_mark=count(Outcome.PENDING, True),
 		to_release=count(Outcome.PENDING, False),
+	)
+
+
+def reported(attempts: Iterable[Attempt]) -> tuple[Attempt, ...]:
+	"""The attempts the export job reports in an Error Log and in the notice to the person, in their order: all but
+	those left as BUSY or LOCKED. BUSY: another round holds the entry's lock and is asking Kimai about it at that very
+	moment, so the entry is not left undone, only left to that round, which reports its own failure. LOCKED: Kimai
+	was set, only the flag waits for the next round. The flag stays set either way, so the fetch still counts the
+	entry as pending until it is settled."""
+	return tuple(
+		attempt
+		for attempt in attempts
+		if not (attempt.outcome is Outcome.PENDING and attempt.code in (BUSY, LOCKED))
 	)
 
 

@@ -11,17 +11,22 @@ frappe/utils/background_jobs.py:179 at v16.61.0) and the worker sets that user b
 (execute_job, :251-252), so the drafts are created as the person who started the run, with their permissions, and
 are theirs. The overview the job works through is read with the same permissions (stempelwerk.billing.site), so a
 run covers only the customers whose Timesheets its starter may read, and a retry only the failed customers the
-person retrying may read.
+person retrying may read. A customer with open entries the person may not read is blocked in that overview and
+skipped as such (hidden_entries), so a run never bills part of a customer's work.
 
 Who sees a run: batch_status and batch_runs show only the runs the user may read (Billing Run's own permissions,
-with User Permissions on its Company), and inside a run only the rows of customers the user may read. The progress
-event goes to the person who started the run alone, since it names customers; anyone else sees a run's progress
-when they open or reload it.
+with User Permissions on its Company), and inside a run only the rows of customers the user may read. A run is
+undone or retried only by someone who may read every customer it would act on (run_rules.undo_for_reader,
+run_rules.retry_refusal): anyone else would delete or work customers they cannot see. The progress event names
+customers, so its full message goes only to the person the job runs as and to the person who started the run; every
+other user of the page gets the same event with the counts alone, and their page reloads batch_status.
 
 One run at a time: a start reads the Company row of the run with a row lock, held until its request commits, so two
 starts at the same moment are worked one after the other and the second sees the first run. A run of an overlapping
 period that is queued or running refuses the start, unless batch_rules.is_stale finds it dead: such a run is closed
-as finished with errors first, its rows saying how far it got.
+as finished with errors first, its rows saying how far it got. start, retry and undo take their locks in one order,
+the Company row first and the rows of dead runs after it (_lock_company, then _close_stale), so two of them never
+wait for each other's lock in a circle.
 
 Transactions: the job commits once the run is running and then after each customer, so a run that dies in the
 middle keeps every draft it made, each with its row; each customer is worked in a savepoint of its own, so a failure
@@ -66,8 +71,16 @@ def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarte
 		frappe.throw(
 			_("You may not create Sales Invoices, so you cannot start a billing run."), frappe.PermissionError
 		)
-	# Before anything else, so that every check below sees dead runs as closed. A refusal below rolls this request
-	# back, closing included; the scheduler entry (close_stale_runs) keeps the close in that case.
+	company = frappe.db.get_single_value(site.SETTINGS, "company")
+	if not company:
+		frappe.throw(
+			_("The Stempelwerk Settings name no company, so no billing run can start."),
+			title=_("Billing run not started"),
+		)
+	# The Company row first, then dead runs closed, before every check below, so that they see dead runs as closed.
+	# A refusal below rolls this request back, closing included; the scheduler entry (close_stale_runs) keeps the
+	# close in that case.
+	_lock_company(company)
 	_close_stale()
 	# A run with nothing to do is refused rather than recorded: it would only add an empty row to the list of runs.
 	if not site.overview(period, rule, grouping).totals.ready:
@@ -75,17 +88,18 @@ def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarte
 			_("No customer is ready to bill in this period, so no billing run was started."),
 			title=_("Billing run not started"),
 		)
-	company = frappe.db.get_single_value(site.SETTINGS, "company")
-	if not company:
-		frappe.throw(
-			_("The Stempelwerk Settings name no company, so no billing run can start."),
-			title=_("Billing run not started"),
-		)
-	frappe.db.get_value("Company", company, "name", for_update=True)
 	_refuse_overlap(period)
 	name = records.create_run(period=period, rounding=rule, grouping=grouping, company=company)
 	_enqueue(name)
 	return BatchStarted(run=name)
+
+
+def _lock_company(company: str) -> None:
+	"""Lock the Company row of the run until the request commits: the first lock start, retry and undo take, before
+	_close_stale locks the rows of dead runs. One order everywhere, so two requests never deadlock."""
+	import frappe
+
+	frappe.db.get_value("Company", company, "name", for_update=True)
 
 
 def _refuse_overlap(period: Period) -> None:
@@ -144,7 +158,7 @@ def retry(run: str) -> BatchStarted:
 	from frappe import _
 	from frappe.utils import getdate
 
-	from stempelwerk.billing.run_rules import RetryRefusal, retry_refusal
+	from stempelwerk.billing.run_rules import RetryRefusal, failed_customers, retry_refusal
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	if not frappe.has_permission("Sales Invoice", "create"):
@@ -153,11 +167,21 @@ def retry(run: str) -> BatchStarted:
 		)
 	_refuse_unknown(run)
 	_refuse_unreadable(run)
-	company = frappe.db.get_value(records.DOCTYPE, run, "company")
-	frappe.db.get_value("Company", company, "name", for_update=True)
+	# The one order of start and undo: the Company row first, then dead runs closed.
+	_lock_company(frappe.db.get_value(records.DOCTYPE, run, "company"))
 	_close_stale()
 	doc = frappe.get_doc(records.DOCTYPE, run)
-	refusal = retry_refusal(doc.state, doc.outcomes())
+	outcomes = doc.outcomes()
+	failed = failed_customers(outcomes)
+	refusal = retry_refusal(doc.state, outcomes, _hidden_count(failed))
+	if refusal is RetryRefusal.NOT_ALL_VISIBLE:
+		frappe.throw(
+			_(
+				"The billing run {0} failed for a customer you may not read, so only someone who may read every failed customer can retry it."
+			).format(frappe.bold(run)),
+			frappe.PermissionError,
+			title=_("Billing run not retried"),
+		)
 	if refusal is RetryRefusal.NOT_FINISHED_WITH_ERRORS:
 		frappe.throw(
 			_("Only a billing run that finished with errors can be retried."),
@@ -172,6 +196,14 @@ def retry(run: str) -> BatchStarted:
 	records.move_state(run, RunState.RUNNING)
 	_enqueue(run, retry=True)
 	return BatchStarted(run=run)
+
+
+def _hidden_count(customers) -> int:
+	"""How many of the customers the session user may not read (site.readable_customers)."""
+	from stempelwerk.billing import site
+
+	wanted = set(customers)
+	return len(wanted - set(site.readable_customers(wanted)))
 
 
 def _refuse_unknown(run: str) -> None:
@@ -271,6 +303,7 @@ def job(run: str, retry: bool = False) -> None:
 	if not retry:
 		records.move_state(run, RunState.RUNNING)
 		_commit()
+	audience = _audience(doc.started_by)
 	try:
 		rows = site.overview(period, rule, grouping).rows
 	except Exception:
@@ -278,7 +311,7 @@ def job(run: str, retry: bool = False) -> None:
 		frappe.clear_messages()
 		frappe.log_error(title=ERROR_TITLE)
 		records.move_state(run, RunState.FINISHED_WITH_ERRORS)
-		_publish(run, 0, 0, True, doc.started_by)
+		_publish(run, 0, 0, True, audience)
 		return
 	work = [(row.customer, row) for row in rows]
 	if retry:
@@ -289,13 +322,13 @@ def job(run: str, retry: bool = False) -> None:
 		readable = set(site.readable_customers(failed))
 		work = [(customer, by_customer.get(customer)) for customer in failed if customer in readable]
 	total = len(work)
-	_publish(run, 0, total, False, doc.started_by)
+	_publish(run, 0, total, False, audience)
 	for done, (customer, row) in enumerate(work, start=1):
 		outcome = _gone(run, customer) if row is None else _work(run, row, period, rule, grouping)
 		_commit()
-		_publish(run, done, total, False, doc.started_by, customer, outcome)
+		_publish(run, done, total, False, audience, customer, outcome)
 	records.finish_run(run)
-	_publish(run, total, total, True, doc.started_by)
+	_publish(run, total, total, True, audience)
 
 
 def _gone(run: str, customer: str):
@@ -332,7 +365,7 @@ def _work(run: str, row, period: Period, rule: RoundingRule, grouping: Grouping)
 	left_open = {**figures, "entries": row.entries}
 	skip = batch_rules.skip_for(row.status, row.no_rate)
 	if skip is not None:
-		code = batch_rules.skip_code(skip, row.other_company)
+		code = batch_rules.skip_code(skip, row.other_company, row.hidden)
 		records.record_outcome(
 			run,
 			CustomerOutcome(
@@ -377,6 +410,8 @@ def _reason(code: str) -> str:
 	match code:
 		case "blocked":
 			return _("Some entries of this customer are not mapped yet.")
+		case "hidden_entries":
+			return _("Some entries of this customer may not be read by the person running the billing run.")
 		case "nothing_open":
 			return _("Nothing billable is open for this customer in the period.")
 		case "no_rate":
@@ -409,27 +444,57 @@ def _reason(code: str) -> str:
 			return _("The draft stopped at an unexpected error; the Error Log has the details.")
 
 
+def _audience(starter: str | None) -> tuple[frozenset[str], frozenset[str]]:
+	"""Who gets the progress of a run, read once per job: first the users the full message goes to, the person the
+	job runs as (who started or retried the run, see the module docstring) and the person who started it; then every
+	other enabled user with a role of the page, who gets the counts alone. A user is found by a Has Role row of the
+	User, as frappe.get_roles reads them (frappe/utils/user.py at v16.61.0)."""
+	import frappe
+
+	from stempelwerk.api import PAGE_ROLES
+
+	full = frozenset(user for user in (frappe.session.user, starter) if user and user != "Guest")
+	user = frappe.qb.DocType("User")
+	role = frappe.qb.DocType("Has Role")
+	page_users = (
+		frappe.qb.from_(role)
+		.join(user)
+		.on(user.name == role.parent)
+		.select(role.parent)
+		.distinct()
+		.where(role.parenttype == "User")
+		.where(role.role.isin(list(PAGE_ROLES)))
+		.where(user.enabled == 1)
+		.run(pluck=True)
+	)
+	return full, frozenset(page_users) - full - {"Guest"}
+
+
 def _publish(
 	run: str,
 	done: int,
 	total: int,
 	finished: bool,
-	starter: str | None,
+	audience: tuple[frozenset[str], frozenset[str]],
 	customer: str | None = None,
 	outcome=None,
 ) -> None:
-	"""Send the progress to the person who started the run, and to no one else: the message after a customer names
-	it and its outcome, and another user of the page may not be allowed to read that customer. Others see the run's
-	progress when they open or reload it (status), filtered by their own permissions. after_commit holds each message
-	until what it reports is committed, so a page that reloads on it reads the stored rows."""
+	"""Send the progress to the audience of the run (_audience). The message after a customer names it and its
+	outcome, and another user of the page may not be allowed to read that customer, so they get the same event with
+	the run and its counts alone: their page reloads the run (status), filtered by their own permissions, instead of
+	standing still. after_commit holds each message until what it reports is committed, so a page that reloads on it
+	reads the stored rows."""
 	import frappe
 
 	from stempelwerk.billing import batch_rules
 
-	if not starter or starter == "Guest":
-		return
+	full, others = audience
 	message = batch_rules.progress(run, done, total, finished, customer, outcome)
-	frappe.publish_realtime(BATCH_EVENT, message, user=starter, after_commit=True)
+	for user in sorted(full):
+		frappe.publish_realtime(BATCH_EVENT, message, user=user, after_commit=True)
+	counts = batch_rules.progress(run, done, total, finished)
+	for user in sorted(others):
+		frappe.publish_realtime(BATCH_EVENT, counts, user=user, after_commit=True)
 
 
 def undo(run: str) -> UndoResult:
@@ -451,10 +516,13 @@ def undo(run: str) -> UndoResult:
 	_refuse_unknown(run)
 	# As batch_status and retry: a run of a company the user may not read is neither shown nor undone by them.
 	_refuse_unreadable(run)
-	# A run whose worker died is closed first, so that it can be undone instead of being refused as still running.
+	# The one order of start and retry: the Company row first; then a run whose worker died is closed, so that it can
+	# be undone instead of being refused as still running.
+	_lock_company(frappe.db.get_value(records.DOCTYPE, run, "company"))
 	_close_stale()
 	decision = _undo_for_user(run, records.undo_decision(run))
-	# A submitted invoice, a run still going and a run undone already are states the page shows, not errors.
+	# A submitted invoice, a run still going, a run undone already and a run with drafts of customers the user may not
+	# read are states the page shows, not errors; the last is refused before anything is deleted.
 	if not decision.allowed:
 		return UndoResult.refused(run, decision.refusal, decision.blocking_invoice)
 	# An invoice submitted since the decision was read refuses its deletion, and the request rolls back whole.
@@ -465,18 +533,16 @@ def undo(run: str) -> UndoResult:
 
 
 def _undo_for_user(run: str, decision):
-	"""The undo decision as the session user may see it (run_rules.undo_for_reader): the blocking invoice is named
-	only when they may read the customer it bills, by the same User Permissions the rows of batch_status follow."""
+	"""The undo decision as the session user may take it (run_rules.undo_for_reader): only someone who may read
+	every customer the run made a draft for undoes it, by the same User Permissions the rows of batch_status follow."""
 	import frappe
 
 	from stempelwerk.billing import site
-	from stempelwerk.billing.run_rules import undo_for_reader
+	from stempelwerk.billing.run_rules import Outcome, undo_for_reader
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
-	if decision.blocking_invoice is None:
-		return decision
 	outcomes = frappe.get_doc(records.DOCTYPE, run).outcomes()
-	customers = {outcome.customer for outcome in outcomes if outcome.invoice == decision.blocking_invoice}
+	customers = {outcome.customer for outcome in outcomes if outcome.outcome is Outcome.DRAFT_CREATED}
 	return undo_for_reader(decision, outcomes, site.readable_customers(customers))
 
 
@@ -507,7 +573,7 @@ def status(run: str) -> RunStatus:
 	import frappe
 
 	from stempelwerk.billing import site
-	from stempelwerk.billing.run_rules import undo_for_reader
+	from stempelwerk.billing.run_rules import failed_customers, undo_for_reader
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	_refuse_unknown(run)
@@ -520,9 +586,11 @@ def status(run: str) -> RunStatus:
 	return RunStatus(
 		summary=_summary(doc),
 		outcomes=tuple(outcome for outcome in outcomes if outcome.customer in readable),
-		# The blocking invoice of a customer the user may not read is left unnamed, the reason kept.
+		# Undo and retry are offered only to a reader of every customer they would act on; anyone else is told why
+		# (not_all_visible) and no invoice of a customer they may not read is named.
 		undo=undo_for_reader(records.undo_decision(run), outcomes, readable),
 		currency=site.currency_of(code),
+		hidden_failed=sum(1 for customer in set(failed_customers(outcomes)) if customer not in readable),
 	)
 
 

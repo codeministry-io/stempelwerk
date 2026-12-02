@@ -48,7 +48,7 @@ export function summary_state(state, numbers) {
 }
 
 // The entry "Go to the first" beside a block leads to (entry_list.js entry_view), by the code of the block; null
-// for a block no entry of the list stands for.
+// for a block no entry of the list stands for, such as entries the user may not see, which the list never holds.
 export function first_blocking(code, view) {
 	if (code === "blocked") return view.first_unmapped;
 	if (code === "other_company") return view.first_other_company;

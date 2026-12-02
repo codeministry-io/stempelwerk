@@ -9,9 +9,15 @@
 			<div v-for="index in 4" :key="index" class="stempelwerk-billing__entry-skeleton" aria-hidden="true"></div>
 		</div>
 
-		<p v-else-if="!view.keys.length" class="stempelwerk-billing__hint">{{ __("This customer has no open entries in the period.") }}</p>
-
 		<template v-else>
+			<!-- Entries the user may not read are counted by the server, never sent: there is nothing to go to. -->
+			<p v-if="view.hidden" class="stempelwerk-billing__banner stempelwerk-billing__hidden-entries" role="note">{{ view.hidden_text }}</p>
+			<p v-if="!view.keys.length && !view.hidden" class="stempelwerk-billing__hint">
+				{{ __("This customer has no open entries in the period.") }}
+			</p>
+		</template>
+
+		<template v-if="answer && view.keys.length">
 			<div v-if="view.unmapped" class="stempelwerk-billing__banner" role="note">
 				<span>{{ view.banner }}</span>
 				<button type="button" class="btn btn-default btn-xs" @click="store.request_focus(view.first_unmapped)">
@@ -133,6 +139,7 @@ import {
 	entry_source,
 	entry_view,
 	excluded_heading,
+	extend_range,
 	focus_after,
 	header_state,
 	key_command,
@@ -272,11 +279,11 @@ function on_key(event) {
 		else if (command === "all") store.select(toggle_all(model.value, view.value.selectable));
 		else if (command === "clear") store.clear_selection();
 		else {
-			const next = keys[index + (command === "extend_down" ? 1 : -1)];
-			if (!next) return;
-			if (!model.value.anchor) store.select({ ...model.value, anchor: focused.value });
-			store.select(toggle(model.value, next, view.value.selectable, true));
-			focus_row(next);
+			// The focus walks every row, the range only the selectable ones (entry_list.js, extend_range).
+			const extended = extend_range(model.value, focused.value, command === "extend_down" ? 1 : -1, keys, view.value.selectable);
+			if (!extended) return;
+			store.select(extended.model);
+			focus_row(extended.focus);
 		}
 		return;
 	}

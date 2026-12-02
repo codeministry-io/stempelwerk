@@ -341,15 +341,48 @@ def read_selection(
 	`invoiced` as for read_entries. Every name that is no open entry read with certainty raises NotOpen naming all of
 	them: a Timesheet the site does not hold, one cancelled or not from Kimai (no row), one whose time log is on an
 	invoice, one that cannot be read, and one marked stale, whose stored hours are not Kimai's and never billed (the
-	preview's LeftOutReason.STALE). A sum over part of a selection would show a figure the person did not ask for."""
+	preview's LeftOutReason.STALE). A sum over part of a selection would show a figure the person did not ask for.
+
+	An excluded entry is taken whatever its stale mark: the page shows it as excluded, since a person's exclusion
+	outlasts the mark, and offers to take it back in, so it can be selected. It adds up as every excluded entry does,
+	its recorded seconds rounded by the rule; none of it is billed either way."""
 	_check_choices(zone, item)
 	found, _problems = _open(rows, invoiced, zone, item)
-	by_name = {value.entry.reference: value.entry for value in found if value.entry.stale is None}
+	by_name = {
+		value.entry.reference: value.entry
+		for value in found
+		if value.entry.stale is None or value.entry.state is EntryState.EXCLUDED
+	}
 	wanted = tuple(names)
 	not_open = [name for name in wanted if name not in by_name]
 	if not_open:
 		raise NotOpen(not_open)
 	return tuple(by_name[name] for name in wanted)
+
+
+def count_hidden(
+	rows: Iterable[Mapping],
+	invoiced: Iterable[Mapping],
+	readable: Iterable[str],
+	customers: Iterable[str],
+) -> dict[str | None, int]:
+	"""The open Timesheets among `rows` the user may not read, counted once each by the customer their record names:
+	`readable` are the Timesheets the user may read, `customers` the customers they may read, and `invoiced` as for
+	read_entries, so a Timesheet that is no longer open counts for nothing. A Timesheet without a customer counts
+	under None, with the unassigned. One of a customer the user may not read is counted nowhere: naming that customer
+	would tell the user of work they may not know of, and they cannot bill that customer at all."""
+	allowed, known = set(readable), set(customers)
+	pairs = frozenset((value["time_sheet"], value["timesheet_detail"] or "") for value in invoiced)
+	found: dict[str | None, set[str]] = {}
+	for value in rows:
+		if value["name"] in allowed or is_invoiced(value, pairs):
+			continue
+		named = value["customer"]
+		customer = named if isinstance(named, str) and named.strip() else None
+		if customer is not None and customer not in known:
+			continue
+		found.setdefault(customer, set()).add(value["name"])
+	return {customer: len(names) for customer, names in found.items()}
 
 
 @dataclass(frozen=True, slots=True)

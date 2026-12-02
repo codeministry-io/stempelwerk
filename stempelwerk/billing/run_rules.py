@@ -15,7 +15,7 @@ the desk shows them translated; reason codes and refusals are codes that a calle
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
@@ -88,9 +88,10 @@ SKIP_REASONS: Mapping[Outcome, str] = {
 	Outcome.NO_RATE: LeftOutReason.NO_RATE.value,
 }
 # A skip may name a second code instead of its fixed one: a customer blocked by entries of another company
-# (draft_plan.DraftRefusal.OTHER_COMPANY), so the run's row says why in its own words.
+# (draft_plan.DraftRefusal.OTHER_COMPANY) or by open entries the person running the run may not read
+# (draft_plan.DraftRefusal.HIDDEN_ENTRIES), so the run's row says why in its own words.
 OTHER_SKIP_CODES: Mapping[Outcome, frozenset[str]] = {
-	Outcome.BLOCKED: frozenset({LeftOutReason.OTHER_COMPANY.value}),
+	Outcome.BLOCKED: frozenset({LeftOutReason.OTHER_COMPANY.value, "hidden_entries"}),
 }
 # The reason text is stored in a Data field, which Frappe keeps in a column of 140 characters.
 REASON_TEXT_LIMIT = 140
@@ -235,6 +236,8 @@ class RetryRefusal(StrEnum):
 
 	NOT_FINISHED_WITH_ERRORS = "not_finished_with_errors"
 	NOTHING_FAILED = "nothing_failed"
+	# A failed customer of the run is one the person may not read: a retry would work only part of what failed.
+	NOT_ALL_VISIBLE = "not_all_visible"
 
 
 def failed_customers(outcomes: Iterable[CustomerOutcome]) -> tuple[str, ...]:
@@ -242,12 +245,23 @@ def failed_customers(outcomes: Iterable[CustomerOutcome]) -> tuple[str, ...]:
 	return tuple(row.customer for row in outcomes if row.failed)
 
 
-def retry_refusal(state: object, outcomes: Iterable[CustomerOutcome]) -> RetryRefusal | None:
+def retry_refusal(
+	state: object, outcomes: Iterable[CustomerOutcome], hidden: object = 0
+) -> RetryRefusal | None:
 	"""Why the run cannot be retried, or None when it can. Only a run that finished with errors moves back to
 	running (ALLOWED_MOVES), and a retry attempts only failed customers, so a run that ended with errors but has no
-	failed row, one closed as dead before its first customer for example, has nothing to retry: a new run bills it."""
+	failed row, one closed as dead before its first customer for example, has nothing to retry: a new run bills it.
+
+	`hidden` counts the failed customers the person may not read, whose rows are not among `outcomes` as they see
+	them: while there is one, the retry is theirs to leave to someone who may read every failed customer."""
+	if isinstance(hidden, bool) or not isinstance(hidden, int) or hidden < 0:
+		raise RunError(
+			f"the count of hidden failed customers is a whole number of at least zero, got {hidden!r}"
+		)
 	if read_state(state) is not RunState.FINISHED_WITH_ERRORS:
 		return RetryRefusal.NOT_FINISHED_WITH_ERRORS
+	if hidden:
+		return RetryRefusal.NOT_ALL_VISIBLE
 	if not failed_customers(outcomes):
 		return RetryRefusal.NOTHING_FAILED
 	return None
@@ -257,6 +271,8 @@ class UndoRefusal(StrEnum):
 	NOT_FINISHED = "not_finished"
 	ALREADY_UNDONE = "already_undone"
 	INVOICE_SUBMITTED = "invoice_submitted"
+	# The run made a draft for a customer the person may not read: the undo would delete it unseen.
+	NOT_ALL_VISIBLE = "not_all_visible"
 
 
 # Frappe's document status: 0 draft, 1 submitted, 2 cancelled. None stands for an invoice that no longer exists.
@@ -323,12 +339,15 @@ def may_undo(
 def undo_for_reader(
 	decision: UndoDecision, outcomes: Iterable[CustomerOutcome], readable: Iterable[str]
 ) -> UndoDecision:
-	"""The decision as a reader of the customers `readable` may see it: the blocking invoice is named only when the
-	reader may read the customer whose row created it, since its name says which customer was billed. The refusal
-	stays, so the reader still learns why the run cannot be undone."""
-	if decision.blocking_invoice is None:
+	"""The decision as a reader of the customers `readable` may take it: a run is undone only by someone who may read
+	every customer it made a draft for, since the undo deletes every draft of the run and the reader would otherwise
+	delete drafts they cannot see, counted nowhere in what they are shown. Anyone else is refused with
+	UndoRefusal.NOT_ALL_VISIBLE and no invoice named, a submitted one included, since its name says which customer
+	was billed. A run not finished or undone already keeps its own refusal, which names no invoice and is the same
+	for every reader."""
+	if decision.refusal in (UndoRefusal.NOT_FINISHED, UndoRefusal.ALREADY_UNDONE):
 		return decision
 	visible = set(readable)
-	if any(row.invoice == decision.blocking_invoice and row.customer in visible for row in outcomes):
+	if all(row.customer in visible for row in outcomes if row.outcome is Outcome.DRAFT_CREATED):
 		return decision
-	return replace(decision, blocking_invoice=None)
+	return _refused(UndoRefusal.NOT_ALL_VISIBLE)

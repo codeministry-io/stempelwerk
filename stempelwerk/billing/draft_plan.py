@@ -53,6 +53,8 @@ class DraftRefusal(StrEnum):
 	OTHER_COMPANY = "other_company"
 	# The user may not write a Timesheet of the draft in ERPNext; the same code as ChangeRefusal.NOT_PERMITTED.
 	NOT_PERMITTED = "not_permitted"
+	# Open entries of the customer the user may not read in ERPNext; follows from the preview (Preview.hidden).
+	HIDDEN_ENTRIES = "hidden_entries"
 
 
 def _preview(value: object) -> Preview:
@@ -86,11 +88,15 @@ def other_company_references(preview: Preview) -> tuple[str, ...]:
 def refusal(preview: Preview) -> DraftRefusal | None:
 	"""Why the preview may not become a draft, or None.
 
-	An entry of another company than the invoice's refuses it first. A blocked customer is refused next: something of its work still has no mapping, and the page disables its draft
+	Open entries the user may not read refuse it first: the draft would be made of part of the customer's work, and
+	nothing tells the user which part is missing. An entry of another company than the invoice's refuses it next. A
+	blocked customer is refused then: something of its work still has no mapping, and the page disables its draft
 	button. Then a ready entry without a rate refuses the whole draft, because billing the rest would let that work
 	slip to a later invoice unnoticed. Last, a preview without a billed entry has nothing to put on an invoice.
 	"""
 	_preview(preview)
+	if preview.hidden:
+		return DraftRefusal.HIDDEN_ENTRIES
 	# First of all: Stempelwerk bills the one company of its settings, and nothing of another company ever goes out.
 	if preview.counts[LeftOutReason.OTHER_COMPANY]:
 		return DraftRefusal.OTHER_COMPANY

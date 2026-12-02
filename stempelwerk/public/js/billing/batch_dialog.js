@@ -52,16 +52,21 @@ const REASONS = {
 	other_company: () => __("Some entries belong to another company than the invoice."),
 	no_report: () => __("The activity report could not be made, so the draft was not kept."),
 	not_permitted: () => __("The person who started the run may not change a Timesheet of this customer."),
+	hidden_entries: () => __("The person who started the run may not see every open entry of this customer, so it was skipped."),
 };
 
+// The run holds drafts or failed customers the reader may not see. The server names no invoice then, so the
+// sentence says who can act instead of what locks the run.
 const UNDO_REASONS = {
 	not_finished: () => __("The run has not finished yet."),
 	already_undone: () => __("The run has been undone already."),
+	not_all_visible: () => __("This run includes customers you may not see, so only someone who sees all of them can undo it."),
 };
 
 const RETRY_REASONS = {
 	not_finished_with_errors: () => __("Only a run that finished with errors can be retried."),
 	nothing_failed: () => __("No customer of this run failed."),
+	not_all_visible: () => __("This run includes customers you may not see, so only someone who sees all of them can retry it."),
 };
 
 function nobody_ready() {
@@ -194,6 +199,14 @@ export function confirm_facts(overview, route, period_label, numbers) {
 	};
 }
 
+// The customer an event just handled, with its outcome when the event named one. A reader who did not start the run
+// gets events without either; the line stays empty then rather than naming nobody.
+function last_handled(event) {
+	if (!event || !event.customer) return "";
+	if (!event.outcome) return __("Last: {0}", [event.customer]);
+	return __("Last: {0} – {1}", [event.customer, outcome_label(event.outcome)]);
+}
+
 // The progress: done of total from the last event of the run, the customer it just handled; without an event the
 // rows the server has, with the total unknown; a settled run is complete with the server's totals.
 export function batch_progress(state) {
@@ -212,7 +225,7 @@ export function batch_progress(state) {
 		total,
 		percent: total ? Math.round((done * 100) / total) : null,
 		text: total ? __("{0} of {1} customers", [done, total]) : __("{0} customers handled", [done]),
-		current: event && event.customer ? __("Last: {0} – {1}", [event.customer, outcome_label(event.outcome)]) : "",
+		current: last_handled(event),
 	};
 }
 
@@ -281,7 +294,8 @@ export function retry_action(status, busy) {
 
 // What an event of BATCH_EVENT does: nothing for another run; for the run shown, the progress it carries and a
 // read of batch_status, which is the truth, since events may come late or out of order. An event older than the
-// progress shown keeps the newer one and asks nothing, except the last one, which always reads the run again.
+// progress shown keeps the newer one and asks nothing, except the last one, which always reads the run again. An
+// event without a customer and outcome (sent to those who did not start the run) counts and reloads all the same.
 export function batch_event(state, payload) {
 	if (!payload || !state.batch_run || payload.run !== state.batch_run) return null;
 	const before = state.batch_progress;

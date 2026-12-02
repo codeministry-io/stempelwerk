@@ -20,12 +20,17 @@ Which entries are open, with the ERPNext source at v16.61.0 as evidence:
 
 Access: the methods of stempelwerk.api check the roles of the page and the right to read Timesheets as a DocType
 before they call here. That right says nothing about a single document: a User Permission on Customer or Company
-(both Link fields of Timesheet) hides other customers' or companies' Timesheets from the user everywhere in ERPNext.
-So every reader keeps only the Timesheets the session user may read, learnt with one frappe.get_list over the
+(both Link fields of Timesheet) hides other customers' or companies' Timesheets from the user everywhere in ERPNext,
+and so does one on Employee, which ERPNext gives every user linked to an employee. You see what you may read: every
+reader keeps in detail only the Timesheets the session user may read, learnt with one frappe.get_list over the
 candidate names (_readable), which applies the user's User Permissions and the permission query conditions of the
-site as the desk's list does. Every figure is made of the kept rows only. A user without any User Permission keeps
-every row, as before. A billing run's job runs as the person who started it, so it reads with their permissions too.
-Callers of stempelwerk.operations answer for who they run as.
+site as the desk's list does. But nothing incomplete is billed: the open Timesheets dropped that way are counted by
+the customer their record names (open_entries.count_hidden), and the count, all that is said of them, blocks that
+customer (Preview.hidden), so a customer is billed only by someone who may read all of its open entries. Those of a
+customer the user may not read as a Customer document are counted nowhere, since that customer is not theirs to see
+or to bill. A user without any User Permission keeps every row, as before. A billing run's job runs as the person
+who started or retried it, so it reads with their permissions too. Callers of stempelwerk.operations answer for who
+they run as.
 """
 
 from zoneinfo import ZoneInfo
@@ -63,7 +68,7 @@ def overview(period: Period, rule: RoundingRule, grouping: Grouping) -> Overview
 	the preview of that customer still refuse, so nothing of it is ever billed (fail closed)."""
 	from stempelwerk.billing.open_entries import sort_out
 
-	reading, unit, zone = _read(period)
+	reading, hidden, unit, zone = _read(period)
 	found = sort_out(reading.entries)
 	digits, method = pricing()
 	return build_overview(
@@ -78,6 +83,7 @@ def overview(period: Period, rule: RoundingRule, grouping: Grouping) -> Overview
 		excluded=found.excluded,
 		conflicts=found.conflicts,
 		unreadable=reading.problems,
+		hidden=hidden,
 	)
 
 
@@ -93,7 +99,7 @@ def entries(customer: str | None, period: Period, rule: RoundingRule) -> Preview
 def _without_customer(period: Period, rule: RoundingRule) -> Preview:
 	from stempelwerk.billing.open_entries import without_customer
 
-	reading, unit, zone = _read(period)
+	reading, hidden, unit, zone = _read(period)
 	_refuse_unreadable([problem.timesheet for problem in reading.problems if problem.customer is None])
 	digits, method = pricing()
 	return build_preview(
@@ -104,6 +110,7 @@ def _without_customer(period: Period, rule: RoundingRule) -> Preview:
 		zone=zone,
 		quantity_digits=digits,
 		method=method,
+		hidden=hidden.get(None, 0),
 	)
 
 
@@ -127,9 +134,10 @@ def _preview(customer: str, period: Period, rule: RoundingRule, grouping: Groupi
 			_("You may not read the customer {0}, so its entries are not shown.").format(customer),
 			frappe.PermissionError,
 		)
-	reading, unit, zone = _read(period, customer)
+	reading, hidden, unit, zone = _read(period, customer)
 	# Every Timesheet read here names this customer: an answer without one of them would look complete, and a draft
-	# made from it would leave work out unnoticed.
+	# made from it would leave work out unnoticed. So one that cannot be read refuses the answer, and one the user may
+	# not read is counted in it and blocks the customer (Preview.hidden), shown in nothing but that count.
 	_refuse_unreadable(reading.unreadable)
 	digits, method = pricing()
 	return build_preview(
@@ -140,6 +148,7 @@ def _preview(customer: str, period: Period, rule: RoundingRule, grouping: Groupi
 		zone=zone,
 		quantity_digits=digits,
 		method=method,
+		hidden=hidden.get(customer, 0),
 	)
 
 
@@ -157,16 +166,17 @@ def pricing() -> tuple[int, str | None]:
 
 
 def _read(period: Period, customer: str | None = None):
-	"""The open entries of the period, of one customer's Timesheets when given, with the unit of the currency and
-	the site's zone. The Timesheets that cannot be read with certainty are in the reading; each caller decides
-	whether they stop its answer (_refuse_unreadable) or are reported in it (the overview)."""
+	"""The open entries of the period, of one customer's Timesheets when given, the open Timesheets the user may
+	not read counted by customer (_hidden), the unit of the currency and the site's zone. The Timesheets that cannot
+	be read with certainty are in the reading; each caller decides whether they stop its answer (_refuse_unreadable)
+	or are reported in it (the overview)."""
 	from frappe.utils import get_system_timezone
 
 	from stempelwerk.billing.open_entries import read_entries
 
 	settings = _settings()
 	zone = ZoneInfo(get_system_timezone())
-	rows = _rows(period, customer)
+	rows, dropped = _rows(period, customer)
 	# Stempelwerk bills the one company of its settings; an entry of another company is read, shown and left out.
 	reading = read_entries(
 		rows,
@@ -176,7 +186,18 @@ def _read(period: Period, customer: str | None = None):
 		item=settings.default_item,
 		company=settings.company,
 	)
-	return reading, _unit(settings.company), zone
+	return reading, _hidden(dropped), _unit(settings.company), zone
+
+
+def _hidden(dropped: list[dict]) -> dict[str | None, int]:
+	"""The open Timesheets among the rows the user may not read, counted by the customer their record names, of the
+	customers the user may read (open_entries.count_hidden). Two more queries, and only when a row was dropped."""
+	from stempelwerk.billing.open_entries import count_hidden
+
+	if not dropped:
+		return {}
+	customers = readable_customers({row["customer"] for row in dropped if row["customer"]})
+	return count_hidden(dropped, _invoiced(dropped), (), customers)
 
 
 def _settings():
@@ -204,7 +225,8 @@ def selection_total(timesheets: tuple[str, ...], rule: RoundingRule) -> Selectio
 	from stempelwerk.billing.open_entries import NotOpen, read_selection
 
 	settings = _settings()
-	rows = _rows(None, None, timesheets)
+	# A Timesheet the user may not read is no open entry to them, so the selection refuses it (NotOpen).
+	rows, _dropped = _rows(None, None, timesheets)
 	try:
 		entries = read_selection(
 			rows,
@@ -251,14 +273,17 @@ def _refuse_unreadable(names) -> None:
 	)
 
 
-def _rows(period: Period | None, customer: str | None, names: tuple[str, ...] = ()) -> list[dict]:
+def _rows(
+	period: Period | None, customer: str | None, names: tuple[str, ...] = ()
+) -> tuple[list[dict], list[dict]]:
 	"""The Timesheets with a Kimai id that are not cancelled, joined with their time logs in the period and the
 	project's own name; of the Timesheets `names` when given, and without a period for None, which a selection
-	needs. Neither a period nor names would read every Timesheet of the site, so that reads none."""
+	needs. Neither a period nor names would read every Timesheet of the site, so that reads none. Split into the rows
+	the session user may read and those they may not (_readable), which the caller may only count."""
 	import frappe
 
 	if period is None and not names:
-		return []
+		return [], []
 
 	from stempelwerk.billing.open_entries import period_bounds
 	from stempelwerk.timesheet_fields import (
@@ -316,7 +341,8 @@ def _rows(period: Period | None, customer: str | None, names: tuple[str, ...] = 
 	if names:
 		query = query.where(timesheet.name.isin(list(names)))
 	rows = query.run(as_dict=True)
-	return permitted_rows(rows, _readable("Timesheet", {row["name"] for row in rows}))
+	readable = set(_readable("Timesheet", {row["name"] for row in rows}))
+	return permitted_rows(rows, readable), [row for row in rows if row["name"] not in readable]
 
 
 def _readable(doctype: str, names) -> list[str]:

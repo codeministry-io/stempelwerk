@@ -656,6 +656,7 @@ Timesheet {0} is billed on more than one invoice line.,Die Zeiterfassung {0} wir
 Activity report made again,Leistungsnachweis neu erstellt
 Loading the period…,Zeitraum wird geladen…
 "The Kimai address now points to another server. Enter the API token again in the same save, so that the token stored for the old server is never sent to the new one.","Die Kimai-Adresse zeigt jetzt auf einen anderen Server. Geben Sie das API-Token beim selben Speichern erneut ein, damit das für den alten Server gespeicherte Token nie an den neuen gesendet wird."
+"Enter the API token again together with the address: a stored token is only used for the address it was saved with.","Geben Sie das API-Token zusammen mit der Adresse erneut ein: Ein gespeichertes Token wird nur für die Adresse verwendet, mit der es gespeichert wurde."
 "Some entries belong to another company than the invoice.","Einige Einträge gehören zu einem anderen Unternehmen als die Rechnung."
 "These Timesheets belong to another company than {0}, the company Stempelwerk bills, so no draft is created: {1}","Diese Zeiterfassungen gehören zu einem anderen Unternehmen als {0}, dem Unternehmen, für das Stempelwerk abrechnet, daher wird kein Entwurf erstellt: {1}"
 "You may not read the customer {0}, so its entries are not shown.","Sie dürfen den Kunden {0} nicht lesen, daher werden seine Einträge nicht angezeigt."
@@ -678,3 +679,23 @@ ERPNext does not permit you to change these Timesheets.,"ERPNext erlaubt Ihnen n
 1 entry belongs to another company than the invoice.,1 Eintrag gehört zu einem anderen Unternehmen als die Rechnung.
 {0} entries belong to another company than the invoice.,{0} Einträge gehören zu einem anderen Unternehmen als die Rechnung.
 Not billed,Nicht abgerechnet
+"Not in Kimai any more — not billed, even once taken back in, until Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.","Nicht mehr in Kimai – wird auch nach dem Wiederaufnehmen nicht abgerechnet, bis Kimai und ERPNext wieder übereinstimmen; sonst stornieren Sie die Zeiterfassung in ERPNext."
+"Changed in Kimai after it was freed — not billed, even once taken back in, until Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.","Nach der Freigabe in Kimai geändert – wird auch nach dem Wiederaufnehmen nicht abgerechnet, bis Kimai und ERPNext wieder übereinstimmen; sonst stornieren Sie die Zeiterfassung in ERPNext."
+"No longer matches Kimai — not billed, even once taken back in, until Kimai and ERPNext agree.","Stimmt nicht mehr mit Kimai überein – wird auch nach dem Wiederaufnehmen nicht abgerechnet, bis Kimai und ERPNext wieder übereinstimmen."
+1 further entry of this customer is not visible to you; the customer is billed by someone who may see all of them.,"1 weiterer Eintrag dieses Kunden ist für Sie nicht sichtbar; abgerechnet wird der Kunde von jemandem, der alle seine Einträge sehen darf."
+{0} further entries of this customer are not visible to you; the customer is billed by someone who may see all of them.,"{0} weitere Einträge dieses Kunden sind für Sie nicht sichtbar; abgerechnet wird der Kunde von jemandem, der alle seine Einträge sehen darf."
+{0} selected · no total available for this selection,{0} ausgewählt · für diese Auswahl ist keine Summe verfügbar
+1 entry you may not see; only someone who may see all of them can bill this customer,"1 Eintrag, den Sie nicht sehen dürfen; abrechnen kann diesen Kunden nur, wer alle seine Einträge sehen darf"
+{0} entries you may not see; only someone who may see all of them can bill this customer,"{0} Einträge, die Sie nicht sehen dürfen; abrechnen kann diesen Kunden nur, wer alle seine Einträge sehen darf"
+1 entry you may not see,"1 Eintrag, den Sie nicht sehen dürfen"
+{0} entries you may not see,"{0} Einträge, die Sie nicht sehen dürfen"
+Some open entries of this customer are not visible to you. Only someone who may see all of them can create the draft.,"Einige offene Einträge dieses Kunden sind für Sie nicht sichtbar. Den Entwurf kann nur erstellen, wer alle davon sehen darf."
+1 entry of this customer is not visible to you. Only someone who may see all of its open entries can create the draft.,"1 Eintrag dieses Kunden ist für Sie nicht sichtbar. Den Entwurf kann nur erstellen, wer alle offenen Einträge des Kunden sehen darf."
+{0} entries of this customer are not visible to you. Only someone who may see all of its open entries can create the draft.,"{0} Einträge dieses Kunden sind für Sie nicht sichtbar. Den Entwurf kann nur erstellen, wer alle offenen Einträge des Kunden sehen darf."
+"The person who started the run may not see every open entry of this customer, so it was skipped.","Wer den Lauf gestartet hat, darf nicht alle offenen Einträge dieses Kunden sehen; der Kunde wurde deshalb übersprungen."
+"This run includes customers you may not see, so only someone who sees all of them can undo it.","Dieser Lauf umfasst Kunden, die Sie nicht sehen dürfen; zurücknehmen kann ihn nur, wer alle davon sieht."
+"This run includes customers you may not see, so only someone who sees all of them can retry it.","Dieser Lauf umfasst Kunden, die Sie nicht sehen dürfen; erneut versuchen kann ihn nur, wer alle davon sieht."
+Last: {0},Zuletzt: {0}
+"The customer {0} has open entries in this period that your permissions in ERPNext hide from you, so no draft is created. Someone who may read all of them can create it.","Der Kunde {0} hat in diesem Zeitraum offene Einträge, die Ihre Berechtigungen in ERPNext vor Ihnen verbergen, daher wird kein Entwurf erstellt. Wer alle lesen darf, kann ihn erstellen."
+Some entries of this customer may not be read by the person running the billing run.,"Einige Einträge dieses Kunden darf die Person, die den Abrechnungslauf ausführt, nicht lesen."
+"The billing run {0} failed for a customer you may not read, so only someone who may read every failed customer can retry it.","Der Abrechnungslauf {0} ist für einen Kunden fehlgeschlagen, den Sie nicht lesen dürfen. Nur wer alle fehlgeschlagenen Kunden lesen darf, kann ihn wiederholen."

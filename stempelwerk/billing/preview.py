@@ -240,6 +240,9 @@ class Preview:
 	billed entries only, so their billed seconds equal the seconds of the lines. `report` is None when nothing is
 	billed, because a report of nothing is never attached. Status and counts are derived, not stored, so they can
 	never disagree with the entries they describe.
+
+	`hidden` counts the customer's open Timesheets the user may not read: nothing else of them is known or shown, and
+	while there is one the customer is blocked, so nobody bills a customer whose open work they cannot see whole.
 	"""
 
 	rule: RoundingRule
@@ -253,9 +256,14 @@ class Preview:
 	# The precision and rounding method the lines were priced with, so the draft prices its Timesheet rows the same.
 	quantity_digits: int = QUANTITY_DIGITS
 	method: str | None = DEFAULT_ROUNDING_METHOD
+	hidden: int = 0
 
 	@property
 	def status(self) -> CustomerStatus:
+		# Work of the customer the user may not read: what they see looks complete, and a draft made of it would leave
+		# that work out unnoticed.
+		if self.hidden:
+			return CustomerStatus.BLOCKED
 		# An entry of another company blocks like an unmapped one: no draft goes out while it is among the entries.
 		if any(value.reason in _BLOCKING for value in self.left_out):
 			return CustomerStatus.BLOCKED
@@ -343,10 +351,12 @@ def build_preview(
 	zone: ZoneInfo,
 	quantity_digits: int = QUANTITY_DIGITS,
 	method: str | None = DEFAULT_ROUNDING_METHOD,
+	hidden: int = 0,
 ) -> Preview:
 	"""The preview of one customer's open entries under `rule` and `grouping`, with amounts in multiples of `unit`
 	and dates taken in `zone`, the site's time zone. The lines are priced as ERPNext prices them, with the quantity
 	digits and rounding method of the site (see grouping.priced_as_erpnext); each entry keeps its exact amount.
+	`hidden` is the number of the customer's open Timesheets the user may not read (Preview.hidden).
 
 	The result is the same for any order of the entries. Refused: a rule or grouping that was not parsed, anything
 	but a real zone, anything but an `OpenEntry`, and the same reference twice in any states, because one Timesheet
@@ -357,6 +367,8 @@ def build_preview(
 		raise TypeError(f"a rule must be a RoundingRule, not {type(rule).__name__}; use parse_rule")
 	if not isinstance(zone, ZoneInfo):
 		raise TypeError(f"zone must be a zoneinfo.ZoneInfo, not {type(zone).__name__}")
+	if _number("count of hidden entries", hidden) < 0:
+		raise ValueError(f"the count of hidden entries cannot be negative, got {hidden}")
 	values = tuple(entries)
 	seen: set[str] = set()
 	for value in values:
@@ -400,6 +412,7 @@ def build_preview(
 		left_out=tuple(left_out),
 		quantity_digits=quantity_digits,
 		method=method,
+		hidden=hidden,
 	)
 
 
@@ -495,6 +508,7 @@ def preview_as_json(preview: Preview) -> dict:
 	({kind, kimai_id, kimai_name}, the shape of mapping.rules.MissingPart, a kind whose value could not be read left
 	out); "missing_values" lists each of those values once with the number of entries that miss it ("entries").
 	"stale" names how a left-out entry went stale (StaleReason: "gone" or "changed"), None for every other one.
+	counts.hidden is the number of the customer's open Timesheets the user may not read, and all that is said of them.
 	"""
 	totals = _duration_json(preview.totals.duration)
 	return {
@@ -531,6 +545,7 @@ def preview_as_json(preview: Preview) -> dict:
 			"billed": len(preview.entries),
 			"left_out": len(preview.left_out),
 			**{reason.value: count for reason, count in preview.counts.items()},
+			"hidden": preview.hidden,
 		},
 	}
 
@@ -646,6 +661,8 @@ class CustomerRow:
 	unreadable: int = 0
 	other_company: int = 0
 	stale: int = 0
+	# The customer's open Timesheets the user may not read; not among its entries, and blocking it (Preview.hidden).
+	hidden: int = 0
 
 	@property
 	def entries(self) -> int:
@@ -676,6 +693,8 @@ class UnassignedRow:
 	conflicts: int = 0
 	excluded: int = 0
 	unreadable: int = 0
+	# The open Timesheets without a customer the user may not read.
+	hidden: int = 0
 
 
 # How many unreadable Timesheets the overview names; the totals count all of them, so the page can say how many more.
@@ -712,6 +731,8 @@ class OverviewTotals:
 	unreadable: int = 0
 	# The stale entries of the customers: left out, blocking nothing, waiting for Kimai and ERPNext to agree again.
 	stale: int = 0
+	# The open Timesheets the user may not read, of the customers listed and without a customer.
+	hidden: int = 0
 
 
 # Blocked customers first, because they need somebody to act; then the ready ones, which can be billed; customers
@@ -755,6 +776,7 @@ class Overview:
 			unmapped=sum(row.unmapped for row in self.rows) + self.unassigned.entries,
 			unreadable=len(self.unreadable),
 			stale=sum(row.stale for row in self.rows),
+			hidden=sum(row.hidden for row in self.rows) + self.unassigned.hidden,
 		)
 
 
@@ -788,6 +810,7 @@ def _row(customer: str, preview: Preview, conflicts: int = 0, unreadable: int = 
 		no_rate=counts[LeftOutReason.NO_RATE],
 		other_company=counts[LeftOutReason.OTHER_COMPANY],
 		stale=counts[LeftOutReason.STALE],
+		hidden=preview.hidden,
 	)
 
 
@@ -804,6 +827,7 @@ def build_overview(
 	excluded: Iterable[OpenEntry] = (),
 	conflicts: Mapping[str, Iterable[str]] | None = None,
 	unreadable: Iterable[UnreadableTimesheet] = (),
+	hidden: Mapping[str | None, int] | None = None,
 ) -> Overview:
 	"""The overview of the billing page: one row per ERPNext customer in `entries_by_customer`, computed by calling
 	`build_preview` with that customer's open entries and the same choices, and the entries in `unassigned`, whose
@@ -813,7 +837,9 @@ def build_overview(
 	customer, counted on the unassigned row; `conflicts`, by customer the references of entries in `unassigned`
 	whose project belongs to another customer while their Timesheet names this one, counted on that customer's row,
 	which they block; `unreadable`, the Timesheets that cannot be read, each blocking the customer it names or
-	counted on the unassigned row. A customer named only there gets a row of its own.
+	counted on the unassigned row; `hidden`, by customer the number of open Timesheets the user may not read (None
+	for those without a customer, counted on the unassigned row), each count blocking its customer. A customer named
+	only in one of these gets a row of its own.
 
 	A customer given with no entries gets a row with nothing open. Rows are ordered blocked, ready, nothing open,
 	each by name ignoring case, then by the exact name, so the result is the same for any order of the input.
@@ -822,7 +848,8 @@ def build_overview(
 	twice anywhere, an entry missing its customer filed under a customer, and an entry in `unassigned` that does not
 	miss its customer. A misfiled entry would leave a row that does not say its customer is blocked. Refused as
 	well: an excluded entry that is not excluded, a conflict that names no entry of `unassigned` or one twice, and
-	anything but an UnreadableTimesheet, or the same Timesheet twice, in `unreadable`.
+	anything but an UnreadableTimesheet, or the same Timesheet twice, in `unreadable`, and a hidden count that is no
+	whole number above zero.
 	"""
 	# Checked by the same function that checks them for every row, so they are refused even without a customer.
 	build_preview(
@@ -879,8 +906,25 @@ def build_overview(
 		problems[value.timesheet] = value
 		blocking[value.customer] = blocking.get(value.customer, 0) + 1
 
+	if not isinstance(hidden or {}, Mapping):
+		raise TypeError(
+			f"the hidden entries are a mapping from customer to count, not {type(hidden).__name__}"
+		)
+	for name, count in (hidden or {}).items():
+		if name is not None:
+			_customer(name)
+		# A customer listed with nothing hidden would be a row nobody asked for.
+		if _number("count of hidden entries", count) < 1:
+			raise ValueError(f"a count of hidden entries is above zero, got {count} for {name!r}")
+	hiding = dict(hidden or {})
+
 	rows = []
-	named = [*entries_by_customer, *conflicting, *(name for name in blocking if name is not None)]
+	named = [
+		*entries_by_customer,
+		*conflicting,
+		*(name for name in blocking if name is not None),
+		*(name for name in hiding if name is not None),
+	]
 	for name in dict.fromkeys(named):
 		customer = _customer(name)
 		preview = build_preview(
@@ -891,6 +935,7 @@ def build_overview(
 			zone=zone,
 			quantity_digits=quantity_digits,
 			method=method,
+			hidden=hiding.get(name, 0),
 		)
 		for value in (*preview.entries, *preview.left_out):
 			if _lacks_customer(value.entry):
@@ -910,6 +955,7 @@ def build_overview(
 			conflicts=len(in_conflict),
 			excluded=kept_apart,
 			unreadable=blocking.get(None, 0),
+			hidden=hiding.get(None, 0),
 		),
 		unreadable=tuple(problems[name] for name in sorted(problems)),
 	)
@@ -925,7 +971,9 @@ def overview_as_json(overview: Overview) -> dict:
 	and "unreadable", its Timesheets that cannot be read. "unassigned_counts" splits the unassigned row by reason:
 	"unmapped" (customer mapping missing) and "conflict" add up to its entries, "excluded" and "unreadable" are the
 	excluded entries and unreadable Timesheets without a customer. "unreadable" names at most MAX_UNREADABLE
-	Timesheets, by name, each with the customer its record names and the code of why; totals.unreadable counts all."""
+	Timesheets, by name, each with the customer its record names and the code of why; totals.unreadable counts all.
+	"hidden" counts the open Timesheets the user may not read: per row under "counts" (not among its "entries"), in
+	"unassigned_counts" for those without a customer, and over both in "totals"; nothing else is said of them."""
 	totals = overview.totals
 	unassigned = overview.unassigned
 	recorded = unassigned.recorded
@@ -949,6 +997,7 @@ def overview_as_json(overview: Overview) -> dict:
 					LeftOutReason.NO_RATE.value: row.no_rate,
 					LeftOutReason.OTHER_COMPANY.value: row.other_company,
 					LeftOutReason.STALE.value: row.stale,
+					"hidden": row.hidden,
 				},
 				"blocks": {"conflict": row.conflicts, "unreadable": row.unreadable},
 			}
@@ -972,12 +1021,14 @@ def overview_as_json(overview: Overview) -> dict:
 			"unmapped": totals.unmapped,
 			"unreadable": totals.unreadable,
 			"stale": totals.stale,
+			"hidden": totals.hidden,
 		},
 		"unassigned_counts": {
 			LeftOutReason.UNMAPPED.value: unassigned.entries - unassigned.conflicts,
 			"conflict": unassigned.conflicts,
 			LeftOutReason.EXCLUDED.value: unassigned.excluded,
 			"unreadable": unassigned.unreadable,
+			"hidden": unassigned.hidden,
 		},
 		"unreadable": [
 			{"timesheet": value.timesheet, "customer": value.customer, "reason": value.reason}

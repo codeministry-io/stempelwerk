@@ -314,10 +314,18 @@ def _run(settings, token, started):
 	exports = ()
 	try:
 		client = site.client()
-		# The export marks a submit or cancel could not set are caught up before the read, so the open set read
-		# below already reflects them: an entry marked now has left it, an entry released now is back in it. Read
-		# first, a marked entry would be listed once more and a released one missed until the run after.
+		# The order of the reads is what makes "gone from Kimai" safe to decide:
+		# 1. The export marks a submit or cancel could not set are caught up, so the open set read below already
+		#    reflects them: an entry marked now has left it, an entry released now is back in it. Read first, a
+		#    marked entry would be listed once more and a released one missed until the run after.
+		# 2. The stored Timesheets, their pending flags and the invoices that list them are read (`_Stored`).
+		# 3. Kimai's open set is read.
+		# A Timesheet freed by a cancel that lands after step 2 still counts as invoiced in this run, so the run
+		# never takes the absence of an entry from a set read while it was still exported for "gone": the next run
+		# decides on it. Read the other way round, a cancel and its release landing between the read of Kimai and
+		# the read of the invoices would mark the freed Timesheet gone although its entry is back in Kimai.
 		exports = export.catch_up(client)
+		stored = _Stored()
 		collected = fetch_rules.collect(
 			parse_page(page.entries) for page in client.timesheet_pages(fetch_rules.query(start_date))
 		)
@@ -346,7 +354,7 @@ def _run(settings, token, started):
 	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
-	writer = _Writer(settings, table, tally, details)
+	writer = _Writer(settings, table, stored, tally, details)
 	for entry in collected.entries:
 		writer.keep(entry)
 	writer.remove_vanished(collected)
@@ -380,15 +388,35 @@ def _own_only(client, collected) -> bool:
 		return False
 
 
+class _Stored:
+	"""The Timesheets of the site as they stood before Kimai's open set was read: every one that carries a Kimai id,
+	with its pending export flag, and which of the submitted ones an invoice lists."""
+
+	def __init__(self):
+		import frappe
+
+		from stempelwerk.mapping.site import on_invoice
+		from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID, STALE, STATE
+
+		# Drafts and submitted and cancelled ones alike: the id is unique, so a cancelled Timesheet still holds it.
+		self.existing = {
+			row[KIMAI_ID]: row
+			for row in frappe.get_all(
+				"Timesheet",
+				filters={KIMAI_ID: ["is", "set"]},
+				fields=["name", "docstatus", KIMAI_ID, STATE, STALE, EXPORT_PENDING],
+			)
+		}
+		# The submitted Timesheets a draft or submitted invoice lists. Every other submitted one is "freed": its
+		# invoice was deleted (by hand or by undoing a run) or cancelled, and the billing page offers it again.
+		self.invoiced = on_invoice([row.name for row in self.existing.values() if row.docstatus == 1])
+
+
 class _Writer:
 	"""Writes the Timesheets of one run, entry by entry, and counts what it did."""
 
-	def __init__(self, settings, table, tally: dict, details: list):
-		import frappe
+	def __init__(self, settings, table, stored: _Stored, tally: dict, details: list):
 		from frappe.utils import get_system_timezone, now_datetime
-
-		from stempelwerk.mapping.site import on_invoice
-		from stempelwerk.timesheet_fields import KIMAI_ID, STALE, STATE
 
 		self.table = table
 		self.tally = tally
@@ -399,19 +427,8 @@ class _Writer:
 		self.zone = ZoneInfo(get_system_timezone())
 		self.now = now_datetime()
 		self.projects: dict[str, tuple[str | None, str | None]] = {}
-		# Every Timesheet that carries a Kimai id, drafts and submitted and cancelled ones alike: the id is unique,
-		# so a cancelled Timesheet still holds it.
-		self.existing = {
-			row[KIMAI_ID]: row
-			for row in frappe.get_all(
-				"Timesheet",
-				filters={KIMAI_ID: ["is", "set"]},
-				fields=["name", "docstatus", KIMAI_ID, STATE, STALE],
-			)
-		}
-		# The submitted Timesheets a draft or submitted invoice lists. Every other submitted one is "freed": its
-		# invoice was deleted (by hand or by undoing a run) or cancelled, and the billing page offers it again.
-		self.invoiced = on_invoice([row.name for row in self.existing.values() if row.docstatus == 1])
+		self.existing = stored.existing
+		self.invoiced = stored.invoiced
 
 	def _project(self, project: str | None) -> tuple[str | None, str | None]:
 		"""The customer and the company of a mapped project, read once per run."""
@@ -547,14 +564,25 @@ class _Writer:
 
 	def remove_vanished(self, collected):
 		"""Delete the drafts of entries that left Kimai's open set (deleted, exported elsewhere or no longer
-		billable), and mark the freed Timesheets of such entries stale, after a clean read only."""
+		billable), and mark the freed Timesheets of such entries stale, after a clean read only.
+
+		A freed Timesheet whose export flag is still pending is never marked: its invoice was cancelled and the app's
+		own release of the entry in Kimai has not gone through yet (no permission, Kimai unreachable, or another
+		round busy with it), so the entry is still exported and missing from the open set for that reason alone.
+		Marking it gone would tell the person to cancel a Timesheet whose entry is still in Kimai, and doing so would
+		leave the entry unbillable for good. The fetch log counts it as a pending export already, and the run after
+		the release reads it open again."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
-		from stempelwerk.timesheet_fields import parse_kimai_id
+		from stempelwerk.timesheet_fields import EXPORT_PENDING, parse_kimai_id
 
 		fetched = {entry.id for entry in collected.entries}
-		freed = {kimai_id: row for kimai_id, row in self.existing.items() if self._freed(row)}
+		freed = {
+			kimai_id: row
+			for kimai_id, row in self.existing.items()
+			if self._freed(row) and not row.get(EXPORT_PENDING)
+		}
 		for kimai_id in fetch_rules.vanished(freed, fetched, clean=collected.clean):
 			self._mark_stale(parse_kimai_id(kimai_id), freed[kimai_id], fetch_rules.Problem.STALE_GONE)
 		drafts = {kimai_id: row for kimai_id, row in self.existing.items() if row.docstatus == 0}

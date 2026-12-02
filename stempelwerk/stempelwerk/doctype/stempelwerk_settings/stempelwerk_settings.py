@@ -70,6 +70,11 @@ def _message(problem: Problem) -> str:
 				"The Kimai address now points to another server. Enter the API token again in the same save, so that "
 				"the token stored for the old server is never sent to the new one."
 			)
+		case Problem.STORED_TOKEN_NEEDS_ADDRESS:
+			return _(
+				"Enter the API token again together with the address: a stored token is only used for the address it "
+				"was saved with."
+			)
 		case Problem.INTERVAL_UNKNOWN:
 			return _("Choose how often Stempelwerk fetches from Kimai.")
 		case Problem.START_DATE_MISSING:

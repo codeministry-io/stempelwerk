@@ -28,15 +28,18 @@ the job ran simply releases nothing.
 No row lock is held while Kimai answers (two requests of up to 15 seconds each per entry): a person submitting or
 cancelling an invoice updates the same Timesheets and would otherwise wait on the lock until the database gives up
 (innodb_lock_wait_timeout). So `settle` reads what is pending without a lock, asks Kimai, and only then, per entry,
-takes a short locking read of the listing invoices, decides with export_rules.rechecked whether the state Kimai was
-just set to is still the one they ask for, writes the flag and ends the transaction (`_end_entry`). Two rounds, two
+locks the Timesheet, reads the listing invoices under a lock that is never waited for (`_write_flag`), decides with
+export_rules.rechecked whether the state Kimai was just set to is still the one they ask for, writes the flag and
+ends the transaction (`_end_entry`). Two rounds, two
 jobs or a job and the fetch, never ask Kimai about the same entry at once: a lock in Frappe's Redis cache per
 Timesheet, taken without waiting and held until the flag is committed, leaves the entry to the round holding it
 (export_rules.BUSY), as two interleaved toggles could leave Kimai in the wrong state with the flag cleared.
 
 A failure never raises: the person's submit has gone through already. It leaves the flag set, writes one Error Log
 naming Timesheets and stable codes only, and sends the person one translated notice; neither carries the token or
-a text of Kimai. Frappe is imported inside the functions, so the pure modules stay importable without a bench.
+a text of Kimai. An entry left only because another round holds its lock is no failure: that round is setting it at
+that moment, so the job neither logs nor tells about it (export_rules.reported); its flag stays set, and the fetch
+counts it as pending until it is settled. Frappe is imported inside the functions, so the pure modules stay importable without a bench.
 """
 
 import contextlib
@@ -108,7 +111,7 @@ def app_timesheets(listed: list[str | None]) -> tuple[str, ...]:
 def job(timesheets: list[str], requester: str | None = None) -> None:
 	"""The queued job of one submit or cancel: settle the given Timesheets that are still pending and tell the person
 	who submitted what could not be done."""
-	attempts = settle(timesheets)
+	attempts = export_rules.reported(settle(timesheets))
 	summary = export_rules.summarise(attempts)
 	if summary.pending:
 		_log(attempts)
@@ -196,38 +199,45 @@ def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
 def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 	"""Re-check the invoices of a settled entry under a short lock and write its flag: cleared while the state Kimai
 	was set to is still the wanted one, set otherwise, also when another round cleared it after this one had read
-	the state it asked Kimai for. Answer the attempt as it stands after the re-check."""
+	the state it asked Kimai for, and when the invoices could not be locked at once. Answer the attempt as it stands
+	after the re-check.
+
+	The lock order. The paths of the app that lock both tables take the Timesheet first and the invoices that list
+	it after: create_draft (stempelwerk.billing.drafts._lock) and exclude/include. ERPNext's submit and cancel take
+	the other order: Document.check_if_latest calls load_doc_before_save, which reads the invoice for_update
+	(frappe/model/document.py:1364 and :1710 at v16.61.0), and only then update_time_sheet writes each Timesheet
+	(erpnext/accounts/doctype/sales_invoice/sales_invoice.py:596 in on_submit, :697 in before_cancel, :940-950,
+	db_update_all, at v16.61.0). No single order suits both, so only one lock here is ever waited for: the Timesheet
+	row, taken first as the app's own paths take it. A submit or cancel waiting for it holds the invoice and nothing
+	this round waits for. The invoices and their lines are then read with FOR UPDATE NOWAIT (MariaDB since 10.3): a
+	lock a submit, a cancel or a draft holds on one of them fails the read at once instead of waiting, so no cycle
+	can form, and the flag stays set for the next round (export_rules.LOCKED). Both reads are locking reads, which
+	see the newest committed rows instead of the transaction's snapshot, so an invoice created or changed after the
+	round's first read is seen. With snapshot isolation (innodb_snapshot_isolation, on by default since MariaDB
+	11.6), a locking read of a row changed after that first read fails instead, which Frappe raises as
+	QueryDeadlockError (is_deadlocked in frappe/database/mariadb/database.py:26-28 at v16.61.0); it leaves the flag
+	set the same way. No lock is held while Kimai answers: both are taken after the request."""
 	import frappe
 
 	from stempelwerk.timesheet_fields import EXPORT_PENDING
 
 	timesheet = attempt.target.timesheet
-	line = frappe.qb.DocType("Sales Invoice Timesheet")
-	invoice = frappe.qb.DocType("Sales Invoice")
-	listed = (
-		frappe.qb.from_(line)
-		.select(line.parent)
-		.distinct()
-		.where(line.parenttype == "Sales Invoice")
-		.where(line.time_sheet == timesheet)
-		.run(pluck=True)
-	)
-	# Only the invoice rows are locked, never their lines: a submit or cancel locks its invoice first
-	# (Document.check_if_latest calls load_doc_before_save, which reads it for_update, frappe/model/document.py:1364
-	# and :1710 at v16.61.0), then its lines and the Timesheets, so the invoice first and the Timesheet after keeps
-	# that order and cannot deadlock with it. A locking read returns the newest committed row, not the snapshot of
-	# the transaction, so a submit or cancel committed while Kimai answered is seen and one still running is waited
-	# for.
-	listings = []
-	if listed:
-		listings = (
-			frappe.qb.from_(invoice)
-			.select(invoice.docstatus, invoice.is_return)
-			.where(invoice.name.isin(sorted(listed)))
-			.for_update()
-			.run()
+	try:
+		frappe.db.get_value("Timesheet", timesheet, "name", for_update=True)
+		listings = frappe.db.sql(
+			"""select invoice.docstatus, invoice.is_return
+			from `tabSales Invoice Timesheet` line
+			join `tabSales Invoice` invoice on invoice.name = line.parent
+			where line.parenttype = 'Sales Invoice' and line.time_sheet = %(timesheet)s
+			for update nowait""",
+			{"timesheet": timesheet},
 		)
-	attempt = export_rules.rechecked(attempt, export_rules.wanted_exported(listings))
+	except frappe.QueryTimeoutError, frappe.QueryDeadlockError:
+		# A failed lock request ends only that statement in InnoDB, a deadlock the whole transaction; either way
+		# the flag is set again below, waiting at most for the Timesheet row, the one lock this round may wait for.
+		attempt = export_rules.locked(attempt)
+	else:
+		attempt = export_rules.rechecked(attempt, export_rules.wanted_exported(listings))
 	frappe.db.set_value(
 		"Timesheet", timesheet, EXPORT_PENDING, 0 if attempt.settled else 1, update_modified=False
 	)

@@ -28,14 +28,36 @@ const STALE = {
 	changed: () => __("Changed in Kimai after it was freed — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext."),
 };
 
-export function stale_text(stale) {
+// The same, for an entry that was excluded before it went stale. The server shows the exclusion, so the entry can be
+// taken back in, but taking it back in does not bill it: the sentence says so before anyone tries.
+const STALE_EXCLUDED = {
+	gone: () => __("Not in Kimai any more — not billed, even once taken back in, until Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext."),
+	changed: () => __("Changed in Kimai after it was freed — not billed, even once taken back in, until Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext."),
+};
+
+export function stale_text(stale, excluded = false) {
+	if (excluded) {
+		return STALE_EXCLUDED[stale]
+			? STALE_EXCLUDED[stale]()
+			: __("No longer matches Kimai — not billed, even once taken back in, until Kimai and ERPNext agree.");
+	}
 	return STALE[stale] ? STALE[stale]() : __("No longer matches Kimai — not billed.");
 }
 
 function notice_of(entry, state, missing) {
 	if (state === "unmapped") return missing_text(missing);
 	if (state === "stale") return stale_text(entry.stale);
+	if (state === "excluded") return entry.stale ? stale_text(entry.stale, true) : "";
 	return NOTICES[state] ? NOTICES[state]() : "";
+}
+
+// The Timesheets of the customer the user may not read: the server counts them and never sends them, so the list
+// can only say how many there are and who bills the customer. Older answers carry no count, which means none.
+function hidden_text(count) {
+	if (!count) return "";
+	return count === 1
+		? __("1 further entry of this customer is not visible to you; the customer is billed by someone who may see all of them.")
+		: __("{0} further entries of this customer are not visible to you; the customer is billed by someone who may see all of them.", [count]);
 }
 
 const WEEKDAYS = [
@@ -132,10 +154,12 @@ function unmapped_banner(rows) {
 // - keys: every entry in the order shown;
 // - selectable: the keys a selection can hold, the order of ranges and of the header checkbox;
 // - unmapped, first_unmapped and banner: for the notice above the list and its "Go to the first";
-// - first_other_company: where the summary bar's "Go to the first" leads when another company blocks the draft.
+// - first_other_company: where the summary bar's "Go to the first" leads when another company blocks the draft;
+// - hidden and hidden_text: the entries the user may not see, for the notice above the rows.
 export function entry_view(answer) {
 	const billed = (answer && answer.entries) || [];
 	const left_out = (answer && answer.left_out) || [];
+	const hidden = (answer && answer.counts && answer.counts.hidden) || 0;
 	const rows = [
 		...billed.map((entry) => row_of(entry, "ready")),
 		...left_out.filter((entry) => entry.reason !== "excluded").map((entry) => row_of(entry, entry.reason)),
@@ -153,6 +177,8 @@ export function entry_view(answer) {
 		first_unmapped: unmapped.length ? unmapped[0].key : null,
 		banner: unmapped.length ? unmapped_banner(unmapped) : "",
 		first_other_company: other_company ? other_company.key : null,
+		hidden,
+		hidden_text: hidden_text(hidden),
 	};
 }
 
@@ -175,7 +201,31 @@ export function toggle(model, key, order, range = false) {
 	}
 	if (chosen.has(key)) chosen.delete(key);
 	else chosen.add(key);
-	return { selection: ordered(order, chosen), anchor: key };
+	// A key outside the order (Space on a stale row) selects nothing, so it must not become the anchor either: the
+	// next shift click would find no anchor and drop its range.
+	return { selection: ordered(order, chosen), anchor: order.includes(key) ? key : model.anchor };
+}
+
+// Shift+Arrow: the focus moves one row by `step` over every row in `keys`, stale ones included, so their text can be
+// read; the selection grows over the selectable rows between the anchor and the new focus, skipping those that cannot
+// be selected. The anchor is only ever a selectable row: the current one or, when that cannot be selected and no anchor
+// stands in the list, the first selectable row the focus reaches. Null past the first or the last row.
+export function extend_range(model, current, step, keys, selectable) {
+	const index = keys.indexOf(current);
+	const focus = keys[index + step];
+	if (index < 0 || focus === undefined) return null;
+	const allowed = new Set(selectable);
+	const pick = (key) => (keys.includes(key) && allowed.has(key) ? key : null);
+	const anchor = pick(model.anchor) || pick(current) || pick(focus);
+	const chosen = new Set(model.selection || []);
+	if (anchor) {
+		const from = keys.indexOf(anchor);
+		const to = keys.indexOf(focus);
+		for (const key of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) {
+			if (allowed.has(key)) chosen.add(key);
+		}
+	}
+	return { model: { selection: ordered(selectable, chosen), anchor }, focus };
 }
 
 // The header checkbox: "none", "some" (shown as mixed) or "all".

@@ -55,7 +55,12 @@ path, the case and a written-out default port do not count) is refused unless a 
 save, or the token is emptied, which deletes it: otherwise the stored token would be sent to the new server, and
 the Accounts Manager, who may edit the settings without being able to read the token, could carry it off that way.
 The rule is the same for every role (`same_origin` and `Problem.NEW_ADDRESS_NEEDS_TOKEN` in
-`stempelwerk/settings_rules.py`). The client sends it only in the `Authorization` header and masks it in every
+`stempelwerk/settings_rules.py`). A stored token is only used for the address it was saved with, so a save that
+names an address while no address is stored needs the token typed again too: that covers a first setup in two
+saves (the token saved first while fetching is off, the address entered later) and an address emptied in one save
+and filled in again in the next. That case has a sentence of its own, which asks for the token together with the
+address instead of speaking of another server (`Problem.STORED_TOKEN_NEEDS_ADDRESS`). Switched-off settings may
+otherwise stay incomplete over several visits. The client sends it only in the `Authorization` header and masks it in every
 `repr` and every detail meant for a log. Tests assert that it never appears in the answer of "Check Connection", in
 a refusal or in the Error Log (`test_neither_the_answer_nor_a_refusal_nor_the_error_log_carries_the_token`), in the
 fetch result (`test_the_token_appears_nowhere_in_the_result` in `stempelwerk/tests/test_fetch.py`), in a message
@@ -188,9 +193,12 @@ With the default rights, an Accounts User may map on the page, since the role ma
 takes that right away takes the mapping on the page away too.
 
 These are rights on a DocType. Beyond them, what a user sees and changes on the page follows their permissions on
-each Timesheet in ERPNext, User Permissions on Customer and Company included: a user restricted to one customer or
-one company sees, excludes and bills only that customer's or company's entries, and sees only the billing runs and
-run rows they may read ([billing.md](billing.md#what-a-user-sees-and-changes)).
+each Timesheet in ERPNext, User Permissions on Customer, Company and Employee included: a user restricted to one
+customer or one company sees, excludes and bills only that customer's or company's entries, and sees only the billing
+runs and run rows they may read. You see what you may read; a customer is billed only by someone who may read all of
+its open entries: one with open entries hidden from the user is blocked by their count, and a run is undone or
+retried only by someone who may read every customer it would act on
+([billing.md](billing.md#what-a-user-sees-and-changes)).
 
 ## What the app adds to stock DocTypes
 

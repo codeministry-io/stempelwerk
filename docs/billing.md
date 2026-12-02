@@ -206,11 +206,24 @@ read, learnt with one `frappe.get_list` over the candidate names, which applies 
 site's permission query conditions (`frappe/__init__.py:1362-1382` and `frappe/model/qb_query.py:40-41`, `:194-213`
 at v16.61.0). A user without any User Permission sees what they saw before.
 
+You see what you may read; a customer is billed only by someone who may read all of its open entries. A User
+Permission on Employee hides the Timesheets of every other employee, and ERPNext creates one for every user linked to
+an employee, so a bookkeeper who is also an employee would otherwise see and bill only their own hours. The open
+Timesheets a reader drops are therefore counted by the customer their record names (`count_hidden` in
+`stempelwerk/billing/open_entries.py`), and that count is all that is said of them: it is answered as `hidden`, and
+while it is above zero the customer is blocked, `create_draft` refuses with `hidden_entries`, and a billing run skips
+the customer as blocked with the reason code `hidden_entries`. A hidden Timesheet without a customer counts with the
+entries without a customer. One of a customer the user may not read as a Customer document is counted nowhere: that
+customer is not listed, and its work is not attributed to anyone the user can see.
+
 - **Overview:** customers, totals, counts, unreadable entries and entries without a customer are all made of the
-  permitted Timesheets only; a customer none of whose Timesheets the user may read does not appear.
+  permitted Timesheets only, and the hidden ones are counted under `counts.hidden` per customer,
+  `unassigned_counts.hidden` and `totals.hidden`. A customer the user may not read does not appear; one they may read
+  all of whose open Timesheets are hidden appears blocked, with nothing but its count.
 - **Entries and preview** of a customer the user may not read (a document-level `frappe.has_permission` on the
-  Customer) are refused with a permission error; otherwise they hold only permitted Timesheets. The entries without
-  a customer hold only Timesheets the user may read.
+  Customer) are refused with a permission error; otherwise they hold only permitted Timesheets and count the hidden
+  ones under `counts.hidden`, the preview's `status` then `blocked`. The entries without a customer hold only
+  Timesheets the user may read and count the hidden ones without a customer.
 - **Selection total:** a Timesheet the user may not read refuses the selection like one that is not open.
 - **Exclude, include and drafts** check `frappe.has_permission("Timesheet", "write", doc)` for every Timesheet they
   would change, all or nothing, and refuse with `not_permitted`.
@@ -218,9 +231,14 @@ at v16.61.0). A user without any User Permission sees what they saw before.
   permissions, so a run covers only the customers its starter may bill; a retry works only the failed customers the
   person retrying may read. `batch_runs` and `batch_status` show only runs the user may read (Billing Run's own
   permissions, with User Permissions on its Company), and inside a run only the rows, and totals, of customers the
-  user may read. The progress event of a run (`stempelwerk_batch`) goes to the person who started it alone, since it
-  names customers; any other user sees a run's progress when they open or reload it. The fetch event carries
-  counters only, no customer, and still goes to every user of the page.
+  user may read. A run is undone only by someone who may read every customer it made a draft for, and retried only
+  by someone who may read every customer that failed; anyone else gets `allowed: false` with the reason
+  `not_all_visible` in `batch_status`, and `undo_batch` and `retry_batch` refuse them before they change anything.
+  The progress event of a run (`stempelwerk_batch`) names customers, so its full message goes only to the person the
+  job runs as (who started or retried the run) and to the person who started it; every other enabled user with a
+  role of the page gets the same event with `run`, `done`, `total` and `finished` alone, so their page reloads
+  `batch_status`, filtered for them. The fetch event carries counters only, no customer, and still goes to every
+  user of the page.
 
 Mapping on the page is not filtered: a Kimai Mapping is a rule of the whole site, and saving it applies it to every
 open draft of the same Kimai thing, as a save in the desk does.
@@ -244,9 +262,14 @@ as running there until one of those has closed it. A customer blocked by entries
 blocked with the reason code `other_company`.
 
 - **Undo** deletes the drafts of a finished run and marks it Undone. It is refused while the run has not finished,
-  once it is undone, and as soon as one of its invoices is submitted. It needs the right to delete Sales Invoices.
+  once it is undone, as soon as one of its invoices is submitted, and for a user who may not read every customer
+  the run made a draft for. It needs the right to delete Sales Invoices.
 - **Retry** attempts again the customers that failed, only for a run that finished with errors and has failed
-  customers.
+  customers, and only by a user who may read every one of them.
+
+Start, retry and undo take their locks in one order: the Company row of the run first, then the rows of dead runs
+they close (`_lock_company`, then `_close_stale` in `stempelwerk/billing/batch.py`), so two of them never wait for
+each other in a circle.
 
 ### Freed Timesheets
 
@@ -259,6 +282,15 @@ it be billed with data Kimai no longer has (`stempelwerk/kimai/fetch.py`, `_chec
 - When a clean read shows that its entry left Kimai's open set (deleted, exported elsewhere, no longer billable),
   the fetch sets its Stale Reason (`stempelwerk_stale_reason`) to "Gone from Kimai"; when the entry or its mapping
   differs from the Timesheet, to "Changed". A changed mapping marks it as well (`stempelwerk/mapping/site.py`).
+- A freed Timesheet whose "Kimai Export Pending" flag is still set is never marked "Gone from Kimai": its invoice
+  was cancelled and the app's own release of the entry has not gone through yet (the token lacks the permission,
+  Kimai was unreachable, or another round was busy with it), so the entry is still exported in Kimai and missing
+  from the open set for that reason alone. The fetch log counts it under "Export Marks Pending", and once the
+  release goes through, the next fetch reads the entry open again and the Timesheet is billable.
+- The fetch reads in a fixed order: it catches up the pending export marks, then reads the stored Timesheets and
+  the invoices that list them, and only then Kimai's open set. A Timesheet freed by a cancel that lands after the
+  read of the invoices counts as invoiced for the rest of that run, so an entry that was still exported when Kimai
+  answered is not taken for gone; the next run decides on it.
 - A Timesheet with a Stale Reason is left out of billing and never billed. Each fetch reports it again
   (`stale_gone` or `stale_changed`, counted as not saved) and clears the reason once Kimai matches it again, for
   example when an export mark of a cancelled invoice is taken back late or the entry is restored.
@@ -297,10 +329,16 @@ The only thing the app writes to Kimai is the export mark (`stempelwerk/billing/
 - **When Kimai is unreachable:** the Timesheet keeps its flag and the next fetch tries again ("Export Marks Caught
   Up" and "Export Marks Pending" in the fetch log). A round stops at the first entry that gets no answer at all and
   leaves the rest pending. The person who submitted gets one notice, and the Error Log one entry with Timesheets and
-  codes only.
+  codes only. An entry left only because another round was asking Kimai about it at that moment (`busy`) is no
+  failure: it gets neither a notice nor an Error Log entry, keeps its flag and is counted as pending by the fetch
+  until it is settled.
 - **No database lock while Kimai answers:** the pending Timesheets are read without a lock, Kimai is asked, and
-  only then, entry by entry, the invoices are read again under a short lock just before the flag is cleared; the
-  flag is committed at once, so a person submitting or cancelling an invoice never waits for Kimai. If an invoice
+  only then, entry by entry, the Timesheet is locked and the invoices that list it are read again under a lock just
+  before the flag is cleared; the flag is committed at once, so a person submitting or cancelling an invoice never
+  waits for Kimai. The Timesheet is locked first, as creating a draft and excluding or including do; ERPNext's
+  submit and cancel lock the invoice first, so the invoices are read with `FOR UPDATE NOWAIT` and never waited
+  for: when one of them is locked at that moment, the flag stays set (`locked`) and the next round finds the mark
+  in place. If an invoice
   was submitted or cancelled while Kimai answered, the flag stays set (`state_changed`) and the next round sets the
   state the invoices ask for now. An entry another round is asking Kimai about at that moment is left to it
   (`busy`).
@@ -319,11 +357,12 @@ Every refusal carries a stable code; the page and the server translate it into a
 
 ### Draft
 
-`DraftRefusal` in `stempelwerk/billing/draft_plan.py`. In a billing run `other_company` and the first three below are skips, every other one a
+`DraftRefusal` in `stempelwerk/billing/draft_plan.py`. In a billing run `hidden_entries`, `other_company` and the first three below are skips, every other one a
 failure under its own code, and an error with no code is `unexpected_error` (`stempelwerk/billing/batch_rules.py`).
 
 | Code | Meaning |
 |---|---|
+| `hidden_entries` | the customer has open entries in the period the user may not read; checked first; a skip in a billing run, recorded as blocked with this code |
 | `other_company` | an entry of the customer belongs to another company than the one in the settings; a skip in a billing run, recorded as blocked with this code |
 | `blocked` | the customer has entries without a mapping in the period |
 | `no_rate` | a ready entry has no rate in ERPNext |
@@ -367,6 +406,7 @@ failure under its own code, and an error with no code is `unexpected_error` (`st
 | `not_finished` | undo: the run has not finished |
 | `already_undone` | undo: the run is already undone |
 | `invoice_submitted` | undo: one of its invoices is submitted |
+| `not_all_visible` | undo: the run made a draft for a customer the user may not read; retry: a customer that failed is one the user may not read; no invoice is named |
 | `not_finished_with_errors` | retry: the run did not finish with errors |
 | `nothing_failed` | retry: no customer of the run failed |
 
@@ -381,6 +421,7 @@ failure under its own code, and an error with no code is `unexpected_error` (`st
 | `entry_gone` | the entry no longer exists in Kimai; final |
 | `state_changed` | an invoice listing the entry was submitted or cancelled while Kimai answered; the next round sets the state asked for now |
 | `busy` | another round was asking Kimai about the entry at that moment, so no request was sent |
+| `locked` | Kimai took the mark, but an invoice listing the entry was locked when the flag was to be cleared; the next round confirms it |
 | a code of the client | why Kimai did not take the mark, such as `unreachable` or `export_conflict` ([kimai.md](kimai.md#error-answers)) |
 
 ### Requests of the page

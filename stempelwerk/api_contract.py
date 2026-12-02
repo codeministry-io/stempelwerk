@@ -263,10 +263,12 @@ def read_mapping(kind: object, kimai_id: object, target: object) -> MappingReque
 
 # --- the answers ------------------------------------------------------------------------------------------------
 
-# The realtime events the server publishes to the user who started the work (frappe.publish_realtime with user=).
-# The fetch event carries the fetch_status answer of the run once it ends; the batch event carries
-# {"run", "done", "total", "finished"} while the run goes and once it ends, and the message after each customer
-# also {"customer", "outcome"}: the customer just handled and its run_rules.Outcome value.
+# The realtime events the server publishes, each to named users (frappe.publish_realtime with user=). The fetch event
+# goes to the user who started the fetch and carries the fetch_status answer of the run once it ends. The batch event
+# carries {"run", "done", "total", "finished"} while the run goes and once it ends, and the message after each
+# customer also {"customer", "outcome"}: the customer just handled and its run_rules.Outcome value. That full message
+# goes to the person the job runs as and to the person who started the run; every other user of the page gets the
+# same event with the four keys alone, so their page reloads batch_status, which shows them what they may read.
 FETCH_EVENT = "stempelwerk_fetch"
 BATCH_EVENT = "stempelwerk_batch"
 
@@ -279,7 +281,9 @@ TIMESHEET_KEYS = ("name", "state", "exclusion_reason")
 UNDO_BLOCKED_SUBMITTED = "submitted"
 UNDO_NOT_FINISHED = "not_finished"
 UNDO_ALREADY_UNDONE = "already_undone"
-UNDO_REASONS = (UNDO_BLOCKED_SUBMITTED, UNDO_NOT_FINISHED, UNDO_ALREADY_UNDONE)
+# The run made a draft for a customer the user may not read: only someone who may read every one of them undoes it.
+UNDO_NOT_ALL_VISIBLE = "not_all_visible"
+UNDO_REASONS = (UNDO_BLOCKED_SUBMITTED, UNDO_NOT_FINISHED, UNDO_ALREADY_UNDONE, UNDO_NOT_ALL_VISIBLE)
 # The keys of a run in batch_status and of each run in batch_runs.
 RUN_KEYS = ("name", "state", "period", "rule", "grouping", "started_by", "started_on", "finished_on")
 RUN_LIST_KEYS = ("name", "state", "period", "started_on", "finished_on", "drafts", "skipped", "failed")
@@ -549,6 +553,7 @@ _UNDO_CODES = {
 	UndoRefusal.INVOICE_SUBMITTED: UNDO_BLOCKED_SUBMITTED,
 	UndoRefusal.NOT_FINISHED: UNDO_NOT_FINISHED,
 	UndoRefusal.ALREADY_UNDONE: UNDO_ALREADY_UNDONE,
+	UndoRefusal.NOT_ALL_VISIBLE: UNDO_NOT_ALL_VISIBLE,
 }
 
 
@@ -675,16 +680,21 @@ class RunStatus:
 	"""The answer of batch_status: the run, its totals and rows as run_rules derives them, and whether the page may
 	offer undo and retry, each with the code of the reason when not: undo's a code of UNDO_REASONS with the
 	submitted invoice that locks it, retry's a run_rules.RetryRefusal value. Undo is decided by may_undo from the
-	invoices' status of this moment, so the button is disabled with its reason before anyone clicks it."""
+	invoices' status of this moment, so the button is disabled with its reason before anyone clicks it.
+
+	`outcomes` are the rows the user may read, and the totals are made of them alone. `hidden_failed` counts the
+	failed customers whose rows the user may not read: a retry is then refused as not_all_visible, as the undo is
+	(run_rules.undo_for_reader), so nobody acts on a run they see only part of."""
 
 	summary: RunSummary
 	outcomes: tuple[CustomerOutcome, ...]
 	undo: UndoDecision
 	currency: Currency
+	hidden_failed: int = 0
 
 	def as_json(self) -> dict:
 		figures = totals(self.outcomes)
-		retry = retry_refusal(self.summary.state, self.outcomes)
+		retry = retry_refusal(self.summary.state, self.outcomes, self.hidden_failed)
 		return {
 			"run": self.summary.as_json(),
 			"totals": {

@@ -14,9 +14,13 @@ export function selection_key(selection, rule) {
 	return `${rule}|${[...names].sort().join("\n")}`;
 }
 
-// The text of the action bar: the server's count and billed duration for the current selection, else the count.
+// The text of the action bar: the server's count and billed duration for the current selection, else the count. When
+// the server refused to add the current selection up, the bar says that no total is available rather than leaving
+// the sum out in silence, which would read the same as an answer still on its way.
 export function selection_line(count, total, key) {
-	const value = total && total.key === key ? total.value : null;
+	const current = total && total.key === key ? total : null;
+	if (current && current.failed) return __("{0} selected · no total available for this selection", [count]);
+	const value = current ? current.value : null;
 	if (!value) return __("{0} selected", [count]);
 	return __("{0} selected · {1}", [value.entries, value.billed_text]);
 }

@@ -52,6 +52,7 @@ class Problem(StrEnum):
 	ADDRESS_INSECURE = "address_insecure"
 	TOKEN_MISSING = "token_missing"  # noqa: S105 -- a code, not a token
 	NEW_ADDRESS_NEEDS_TOKEN = "new_address_needs_token"  # noqa: S105 -- a code, not a token
+	STORED_TOKEN_NEEDS_ADDRESS = "stored_token_needs_address"  # noqa: S105 -- a code, not a token
 	INTERVAL_UNKNOWN = "interval_unknown"
 	START_DATE_MISSING = "start_date_missing"
 	DEFAULT_ITEM_MISSING = "default_item_missing"
@@ -82,15 +83,19 @@ def check(
 ) -> Checked:
 	"""Check the settings as the form or the REST API sends them.
 
-	Switched-off settings may stay incomplete, so a bookkeeper can fill them in over several visits. The address is
-	cleaned up whenever there is one, so what is stored is always the address the client will use; the interval is
-	always checked, because the scheduler reads it whether fetching is on or not.
+	Switched-off settings may stay incomplete, so a bookkeeper can fill them in over several visits, with one limit:
+	the token and the address belong together. A token kept from an earlier save is only accepted for the server of
+	the address it was saved with, so a token saved before any address needs to be typed again in the save that
+	enters the address. The address is cleaned up whenever there is one, so what is stored is always the address the
+	client will use; the interval is always checked, because the scheduler reads it whether fetching is on or not.
 
 	`stored_address` is the address saved before this save. Frappe keeps a stored password when the form sends its
 	mask back (Document._save_passwords in frappe/model/document.py at v16.61.0, with is_dummy_password at :3425),
 	so a new address on another server with the mask would send the stored token to that server at the next request.
 	A role that may edit the settings but cannot read the token could carry it off that way, so another origin needs
-	a token typed in the same save; an emptied token is fine too, as Frappe then deletes the stored one.
+	a token typed in the same save; an emptied token is fine too, as Frappe then deletes the stored one. When no
+	address was stored, the kept token was saved for no server at all (a first setup in two saves, or an address
+	emptied in an earlier save): that is its own problem, as there is no "other" server to name.
 	"""
 	problems: list[Problem] = []
 
@@ -113,7 +118,8 @@ def check(
 	if enabled and not (token.strip() if isinstance(token, str) else token):
 		problems.append(Problem.TOKEN_MISSING)
 	# The stored token belongs to the server it was saved for. An empty stored address is no server, so a kept
-	# token never follows to an address named after the address was emptied in an earlier save.
+	# token never follows to an address named after the address was emptied in an earlier save, nor to the first
+	# address entered after the token was saved alone.
 	if (
 		stored_address is not NOT_SAVING
 		and address
@@ -121,7 +127,11 @@ def check(
 		and is_kept_token(token)
 		and not same_origin(stored_address, address)
 	):
-		problems.append(Problem.NEW_ADDRESS_NEEDS_TOKEN)
+		problems.append(
+			Problem.STORED_TOKEN_NEEDS_ADDRESS
+			if _is_empty(stored_address)
+			else Problem.NEW_ADDRESS_NEEDS_TOKEN
+		)
 	# A tuple, not a set: a REST request may send a list, which cannot be hashed but must still be refused.
 	if interval not in tuple(FetchInterval):
 		problems.append(Problem.INTERVAL_UNKNOWN)
@@ -135,6 +145,11 @@ def check(
 
 # The port a browser and the client use when an address names none; an explicit default port is the same origin.
 DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def _is_empty(stored_address: object) -> bool:
+	"""Whether no address was stored: none, or only blanks, which name no server either."""
+	return not (stored_address.strip() if isinstance(stored_address, str) else stored_address)
 
 
 def is_kept_token(token: object) -> bool:

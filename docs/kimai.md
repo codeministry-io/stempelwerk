@@ -186,6 +186,12 @@ guess: it is counted and named in the fetch log with its id and the path of the 
 An entry that is gone when its export mark should be set is final: nothing is left to mark, so the Timesheet is no
 longer pending, and the case is reported (`stempelwerk/billing/export_rules.py`).
 
+The reverse does not hold: an entry missing from the list is not always gone. An entry the app marked as exported
+leaves the open set, and when its invoice is cancelled it comes back only once the app has taken the mark back,
+which needs `edit_exported_timesheet` (TimesheetController.php:556) and a reachable Kimai. Until then the Timesheet
+carries "Kimai Export Pending", and the fetch never marks such a freed Timesheet "Gone from Kimai"
+(`remove_vanished` in `stempelwerk/kimai/fetch.py`); see [billing.md](billing.md#freed-timesheets).
+
 ## Permissions of the token's user
 
 | Permission | Needed for | Source in Kimai 2.74.0 | Line checked | Status |

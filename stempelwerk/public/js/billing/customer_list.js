@@ -35,7 +35,8 @@ const ORDER = ["blocked", "ready"];
 // What holds a blocked customer up, each reason with its count: its own unmapped entries and those without a
 // rate and those of another company than the invoice (counts), and what blocks it without being one of its entries
 // (blocks): entries booked on a project of another customer and Timesheets that cannot be read
-// (stempelwerk.billing.preview.overview_as_json).
+// (stempelwerk.billing.preview.overview_as_json); and the entries the user may not see, which only someone who may
+// see all of them can bill.
 function blocked_reasons(row) {
 	const counts = row.counts || {};
 	const blocks = row.blocks || {};
@@ -51,7 +52,19 @@ function blocked_reasons(row) {
 	}
 	if (blocks.conflict) reasons.push(__("{0} on a project of another customer", [blocks.conflict]));
 	if (blocks.unreadable) reasons.push(__("{0} unreadable", [blocks.unreadable]));
+	// Timesheets the user may not read are counted, never shown; an older overview has no count, which means none.
+	if (counts.hidden) {
+		reasons.push(
+			counts.hidden === 1
+				? __("1 entry you may not see; only someone who may see all of them can bill this customer")
+				: __("{0} entries you may not see; only someone who may see all of them can bill this customer", [counts.hidden])
+		);
+	}
 	return reasons;
+}
+
+function hidden_reason(count) {
+	return count === 1 ? __("1 entry you may not see") : __("{0} entries you may not see", [count]);
 }
 
 // The indicator and the text of a row's status; a blocked row says why, as text and never by its colour alone. A
@@ -75,6 +88,7 @@ function unassigned_reasons(counts) {
 	const reasons = [];
 	if (own.unmapped) reasons.push(__("{0} without a customer mapping", [own.unmapped]));
 	if (own.conflict) reasons.push(__("{0} on a project of another customer", [own.conflict]));
+	if (own.hidden) reasons.push(hidden_reason(own.hidden));
 	return reasons.join(" · ");
 }
 
@@ -135,10 +149,12 @@ export function customer_view(overview, { filter = "all", query = "" } = {}) {
 		matches_query(row, needle)
 	);
 	const quiet = shown("nothing_open").filter((row) => matches_query(row, needle));
+	// Entries without a customer that the user may not see keep the pinned entry, so their count is not lost.
+	const unassigned_hidden = (overview && overview.unassigned_counts && overview.unassigned_counts.hidden) || 0;
 	const pinned =
-		unassigned.entries && !needle && (filter === "all" || filter === "unassigned")
+		(unassigned.entries || unassigned_hidden) && !needle && (filter === "all" || filter === "unassigned")
 			? {
-					entries: unassigned.entries,
+					entries: unassigned.entries || 0,
 					hours: unassigned.recorded_hours_display,
 					text: unassigned.recorded_text,
 					reasons: unassigned_reasons(overview.unassigned_counts),

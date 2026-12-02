@@ -418,7 +418,8 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 			state.selection_total = { key, value: null };
 			const answer = await api.selection_total({ timesheets: [...state.selection], rule: state.route.rule });
 			if (answer.stale || !state.selection_total || state.selection_total.key !== key) return null;
-			state.selection_total = { key, value: answer.ok ? answer.value : null };
+			// A refusal is marked, so the action bar can tell it from an answer still on its way (selection_line).
+			state.selection_total = answer.ok ? { key, value: answer.value } : { key, value: null, failed: true };
 			return state.selection_total;
 		},
 

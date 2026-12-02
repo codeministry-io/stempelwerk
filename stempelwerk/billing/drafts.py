@@ -161,6 +161,13 @@ def _refuse_preview(code, customer: str, preview):
 
 	from stempelwerk.billing.draft_plan import DraftRefusal, no_rate_references, other_company_references
 
+	if code is DraftRefusal.HIDDEN_ENTRIES:
+		_refuse(
+			code,
+			_(
+				"The customer {0} has open entries in this period that your permissions in ERPNext hide from you, so no draft is created. Someone who may read all of them can create it."
+			).format(customer),
+		)
 	if code is DraftRefusal.BLOCKED:
 		_refuse(
 			code,
