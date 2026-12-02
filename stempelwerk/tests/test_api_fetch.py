@@ -60,6 +60,23 @@ class ApiFetchTest(FetchCase):
 		self.assertEqual((status["queued"], status["running"]), (True, False))
 		self.waiting.assert_called_with(fetch.JOB_ID)
 
+	def test_the_status_still_answers_when_the_queue_cannot_be_asked(self):
+		self.entry()
+		self.waiting.side_effect = ConnectionError("invented: the queue is out of reach")
+
+		fetch.job(requester="Administrator")
+
+		# The run keeps its record and its event, and the status names it; nothing is said to be queued.
+		status = api.fetch_status()
+		self.assertFalse(status["queued"])
+		self.assertEqual(status["last_run"]["counts"]["created"], 1)
+		self.publish.assert_any_call(
+			api_contract.FETCH_EVENT,
+			{**status, "running": False, "queued": False},
+			user="Administrator",
+			after_commit=True,
+		)
+
 	def test_the_status_counts_what_the_run_did_and_the_marks_kimai_took(self):
 		self.unmap("Activity", self.kimai_activity)
 		self.entry()

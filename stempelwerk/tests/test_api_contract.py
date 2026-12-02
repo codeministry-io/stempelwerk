@@ -185,8 +185,8 @@ def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_con
 	assert contract.RUN_STATES == ("success", "partial", "failed")
 	# The contract writes both out, as it imports nothing of the fetch; they are the counters and the outcomes of
 	# a fetch result, in its order.
-	assert contract.COUNT_KEYS == tuple(counter.name for counter in dataclasses.fields(Counters))
-	assert contract.RUN_STATES == tuple(outcome.value for outcome in Outcome)
+	assert tuple(counter.name for counter in dataclasses.fields(Counters)) == contract.COUNT_KEYS
+	assert tuple(outcome.value for outcome in Outcome) == contract.RUN_STATES
 
 
 def test_every_answer_key_list_matches_the_value_that_builds_it():
