@@ -54,6 +54,16 @@ class FetchScheduleTest(FetchCase):
 		the app's event is picked by its name."""
 		return [call for call in self.publish.call_args_list if call.args[:1] == (api_contract.FETCH_EVENT,)]
 
+	def page_user(self) -> str:
+		"""An invented user with a role of the billing page, made within the transaction of the test."""
+		email = "stempelwerk-fetch-reader@example.com"
+		if not frappe.db.exists("User", email):
+			frappe.get_doc(
+				{"doctype": "User", "email": email, "first_name": "Invented", "send_welcome_email": 0}
+			).insert(ignore_permissions=True)
+		frappe.get_doc("User", email).add_roles("Accounts User")
+		return email
+
 	def earlier_run(self, ago: timedelta) -> str:
 		started = datetime.now(UTC) - ago
 		return store(FetchResult(started=started, finished=started + timedelta(seconds=5)))
@@ -85,6 +95,9 @@ class FetchScheduleTest(FetchCase):
 	def test_the_first_run_fetches_and_writes_one_record_with_its_counters(self):
 		finished = self.entry()
 		self.entry(running=True)
+		# The status goes to the users of the billing page, and a fresh site has none: the Administrator is left
+		# out on purpose. So this test gives the site one such user and looks for the event addressed to them.
+		reader = self.page_user()
 
 		fetch.scheduled()
 
@@ -96,7 +109,7 @@ class FetchScheduleTest(FetchCase):
 		)
 		self.assertIsNone(record.error_code)
 		self.assertTrue(self.has_timesheet(finished))
-		self.assertTrue(self.fetch_events())
+		self.assertIn(reader, {call.kwargs.get("user") for call in self.fetch_events()})
 
 	def test_a_run_is_made_once_the_interval_has_passed(self):
 		earlier = self.earlier_run(timedelta(hours=1, minutes=1))
