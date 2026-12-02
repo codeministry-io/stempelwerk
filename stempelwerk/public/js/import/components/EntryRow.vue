@@ -57,7 +57,7 @@
 				<span :class="part_class(row.user)">{{ row.user.text }}</span>
 			</span>
 			<span v-if="row.can_map" class="stempelwerk-import__entry-missing">
-				<span class="stempelwerk-import__line">
+				<span class="stempelwerk-import__line" :title="[row.missing_text, row.kimai_value].filter(Boolean).join(' · ')">
 					<span class="stempelwerk-import__strong">{{ row.missing_text }}</span>
 					<template v-if="row.kimai_value">
 						<span aria-hidden="true"> · </span>
@@ -122,13 +122,13 @@
 			<span class="stempelwerk-import__line">
 				<span class="indicator" :class="row.state_tone" aria-hidden="true"></span>
 				<span :class="row.state === 'unmapped' ? 'stempelwerk-import__strong' : 'stempelwerk-import__muted'">{{ row.state_text }}</span>
-				<span v-if="row.stale_text" class="indicator-pill gray stempelwerk-import__pill">{{ row.stale_text }}</span>
 			</span>
 			<span v-if="row.missing_text" class="stempelwerk-import__line stempelwerk-import__muted" :title="row.missing_text">{{ row.missing_text }}</span>
+			<span v-if="row.stale_text" class="indicator-pill gray">{{ row.stale_text }}</span>
 		</span>
 		<span v-if="export_mark" role="gridcell" class="stempelwerk-import__cell stempelwerk-import__cell--stacked">
 			<span class="stempelwerk-import__line" :class="row.mark === 'pending' ? 'stempelwerk-import__strong' : 'stempelwerk-import__muted'">{{ row.mark_short }}</span>
-			<span v-if="row.mark_hint" class="stempelwerk-import__line stempelwerk-import__muted">{{ row.mark_hint }}</span>
+			<span v-if="row.mark_hint" class="stempelwerk-import__line stempelwerk-import__muted" :title="row.mark_hint">{{ row.mark_hint }}</span>
 		</span>
 		<span role="gridcell" class="stempelwerk-import__cell stempelwerk-import__cell--stacked">
 			<a class="stempelwerk-import__line" :href="row.href" :title="row.open_label">{{ row.timesheet }}</a>
@@ -287,6 +287,11 @@ function part_class(part) {
 .stempelwerk-import__entry-map {
 	position: relative;
 	z-index: 1;
+}
+
+/* The date is one line in its column. */
+.stempelwerk-import__row > .stempelwerk-import__cell:first-child {
+	white-space: nowrap;
 }
 
 /* From 768 pixels: the columns are those of the head (EntryList sets the template on the grid). */

@@ -51,7 +51,18 @@ const filtered = computed(() => has_filters(store.state.route));
 	min-width: 0;
 }
 
+/* While a filter is set the toolbar has one button more: what no longer fits goes to a second row, where the fetch
+   takes the full width, so its status never gets narrower than the 240 pixels it needs for two lines. */
 .stempelwerk-import__tablet .stempelwerk-import__toolbar {
+	flex-wrap: wrap;
 	min-height: 44px;
+}
+
+.stempelwerk-import__tablet .stempelwerk-import__toolbar-fetch {
+	min-width: min-content;
+}
+
+.stempelwerk-import__tablet .stempelwerk-import__fetch-status {
+	min-width: 240px;
 }
 </style>

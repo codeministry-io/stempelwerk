@@ -207,9 +207,9 @@ defineExpose({ show, close });
 	color: var(--text-muted);
 }
 
-/* A chosen customer: the edge in the colour of the desk's primary action and the name in weight. */
+/* A chosen customer: the edge in the accent of the page (Import.vue) and the name in weight. */
 .stempelwerk-import__filter-trigger--active {
-	border: 1px solid var(--primary);
+	border: 1px solid var(--stempelwerk-import-accent);
 	font-weight: 600;
 }
 

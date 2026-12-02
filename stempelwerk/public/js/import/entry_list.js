@@ -104,12 +104,14 @@ export function day_groups(list, { export_mark, locale, numbers }) {
 	return [...groups.values()];
 }
 
-// The columns of the grid from 768 pixels, with the widths of the design; below it the list has none. With the
+// The columns of the grid from 768 pixels, with the widths of the design but for two the desk's font needs wider
+// in German: the date from 768 pixels (72, "Mi 02.12." on one line) and the export mark from 1200 (144, "beim
+// nächsten Abruf" whole); below it the list has none. With the
 // export mark switched off its column is left out.
 export function columns(layout, export_mark) {
 	if (layout === "tablet") {
 		return [
-			{ key: "date", label: __("Date"), width: "64px", numeric: false },
+			{ key: "date", label: __("Date"), width: "72px", numeric: false },
 			{ key: "entry", label: __("Entry"), width: "minmax(0, 1fr)", numeric: false },
 			{ key: "duration", label: __("Duration"), width: "56px", numeric: true },
 			{ key: "state", label: __("State"), width: "160px", numeric: false },
@@ -125,7 +127,7 @@ export function columns(layout, export_mark) {
 		{ key: "activity", label: __("Activity"), width: "136px", numeric: false },
 		{ key: "duration", label: __("Duration"), width: "64px", numeric: true },
 		{ key: "mapping", label: __("Mapping"), width: "160px", numeric: false },
-		{ key: "mark", label: __("Export mark"), width: "112px", numeric: false },
+		{ key: "mark", label: __("Export mark"), width: "144px", numeric: false },
 		{ key: "timesheet", label: __("Timesheet"), width: "128px", numeric: false },
 		{ key: "action", label: __("Action"), width: "88px", numeric: false },
 	];

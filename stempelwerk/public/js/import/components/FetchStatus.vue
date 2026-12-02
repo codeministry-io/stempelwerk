@@ -1,6 +1,6 @@
 <template>
 	<div class="stempelwerk-import__fetch" :data-state="line.state">
-		<p :id="line_id" class="stempelwerk-import__fetch-status">
+		<p :id="line_id" class="stempelwerk-import__fetch-status" :title="layout === 'desktop' ? undefined : line.text">
 			<span :class="[layout === 'desktop' ? 'indicator-pill' : 'indicator', line.indicator, 'stempelwerk-import__fetch-text']">{{ layout === "mobile" ? line.headline : line.text }}</span>
 			<span v-if="layout === 'mobile' && line.counts.length" class="stempelwerk-import__fetch-counts">{{ line.counts.join(" · ") }}</span>
 		</p>
@@ -121,7 +121,8 @@ onBeforeUnmount(() => clearInterval(timer));
 	min-height: 44px;
 }
 
-/* Below 768 pixels the counts are the second line and stay one line; what does not fit is behind "Details". */
+/* Below 768 pixels the counts are the second line and stay one line; what does not fit is behind "Details". A
+   head of two lines, the sentence of a failure, has no counts below it. */
 .stempelwerk-import__fetch-counts {
 	display: block;
 	padding-left: 16px;
@@ -148,9 +149,24 @@ onBeforeUnmount(() => clearInterval(timer));
 	text-align: right;
 }
 
-/* Below 768 pixels the line is not clamped as a box: the head and the counts are a line each. */
-.stempelwerk-import--mobile .stempelwerk-import__fetch-status {
-	display: block;
+/* Below 1200 pixels the status is running text of at most two lines. The desk's .indicator is a flex box
+   (common/indicator.scss at v16.61.0), which would neither wrap as text nor be clamped and would squeeze its dot;
+   here it is inline, and its dot an inline block before the first word. What does not fit is behind "Details"
+   and in the title of the line. */
+.stempelwerk-import--mobile .stempelwerk-import__fetch-text,
+.stempelwerk-import--tablet .stempelwerk-import__fetch-text {
+	display: inline;
+}
+
+.stempelwerk-import--mobile .stempelwerk-import__fetch-text::before,
+.stempelwerk-import--tablet .stempelwerk-import__fetch-text::before {
+	display: inline-block;
+	vertical-align: 1px;
+}
+
+/* A dot never gives way to the text beside it. */
+.stempelwerk-import__fetch-text::before {
+	flex: none;
 }
 
 /* Below 768 pixels the button is the symbol alone; its text stays for a screen reader. */

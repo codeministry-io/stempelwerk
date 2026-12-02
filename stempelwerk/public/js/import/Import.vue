@@ -227,19 +227,28 @@ onBeforeUnmount(() => {
 <style>
 /* Only the desk's custom properties and classes: light and dark follow the desk's theme. */
 /* The easing and the durations come from motion.js as custom properties set on this element. */
+/* What marks the focus and what is pressed. The desk defines --primary once, as the dark ink of its light theme,
+   and keeps it in dark (desk.bundle.css at v16.61.0), where a ring or a border in it cannot be told from the page;
+   so in dark the accent is the desk's strongest ink, light on dark. The desk resolves the theme on the root element
+   (frappe.ui.set_theme in frappe/public/js/frappe/ui/theme_switcher.js:174-183). */
 .stempelwerk-import {
+	--stempelwerk-import-accent: var(--primary);
 	color: var(--text-color);
 	font-size: var(--text-base);
 	font-variant-numeric: tabular-nums;
 	min-width: 0;
 }
 
-/* A visible focus ring (2 px in --primary, 2 px apart) on everything that can hold the focus, a heading focused
+[data-theme="dark"] .stempelwerk-import {
+	--stempelwerk-import-accent: var(--ink-gray-9, var(--text-color));
+}
+
+/* A visible focus ring (2 px in the accent, 2 px apart) on everything that can hold the focus, a heading focused
    by script included; the desk's own --focus-default shadow on its controls stays too. The root's class is
    doubled on purpose: the desk resets the outline of its native controls with rules that outweigh a single class
    with :focus-visible. */
 .stempelwerk-import.stempelwerk-import :focus-visible {
-	outline: 2px solid var(--primary);
+	outline: 2px solid var(--stempelwerk-import-accent);
 	outline-offset: 2px;
 }
 

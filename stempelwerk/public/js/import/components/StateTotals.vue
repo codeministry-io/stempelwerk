@@ -86,10 +86,10 @@ const tiles = computed(() => {
 	background: var(--subtle-fg);
 }
 
-/* The pressed tile: its border and one more pixel inside it in the colour of the desk's primary action. */
+/* The pressed tile: its border and one more pixel inside it in the accent of the page (Import.vue). */
 .stempelwerk-import__tile[aria-pressed="true"] {
-	border-color: var(--primary);
-	box-shadow: inset 0 0 0 1px var(--primary);
+	border-color: var(--stempelwerk-import-accent);
+	box-shadow: inset 0 0 0 1px var(--stempelwerk-import-accent);
 }
 
 .stempelwerk-import__tile-label {
