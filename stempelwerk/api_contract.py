@@ -302,6 +302,7 @@ COUNT_KEYS = (
 	"marked",
 	"export_caught_up",
 	"export_pending",
+	"export_changed",
 	"users",
 	"own_only",
 )
@@ -309,6 +310,9 @@ COUNT_KEYS = (
 # exported; `export_caught_up`, the marks Kimai did not take before and the run settled; `export_pending`, the
 # marks still pending after the run. A run with the export mark switched off counts 0 for each; the page shows
 # none of them while `export_mark` of the fetch status is false, as it hides the mark in the overview.
+# `export_changed`, the entries a run left unmarked because Kimai showed them changed since their Timesheet was
+# stored, is 0 with the mark switched off as well, but it is bookkeeping of the log record alone: the page draws
+# nothing from it, so it stands in neither list below.
 MARK_COUNT_KEYS = ("marked", "export_caught_up", "export_pending")
 # The counters the page draws its line of the fetch status from (counted in public/js/import/fetch_status.js): what
 # was read, what was refused or not saved, what waits for a mapping, the marks still pending and the warning that

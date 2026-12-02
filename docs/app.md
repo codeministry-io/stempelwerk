@@ -216,10 +216,14 @@ after the import, so that Kimai shows which entries are in ERPNext and the next 
 - **When the entry changed in Kimai meanwhile.** Before it marks an entry, the app holds what Kimai shows against
   what the Timesheet was stored from ([kimai.md](kimai.md#the-export-toggle)). An entry that was edited since is
   not marked, and its Timesheet is not left pending: the entry is still in the open set, so the next read of it
-  brings the draft up to date and marks it, or sets the Stale Reason "Changed" on a submitted Timesheet. A mark
-  that was pending from an earlier run is counted under Export Marks Caught Up with a detail row that says so
-  (`entry_changed`), and the same run then updates and marks the entry; an entry edited between the read and the
-  mark of one run is taken up by the next run.
+  brings the draft up to date and marks it, or sets the Stale Reason "Changed" on a submitted Timesheet. The run
+  counts every such entry under "Export Marks Not Set, Entry Changed" and names it in a detail row
+  (`entry_changed`), whether it met the entry in its catch-up or among the Timesheets it had just stored, so a run
+  that marked nothing for that reason says why. Such an entry is counted nowhere else: not as caught up, since
+  Kimai shows no mark, and not as pending, since no later run tries the mark for the old values. The outcome of
+  the run is not changed by it: nothing was refused and nothing is left for a retry. After a catch-up the same run
+  then reads, updates and marks the entry; an entry edited between the read and the mark of one run is taken up by
+  the next run.
 - **A marked entry is no longer followed.** It has left the open set, so a fetch neither reads it again nor takes
   its absence for a deletion: a Timesheet that carries the time of the mark or a pending flag is never removed and
   never marked stale because its entry is missing (`marked` in `stempelwerk/kimai/fetch_rules.py`). A later change
@@ -267,10 +271,18 @@ Invoice" on it. What the fetch leaves on the Timesheet for that and what ERPNext
 Every run writes one Kimai Fetch Log record, named `KIMAI-FETCH-<year>-<number>`: Started, Finished, Outcome
 (Success, Partial, Failed), the counters (Entries Read, Timesheets Created, Updated, Unchanged and Removed, Skipped
 While Running, Refused as Unreadable, Not Saved, Unmapped, Marked as Exported, Export Marks Caught Up, Export Marks
-Pending, Kimai Users, Own Entries Only), Error Code and Error Message for a failed run, and one detail row per entry
-it did not take or could not mark, with the Kimai id, a reason (Unreadable, Not saved, Export mark, Own entries
-only) and a short text with a stable code, never the entry's content. Rows beyond 50 are counted under "Further
-Entries Not Listed" (`MAX_DETAILS` in `stempelwerk/kimai/fetch_result.py`).
+Pending, "Export Marks Not Set, Entry Changed", Kimai Users, Own Entries Only), Error Code and Error Message for a
+failed run, and one detail row per entry it did not take or could not mark, with the Kimai id, a reason
+(Unreadable, Not saved, Export mark, Own entries only) and a short text with a stable code, never the entry's
+content. Rows beyond 50 are counted under "Further Entries Not Listed" (`MAX_DETAILS` in
+`stempelwerk/kimai/fetch_result.py`).
+
+Each counter of the export mark has one meaning. Marked as Exported: entries this run stored and Kimai then showed
+as exported. Export Marks Caught Up: marks pending from earlier runs that this run settled, because Kimai shows
+the mark now or the entry no longer exists there. Export Marks Pending: marks Kimai has not taken, which the next
+run tries again; they make the run Partial. "Export Marks Not Set, Entry Changed": entries left unmarked in either
+round because Kimai showed them changed since their Timesheet was stored; they are not pending, the next read of
+the open set takes them up, and they leave the outcome as it is.
 
 Kimai Users counts the different Kimai users the entries read belong to. When a clean read of at least five entries
 belongs to one user alone and that user is the API token's own, the token's role probably lacks

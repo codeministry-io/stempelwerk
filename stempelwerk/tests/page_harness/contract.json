@@ -162,6 +162,7 @@
 			"marked",
 			"export_caught_up",
 			"export_pending",
+			"export_changed",
 			"users",
 			"own_only"
 		],

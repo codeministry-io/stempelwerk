@@ -298,7 +298,7 @@ class Summary:
 	gone: int
 	pending: int
 	# Entries left without the mark because Kimai shows them changed: their flag is cleared, so they are settled
-	# like an entry that is gone, and not marked.
+	# like an entry that is gone, and not marked. The fetch counts them on their own (Counters.export_changed).
 	changed: int = 0
 
 	@property

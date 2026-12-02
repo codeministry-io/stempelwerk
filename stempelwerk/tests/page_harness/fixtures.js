@@ -170,6 +170,7 @@ export const LAST_RUN = {
 		marked: 46,
 		export_caught_up: 1,
 		export_pending: 2,
+		export_changed: 0,
 		users: 4,
 		own_only: 0,
 	},

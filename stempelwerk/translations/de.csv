@@ -165,6 +165,8 @@ Fetching from Kimai is switched off in the Stempelwerk Settings.,Der Abruf aus K
 A Kimai Mapping record breaks the rules of the mapping; correct it before fetching.,Ein Kimai-Zuordnungsdatensatz verstößt gegen die Regeln der Zuordnung; korrigieren Sie ihn vor dem Abruf.
 Fetch not started,Abruf nicht gestartet
 Export Marks Pending,Offene Exportmarkierungen
+"Export Marks Not Set, Entry Changed","Nicht gesetzte Exportmarkierungen, Eintrag geändert"
+"Entries this run did not mark as exported because Kimai showed them changed since their Timesheet was stored. The next fetch reads them again.","Einträge, bei denen dieser Abruf die Exportmarkierung nicht gesetzt hat, weil Kimai sie gegenüber der gespeicherten Zeiterfassung geändert zeigte. Der nächste Abruf liest sie erneut."
 Export mark,Exportmarkierung
 "Kimai accepted the API token, but its user may not list time entries. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf keine Zeiteinträge auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet."
 "Kimai refused to show a time entry to the user of the API token. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai, and access to the teams of the people whose entries are billed.","Kimai hat dem Benutzer des API-Tokens einen Zeiteintrag nicht gezeigt. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet und Zugriff auf die Teams der Personen, deren Einträge abgerechnet werden."

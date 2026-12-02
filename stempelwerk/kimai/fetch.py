@@ -352,7 +352,11 @@ def _stopped(started, exports, code: str, message: str):
 	return FetchResult(
 		started=started,
 		finished=datetime.now(UTC),
-		counters=Counters(export_caught_up=caught.settled, export_pending=caught.pending),
+		counters=Counters(
+			export_caught_up=caught.settled - caught.changed,
+			export_pending=caught.pending,
+			export_changed=caught.changed,
+		),
 		error_code=code,
 		error_message=message,
 		details=export_rules.details(exports),
@@ -515,20 +519,25 @@ def _run(settings, token, started, caught_up: list):
 	marks = _mark_stored(client, writer.to_mark, deadline=begun + MARK_SHARE * budget)
 	marked = export_rules.summarise(marks)
 	# An entry deleted in Kimai between the read and the mark is named by no detail: its draft has no mark and no
-	# flag, so the next run removes and counts it as every entry that left the open set. Nor is an entry edited in
-	# Kimai between the read and the mark (export_rules.changed_in_kimai): it is not marked and not pending, and
-	# the next run reads it in the open set and counts it as updated and marked, or reports the submitted Timesheet
-	# it no longer matches. Both are missing from `marked`, and a detail of the mark needs a counter of the mark
-	# (fetch_result.FetchResult).
-	details += export_rules.details(attempt for attempt in marks if not attempt.settled)
+	# flag, so the next run removes and counts it as every entry that left the open set. An entry edited in Kimai
+	# between the read and the mark (export_rules.changed_in_kimai) is named and counted, as one the catch-up
+	# found changed is: it is neither marked nor pending, and a run that marked nothing for that reason has to say
+	# so. The next run reads it in the open set and counts it as updated and marked, or reports the submitted
+	# Timesheet it no longer matches.
+	details += export_rules.details(
+		attempt for attempt in marks if not attempt.settled or attempt.outcome is export_rules.Outcome.CHANGED
+	)
 
 	counters = Counters(
 		read=len(collected.entries),
 		skipped_running=max(running, collected.running),
 		refused=len(collected.refused),
 		marked=marked.marked,
-		export_caught_up=caught.settled,
+		# One meaning per counter: what the catch-up found changed is counted as changed, with what the marks of
+		# this run found changed, and not as caught up.
+		export_caught_up=caught.settled - caught.changed,
 		export_pending=caught.pending + marked.pending,
+		export_changed=caught.changed + marked.changed,
 		users=len(fetch_rules.users_of(collected.entries)),
 		own_only=len(collected.entries) if own_only else 0,
 		**tally,

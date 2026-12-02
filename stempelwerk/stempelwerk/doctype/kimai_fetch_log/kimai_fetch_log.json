@@ -28,6 +28,7 @@
   "entries_marked",
   "exports_caught_up",
   "exports_pending",
+  "exports_changed",
   "kimai_users",
   "own_entries_only",
   "section_error",
@@ -177,6 +178,14 @@
    "read_only": 1
   },
   {
+   "fieldname": "exports_changed",
+   "fieldtype": "Int",
+   "label": "Export Marks Not Set, Entry Changed",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries this run did not mark as exported because Kimai showed them changed since their Timesheet was stored. The next fetch reads them again."
+  },
+  {
    "fieldname": "kimai_users",
    "fieldtype": "Int",
    "label": "Kimai Users",
@@ -235,7 +244,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 18:00:00.000000",
+ "modified": "2026-12-02 23:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Kimai Fetch Log",

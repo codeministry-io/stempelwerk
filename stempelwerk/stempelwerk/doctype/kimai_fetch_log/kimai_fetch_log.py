@@ -49,6 +49,7 @@ COUNTER_FIELDS = {
 	"marked": "entries_marked",
 	"export_caught_up": "exports_caught_up",
 	"export_pending": "exports_pending",
+	"export_changed": "exports_changed",
 	"users": "kimai_users",
 	"own_only": "own_entries_only",
 }
@@ -74,6 +75,7 @@ class KimaiFetchLog(Document):
 		error_code: DF.Data | None
 		error_message: DF.SmallText | None
 		exports_caught_up: DF.Int
+		exports_changed: DF.Int
 		exports_pending: DF.Int
 		finished: DF.Datetime | None
 		kimai_users: DF.Int

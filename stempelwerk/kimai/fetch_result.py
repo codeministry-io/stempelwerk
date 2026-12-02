@@ -44,7 +44,8 @@ class Reason(StrEnum):
 
 	UNREADABLE = "unreadable"
 	NOT_SAVED = "not_saved"
-	# An export mark in Kimai that is still pending after the run, or that was settled because the entry is gone.
+	# An export mark in Kimai that is still pending after the run, that was settled because the entry is gone, or
+	# that was not set because the entry changed in Kimai.
 	EXPORT = "export"
 	# A warning rather than an entry: every entry a clean read found belongs to the API token's own Kimai user, so
 	# the token may see only its own entries (fetch_rules.sole_user). It names no entry and is given once per run.
@@ -77,10 +78,15 @@ class Counters:
 	unmapped: int = 0
 	# Entries this run stored and Kimai then showed as exported: it took the mark of the app or held one already.
 	marked: int = 0
-	# Export marks Kimai did not take before and this run settled (stempelwerk.kimai.export).
+	# Export marks Kimai did not take before and this run settled (stempelwerk.kimai.export): Kimai shows the mark
+	# now, or the entry is gone there. An entry the catch-up found changed is not among them (export_changed).
 	export_caught_up: int = 0
 	# Export marks still pending after this run.
 	export_pending: int = 0
+	# Entries this run left without the mark because Kimai showed them with other values than their Timesheet was
+	# stored from (export_rules.changed_in_kimai), in the marks after the import and in the catch-up alike. Their
+	# mark is not pending: they are in Kimai's open set, where the next read brings the Timesheet up to date.
+	export_changed: int = 0
 	# The distinct Kimai users the entries read belong to.
 	users: int = 0
 	# The entries read when every one of them belongs to the API token's own Kimai user (fetch_rules.sole_user),
@@ -122,7 +128,9 @@ def outcome_of(counters: Counters, error_code: str | None) -> Outcome:
 	# A pending export mark is work the run left undone: Kimai does not yet show what the site has stored. A token that
 	# saw only its own entries is no outcome of its own: every entry it read was kept, and a team of one, whose only
 	# Kimai user is the token's, would otherwise get a partial run for good and stop noticing the real ones. The
-	# warning stays in the details and the page shows it from the own_only counter.
+	# warning stays in the details and the page shows it from the own_only counter. Nor is an entry left unmarked
+	# because it changed in Kimai (export_changed): its mark is not pending, the entry is in the open set again,
+	# and the next run reads it like every other; that run is partial should the Timesheet not follow.
 	if counters.refused or counters.not_saved or counters.export_pending:
 		return Outcome.PARTIAL
 	return Outcome.SUCCESS
@@ -184,7 +192,10 @@ class FetchResult:
 		for reason, counted in (
 			(Reason.UNREADABLE, self.counters.refused),
 			(Reason.NOT_SAVED, self.counters.not_saved),
-			(Reason.EXPORT, self.counters.export_pending + self.counters.export_caught_up),
+			(
+				Reason.EXPORT,
+				self.counters.export_pending + self.counters.export_caught_up + self.counters.export_changed,
+			),
 			# The warning about the token's own entries is one sentence for the whole run.
 			(Reason.OWN_ONLY, min(self.counters.own_only, 1)),
 		):
