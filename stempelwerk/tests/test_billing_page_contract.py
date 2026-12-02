@@ -22,6 +22,9 @@ SOURCES = sorted(path for path in PAGE.rglob("*") if path.suffix in {".js", ".vu
 # The versions Frappe v16.61.0 builds with, from its yarn.lock: vue@^3.5.13 resolves to 3.5.43 and esbuild@^0.14.29
 # to 0.14.54. The harness compiles with the same, so what it accepts Frappe's build accepts.
 FRAPPE_TOOLS = {"vue": "3.5.43", "esbuild": "0.14.54"}
+# The harness's own tool, which Frappe does not build with: playwright-core drives a Chromium already on the machine
+# for the screenshots and the keyboard walk-through (shoot.mjs) and downloads no browser. Pinned exactly as well.
+HARNESS_TOOLS = {"playwright-core": "1.65.2"}
 
 # The desk's custom properties design.md allows (colours, type and radii); light and dark come with them.
 DESK_PROPERTIES = frozenset(
@@ -181,7 +184,7 @@ def test_only_the_desks_custom_properties(path):
 
 def test_the_tools_of_the_harness_are_pinned_to_frappes():
 	package = json.loads((HARNESS / "package.json").read_text(encoding="utf-8"))
-	assert package["devDependencies"] == FRAPPE_TOOLS
+	assert package["devDependencies"] == FRAPPE_TOOLS | HARNESS_TOOLS
 	assert "dependencies" not in package
 	assert (HARNESS / "bun.lock").is_file()
 	ignored = (APP.parent / ".gitignore").read_text(encoding="utf-8").splitlines()

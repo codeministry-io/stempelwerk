@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- The billing page in a real browser without a bench: the compiled bundle (dist/billing.js, from build.mjs) on the
+     stand-in desk (desk.js) and the stand-in server (fixtures.js), inside the frame of a desk page built from the
+     desk's own classes. ?scenario= chooses the data, ?theme=light|dark the desk's theme, ?lang=de the German texts,
+     ?delay= the milliseconds an answer takes, ?fail=method,… makes methods fail. Served by shoot.mjs. -->
+<html lang="en" data-theme="light">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>Stempelwerk billing harness</title>
+		<link rel="stylesheet" href="/assets/frappe/dist/css/desk.bundle.css" />
+	</head>
+	<body class="full-width" data-route="stempelwerk-billing">
+		<div class="main-section">
+			<div class="page-container" id="page-stempelwerk-billing">
+				<div class="page-head flex">
+					<div class="container">
+						<div class="row flex align-center page-head-content justify-between">
+							<div class="col flex page-title"><div class="title-area"><h3 class="ellipsis title-text" id="harness-title"></h3></div></div>
+						</div>
+					</div>
+				</div>
+				<div class="container page-body">
+					<div class="page-wrapper">
+						<div class="page-content">
+							<div class="row layout-main">
+								<div class="col layout-main-section-wrapper"><div class="layout-main-section" id="harness-main"></div></div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+		<script type="module">
+			import { install } from "/desk.js";
+			const query = new URLSearchParams(location.search);
+			const theme = query.get("theme") === "dark" ? "dark" : "light";
+			const lang = query.get("lang") === "de" ? "de" : "en";
+			document.documentElement.dataset.theme = theme;
+			document.documentElement.lang = lang;
+			const scenario = query.get("scenario") || "ready";
+			const delay = query.has("delay") ? Number(query.get("delay")) : 180;
+			const fail = (query.get("fail") || "").split(",").filter(Boolean);
+			const { server } = await install({ scenario, lang, delay, fail });
+
+			// The page's own route is the query string of its path: the harness parameters leave it, and the
+			// scenario's customer joins it, before the page reads it.
+			const route = new URLSearchParams(location.search);
+			for (const name of ["scenario", "theme", "lang", "delay", "fail"]) route.delete(name);
+			if (server.scenario.customer && !route.has("customer")) route.set("customer", server.scenario.customer);
+			window.__harness.query = { scenario, theme, lang, delay, fail };
+			history.replaceState(null, "", `/app/stempelwerk-billing${route.size ? `?${route}` : ""}`);
+
+			const script = document.createElement("script");
+			script.src = "/dist/billing.js";
+			script.onload = () => {
+				const title = document.getElementById("harness-title");
+				const page = { set_title: (text) => (title.textContent = text) };
+				window.__harness.page = new window.stempelwerk.billing.Page({ wrapper: document.getElementById("harness-main"), page });
+				window.__harness.mounted = true;
+			};
+			document.head.append(script);
+		</script>
+	</body>
+</html>

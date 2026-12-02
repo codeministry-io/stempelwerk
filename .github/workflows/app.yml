@@ -77,6 +77,53 @@ jobs:
         working-directory: stempelwerk/tests/billing_harness
         run: bun build.mjs
 
+  browser:
+    name: Billing page in a browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install the pinned tools of the harness
+        working-directory: stempelwerk/tests/billing_harness
+        run: bun install --frozen-lockfile
+
+      - name: Compile the bundle of the billing page
+        working-directory: stempelwerk/tests/billing_harness
+        run: bun build.mjs
+
+      # The page uses only the desk's own variables and classes, so true screenshots need the desk's stylesheet. It
+      # is read out of the official image, pinned by digest and checksum in the script, and never committed.
+      - name: Fetch the stylesheet of the desk
+        working-directory: stempelwerk/tests/billing_harness
+        run: bun fetch_desk_css.mjs
+
+      # Mounts the real bundle against a stand-in desk in the Chrome of the runner: every scenario at 390, 820 and
+      # 1440 pixels in both themes, and a walk through the page with the keyboard only. Fails on a console error,
+      # on horizontal overflow at 390 pixels and on a keyboard step that does not land where it should.
+      - name: Shoot every scenario and walk the page with the keyboard
+        working-directory: stempelwerk/tests/billing_harness
+        env:
+          CHROMIUM: /usr/bin/google-chrome
+        run: bun shoot.mjs
+
+      - name: Keep the screenshots and the keyboard log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: billing-page-shots
+          path: stempelwerk/tests/billing_harness/shots/
+          if-no-files-found: warn
+          retention-days: 14
+
   semgrep:
     name: Semgrep (Frappe and Python correctness rules)
     runs-on: ubuntu-latest
