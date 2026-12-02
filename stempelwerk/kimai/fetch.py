@@ -218,7 +218,7 @@ def _publish(requester: str | None) -> None:
 	import frappe
 	from frappe.utils.user import get_users_with_role
 
-	from stempelwerk.api import PAGE_ROLES
+	from stempelwerk.api_contract import PAGE_ROLES
 
 	message = {"last_run": last_run()}
 	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
