@@ -66,6 +66,11 @@ function route_key(route, parts) {
 export const FETCH_POLL_EVERY = 5000;
 export const FETCH_POLL_FAILURES = 12;
 
+// How long a sentence stays in the live region, in milliseconds. A screen reader reads it when it changes; left
+// standing it would be found there long after it stopped being true. It also leaves at once when what it spoke of
+// is over: the route changes, or a new fetch is asked for.
+export const ANNOUNCED_FOR = 10000;
+
 // How long a row a fetch brought counts as new, in milliseconds.
 export const FRESH_FOR = 600;
 
@@ -141,8 +146,16 @@ export function create_store({
 	let polling = false;
 	let poll_failures = 0;
 
+	// Counts what was said, so the timer of an earlier sentence clears nothing a later one put there.
+	let said = 0;
+
 	function announce(text) {
+		const mine = (said += 1);
 		state.announcement = text;
+		if (!text) return;
+		later(() => {
+			if (said === mine) state.announcement = "";
+		}, ANNOUNCED_FOR);
 	}
 
 	function filters() {
@@ -304,6 +317,8 @@ export function create_store({
 	// What a change of the route needs from the server: totals and entries for another period or customer, the
 	// entries alone for another state, since the totals never follow the state.
 	function reload(before, after) {
+		// What was said belonged to the route before.
+		announce("");
 		show_list(null);
 		state.form = null;
 		state.form_error = null;
@@ -398,6 +413,8 @@ export function create_store({
 		async fetch_now() {
 			if (state.fetching) return false;
 			state.fetching = true;
+			// Takes the place of what was said about the fetch before.
+			announce(__("Fetching from Kimai…"));
 			const answer = await api.fetch_now();
 			if (answer.ok) {
 				follow_fetch();

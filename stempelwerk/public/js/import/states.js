@@ -79,6 +79,15 @@ function shown(kind, { heading = "", text = "", action = null, secondary = null,
 	return { kind, replaces, keeps, heading, text, action, secondary, problems, hint, notices, announcement };
 }
 
+// What the live region says when the state of the page changes: `text` is the sentence of the new state, `before`
+// that of the state it follows and `current` what stands in the region. A state with a sentence says it. A state
+// that ended without a new sentence takes its own out of the region (""), unless something else was said meanwhile:
+// then, and when there is nothing to change, the answer is null.
+export function next_announcement(current, before, text) {
+	if (text) return text;
+	return before && current === before ? "" : null;
+}
+
 function retry() {
 	return { kind: "retry", label: __("Try again") };
 }

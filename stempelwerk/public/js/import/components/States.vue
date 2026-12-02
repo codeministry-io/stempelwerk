@@ -50,7 +50,7 @@
 import { computed, inject, watch } from "vue";
 import { time_text } from "../format.js";
 import { desk_names, period_label } from "../period_picker.js";
-import { page_state } from "../states.js";
+import { next_announcement, page_state } from "../states.js";
 import { STORE_KEY } from "../store.js";
 
 const store = inject(STORE_KEY);
@@ -66,8 +66,9 @@ const view = computed(() =>
 
 watch(
 	() => view.value.announcement,
-	(text) => {
-		if (text) store.announce(text);
+	(text, before) => {
+		const next = next_announcement(state.announcement, before, text);
+		if (next !== null) store.announce(next);
 	},
 	{ immediate: true }
 );
