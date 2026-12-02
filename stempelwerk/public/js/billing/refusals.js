@@ -1,7 +1,7 @@
 // The texts for the stable refusal codes of create_draft (stempelwerk.billing.draft_plan.DraftRefusal) and of
 // exclude and include (ChangeRefusal), and the reason a draft cannot be created that the page sees in the preview
-// before it asks. The server's own sentence names the customer or the Timesheets and is shown first; a code's text
-// stands in when an error carries a code without a sentence.
+// before it asks. A code the page knows is said in its own words; the server's sentence stands in for a code it does
+// not know yet, and each refused Timesheet is named with its code's text.
 
 const DRAFT = {
 	blocked: () => __("Entries of this customer are not mapped yet. Map them before creating a draft."),
@@ -38,10 +38,19 @@ export function refusal_text(code) {
 	return text ? text() : "";
 }
 
-// The sentence of a failed request: the server's, else the text of its code, else a general one.
+// Each refused Timesheet with what is wrong with it: the text of its code, else the code as it came.
+export function refused_text(refused) {
+	return Object.entries(refused || {})
+		.map(([timesheet, code]) => `${timesheet}: ${refusal_text(code) || code}`)
+		.join(" ");
+}
+
+// The sentence of a failed request: the text of its code, which the page words for the bookkeeper, else the server's
+// sentence for a code the page does not know yet, else a general one; then each refused Timesheet.
 export function error_text(error) {
 	if (!error) return "";
-	return error.message || refusal_text(error.refusal) || __("Something went wrong. Try again.");
+	const sentence = refusal_text(error.refusal) || error.message || __("Something went wrong. Try again.");
+	return [sentence, refused_text(error.refused)].filter(Boolean).join(" ");
 }
 
 function unmapped_text(count) {

@@ -41,9 +41,16 @@ a productive ERPNext.
   excluded from billing with a reason and included again.
 - Billing runs that create a draft for every ready customer of a period in the background, recorded as a Billing
   Run, and can be undone while none of their invoices is submitted.
-- The rows and totals of the activity report; attaching it to the draft is still to come.
-- The billing page, under construction: the period picker, the state of the fetch with "Fetch now", and the list of
-  customers with open hours. The entries, the preview and creating drafts from the page are still to come.
+- The activity report: every draft gets it attached as a private PDF made with the Print Format "Activity Report",
+  with one row per billed entry, a subtotal per project and the hours on the invoice. No draft is created without
+  it, or when its hours differ from the invoice.
+- The billing page: the period picker, the state of the fetch with "Fetch now", the list of customers with open
+  hours, the entries with excluding, including and mapping in place, the options for rounding and grouping, the
+  invoice preview, the summary with "Create draft", three layouts for phone, tablet and desktop widths, and states
+  for loading, empty, errors and missing access. It has not yet been checked in a browser at the three widths, and
+  it does not start billing runs yet.
+- Documentation under `docs/`: the app, every assumption about the Kimai API with its source, billing and
+  development.
 - The app never submits an invoice; it submits only the Timesheets that go onto a draft.
 
 #### Export mark

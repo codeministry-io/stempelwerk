@@ -25,7 +25,7 @@
 				role="toolbar"
 				:aria-label="__('Selection')"
 			>
-				<span class="stempelwerk-billing__selection-count">{{ summary.text }}</span>
+				<span class="stempelwerk-billing__selection-count">{{ line }}</span>
 				<button
 					v-if="summary.exclude.length"
 					type="button"
@@ -127,6 +127,8 @@
 // form below the row it maps, and the collapsed group of excluded entries at the end. The rows and the selection
 // are decided in entry_list.js; every change goes through the store, which talks to the server.
 import { computed, inject, nextTick, ref, watch } from "vue";
+import { selection_key, selection_line } from "../selection_total.js";
+import { debounce } from "../splitter.js";
 import {
 	entry_source,
 	entry_view,
@@ -151,6 +153,8 @@ const store = inject(STORE_KEY);
 const state = store.state;
 const root = ref(null);
 const excluded_open = ref(false);
+// How long the list waits after the last change of the selection before it asks the server for the sum.
+const TOTAL_DELAY = 250;
 
 const answer = computed(() => entry_source(state));
 const view = computed(() => entry_view(answer.value));
@@ -172,13 +176,21 @@ watch(
 	{ immediate: true }
 );
 
-// The action bar is announced when it appears and when its count changes (design.md, "Barrierefreiheit").
-watch(
-	() => summary.value.count,
-	(count, before) => {
-		if (count && count !== before) store.announce(summary.value.text);
-	}
+// The sum of the selection is the server's (selection_total.js): asked a moment after the last change, only the
+// answer for the selection still current kept; until it is known the bar shows the count alone.
+const line = computed(() =>
+	selection_line(summary.value.count, state.selection_total, selection_key(model.value.selection, state.route.rule))
 );
+const ask_total = debounce(() => store.load_selection_total(), TOTAL_DELAY);
+watch(
+	() => [model.value.selection.join("|"), state.route.rule],
+	() => ask_total.call()
+);
+
+// The action bar is announced when it appears and when its count or its sum changes (design.md, "Barrierefreiheit").
+watch(line, (text, before) => {
+	if (summary.value.count && text !== before) store.announce(text);
+});
 
 function map_open(key) {
 	return Boolean(state.form && state.form.kind === "map" && state.form.reference === key);

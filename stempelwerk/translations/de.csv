@@ -246,10 +246,8 @@ Loading the billing page…,Die Abrechnungsseite wird geladen…
 The billing page could not be loaded.,Die Abrechnungsseite konnte nicht geladen werden.
 Try again,Erneut versuchen
 Nothing has been fetched from Kimai yet.,Aus Kimai wurde noch nichts abgerufen.
-"Check the Stempelwerk Settings, then fetch the time entries from Kimai.",Prüfen Sie die Stempelwerk-Einstellungen und rufen Sie dann die Zeiteinträge aus Kimai ab.
 Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
 Fetch now,Jetzt abrufen
-No open hours for {0},Keine offenen Stunden für {0}
 Previous period,Vorheriger Zeitraum
 Back to the customers,Zurück zu den Kunden
 Entries and preview,Einträge und Vorschau
@@ -534,3 +532,92 @@ You have no access to billing.,Sie haben keinen Zugriff auf die Abrechnung.
 {0} unreadable,{0} nicht lesbar
 {0} without a customer mapping,{0} ohne Kundenzuordnung
 {0} without a rate,{0} ohne Satz
+{0} selected · {1},{0} ausgewählt · {1}
+"Applies to {0}, {1} and future fetches.","Gilt für {0}, {1} und künftige Abrufe."
+Move to the next or previous region,Zum nächsten oder vorherigen Bereich wechseln
+Move in the list,In der Liste bewegen
+Open the customer and move to its entries,Kunden öffnen und zu seinen Einträgen springen
+Select entries,Einträge auswählen
+Exclude the selected entries,Ausgewählte Einträge ausschließen
+Take the selected entries back in,Ausgewählte Einträge wieder aufnehmen
+Map an unmapped entry,Einen nicht zugeordneten Eintrag zuordnen
+Previous or next customer,Vorheriger oder nächster Kunde
+Switch between entries and preview,Zwischen Einträgen und Vorschau wechseln
+Filter the customer list,Kundenliste filtern
+Previous or next period,Vorheriger oder nächster Zeitraum
+Create the draft,Entwurf erstellen
+Show the keyboard shortcuts,Tastenkürzel anzeigen
+Select excluded entries to take back in first.,"Wählen Sie zuerst ausgeschlossene Einträge aus, die wieder aufgenommen werden sollen."
+Choose a customer first.,Wählen Sie zuerst einen Kunden.
+Entries without a customer cannot be billed. Map them first.,Einträge ohne Kunden können nicht abgerechnet werden. Ordnen Sie sie zuerst zu.
+There is no next customer.,Es gibt keinen nächsten Kunden.
+There is no previous customer.,Es gibt keinen vorherigen Kunden.
+{0} opened.,{0} geöffnet.
+Preview shown.,Vorschau angezeigt.
+Entries shown.,Einträge angezeigt.
+Period: {0},Zeitraum: {0}
+Select the entries to exclude first.,"Wählen Sie zuerst die Einträge aus, die ausgeschlossen werden sollen."
+No entry of this customer needs a mapping.,Kein Eintrag dieses Kunden braucht eine Zuordnung.
+Keyboard shortcuts,Tastenkürzel
+Entries without a customer have no invoice. Map them first.,Einträge ohne Kunden haben keine Rechnung. Ordnen Sie sie zuerst zu.
+1 blocked customer will be skipped.,1 blockierter Kunde wird übersprungen.
+1 customer with nothing open will be skipped.,1 Kunde ohne offene Einträge wird übersprungen.
+All billing runs,Alle Stapelläufe
+An invoice draft will be created for each of the {0} ready customers.,Für jeden der {0} bereiten Kunden wird ein Rechnungsentwurf erstellt.
+An invoice draft will be created for the 1 ready customer.,Für den 1 bereiten Kunden wird ein Rechnungsentwurf erstellt.
+"An invoice of this run has been submitted, so the run can no longer be undone.","Eine Rechnung dieses Stapellaufs wurde gebucht, daher kann der Stapellauf nicht mehr zurückgenommen werden."
+Billing run finished,Stapellauf abgeschlossen
+Billing run finished with errors,Stapellauf mit Fehlern abgeschlossen
+"Billing run finished: {0} drafts created, {1} skipped, {2} failed.","Stapellauf abgeschlossen: {0} Entwürfe erstellt, {1} übersprungen, {2} fehlgeschlagen."
+Billing run running,Stapellauf läuft
+Billing run running…,Stapellauf läuft …
+Billing run undone,Stapellauf zurückgenommen
+Billing run: {0} of {1},Stapellauf: {0} von {1}
+Create drafts for all ready customers,Entwürfe für alle bereiten Kunden erstellen
+Create {0} drafts,{0} Entwürfe erstellen
+Delete 1 draft,1 Entwurf löschen
+Delete {0} drafts,{0} Entwürfe löschen
+Draft {0},Entwurf {0}
+Drafts for all ready ({0}),Entwürfe für alle bereiten ({0})
+"Invoice {0} of this run has been submitted, so the run can no longer be undone.","Die Rechnung {0} dieses Stapellaufs wurde gebucht, daher kann der Stapellauf nicht mehr zurückgenommen werden."
+Keep the drafts,Entwürfe behalten
+Last billing runs,Letzte Stapelläufe
+Last: {0} – {1},Zuletzt: {0} – {1}
+Loading the last billing runs…,Die letzten Stapelläufe werden geladen …
+New billing run,Neuer Stapellauf
+No billing run has been started yet.,Es wurde noch kein Stapellauf gestartet.
+No customer is ready to bill in this period.,In diesem Zeitraum ist kein Kunde abrechnungsbereit.
+No customer of this run failed.,In diesem Stapellauf ist kein Kunde fehlgeschlagen.
+No reason was recorded.,Es wurde kein Grund festgehalten.
+Only a run that finished with errors can be retried.,Nur ein mit Fehlern abgeschlossener Stapellauf kann wiederholt werden.
+Only drafts are created. Nothing is submitted: you check and submit each invoice yourself.,Es werden nur Entwürfe erstellt. Nichts wird gebucht: Sie prüfen und buchen jede Rechnung selbst.
+Please wait until the current step has finished.,"Bitte warten Sie, bis der laufende Schritt abgeschlossen ist."
+Progress of the billing run,Fortschritt des Stapellaufs
+Ready ({0}),Bereit ({0})
+Result per customer,Ergebnis je Kunde
+Retry the failed ones,Fehlgeschlagene erneut versuchen
+Starting…,Wird gestartet …
+The billing run has been undone.,Der Stapellauf wurde zurückgenommen.
+The billing run has been undone; 1 draft was deleted.,Der Stapellauf wurde zurückgenommen; 1 Entwurf wurde gelöscht.
+The billing run has been undone; {0} drafts were deleted.,Der Stapellauf wurde zurückgenommen; {0} Entwürfe wurden gelöscht.
+The billing run has started.,Der Stapellauf wurde gestartet.
+The entries of these customers are open again afterwards.,Die Einträge dieser Kunden sind danach wieder offen.
+The failed customers are being tried again.,Die fehlgeschlagenen Kunden werden erneut versucht.
+"The run created no drafts, so there is nothing to undo.","Der Stapellauf hat keine Entwürfe erstellt, daher gibt es nichts zurückzunehmen."
+The run has been undone already.,Der Stapellauf wurde bereits zurückgenommen.
+The run has not finished yet.,Der Stapellauf ist noch nicht abgeschlossen.
+The server does not allow retrying this run.,Der Server lässt keine Wiederholung dieses Stapellaufs zu.
+The server does not allow undoing this run.,Der Server lässt keine Rücknahme dieses Stapellaufs zu.
+The state of the run is not known yet.,Der Zustand des Stapellaufs ist noch nicht bekannt.
+Undo billing run,Stapellauf zurücknehmen
+Undo the billing run? This deletes its 1 invoice draft.,Stapellauf zurücknehmen? Dabei wird sein 1 Rechnungsentwurf gelöscht.
+Undo the billing run? This deletes its {0} invoice drafts.,Stapellauf zurücknehmen? Dabei werden seine {0} Rechnungsentwürfe gelöscht.
+Waiting,Wartet
+You can close this dialog; the run goes on and its result stays under “Last billing runs”.,Sie können diesen Dialog schließen; der Stapellauf geht weiter und sein Ergebnis bleibt unter „Letzte Stapelläufe“ erreichbar.
+{0} blocked customers will be skipped.,{0} blockierte Kunden werden übersprungen.
+{0} customers handled,{0} Kunden bearbeitet
+{0} customers with nothing open will be skipped.,{0} Kunden ohne offene Einträge werden übersprungen.
+"{0} drafts created, {1} skipped, {2} failed · net {3}","{0} Entwürfe erstellt, {1} übersprungen, {2} fehlgeschlagen · netto {3}"
+{0} drafts · {1} skipped · {2} failed,{0} Entwürfe · {1} übersprungen · {2} fehlgeschlagen
+{0} of {1} customers,{0} von {1} Kunden
+{0} · started {1},{0} · gestartet {1}

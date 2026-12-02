@@ -5,7 +5,7 @@
 				<slot name="toolbar" />
 			</section>
 			<!-- The batch of all ready customers starts here; the dialog is a component of its own. -->
-			<div data-component="BatchDialog" class="stempelwerk-billing__batch-place"></div>
+			<div data-component="BatchDialog" class="stempelwerk-billing__batch-place"><BatchDialog part="button" :layout="layout" /></div>
 		</div>
 		<!-- The states of the whole page (loading, empty, not set up, error) are a region of their own. -->
 		<slot name="states" />
@@ -15,10 +15,10 @@
 			</nav>
 			<section
 				class="stempelwerk-billing__column stempelwerk-billing__detail"
-				:aria-label="state.route.customer || __('Entries')"
+				:aria-label="selection_title(state.route) || __('Entries')"
 			>
 				<template v-if="state.route.customer">
-					<h2 class="stempelwerk-billing__customer" tabindex="-1">{{ state.route.customer }}</h2>
+					<h2 class="stempelwerk-billing__customer" tabindex="-1">{{ selection_title(state.route) }}</h2>
 					<slot name="options" />
 					<DetailTabs>
 						<template #entries><slot name="entries" /></template>
@@ -38,6 +38,8 @@
 // (design.md, "Tablet (820)"). The tab order follows the design: head, toolbar, customers, options, tabs, entries,
 // summary bar.
 import { inject } from "vue";
+import BatchDialog from "../components/BatchDialog.vue";
+import { selection_title } from "../customer_list.js";
 import { STORE_KEY } from "../store.js";
 import DetailTabs from "./DetailTabs.vue";
 

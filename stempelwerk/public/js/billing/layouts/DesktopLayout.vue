@@ -5,7 +5,7 @@
 				<slot name="toolbar" />
 			</section>
 			<!-- The batch of all ready customers starts here; the dialog is a component of its own. -->
-			<div data-component="BatchDialog" class="stempelwerk-billing__batch-place"></div>
+			<div data-component="BatchDialog" class="stempelwerk-billing__batch-place"><BatchDialog part="button" :layout="layout" /></div>
 		</div>
 		<!-- The states of the whole page (loading, empty, not set up, error) are a region of their own. -->
 		<slot name="states" />
@@ -46,7 +46,7 @@
 				<section :id="ids.entries" class="stempelwerk-billing__column stempelwerk-billing__detail" role="region" :aria-label="__('Entries')">
 					<template v-if="state.route.customer">
 						<div class="stempelwerk-billing__column-head">
-							<h2 class="stempelwerk-billing__customer" tabindex="-1">{{ state.route.customer }}</h2>
+							<h2 class="stempelwerk-billing__customer" tabindex="-1">{{ selection_title(state.route) }}</h2>
 						</div>
 						<slot name="entries" />
 					</template>
@@ -69,7 +69,8 @@
 				></div>
 				<aside :id="ids.preview" class="stempelwerk-billing__column stempelwerk-billing__preview" :aria-label="__('Preview')">
 					<slot name="options" />
-					<template v-if="state.route.customer">
+					<p v-if="is_unassigned(state.route)" class="stempelwerk-billing__hint">{{ __("Entries without a customer have no invoice. Map them first.") }}</p>
+					<template v-else-if="state.route.customer">
 						<slot name="preview" />
 						<slot name="summary" />
 					</template>
@@ -100,6 +101,9 @@ import {
 	separator,
 	with_width,
 } from "../splitter.js";
+import BatchDialog from "../components/BatchDialog.vue";
+import { selection_title } from "../customer_list.js";
+import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
 
 defineProps({

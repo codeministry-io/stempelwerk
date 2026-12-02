@@ -73,7 +73,12 @@ const row = computed(() => {
 	if (!form || form.kind !== "map") return null;
 	return entry_view(entry_source(state)).rows.find((each) => each.key === form.reference) || null;
 });
-const part = computed(() => (row.value ? mapping_part(row.value, state.form.part) : null));
+// The answer's missing_values count the entries a mapping of each Kimai value takes in.
+const part = computed(() => {
+	if (!row.value) return null;
+	const answer = entry_source(state);
+	return mapping_part(row.value, state.form.part, answer && answer.missing_values);
+});
 const kinds = computed(() => (row.value ? row.value.missing.map(part_kind) : []));
 const request = computed(() => (part.value ? mapping_request(part.value, target.value) : { ok: false, error: "" }));
 const message = computed(() => state.change_error || "");

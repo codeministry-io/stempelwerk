@@ -24,7 +24,9 @@ import {
 	toggle_tab,
 } from "./route.js";
 import { entry_source, entry_view, part_kind } from "./entry_list.js";
-import { draft_block } from "./refusals.js";
+import { draft_block, error_text } from "./refusals.js";
+import { default_customer } from "./customer_list.js";
+import { selection_key } from "./selection_total.js";
 
 export const STORE_KEY = "stempelwerk.billing.store";
 
@@ -92,7 +94,13 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 		error_type: null,
 		setup: null,
 		setup_error: null,
+
+		// --- the server's sum of the selection: { key, value } with value null while unknown (selection_total.js) ---
+		selection_total: null,
 	});
+
+	// --- the first ready customer is opened once on the desktop, when the page has loaded ------------------------
+	let defaulted = false;
 
 	function options() {
 		return { period: state.route.period, rule: state.route.rule, grouping: state.route.grouping };
@@ -227,8 +235,9 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 		const answer = await send();
 		state.changing = false;
 		if (!answer.ok) {
-			state.change_error = answer.error.message;
-			announce(answer.error.message);
+			// The refusal's code chooses the text, the server's sentence stands in (refusals.js).
+			state.change_error = error_text(answer.error);
+			announce(state.change_error);
 			return null;
 		}
 		state.change_error = null;
@@ -360,7 +369,8 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 			state.draft = { state: "busy", customer };
 			const answer = await api.create_draft({ customer, ...options() });
 			if (!answer.ok) {
-				const { message, refusal = null } = answer.error;
+				const { refusal = null } = answer.error;
+				const message = error_text(answer.error);
 				state.draft = { state: "error", customer, message, refusal };
 				announce(message);
 				return false;
@@ -369,6 +379,39 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 			state.draft = { state: "done", customer, invoice, report };
 			announce(__("Draft {0} created.", [invoice]));
 			await after_change();
+			return true;
+		},
+
+		// --- the server's sum of the selection ---------------------------------------------------------------------
+		// Asks selection_total for the current selection unless its answer is known or on its way. Only the answer for
+		// the selection still current is kept; nothing is kept while the selection is empty or above the limit.
+		async load_selection_total() {
+			const key = selection_key(state.selection, state.route.rule);
+			if (!key) {
+				state.selection_total = null;
+				return null;
+			}
+			if (state.selection_total && state.selection_total.key === key) return state.selection_total;
+			state.selection_total = { key, value: null };
+			const answer = await api.selection_total({ timesheets: [...state.selection], rule: state.route.rule });
+			if (answer.stale || !state.selection_total || state.selection_total.key !== key) return null;
+			state.selection_total = { key, value: answer.ok ? answer.value : null };
+			return state.selection_total;
+		},
+
+		// --- the first ready customer on the desktop ----------------------------------------------------------------
+		// Once the page has loaded with a known layout and the route names no customer, the desktop opens the first
+		// ready one (customer_list.js, default_customer) without a new history entry. Decided once per page.
+		async open_default_customer(layout) {
+			if (defaulted || !layout || state.status !== "ready") return false;
+			defaulted = true;
+			const name = default_customer(state.overview, state.route, layout);
+			if (!name) return false;
+			const before = state.route;
+			const next = select_customer(before, name);
+			state.route = next;
+			write_route(serialise(next), "replace");
+			await reload(before, next);
 			return true;
 		},
 
@@ -438,9 +481,227 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 			return Promise.all([load({ with_fetch: false }), load_customer()]);
 		},
 
-		// The batch event: { run, done, total, finished }, kept for the batch dialog of a later step.
+		// The billing run and its event (BATCH_EVENT): the block at the end of this file.
+		...batch_actions({ state, api, announce, after_change, options }),
+	};
+}
+
+// --- the billing run (BatchDialog.vue) -----------------------------------------------------------------------------
+// The run of drafts for all ready customers: the dialog's state and the calls that change it. The decisions (which
+// step, what an event does, when the page reloads) are batch_dialog.js's; this block only sends and keeps answers.
+//
+//   batch               the last BATCH_EVENT as it came, of whatever run
+//   batch_open          whether the dialog is open; closing it never stops the run
+//   batch_view          "confirm", "run" or "runs" (the list of last runs)
+//   batch_run           the name of the run shown, or of the one going that the page took up
+//   batch_status        the batch_status answer of that run, the truth the dialog shows
+//   batch_progress      { done, total, customer, outcome, finished } of the run's events, a hint between reads
+//   batch_planned       the ready customers when this page started the run, shown waiting until reported
+//   batch_runs          the batch_runs answer's runs, newest first
+//   batch_busy          "starting", "retrying" or "undoing" while that call is on its way
+//   batch_error         the sentence of a call that failed or of an undo the server blocked
+//   batch_confirm_undo  whether the question of the undo is open
+//   batch_watching      whether the page reloads its overview once the run settles
+//   batch_seen          the state of the run as last read, so a settling is noticed once
+import {
+	batch_event,
+	finish_announcement,
+	is_settled,
+	needs_reload,
+	pick_up,
+	planned_customers,
+	undo_reason,
+} from "./batch_dialog.js";
+
+const BATCH_STATE = {
+	batch: null,
+	batch_open: false,
+	batch_view: "confirm",
+	batch_run: null,
+	batch_status: null,
+	batch_progress: null,
+	batch_planned: [],
+	batch_runs: null,
+	batch_busy: null,
+	batch_error: null,
+	batch_confirm_undo: false,
+	batch_watching: false,
+	batch_seen: null,
+};
+
+function batch_actions({ state, api, announce, after_change, options }) {
+	// Vue's reactive tracks properties added later, so the block keeps its fields out of the state above.
+	Object.assign(state, BATCH_STATE, { batch_planned: [] });
+
+	function fail(message) {
+		state.batch_error = message;
+		announce(message);
+		return false;
+	}
+
+	// Reads the run again; the answer is the truth the dialog shows. A run seen working is watched, and once a
+	// watched run settles the page says the result and reloads its overview.
+	async function load_batch_status(run = state.batch_run) {
+		if (!run) return null;
+		const answer = await api.batch_status({ run });
+		if (answer.stale || state.batch_run !== run) return null;
+		if (!answer.ok) {
+			state.batch_error = answer.error.message;
+			return null;
+		}
+		const before = state.batch_seen;
+		const after = answer.value.run && answer.value.run.state;
+		state.batch_status = answer.value;
+		state.batch_error = null;
+		state.batch_seen = after;
+		if (!is_settled(after)) state.batch_watching = true;
+		if (needs_reload(before, after, state.batch_watching)) {
+			state.batch_watching = false;
+			announce(finish_announcement(answer.value));
+			await after_change();
+		}
+		return answer.value;
+	}
+
+	// Shows a run from scratch: no answer, no progress and no planned customers of another run linger.
+	function show(run, { watching }) {
+		Object.assign(state, {
+			batch_run: run,
+			batch_view: "run",
+			batch_status: null,
+			batch_progress: null,
+			batch_planned: [],
+			batch_error: null,
+			batch_confirm_undo: false,
+			batch_watching: watching,
+			batch_seen: null,
+		});
+	}
+
+	return {
+		load_batch_status,
+
+		// The batch event: { run, done, total, finished }, and after each customer also customer and outcome.
 		on_batch(payload) {
 			state.batch = payload;
+			const effect = batch_event(state, payload);
+			if (!effect) return Promise.resolve(null);
+			state.batch_progress = effect.progress;
+			return effect.reload ? load_batch_status() : Promise.resolve(null);
+		},
+
+		// Opens the dialog: on the run of this page while it still goes, else on the confirmation of a new run.
+		open_batch() {
+			state.batch_open = true;
+			state.batch_confirm_undo = false;
+			if (state.batch_run && !is_settled(state.batch_seen)) {
+				state.batch_view = "run";
+				return;
+			}
+			state.batch_view = "confirm";
+			state.batch_error = null;
+		},
+
+		close_batch() {
+			state.batch_open = false;
+			state.batch_confirm_undo = false;
+		},
+
+		async start_batch() {
+			if (state.batch_busy) return false;
+			state.batch_busy = "starting";
+			state.batch_error = null;
+			const answer = await api.create_batch(options());
+			state.batch_busy = null;
+			if (!answer.ok) return fail(answer.error.message);
+			const ready = state.overview && state.overview.totals && state.overview.totals.customers;
+			show(answer.value.run, { watching: true });
+			state.batch_planned = planned_customers(state.overview);
+			state.batch_progress = { done: 0, total: ready ? ready.ready : null, customer: null, outcome: null, finished: false };
+			announce(__("The billing run has started."));
+			await load_batch_status();
+			return true;
+		},
+
+		async retry_batch() {
+			const run = state.batch_run;
+			if (!run || state.batch_busy) return false;
+			state.batch_busy = "retrying";
+			state.batch_error = null;
+			const answer = await api.retry_batch({ run });
+			state.batch_busy = null;
+			if (!answer.ok) return fail(answer.error.message);
+			// The run works again, so the state it settles in next is news even when it is the one it had.
+			state.batch_progress = null;
+			state.batch_watching = true;
+			state.batch_seen = "Running";
+			announce(__("The failed customers are being tried again."));
+			await load_batch_status();
+			return true;
+		},
+
+		ask_undo() {
+			state.batch_confirm_undo = true;
+		},
+
+		cancel_undo() {
+			state.batch_confirm_undo = false;
+		},
+
+		async undo_batch() {
+			const run = state.batch_run;
+			if (!run || state.batch_busy) return false;
+			state.batch_busy = "undoing";
+			state.batch_confirm_undo = false;
+			state.batch_error = null;
+			const answer = await api.undo_batch({ run });
+			state.batch_busy = null;
+			if (!answer.ok) return fail(answer.error.message);
+			const { blocked, deleted } = answer.value;
+			if (blocked) {
+				// The run is read first, so its answer does not clear the reason the server just gave.
+				await load_batch_status();
+				return fail(undo_reason(blocked.reason, blocked.invoice));
+			}
+			// Said here with the number deleted; the read below then finds the run undone and says nothing more.
+			state.batch_watching = false;
+			state.batch_seen = "Undone";
+			announce(
+				deleted.length === 1
+					? __("The billing run has been undone; 1 draft was deleted.")
+					: __("The billing run has been undone; {0} drafts were deleted.", [deleted.length])
+			);
+			await Promise.all([load_batch_status(), after_change()]);
+			return true;
+		},
+
+		// The last runs, reachable after the dialog was closed or the page reloaded.
+		async show_runs() {
+			Object.assign(state, { batch_open: true, batch_view: "runs", batch_confirm_undo: false, batch_error: null });
+			const answer = await api.batch_runs();
+			if (answer.stale) return;
+			if (!answer.ok) {
+				state.batch_error = answer.error.message;
+				return;
+			}
+			state.batch_runs = answer.value.runs || [];
+		},
+
+		show_run(run) {
+			show(run, { watching: false });
+			return load_batch_status();
+		},
+
+		// A page opened while a run goes takes it up, so its button shows the progress and its end reloads the page.
+		async pick_up_batch() {
+			if (state.batch_run) return null;
+			const answer = await api.batch_runs();
+			if (answer.stale || !answer.ok) return null;
+			state.batch_runs = answer.value.runs || [];
+			const run = pick_up(state.batch_runs);
+			if (!run || state.batch_run) return null;
+			show(run.name, { watching: true });
+			return load_batch_status();
 		},
 	};
 }

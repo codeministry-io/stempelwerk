@@ -1,0 +1,299 @@
+# Billing
+
+How open Timesheets become Sales Invoice drafts, and how the export mark in Kimai follows the invoices. Everything
+here is built and tested in this repository, but has never run against a real Kimai or a productive ERPNext, and the
+billing page has not yet been checked in a browser at its three widths.
+
+## The billing page
+
+"Billing" in the Stempelwerk workspace (page `stempelwerk-billing`), open to the Accounts Manager and the Accounts
+User ([app.md](app.md#roles)). The page is built with Vue under `stempelwerk/public/js/billing/` and has three
+layouts (`layouts/`): below 768 pixels two levels with push navigation, from 768 the customer list beside a detail
+area with tabs, from 1200 three columns (`layout.js`). States for loading, empty, errors and missing access are in
+`states.js` and `components/States.vue`.
+
+When billing is not set up, the page says what is missing instead of showing data (`setup_status`; codes under
+[setup problems](#setup-problems)).
+
+### Period
+
+A month or a first and last day, at most 366 days (`stempelwerk/api_contract.py`, `MAX_PERIOD_DAYS`). Without a
+period the server takes the previous month (`default_period` in `stempelwerk/billing/site.py`).
+
+### Customers
+
+The list shows every customer with open entries in the period, each with a status (`CustomerStatus` in
+`stempelwerk/billing/preview.py`):
+
+| Status | Meaning |
+|---|---|
+| ready | at least one entry can be billed, and nothing blocks the customer |
+| blocked | at least one entry of the customer in the period is Unmapped; the draft button is disabled until it is mapped |
+| nothing_open | nothing to bill: every entry is excluded, has no duration or has no rate |
+
+A customer is blocked as a whole because billing the mapped part would let the unmapped work slip to a later
+invoice unnoticed. The same holds for an entry without a rate: it refuses the draft of its customer
+(`refusal` in `stempelwerk/billing/draft_plan.py`).
+
+### Entries
+
+The entries of the chosen customer, each with date, person, project, activity, description, recorded and billed
+duration. An entry that is not on the invoice says why (`LeftOutReason`): `unmapped`, `excluded`, `zero_duration`
+or `no_rate`. Entries the app cannot read with certainty are counted and not billed.
+
+### Excluding and taking back
+
+"Exclude…" asks for a reason of at most 140 characters (`MAX_REASON`) and sets the Timesheets to Excluded with that
+reason; an excluded entry offers to be included again. Up to 500 Timesheets go in one request (`MAX_TIMESHEETS`).
+Refusals are listed under [exclude and include](#exclude-and-include).
+
+### Mapping in place
+
+"Map…" on an unmapped entry opens a form for the missing Kimai customer, project, activity or user and an ERPNext
+target. It saves a Kimai Mapping row and applies it at once to every open entry of the same Kimai thing
+([app.md](app.md#mappings)).
+
+### Options, preview and summary
+
+The options bar chooses the rounding and the grouping. The preview shows the invoice lines exactly as the draft will
+store them; the summary bar shows the totals and the button "Create draft".
+
+## Rounding
+
+Each entry is rounded on its own, always **up** to the next full step (`stempelwerk/billing/rounding.py`). Billed
+time never falls below recorded time, and the difference is shown next to the entry. Durations are whole seconds
+throughout and become hours only at the end, as a `Decimal`.
+
+| Rule | Step |
+|---|---|
+| `none` | one second: the recorded duration is billed |
+| `6` | 6 minutes |
+| `15` | 15 minutes |
+
+Worked examples, taken from `stempelwerk/tests/test_rounding.py`:
+
+| Recorded | Rule | Billed | Difference |
+|---|---|---|---|
+| 1:08 | 15 | 1:15 | +0:07 |
+| 1:47 | 15 | 2:00 | +0:13 |
+| 1:08 | 6 | 1:12 | +0:04 |
+| 1:12 | 6 | 1:12 | +0:00 |
+| 1:12:01 | 6 | 1:18 | +0:05:59 |
+| 0:00:01 | 15 | 0:15 | +0:14:59 |
+| 0:15:01 | 15 | 0:30 | +0:14:59 |
+| 1:08:30 | none | 1:08:30 | 0 |
+| 0:00 | any | 0:00 | 0 |
+
+Totals are summed from the rounded entries and never rounded again: 1:08 and 1:47 at 15 minutes are recorded
+2:55 and billed 3:15, a difference of 0:20.
+
+## Grouping
+
+The billed entries become invoice lines (`stempelwerk/billing/grouping.py`):
+
+| Grouping | Entries on one line share |
+|---|---|
+| `project` | project, item and rate |
+| `activity` | activity, item and rate |
+| `project_activity` | project, activity, item and rate |
+| `entry` | nothing: each entry is a line, in date order |
+
+A line always has exactly one item and one rate, so a project billed at two rates gives two lines.
+
+**Amounts are quantity times rate as ERPNext computes them.** ERPNext rounds the quantity to the precision it
+stores (three decimals unless the site sets another), and computes the amount of each row as quantity times rate,
+rounded to the currency; the app cannot override it. The preview prices each line the same way, which is why it
+equals the draft. The price is that the total can depend on the grouping. With invented numbers:
+
+- **It holds** where every billed quantity times the rate is a whole number of cents. At 6 or 15 minutes the
+  quantities are multiples of 0.1 h or 0.25 h, and at a rate of 120.00 that is 12.00 or 30.00 per step: two
+  entries of 0:15 cost 30.00 each, and one line of 0.5 h costs 60.00. Same total.
+- **Rule `none`:** two entries of 50 minutes at 120.00 are 0.833 h and 99.96 each, 199.92 per entry, but one
+  project line of 6000 seconds is 1.667 h and 200.04.
+- **A rate that does not fit the step:** 0.25 h at 95.50 is 23.875, stored as 23.88 per entry, so two entries are
+  47.76, while one line of 0.5 h is 47.75.
+
+## The preview equals the draft
+
+The page's preview and the draft are built by the same functions from the same reader. When the draft is created,
+the app reads back the item rows ERPNext stored and compares item, quantity, rate and amount with the preview; if
+anything differs, there is no draft (`draft_differs`). Pricing rules are ignored on the draft, because a rule that
+changed the rate would make it differ.
+
+## Creating a draft
+
+"Create draft" for one customer and period (`create_draft` in `stempelwerk/billing/drafts.py`):
+
+1. checks the user's right to create a Sales Invoice;
+2. builds the preview again and refuses a blocked customer, an entry without a rate, or nothing to bill;
+3. locks the Timesheets and checks that none is already on another invoice;
+4. submits each draft Timesheet, because ERPNext bills submitted Timesheets only;
+5. inserts the Sales Invoice draft in the company's currency with its selling price list, the period as from and to
+   date, and today as posting date;
+6. compares the stored rows with the preview;
+7. attaches the activity report as a private PDF.
+
+All of it happens in one savepoint: any refusal or error rolls back everything, so no half-made draft and no
+Timesheet submitted for nothing stays. The app never submits the invoice; a person checks and submits it.
+
+## The activity report
+
+Every draft gets an activity report, attached to it as a private PDF made with the Print Format "Activity Report"
+(`stempelwerk/stempelwerk/print_format/activity_report/`). The customer sees the customer, the invoice and the
+period, then one row per billed entry with date, employee, project, activity, description and billed duration, a
+subtotal per project, the total of the entries and the hours on the invoice. Its totals come from the same rounding
+functions as the invoice quantities.
+
+The PDF is a snapshot made when the draft is created. The Print Format can render the report again from the
+invoice's Timesheets, which no fetch changes any more once they are on an invoice, with the rounding rule kept on the
+invoice. An invoice Stempelwerk did not create shows a note that it has no activity report.
+
+Two refusals keep a draft from going out without its report:
+
+- `report_differs`: the report read back from the draft is not the preview's, or its hours are not the invoice's
+  quantities line by line;
+- `no_report`: the PDF could not be made, for example because wkhtmltopdf is missing or Print Settings forbid
+  printing drafts.
+
+## Billing runs
+
+A billing run creates a draft for every customer of a period in a background job, with one rounding and one
+grouping, and records it as a Billing Run named `SW-RUN-<year>-<number>` (`stempelwerk/billing/batch.py`). The
+server offers it (`create_batch`, `batch_status`, `batch_runs`, `undo_batch`, `retry_batch` in `stempelwerk/api.py`),
+and the page's API module knows these calls, but no component of the page starts a run yet; today a run is started
+from code (`stempelwerk/operations.py`).
+
+Each customer of the run gets an outcome: Draft created, Skipped: blocked, Skipped: nothing open, Skipped: missing
+rate, or Failed with the refusal code of the draft. The run ends as Finished or Finished with errors. A run whose job
+died (killed, or lost from the queue) is recognised and ended (`stempelwerk/billing/batch_rules.py`).
+
+- **Undo** deletes the drafts of a finished run and marks it Undone. It is refused while the run has not finished,
+  once it is undone, and as soon as one of its invoices is submitted. It needs the right to delete Sales Invoices.
+- **Retry** attempts again the customers that failed, only for a run that finished with errors and has failed
+  customers.
+
+## The export mark
+
+The only thing the app writes to Kimai is the export mark (`stempelwerk/billing/export.py`,
+`stempelwerk/billing/export_rules.py`).
+
+- **When Kimai is told:** when a person submits a Sales Invoice that bills Kimai entries, the hook only sets
+  "Kimai Export Pending" on its Timesheets inside the submit, and a job runs after the submit is committed. The job
+  asks Kimai to mark each entry as exported. If the submit is rolled back, the flag and the job go with it, so Kimai
+  never shows as exported what is not billed.
+- **Which state:** an entry must be exported exactly while its Timesheet is listed on a submitted invoice that is not
+  a credit note. The state is derived from the invoices each time Kimai is asked.
+- **When Kimai is unreachable:** the Timesheet keeps its flag and the next fetch tries again ("Export Marks Caught
+  Up" and "Export Marks Pending" in the fetch log). A round stops at the first entry that gets no answer at all and
+  leaves the rest pending. The person who submitted gets one notice, and the Error Log one entry with Timesheets and
+  codes only.
+- **An entry deleted in Kimai** is final: nothing is left to mark, so it is no longer pending, and it is reported.
+- **Cancel:** cancelling the invoice takes the mark back the same way.
+- **Credit notes** never change the mark: a credit note may be partial or a price correction, and whether the work
+  is to be billed again is a person's decision, made by cancelling the invoice.
+- **Deleting a draft** does not touch Kimai, since a draft never set a mark.
+
+Kimai can only toggle the mark; how the app avoids toggling the wrong way is described in
+[kimai.md](kimai.md#the-export-toggle).
+
+## Refusal codes
+
+Every refusal carries a stable code; the page and the server translate it into a sentence.
+
+### Draft
+
+`DraftRefusal` in `stempelwerk/billing/draft_plan.py`. In a billing run the first three are skips, every other one a
+failure under its own code, and an error with no code is `unexpected_error` (`stempelwerk/billing/batch_rules.py`).
+
+| Code | Meaning |
+|---|---|
+| `blocked` | the customer has entries without a mapping in the period |
+| `no_rate` | a ready entry has no rate in ERPNext |
+| `nothing_billable` | nothing to bill for the customer in the period |
+| `settings_incomplete` | the settings lack something billing needs, or the company has no default currency |
+| `already_billed` | a Timesheet is already on another invoice |
+| `timesheet_not_submittable` | ERPNext refused to submit a Timesheet |
+| `no_fiscal_year` | no fiscal year covers today, the posting date |
+| `no_price_list` | neither the customer nor the Selling Settings name an existing selling price list |
+| `price_list_currency` | the selling price list is in another currency than the company |
+| `invoice_refused` | ERPNext did not accept the invoice draft |
+| `draft_differs` | ERPNext would store the lines otherwise than the preview shows them |
+| `report_differs` | the activity report is not the preview's, or its hours are not the invoice's |
+| `no_report` | the activity report could not be made as a PDF |
+
+### Exclude and include
+
+`ChangeRefusal` in `stempelwerk/billing/draft_plan.py`.
+
+| Code | Meaning |
+|---|---|
+| `no_reason` | excluding needs a reason |
+| `reason_too_long` | the reason has more than 140 characters |
+| `not_found` | a Timesheet does not exist |
+| `not_from_kimai` | a Timesheet does not come from Kimai |
+| `cancelled` | a Timesheet is cancelled |
+| `on_invoice` | a Timesheet is on an invoice |
+| `unknown_state` | a Timesheet has a billing state the app does not know |
+| `unreadable` | a Timesheet cannot be read with certainty |
+| `targets_fixed` | a Timesheet is submitted and the mapping has changed since, so it cannot be included again |
+| `not_saved` | ERPNext refused to save a Timesheet |
+
+### Billing runs
+
+`stempelwerk/billing/run_rules.py`.
+
+| Code | Meaning |
+|---|---|
+| `not_finished` | undo: the run has not finished |
+| `already_undone` | undo: the run is already undone |
+| `invoice_submitted` | undo: one of its invoices is submitted |
+| `not_finished_with_errors` | retry: the run did not finish with errors |
+| `nothing_failed` | retry: no customer of the run failed |
+
+### Export mark
+
+`stempelwerk/billing/export_rules.py`. A pending Timesheet keeps the code of its last attempt.
+
+| Code | Meaning |
+|---|---|
+| `settings_disabled` | fetching is switched off, so no request was sent |
+| `settings_incomplete` | the settings are incomplete, so no request was sent |
+| `entry_gone` | the entry no longer exists in Kimai; final |
+| a code of the client | why Kimai did not take the mark, such as `unreachable` or `export_conflict` ([kimai.md](kimai.md#error-answers)) |
+
+### Requests of the page
+
+`Code` in `stempelwerk/api_contract.py`, each for a field such as Month, Customer or Reason.
+
+| Code | Meaning |
+|---|---|
+| `missing` | the field is missing |
+| `not_text` | the field must be text |
+| `blank` | the field must not be blank |
+| `too_long` | the field is too long; for the last day: the period covers more than a year |
+| `not_a_month` | not a month in the form YYYY-MM |
+| `not_a_date` | not a date in the form YYYY-MM-DD |
+| `both_periods` | a month and a first and last day were both given |
+| `reversed` | the period ends before it starts |
+| `unknown_choice` | not one of the choices |
+| `not_a_list` | not a list of Timesheet names |
+| `empty_list` | no entry selected |
+| `too_many` | more entries selected than one request takes |
+| `duplicate` | the same entry selected twice |
+| `not_an_id` | not a whole number above zero |
+
+### Setup problems
+
+`SetupProblem` in `stempelwerk/api_contract.py`: what the page shows when billing is not set up.
+
+| Code | Meaning |
+|---|---|
+| `disabled` | fetching is switched off |
+| `address_missing` | no Kimai address |
+| `token_missing` | no API token |
+| `start_date_missing` | no start date |
+| `company_missing` | no company |
+| `default_item_missing` | no default invoice item |
+| `price_list_missing` | no selling price list |
+| `price_list_currency` | the selling price list is in another currency than the company |
+| `fiscal_year_missing` | no fiscal year covers today |

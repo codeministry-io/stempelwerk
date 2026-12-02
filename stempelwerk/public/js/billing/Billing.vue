@@ -13,69 +13,26 @@
 		</p>
 
 		<!-- Every layout gets the same regions; only where it puts them differs (layouts/). -->
-		<component :is="arrangement" v-if="arrangement" :layout="layout" :ready="state.status === 'ready'">
+		<component :is="arrangement" v-if="arrangement" :layout="layout" :ready="!replaces_workspace(state)">
+			<!-- The period picker and the fetch stay in every state but "no access" (states.js, keeps). -->
 			<template #toolbar>
-				<PeriodPicker :layout="layout" />
-				<FetchStatus :layout="layout" />
+				<template v-if="keeps_toolbar">
+					<PeriodPicker :layout="layout" />
+					<FetchStatus :layout="layout" />
+					<ShortcutHelp />
+				</template>
 			</template>
 
-			<template #states>
-				<!-- The states of the whole page; a component of their own (States) takes this place. -->
-				<div data-component="States" class="stempelwerk-billing__states">
-					<div
-						v-if="state.status === 'loading'"
-						class="stempelwerk-billing__skeleton"
-						role="status"
-						:aria-label="__('Loading the billing page…')"
-					>
-						<div v-for="row in 6" :key="row" class="stempelwerk-billing__skeleton-row" aria-hidden="true"></div>
-					</div>
-
-					<div v-else-if="state.status === 'error'" class="stempelwerk-billing__notice" role="alert">
-						<h2 class="stempelwerk-billing__notice-title">{{ __("The billing page could not be loaded.") }}</h2>
-						<p>{{ state.error }}</p>
-						<button type="button" class="btn btn-default btn-sm" @click="retry">{{ __("Try again") }}</button>
-					</div>
-
-					<div v-else-if="state.status === 'not_set_up'" class="stempelwerk-billing__notice">
-						<h2 class="stempelwerk-billing__notice-title">{{ __("Nothing has been fetched from Kimai yet.") }}</h2>
-						<p>{{ __("Check the Stempelwerk Settings, then fetch the time entries from Kimai.") }}</p>
-						<div class="stempelwerk-billing__actions">
-							<button type="button" class="btn btn-default btn-sm" @click="open_settings">
-								{{ __("Open the Stempelwerk Settings") }}
-							</button>
-							<button type="button" class="btn btn-primary btn-sm" :disabled="state.fetching" @click="store.fetch_now()">
-								{{ __("Fetch now") }}
-							</button>
-						</div>
-					</div>
-
-					<div v-else-if="state.status === 'empty'" class="stempelwerk-billing__notice">
-						<h2 class="stempelwerk-billing__notice-title">{{ __("No open hours for {0}", [period_label]) }}</h2>
-						<div class="stempelwerk-billing__actions">
-							<button type="button" class="btn btn-primary btn-sm" :disabled="state.fetching" @click="store.fetch_now()">
-								{{ __("Fetch now") }}
-							</button>
-							<button type="button" class="btn btn-default btn-sm" @click="store.shift_period(-1)">
-								{{ __("Previous period") }}
-							</button>
-						</div>
-					</div>
-
-					<!-- A failure after data was shown: the data stays, the failure is said above it. -->
-					<div v-else-if="state.error" class="alert alert-danger stempelwerk-billing__inline-error" role="alert">
-						<span>{{ state.error }}</span>
-						<button type="button" class="btn btn-default btn-xs" @click="retry">{{ __("Try again") }}</button>
-					</div>
-				</div>
-			</template>
+			<template #states><States /></template>
 
 			<template #customers><CustomerList :layout="layout" /></template>
-			<template #options><OptionsBar :layout="layout" /></template>
+			<!-- The pinned "entries without a customer" have no invoice: no options, preview or sums for them. -->
+			<template #options><OptionsBar v-if="!unassigned" :layout="layout" /></template>
 			<template #entries><EntryList :layout="layout" /></template>
-			<template #preview><InvoicePreview :layout="layout" /></template>
-			<template #summary><SummaryBar :layout="layout" /></template>
+			<template #preview><InvoicePreview v-if="!unassigned" :layout="layout" /></template>
+			<template #summary><SummaryBar v-if="!unassigned" :layout="layout" /></template>
 		</component>
+		<BatchDialog part="dialog" :layout="layout" />
 	</div>
 </template>
 
@@ -83,7 +40,14 @@
 // The shell of the billing page: its live region, the states of the whole page and the regions every layout gets.
 // Which layout arranges them follows the width of the page's element (layout.js), not that of the window; the
 // layouts under layouts/ decide where each region sits and implement none of them.
-import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import BatchDialog from "./components/BatchDialog.vue";
+import ShortcutHelp from "./components/ShortcutHelp.vue";
+import States from "./components/States.vue";
+import { FOCUSABLE } from "./dialog.js";
+import { PAGE_KEY, bind_keyboard, command_for, focus_where, region_index, run_command } from "./keyboard.js";
+import { is_unassigned } from "./route.js";
+import { page_state, replaces_workspace } from "./states.js";
 import CustomerList from "./components/CustomerList.vue";
 import EntryList from "./components/EntryList.vue";
 import FetchStatus from "./components/FetchStatus.vue";
@@ -121,14 +85,58 @@ const period_label = computed(() => {
 	return __("{0} to {1}", [user(period.first), user(period.last)]);
 });
 
-function retry() {
-	// Without a period there is nothing to ask the server again; only a reload reads the site's date anew.
-	if (state.route.period) store.refresh();
-	else window.location.reload();
+const keeps_toolbar = computed(() => page_state(state).keeps.length > 0);
+const unassigned = computed(() => is_unassigned(state.route));
+// The desk's page object, for listing the shortcuts in its dialog; absent outside the desk.
+const page = inject(PAGE_KEY, null);
+let stop_keys = () => {};
+
+// The desktop opens the first ready customer once the page has loaded (store.open_default_customer).
+watch(
+	() => [layout.value, state.status],
+	([value]) => store.open_default_customer(value)
+);
+
+// The regions F6 moves between, in the order they are shown: the toolbar, the customers, the entries, the preview.
+const REGIONS = '.stempelwerk-billing__toolbar, nav, .stempelwerk-billing__detail, aside, .stempelwerk-billing__level';
+
+function shown(element) {
+	return element.offsetParent !== null;
 }
 
-function open_settings() {
-	frappe.set_route("Form", "Stempelwerk Settings");
+const helpers = {
+	focus_region(step) {
+		const regions = [...root.value.querySelectorAll(REGIONS)].filter(shown);
+		const current = regions.findIndex((region) => region.contains(document.activeElement));
+		const index = region_index(current, regions.length, step);
+		if (index === null) return false;
+		const region = regions[index];
+		// The roving item of a list is the one with tabindex 0; else the first control; else the region itself.
+		const target =
+			region.querySelector('[role="option"][tabindex="0"], [role="row"][tabindex="0"]') || region.querySelector(FOCUSABLE);
+		if (target) target.focus();
+		else {
+			region.setAttribute("tabindex", "-1");
+			region.focus();
+		}
+		return true;
+	},
+	focus_filter() {
+		const field = root.value.querySelector('nav input[type="search"]');
+		if (field) field.focus();
+		return Boolean(field);
+	},
+	period_label: () => period_label.value,
+};
+
+function on_key(event) {
+	// The desk keeps the page while another one is shown; it acts only while it is visible.
+	if (!root.value || !shown(root.value)) return;
+	const open = globalThis.cur_dialog && globalThis.cur_dialog.display;
+	const command = command_for(event, focus_where(event.target, open));
+	if (!command) return;
+	event.preventDefault();
+	run_command(command, store, helpers);
 }
 
 onMounted(() => {
@@ -138,11 +146,14 @@ onMounted(() => {
 		if (next) layout.value = next;
 	});
 	stop_watching_motion = watch_reduced_motion((value) => (reduced.value = value));
+	const desk = globalThis.frappe && globalThis.frappe.ui ? globalThis.frappe.ui.keys : null;
+	stop_keys = bind_keyboard({ keys: desk, page, target: window, on_key });
 });
 
 onBeforeUnmount(() => {
 	stop_watching();
 	stop_watching_motion();
+	stop_keys();
 });
 </script>
 

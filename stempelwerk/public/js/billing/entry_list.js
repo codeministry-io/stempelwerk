@@ -84,6 +84,8 @@ function row_of(entry, state) {
 		recorded: duration_text(duration, "recorded"),
 		difference: duration && duration.difference ? duration_text(duration, "difference") : "",
 		missing,
+		// The Kimai value of each missing kind, which the mapping form needs to save (mapping_form.js).
+		missing_parts: state === "unmapped" ? entry.missing_parts || [] : [],
 		notice: state === "unmapped" ? missing_text(missing) : NOTICES[state] ? NOTICES[state]() : "",
 		exclusion_reason: entry.exclusion_reason || "",
 	};

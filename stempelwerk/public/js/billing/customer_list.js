@@ -117,7 +117,12 @@ export function customer_view(overview, { filter = "all", query = "" } = {}) {
 	const by_status = (status) => customers.filter((row) => row.status === status);
 	const shown = (status) => (filter === "all" || filter === status ? by_status(status) : []);
 
-	const rows = ORDER.flatMap(shown).filter((row) => matches_query(row, needle));
+	// The figure "Unmapped" counts the unmapped entries of the customers too (overview totals.unmapped), so its filter
+	// shows those customers beside the pinned entry: the figure and the list it filters always agree.
+	const missing_mapping = (row) => Boolean(row.counts && row.counts.unmapped);
+	const rows = (filter === "unassigned" ? customers.filter(missing_mapping) : ORDER.flatMap(shown)).filter((row) =>
+		matches_query(row, needle)
+	);
 	const quiet = shown("nothing_open").filter((row) => matches_query(row, needle));
 	const pinned =
 		unassigned.entries && !needle && (filter === "all" || filter === "unassigned")
@@ -137,7 +142,8 @@ export function customer_view(overview, { filter = "all", query = "" } = {}) {
 			count: by_status(status).length,
 		})),
 	];
-	if (unassigned.entries) chips.push({ filter: "unassigned", label: __("Unmapped"), count: unassigned.entries });
+	const unmapped = (overview && overview.totals && overview.totals.unmapped) || unassigned.entries || 0;
+	if (unmapped) chips.push({ filter: "unassigned", label: __("Unmapped"), count: unmapped });
 	for (const chip of chips) chip.active = chip.filter === filter;
 
 	return {
@@ -148,6 +154,14 @@ export function customer_view(overview, { filter = "all", query = "" } = {}) {
 		chips,
 		matches: rows.length + quiet.length + (pinned ? 1 : 0),
 	};
+}
+
+// The customer the desktop opens on load when the route names none (design.md, "Kunden": the first ready one is
+// chosen), in the order the list shows. Not below 1200 pixels: there the list itself is the first thing to see.
+export function default_customer(overview, route, layout) {
+	if (layout !== "desktop" || route.customer) return null;
+	const ready = customer_view(overview, { filter: route.filter }).rows.find((row) => row.status === "ready");
+	return ready ? ready.customer : null;
 }
 
 // The filter a chip sets: its own, or all again when it is the active one.

@@ -51,17 +51,24 @@ export function doctype_label(doctype) {
 	return DOCTYPE_LABELS[doctype]();
 }
 
-// The missing part of a kind of an entry row: { kind, doctype, kimai_id, kimai_name }, or null when the row does
-// not miss it. The entries answer names a part by its kind; its Kimai id and name are used when the part carries them.
-export function mapping_part(row, kind) {
+// The missing part of a kind of an entry row: { kind, doctype, kimai_id, kimai_name, entries }, or null when the
+// row does not miss it. The answer names the missing kinds under `missing` and the Kimai value of each under
+// `missing_parts` ({ kind, kimai_id, kimai_name }); `missing_values` (the answer's top level) counts the entries that
+// miss each value. A kind whose value the server could not read has no entry in missing_parts and stays without an
+// id, so the form fails closed for it.
+export function mapping_part(row, kind, missing_values = []) {
 	const part = ((row && row.missing) || []).find((each) => part_kind(each) === kind);
 	if (!part || !TARGET_DOCTYPES[kind]) return null;
-	const details = typeof part === "string" ? {} : part;
+	const named = ((row && row.missing_parts) || []).find((each) => each && each.kind === kind);
+	const details = named || (typeof part === "string" ? {} : part);
+	const kimai_id = details.kimai_id || null;
+	const value = kimai_id ? (missing_values || []).find((each) => each.kind === kind && each.kimai_id === kimai_id) : null;
 	return {
 		kind,
 		doctype: TARGET_DOCTYPES[kind],
-		kimai_id: details.kimai_id || null,
+		kimai_id,
 		kimai_name: details.kimai_name || "",
+		entries: (value && value.entries) || 0,
 	};
 }
 
@@ -70,8 +77,14 @@ export function kimai_label(part) {
 	return part.kimai_name ? kind.named(part.kimai_name) : kind.label();
 }
 
+// What a mapping applies to: with the server's count, "Kimai project “Website”, 6 entries and future fetches"
+// (design.md, "Einträge"); without it, every entry of the value.
 export function applies_to(part) {
 	const kind = KINDS[part.kind];
+	if (part.kimai_name && part.entries) {
+		const entries = part.entries === 1 ? __("1 entry") : __("{0} entries", [part.entries]);
+		return __("Applies to {0}, {1} and future fetches.", [kind.named(part.kimai_name), entries]);
+	}
 	return part.kimai_name ? kind.applies_named(part.kimai_name) : kind.applies();
 }
 

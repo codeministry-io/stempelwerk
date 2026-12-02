@@ -47,6 +47,36 @@ jobs:
       - name: Run the tests without bench with coverage
         run: python -m pytest --cov --cov-report=term-missing
 
+  page:
+    name: Billing page without bench
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - name: Install the pinned tools of the harness
+        working-directory: stempelwerk/tests/billing_harness
+        run: bun install --frozen-lockfile
+
+      # bunfig.toml holds the pure modules of the page to 100 % of lines and functions.
+      - name: Run the tests of the billing page
+        working-directory: stempelwerk/tests/billing_harness
+        run: bun test
+
+      # Compiles every component the way Frappe's build does, so a component that does not compile fails here by
+      # name before the site job builds the bundle.
+      - name: Compile the bundle of the billing page
+        working-directory: stempelwerk/tests/billing_harness
+        run: bun build.mjs
+
   semgrep:
     name: Semgrep (Frappe and Python correctness rules)
     runs-on: ubuntu-latest
@@ -191,8 +221,8 @@ jobs:
           additions > "$RUNNER_TEMP/additions-migrated-again.json"
           diff "$RUNNER_TEMP/additions-migrated.json" "$RUNNER_TEMP/additions-migrated-again.json"
 
-      # The app has no bundle yet, and Frappe's build passes for an app without one. Building here again, after
-      # get-app built once, makes a bundle that does not compile fail this step by name once there is one.
+      # get-app built once already; building here again makes a bundle of the billing page that does not compile
+      # fail this step by name.
       - name: Build the assets of the app
         working-directory: /home/runner/frappe-bench
         run: bench build --app stempelwerk

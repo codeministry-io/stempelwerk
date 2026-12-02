@@ -29,6 +29,7 @@ export const METHODS = {
 	batch_runs: { verb: "GET", args: [] },
 	retry_batch: { verb: "POST", args: ["run"] },
 	setup_status: { verb: "GET", args: [] },
+	selection_total: { verb: "GET", args: ["timesheets", "rule"] },
 };
 
 // FETCH_EVENT and BATCH_EVENT of the contract.
@@ -56,12 +57,40 @@ export function arguments_for(name, values) {
 	return args;
 }
 
-// The sentence of a failed request: the messages the server sent with frappe.throw, without markup.
+// The body of a failed response as frappe.call's error callback hands it over (frappe/public/js/frappe/request.js
+// at v16.61.0): for a 417, the status of frappe.throw's ValidationError, the parsed body itself (:187-197, which
+// reads xhr.responseJSON or parses xhr.responseText); for a status without a handler of its own, the xhr (:351-357);
+// for 403, 404, 500, 502, 504 and 508 nothing at all (:125-218), the desk having shown its own message then.
+function body_of(response) {
+	if (!response || typeof response !== "object") return {};
+	if (response.responseJSON && typeof response.responseJSON === "object") return response.responseJSON;
+	if (typeof response.responseText === "string") {
+		try {
+			const parsed = JSON.parse(response.responseText);
+			return parsed && typeof parsed === "object" ? parsed : {};
+		} catch {
+			return {};
+		}
+	}
+	return response;
+}
+
+// The stable code of a refusal and, for exclude and include, each refused Timesheet with its code: the keys the
+// server adds at the top level of the error response (stempelwerk.api.refusal_codes, api_contract.REFUSAL_KEYS).
+function refusal_of(body) {
+	const refusal = typeof body.refusal === "string" && body.refusal ? body.refusal : null;
+	const refused = body.refused && typeof body.refused === "object" ? body.refused : null;
+	return { refusal, refused };
+}
+
+// The sentence of a failed request (the messages the server sent with frappe.throw, without markup), its kind and
+// its refusal code.
 export function error_of(response) {
-	const type = (response && response.exc_type) || null;
+	const body = body_of(response);
+	const type = body.exc_type || null;
 	let messages = [];
 	try {
-		messages = JSON.parse((response && response._server_messages) || "[]").map((text) => {
+		messages = JSON.parse(body._server_messages || "[]").map((text) => {
 			try {
 				return JSON.parse(text).message || "";
 			} catch {
@@ -75,7 +104,7 @@ export function error_of(response) {
 		.filter(Boolean)
 		.map((text) => String(text).replace(/<[^>]*>/g, ""))
 		.join(" ");
-	return { message: message || unreachable(), type };
+	return { message: message || unreachable(), type, ...refusal_of(body) };
 }
 
 export function create_api(frappe) {
@@ -126,6 +155,7 @@ export function create_api(frappe) {
 		batch_runs: (values) => send("batch_runs", values),
 		retry_batch: (values) => send("retry_batch", values),
 		setup_status: (values) => send("setup_status", values),
+		selection_total: (values) => send("selection_total", values),
 		// Subscribes the handlers ({ fetch, batch }) to the realtime events; returns the function that lets go.
 		subscribe(handlers) {
 			const realtime = frappe.realtime;

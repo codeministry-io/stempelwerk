@@ -6,13 +6,13 @@ ERPNext Timesheet, and turns them into Sales Invoice drafts that a person checks
 
 [Deutsch: README.de.md](README.de.md)
 
-> **Status: under construction, not ready for use.** The fetch from Kimai, the mapping, the invoice drafts, the
-> billing runs and the export mark are built and tested: without a bench against an in-memory Kimai that follows the
-> source of Kimai 2.74.0, and in CI on a site with Frappe and ERPNext v16.61.0 and invented data. **Stempelwerk has
-> never run against a real Kimai or a productive ERPNext.** The billing page is only partly built: it shows the
-> period, the fetch and the list of customers, while the entries, the invoice preview and the buttons that create
-> drafts are still to come. The activity report is computed but not yet attached to a draft. No version has been
-> released. Do not install it on a site with real data.
+> **Status: under construction, not ready for use.** The fetch from Kimai, the mapping, the invoice drafts with the
+> activity report attached as a PDF, the billing runs and the export mark are built and tested: without a bench
+> against an in-memory Kimai that follows the source of Kimai 2.74.0, and in CI on a site with Frappe and ERPNext
+> v16.61.0 and invented data. The billing page has its entries, the forms to exclude and to map, the invoice preview,
+> the summary with "Create draft", three layouts and its states. **Stempelwerk has never run against a real Kimai or
+> a productive ERPNext,** and the billing page has not yet been checked in a browser at its three widths. No version
+> has been released. Do not install it on a site with real data.
 
 ## Essentials
 
@@ -54,9 +54,10 @@ flowchart LR
    asking Kimai.
 3. **Billing.** For a period and a customer, the app rounds each entry (not at all, or up to 6 or 15 minutes),
    groups the entries into invoice lines (per project, activity, project and activity, or entry) and creates one
-   Sales Invoice draft. A billing run does this for every ready customer of a period in the background and can be
-   undone while none of its invoices is submitted. Today these steps are called from code
-   (`stempelwerk/operations.py`); the billing page does not offer them yet.
+   Sales Invoice draft with the activity report attached as a PDF. The billing page shows the preview, which equals
+   the draft, and creates it. A billing run does this for every ready customer of a period in the background and can
+   be undone while none of its invoices is submitted; the page does not start runs yet, they are called from code
+   (`stempelwerk/operations.py`).
 4. **Export mark.** When a person submits the invoice, the app marks its entries as exported in Kimai after the
    submit is committed. When a mark cannot be set at once, the Timesheet keeps a pending flag and the next fetch
    tries again. Cancelling the invoice takes the mark back in the same way. A credit note never changes the mark.
@@ -117,12 +118,12 @@ ERPNext must be installed on the site first; the app declares it as a required a
 2. **Check Connection.** The button on the settings form asks Kimai for its version with the saved address and
    token, and either says which Kimai answered or why it could not connect.
 3. **Kimai Mapping.** Create one row per Kimai customer, project, activity and user, with its Kimai ID and the
-   ERPNext record it stands for. The billing page does not offer mapping yet.
+   ERPNext record it stands for, or use "Map…" on an unmapped entry on the billing page.
 4. **Fetch.** Wait for the scheduled fetch, or use "Fetch now" on the billing page. The Kimai Fetch Log shows what
    each run did.
 5. **Billing page.** "Billing" in the Stempelwerk workspace, open to the Accounts Manager and the Accounts User.
-   Today it shows the period, the state of the fetch and the customers with open hours, under construction beyond
-   that.
+   Choose the period and a customer, check its entries, exclude or map what needs it, choose rounding and grouping,
+   and create the draft from the preview. Then check the draft in ERPNext and submit it yourself.
 
 ## Removing the app
 
@@ -148,9 +149,15 @@ Security reports go the way [SECURITY.md](SECURITY.md) describes.
 
 ## Documentation
 
-A `docs/` folder that writes down every assumption about the Kimai API and about ERPNext with its source is still to
-come. Until then, the sources are cited in the comments of the code, above all in `stempelwerk/kimai/client.py` and
-`stempelwerk/tests/fake_kimai.py`.
+- [docs/app.md](docs/app.md): installing, every setting, the token, the schedule, the fetch log, mappings, roles,
+  the fields on stock DocTypes and removing the app.
+- [docs/kimai.md](docs/kimai.md): every assumption about the Kimai API with its source in Kimai 2.74.0. None is
+  confirmed against a running Kimai yet.
+- [docs/billing.md](docs/billing.md): the billing page, rounding and grouping with examples, drafts, the activity
+  report, billing runs, the export mark and every refusal code.
+- [docs/development.md](docs/development.md): the layers, the checks and the rebuilt Kimai of the tests.
+
+The sources about ERPNext and Frappe are cited in the comments of the code at v16.61.0.
 
 ## Disclaimer
 

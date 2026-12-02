@@ -4,13 +4,13 @@ Stempelwerk ist eine Frappe-App, die in [Kimai](https://www.kimai.org) erfasste 
 Sie ruft abgeschlossene Zeiteinträge über die REST-API von Kimai ab, legt jeden als Zeiterfassung in ERPNext an und
 macht daraus Rechnungsentwürfe, die ein Mensch prüft und bucht.
 
-> **Status: im Aufbau, noch nicht einsatzfähig.** Abruf, Zuordnung, Rechnungsentwürfe, Abrechnungsläufe und die
-> Exportmarkierung sind gebaut und getestet, gegen ein nachgebautes Kimai nach dem Quellcode von Kimai 2.74.0 und in
-> der CI auf einer Instanz mit Frappe und ERPNext v16.61.0 und erfundenen Daten. **Gegen ein echtes Kimai und ein
-> produktives ERPNext ist Stempelwerk noch nie gelaufen.** Die Abrechnungsseite ist erst teilweise fertig: Sie zeigt
-> Zeitraum, Abruf und Kundenliste; Einträge, Rechnungsvorschau und das Erstellen von Entwürfen fehlen dort noch. Der
-> Leistungsnachweis wird berechnet, aber noch nicht an den Entwurf angehängt. Es ist noch keine Version erschienen.
-> Bitte nicht auf einer Instanz mit echten Daten installieren.
+> **Status: im Aufbau, noch nicht einsatzfähig.** Abruf, Zuordnung, Rechnungsentwürfe mit dem Leistungsnachweis als
+> angehängtem PDF, Abrechnungsläufe und die Exportmarkierung sind gebaut und getestet, gegen ein nachgebautes Kimai
+> nach dem Quellcode von Kimai 2.74.0 und in der CI auf einer Instanz mit Frappe und ERPNext v16.61.0 und erfundenen
+> Daten. Die Abrechnungsseite hat Einträge, Formulare zum Ausschließen und Zuordnen, Rechnungsvorschau, Summenleiste
+> mit „Entwurf erstellen“, drei Layouts und ihre Zustände. **Gegen ein echtes Kimai und ein produktives ERPNext ist
+> Stempelwerk noch nie gelaufen,** und die Abrechnungsseite ist in den drei Breiten noch nicht im Browser geprüft. Es
+> ist noch keine Version erschienen. Bitte nicht auf einer Instanz mit echten Daten installieren.
 
 ## Das Wichtigste
 
@@ -33,8 +33,17 @@ macht daraus Rechnungsentwürfe, die ein Mensch prüft und bucht.
 
 Die ausführliche Dokumentation ist englisch und steht in der [README.md](README.md): Ablauf, Voraussetzungen in
 Kimai und ERPNext, Installation auf einer Testinstanz, erste Schritte und was das Entfernen der App löscht und was es
-stehen lässt. Ein Ordner `docs/` mit allen Annahmen über die Kimai-API und ihren Quellen folgt noch. Änderungen
-stehen im [CHANGELOG.md](CHANGELOG.md).
+stehen lässt. Im Ordner `docs/`, ebenfalls englisch:
+
+- [docs/app.md](docs/app.md): Installation, Einstellungen, Token, Zeitplan, Abrufprotokoll, Zuordnung, Rollen und
+  Entfernen der App.
+- [docs/kimai.md](docs/kimai.md): jede Annahme über die Kimai-API mit ihrer Quelle in Kimai 2.74.0; noch keine ist
+  gegen ein laufendes Kimai bestätigt.
+- [docs/billing.md](docs/billing.md): Abrechnungsseite, Rundung und Gruppierung mit Beispielen, Entwürfe,
+  Leistungsnachweis, Abrechnungsläufe, Exportmarkierung und alle Ablehnungscodes.
+- [docs/development.md](docs/development.md): Schichten, Prüfungen und das nachgebaute Kimai der Tests.
+
+Änderungen stehen im [CHANGELOG.md](CHANGELOG.md).
 
 ## Lizenz
 

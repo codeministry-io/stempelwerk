@@ -1,5 +1,5 @@
 <template>
-	<div class="stempelwerk-billing__tabs" role="tablist" :aria-label="__('Entries and preview')" @keydown="on_key">
+	<div v-if="!unassigned" class="stempelwerk-billing__tabs" role="tablist" :aria-label="__('Entries and preview')" @keydown="on_key">
 		<button
 			v-for="tab in tabs"
 			:id="tab.id"
@@ -17,7 +17,8 @@
 		</button>
 	</div>
 	<slot name="options" />
-	<div :id="PANEL_ID" role="tabpanel" class="stempelwerk-billing__tabpanel" :aria-labelledby="tab_id(state.route.tab)">
+	<div v-if="unassigned" class="stempelwerk-billing__tabpanel"><slot name="entries" /></div>
+	<div v-else :id="PANEL_ID" role="tabpanel" class="stempelwerk-billing__tabpanel" :aria-labelledby="tab_id(state.route.tab)">
 		<slot v-if="state.route.tab === 'preview'" name="preview" />
 		<slot v-else name="entries" />
 	</div>
@@ -29,12 +30,15 @@
 // tablet both use this one component, so the tabs are built once; the options between tabs and panel are a slot,
 // because the tablet shows them above the tabs and the phone below them.
 import { computed, inject, nextTick } from "vue";
+import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
 import { PANEL_ID, entries_count, tab_for_key, tab_id, tab_list } from "../tabs.js";
 
 const store = inject(STORE_KEY);
 const state = store.state;
 
+// The pinned "entries without a customer" have no preview, so no tabs either: only their entries.
+const unassigned = computed(() => is_unassigned(state.route));
 const tabs = computed(() => tab_list(state.route, entries_count(state.overview, state.route.customer)));
 
 function on_key(event) {

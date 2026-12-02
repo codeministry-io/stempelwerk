@@ -12,6 +12,7 @@ import { createApp, reactive } from "vue";
 import Billing from "./Billing.vue";
 import { create_api } from "./api.js";
 import { create_settings } from "./settings.js";
+import { PAGE_KEY } from "./keyboard.js";
 import { STORE_KEY, create_store } from "./store.js";
 
 class BillingPage {
@@ -33,6 +34,7 @@ class BillingPage {
 		if (typeof window.SetVueGlobals === "function") window.SetVueGlobals(this.app);
 		else this.app.config.globalProperties.__ = window.__;
 		this.app.provide(STORE_KEY, this.store);
+		this.app.provide(PAGE_KEY, page || null);
 		this.app.mount(wrapper);
 
 		this.on_popstate = () => {

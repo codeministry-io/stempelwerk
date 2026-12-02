@@ -16,7 +16,7 @@
 				</nav>
 				<div class="stempelwerk-billing__action-bar">
 					<!-- The batch of all ready customers starts here; the dialog is a component of its own. -->
-					<div data-component="BatchDialog"></div>
+					<div data-component="BatchDialog"><BatchDialog part="button" :layout="layout" /></div>
 				</div>
 			</template>
 		</template>
@@ -31,7 +31,7 @@
 				>
 					<span aria-hidden="true">‹</span> {{ __("Customers") }}
 				</button>
-				<h2 :id="heading_id" ref="heading" class="stempelwerk-billing__customer" tabindex="-1">{{ state.route.customer }}</h2>
+				<h2 :id="heading_id" ref="heading" class="stempelwerk-billing__customer" tabindex="-1">{{ selection_title(state.route) }}</h2>
 			</div>
 			<!-- A failure after data was shown is said here too; the customer's work stays below it. -->
 			<slot name="states" />
@@ -52,6 +52,8 @@
 // goes to the customer's heading, or back to the customer's row in the list.
 import { computed, inject, nextTick, ref, watch } from "vue";
 import { level_focus, level_motion, mobile_level } from "../levels.js";
+import BatchDialog from "../components/BatchDialog.vue";
+import { selection_title } from "../customer_list.js";
 import { STORE_KEY } from "../store.js";
 import DetailTabs from "./DetailTabs.vue";
 
