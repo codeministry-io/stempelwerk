@@ -27,6 +27,8 @@
   "unmapped",
   "exports_caught_up",
   "exports_pending",
+  "kimai_users",
+  "own_entries_only",
   "section_error",
   "error_code",
   "error_message",
@@ -166,6 +168,22 @@
    "read_only": 1
   },
   {
+   "fieldname": "kimai_users",
+   "fieldtype": "Int",
+   "label": "Kimai Users",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "The different Kimai users the entries read belong to."
+  },
+  {
+   "fieldname": "own_entries_only",
+   "fieldtype": "Int",
+   "label": "Own Entries Only",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is."
+  },
+  {
    "fieldname": "section_error",
    "fieldtype": "Section Break",
    "label": "Error",
@@ -208,7 +226,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Kimai Fetch Log",

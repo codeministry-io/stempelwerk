@@ -141,6 +141,15 @@ def all_entries_text(answer: Answer, _: Translate) -> str:
 	raise LookupError(f"no text for the answer {answer!r}")
 
 
+def own_entries_text(_: Translate) -> str:
+	"""The warning of a fetch whose entries all belong to the API token's own Kimai user (fetch_rules.sole_user). It
+	is a detail of the fetch log, a Data field of 140 characters (fetch_result.MAX_DETAIL_TEXT)."""
+	return _(
+		"All entries read belong to the API token's own Kimai user. If others record time, its role lacks "
+		"view_other_timesheet."
+	)
+
+
 def export_mark_text(_: Translate) -> str:
 	"""What "Check Connection" says about the export mark: Kimai 2.74.0 cannot be asked without toggling it."""
 	return _(

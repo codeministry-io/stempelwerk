@@ -59,9 +59,14 @@ export function fetch_line({ fetch, fetching, fetch_error }, relative) {
 	const parts = [__("Fetched {0}", [relative(fetch.finished)]), __("{0} read", [count(fetch.counts, "read")])];
 	if (unmapped) parts.push(__("{0} unmapped", [unmapped]));
 	if (not_saved) parts.push(__("{0} not saved", [not_saved]));
+	// Every entry read belonged to the API token's own Kimai user (fetch_rules.sole_user): its role may lack
+	// view_other_timesheet, and the work of everyone else would never be billed. The run itself succeeded, so this
+	// is the mildest signal that is still seen: orange with its words, like unmapped entries, not a failed run.
+	const own_only = count(fetch.counts, "own_only");
+	if (own_only) parts.push(__("only the API token's own entries"));
 	return {
 		state: "done",
-		indicator: unmapped || not_saved || fetch.status === "partial" ? "orange" : "green",
+		indicator: unmapped || not_saved || own_only || fetch.status === "partial" ? "orange" : "green",
 		text: parts.join(" · "),
 		details: true,
 		retry: false,

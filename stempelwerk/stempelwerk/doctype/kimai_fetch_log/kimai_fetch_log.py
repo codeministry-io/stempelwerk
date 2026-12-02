@@ -29,7 +29,12 @@ RETENTION_DAYS = 90
 
 # The labels of the closed sets as the form shows them; the stable values stay in fetch_result.
 OUTCOME_LABELS = {Outcome.SUCCESS: "Success", Outcome.PARTIAL: "Partial", Outcome.FAILED: "Failed"}
-REASON_LABELS = {Reason.UNREADABLE: "Unreadable", Reason.NOT_SAVED: "Not saved", Reason.EXPORT: "Export mark"}
+REASON_LABELS = {
+	Reason.UNREADABLE: "Unreadable",
+	Reason.NOT_SAVED: "Not saved",
+	Reason.EXPORT: "Export mark",
+	Reason.OWN_ONLY: "Own entries only",
+}
 # Each counter of the result and the field that stores it.
 COUNTER_FIELDS = {
 	"read": "entries_read",
@@ -43,6 +48,8 @@ COUNTER_FIELDS = {
 	"unmapped": "unmapped",
 	"export_caught_up": "exports_caught_up",
 	"export_pending": "exports_pending",
+	"users": "kimai_users",
+	"own_only": "own_entries_only",
 }
 
 
@@ -67,8 +74,10 @@ class KimaiFetchLog(Document):
 		exports_caught_up: DF.Int
 		exports_pending: DF.Int
 		finished: DF.Datetime | None
+		kimai_users: DF.Int
 		not_saved: DF.Int
 		outcome: DF.Literal["Success", "Partial", "Failed"]
+		own_entries_only: DF.Int
 		refused_unreadable: DF.Int
 		skipped_running: DF.Int
 		started: DF.Datetime

@@ -46,6 +46,9 @@ class Reason(StrEnum):
 	NOT_SAVED = "not_saved"
 	# An export mark in Kimai that is still pending after the run, or that was settled because the entry is gone.
 	EXPORT = "export"
+	# A warning rather than an entry: every entry a clean read found belongs to the API token's own Kimai user, so
+	# the token may see only its own entries (fetch_rules.sole_user). It names no entry and is given once per run.
+	OWN_ONLY = "own_only"
 
 
 def _whole(value: object) -> bool:
@@ -76,6 +79,11 @@ class Counters:
 	export_caught_up: int = 0
 	# Export marks still pending after this run.
 	export_pending: int = 0
+	# The distinct Kimai users the entries read belong to.
+	users: int = 0
+	# The entries read when every one of them belongs to the API token's own Kimai user (fetch_rules.sole_user),
+	# otherwise 0; the page shows the warning from it, as the fetch status carries the counters and no details.
+	own_only: int = 0
 
 	def __post_init__(self):
 		for counter in dataclasses.fields(self):
@@ -109,7 +117,10 @@ def outcome_of(counters: Counters, error_code: str | None) -> Outcome:
 	"""The outcome the counters and the error allow, and no other."""
 	if error_code:
 		return Outcome.FAILED
-	# A pending export mark is work the run left undone: Kimai does not yet show what ERPNext billed.
+	# A pending export mark is work the run left undone: Kimai does not yet show what ERPNext billed. A token that
+	# saw only its own entries is no outcome of its own: every entry it read was kept, and a team of one, whose only
+	# Kimai user is the token's, would otherwise get a partial run for good and stop noticing the real ones. The
+	# warning stays in the details and the page shows it from the own_only counter.
 	if counters.refused or counters.not_saved or counters.export_pending:
 		return Outcome.PARTIAL
 	return Outcome.SUCCESS
@@ -172,6 +183,8 @@ class FetchResult:
 			(Reason.UNREADABLE, self.counters.refused),
 			(Reason.NOT_SAVED, self.counters.not_saved),
 			(Reason.EXPORT, self.counters.export_pending + self.counters.export_caught_up),
+			# The warning about the token's own entries is one sentence for the whole run.
+			(Reason.OWN_ONLY, min(self.counters.own_only, 1)),
 		):
 			if sum(detail.reason is reason for detail in details) > counted:
 				raise FetchResultError(f"more {reason} details than the counter says")

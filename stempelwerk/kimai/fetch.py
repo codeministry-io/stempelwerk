@@ -271,7 +271,7 @@ def _run(settings, token, started):
 	from frappe.utils import getdate
 
 	from stempelwerk.billing import export, export_rules
-	from stempelwerk.kimai import fetch_rules, site
+	from stempelwerk.kimai import fetch_rules, messages, site
 	from stempelwerk.kimai.client import KimaiError
 	from stempelwerk.kimai.fetch_result import Counters, FetchResult
 	from stempelwerk.kimai.records import parse_page
@@ -339,7 +339,10 @@ def _run(settings, token, started):
 		("created", "updated", "unchanged", "removed", "not_saved", "unmapped"),
 		0,
 	)
-	details = [fetch_rules.unreadable(error) for error in collected.refused]
+	own_only = _own_only(client, collected)
+	# First, so that the cap of fetch_result.MAX_DETAILS never cuts the one warning of the run.
+	details = [fetch_rules.own_only(messages.own_entries_text(_))] if own_only else []
+	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
 	writer = _Writer(settings, table, tally, details)
@@ -353,9 +356,27 @@ def _run(settings, token, started):
 		refused=len(collected.refused),
 		export_caught_up=caught.settled,
 		export_pending=caught.pending,
+		users=len(fetch_rules.users_of(collected.entries)),
+		own_only=len(collected.entries) if own_only else 0,
 		**tally,
 	)
 	return FetchResult(started=started, finished=datetime.now(UTC), counters=counters, details=details)
+
+
+def _own_only(client, collected) -> bool:
+	"""Whether every entry of the read belongs to the API token's own Kimai user (fetch_rules.sole_user). It costs one
+	request to /api/users/me, and only when one user is named at all. The guard is a warning: when that request
+	fails, it stays silent rather than fail a run whose entries were read and kept."""
+	from stempelwerk.kimai import fetch_rules
+	from stempelwerk.kimai.client import KimaiError
+
+	sole = fetch_rules.sole_user(collected)
+	if sole is None:
+		return False
+	try:
+		return client.me() == sole
+	except KimaiError:
+		return False
 
 
 class _Writer:

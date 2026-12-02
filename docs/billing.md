@@ -12,6 +12,12 @@ layouts (`layouts/`): below 768 pixels two levels with push navigation, from 768
 area with tabs, from 1200 three columns (`layout.js`). States for loading, empty, errors and missing access are in
 `states.js` and `components/States.vue`.
 
+Missing access is recognised by the HTTP status as well as by the type of the error. The desk's `frappe.call` hands
+its error callback nothing for a 403 (frappe/public/js/frappe/request.js:125-151 at v16.61.0), so `api.js` keeps the
+parsed body that `always` receives before the error callback (:300-322) and reads the status of the returned jqXHR;
+a 403 is reported as `PermissionError`. Where the desk does not call the error callback at all (:141-147), the
+rejection of the jqXHR settles the request.
+
 When billing is not set up, the page says what is missing instead of showing data (`setup_status`; codes under
 [setup problems](#setup-problems)).
 

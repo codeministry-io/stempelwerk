@@ -47,6 +47,11 @@ from stempelwerk.timesheet_fields import (
 
 SECONDS_PER_HOUR = 3600
 
+# The fewest entries of a clean read that let one user stand for "the token sees only its own entries". Below it, a
+# quiet week of a team may well be one person's work; from a handful on, one name is worth the one request to
+# /api/users/me that tells whether it is the token's own.
+OWN_ONLY_MINIMUM = 5
+
 
 class Refusal(StrEnum):
 	"""Why a run does not start; the error code of the fetch log."""
@@ -155,6 +160,23 @@ def collect(pages: Iterable[KimaiPage]) -> Collected:
 			entries.pop(entry.id, None)
 			entries[entry.id] = entry
 	return Collected(entries=tuple(entries.values()), refused=tuple(refused), running=running)
+
+
+def users_of(entries: Iterable[KimaiEntry]) -> frozenset[int]:
+	"""The ids of the Kimai users the entries belong to, each once."""
+	return frozenset(entry.user.id for entry in entries)
+
+
+def sole_user(collected: Collected) -> int | None:
+	"""The one Kimai user of a clean read of at least OWN_ONLY_MINIMUM entries, else None.
+
+	Kimai 2.74.0 lists only the API user's own entries for `user=all` when its role lacks view_other_timesheet, and
+	says nothing about it (src/API/TimesheetController.php:141-166). When the one user named here is the token's own
+	(KimaiClient.me), the run warns. A read that refused entries is left alone: a refused entry may belong to anyone."""
+	if not collected.clean or len(collected.entries) < OWN_ONLY_MINIMUM:
+		return None
+	users = users_of(collected.entries)
+	return next(iter(users)) if len(users) == 1 else None
 
 
 # The one Timesheet of an entry
@@ -370,6 +392,12 @@ PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
 
 def not_saved(entry_id: int, problem: Problem) -> Detail:
 	return Detail(entry_id, Reason.NOT_SAVED, f"{problem.value}: {PROBLEM_TEXTS[problem]}")
+
+
+def own_only(text: str) -> Detail:
+	"""The warning that every entry read is the token's own; `text` is the translated sentence of
+	messages.own_entries_text, which names the permission and never the token."""
+	return Detail(None, Reason.OWN_ONLY, text)
 
 
 def unreadable(error: KimaiRecordError) -> Detail:

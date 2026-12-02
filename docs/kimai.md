@@ -211,6 +211,23 @@ Every request of the check is a GET. A 403 names the permission of the refused c
 `view_other_timesheet` for the list and for one entry, `edit_export_own_timesheet` and `edit_export_other_timesheet`
 for setting the export mark, `edit_exported_timesheet` for taking it back. The code stays `permission_missing`.
 
+### What the fetch notices about these permissions
+
+"Check Connection" answers "cannot be told" in exactly the risky case: a token whose role may not list users
+(`view_user`) and sees only its own entries. The fetch would then read one person's work and report success. So
+every run counts the distinct Kimai users of the entries it read (`users`, field Kimai Users of the fetch log), and
+when a clean read (no entry refused) of at least `OWN_ONLY_MINIMUM` = 5 entries names exactly one user, it asks
+`GET /api/users/me` once (`fetch_rules.sole_user`, `_own_only` in `stempelwerk/kimai/fetch.py`). Below five entries,
+one name is ordinary for a quiet week of a small team; with two users the token demonstrably sees others' entries, and
+no request is made. When the one user is the token's own, the run adds one detail with the reason "Own entries only"
+and the sentence of `messages.own_entries_text`, which names `view_other_timesheet`, and counts its entries under
+`own_only` (field Own Entries Only).
+
+It is a warning only, on the source above (TimesheetController.php:141-166): the same answer comes from a team of one
+whose only Kimai user is the token's. It changes neither which entries are saved nor the outcome, which stays Success
+when nothing else went wrong, and a failed `users/me` leaves the guard silent and the run as it was. A team of one sees
+the orange note on the page on every run; that is the price of not having a setting for it.
+
 ## Error answers
 
 Every failure ends as one `KimaiError` with a stable code (`stempelwerk/kimai/client.py`, `ErrorCode`); the Frappe

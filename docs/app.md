@@ -107,9 +107,19 @@ in Kimai to an entry that is already on an invoice is not applied and is reporte
 
 Every run writes one Kimai Fetch Log record, named `KIMAI-FETCH-<year>-<number>`: Started, Finished, Outcome
 (Success, Partial, Failed), the counters (Entries Read, Timesheets Created, Updated, Unchanged and Removed, Skipped
-While Running, Refused as Unreadable, Not Saved, Unmapped, Export Marks Caught Up, Export Marks Pending), Error Code
-and Error Message for a failed run, and one detail row per entry it did not take, with the Kimai id and a stable
-reason, never the entry's content. Rows beyond a limit are counted under "Further Entries Not Listed".
+While Running, Refused as Unreadable, Not Saved, Unmapped, Export Marks Caught Up, Export Marks Pending, Kimai Users,
+Own Entries Only), Error Code and Error Message for a failed run, and one detail row per entry it did not take, with
+the Kimai id and a stable reason, never the entry's content. Rows beyond a limit are counted under "Further Entries
+Not Listed".
+
+Kimai Users counts the different Kimai users the entries read belong to. When a clean read of at least five entries
+belongs to one user alone and that user is the API token's own, the token's role probably lacks
+`view_other_timesheet`, and Kimai then hides everyone else's entries without an error: the run adds one detail row
+with the reason "Own entries only" (no Kimai id) and a sentence naming the permission, and Own Entries Only holds the
+number of entries read. This is a warning, not a failure: the entries are saved as always and the outcome stays
+Success, because a team of one gets the same answer on every run and a permanently partial log would hide the real
+partial runs. The billing page's fetch status shows "only the API token's own entries" in orange, as it does for
+unmapped entries. Why and how it is detected: [kimai.md](kimai.md#what-the-fetch-notices-about-these-permissions).
 
 Only the fetch writes a record; nobody can create or change one by hand
 (`stempelwerk/stempelwerk/doctype/kimai_fetch_log/kimai_fetch_log.py`). Records are kept for 90 days
