@@ -65,6 +65,11 @@ class Checked:
 	problems: tuple[Problem, ...]
 
 
+# What check gets as the stored address when nothing is being saved: the settings are read as they stand, for
+# example before a fetch, and the rule about a kept token and a new server does not apply.
+NOT_SAVING = object()
+
+
 def check(
 	*,
 	enabled: bool,
@@ -73,7 +78,7 @@ def check(
 	start_date: object,
 	default_item: str | None,
 	interval: object,
-	stored_address: str | None = None,
+	stored_address: object = NOT_SAVING,
 ) -> Checked:
 	"""Check the settings as the form or the REST API sends them.
 
@@ -105,10 +110,12 @@ def check(
 		problems.append(Problem.ADDRESS_MISSING)
 
 	# A saved token comes back as asterisks, which counts as given: the token itself stays in Frappe's store.
-	if enabled and not (token or "").strip():
+	if enabled and not (token.strip() if isinstance(token, str) else token):
 		problems.append(Problem.TOKEN_MISSING)
+	# The stored token belongs to the server it was saved for. An empty stored address is no server, so a kept
+	# token never follows to an address named after the address was emptied in an earlier save.
 	if (
-		stored_address
+		stored_address is not NOT_SAVING
 		and address
 		and Problem.ADDRESS_INVALID not in problems
 		and is_kept_token(token)
@@ -133,7 +140,11 @@ DEFAULT_PORTS = {"http": 80, "https": 443}
 def is_kept_token(token: object) -> bool:
 	"""Whether the form sent the stored token's mask back: Frappe then keeps the stored token
 	(Document.is_dummy_password, frappe/model/document.py:3425 at v16.61.0, a value made of asterisks only)."""
-	return isinstance(token, str) and bool(token) and set(token) == {"*"}
+	# Anything that is not a text is not a typed token: Frappe's check also holds for other values that yield
+	# only asterisks, so they count as kept here (fail closed).
+	if not isinstance(token, str):
+		return token is not None
+	return bool(token) and set(token) == {"*"}
 
 
 def same_origin(stored: str | None, new: str | None) -> bool:
