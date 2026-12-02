@@ -106,6 +106,25 @@ class FetchFreedTest(DraftCase):
 		self.assertTrue(text.startswith("billed_changed: "))
 		self.assertEqual(result.counters.removed, 0)
 
+	def test_a_timesheet_an_invoice_lists_is_followed_like_every_submitted_one(self):
+		# The fetch looks at the Timesheet alone: whether an invoice lists it changes nothing.
+		self.create()
+		del self.kimai.entries[self.a1]
+		stored = self.kimai.entry(self.a2)
+		self.kimai.update_entry(self.a2, end=stored.begin + timedelta(minutes=20), duration=20 * 60)
+		hours = self.timesheet(self.a2).time_logs[0].hours
+
+		result = self.run_fetch()
+
+		self.assertEqual(self.stale(self.a1), Stale.GONE)
+		self.assertEqual(self.stale(self.a2), Stale.CHANGED)
+		[gone] = self.details(result, self.a1)
+		self.assertTrue(gone.startswith("stale_gone: "))
+		[changed] = self.details(result, self.a2)
+		self.assertTrue(changed.startswith("stale_changed: "))
+		self.assertEqual(self.timesheet(self.a2).time_logs[0].hours, hours)
+		self.assertEqual(result.counters.removed, 0)
+
 	def test_a_changed_mapping_marks_a_freed_timesheet_changed(self):
 		self.undo()
 		other = site_data.activity_type(name="Fetch Test Design")

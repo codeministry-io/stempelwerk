@@ -397,6 +397,30 @@ class TestVanished:
 		assert vanished(["07", "x", "", "5"], set(), clean=True) == ("5",)
 
 
+class TestMarked:
+	"""Whether the absence of an entry from Kimai's open set may be the app's own doing."""
+
+	def test_an_entry_the_app_never_marked_is_expected_in_the_open_set(self):
+		assert not fetch_rules.marked(exported_at=None, pending=0)
+		assert not fetch_rules.marked(exported_at="", pending=None)
+
+	def test_an_entry_whose_mark_kimai_took_is_marked(self):
+		assert fetch_rules.marked(exported_at=datetime(2026, 11, 30, 8, 0), pending=0)
+
+	def test_an_entry_whose_mark_is_still_pending_counts_as_marked(self):
+		# Kimai may have taken the mark while the flag could not be written.
+		assert fetch_rules.marked(exported_at=None, pending=1)
+
+	def test_only_the_timesheet_decides(self):
+		# No word of an invoice or of billing is left in what the fetch reports or decides.
+		assert not hasattr(fetch_rules, "marks_stale")
+		assert not hasattr(fetch_rules, "Look")
+		for problem, text in fetch_rules.PROBLEM_TEXTS.items():
+			assert "bill" not in problem.value
+			assert "invoice" not in text
+			assert "bill" not in text
+
+
 FREE = Look(invoiced=False, pending=False)
 STALE_MARKS = (Problem.STALE_GONE, Problem.STALE_CHANGED)
 
