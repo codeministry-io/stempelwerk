@@ -1,0 +1,162 @@
+// Invented example answers of the server in the shapes of contract.json, for the tests of the harness.
+// fixtures.test.js holds every key and every code here to the contract, so no test is built on a field the server
+// does not send. The people, customers and projects are made up.
+
+function total(entries, hours) {
+	return { entries, hours };
+}
+
+function part(value, label, id, name) {
+	return { value, label, kimai: { id, name } };
+}
+
+const MUSTER = part("CUST-0001", "Muster GmbH", 11, "Muster");
+const BEISPIEL = part("CUST-0002", "Beispiel AG", 12, "Beispiel");
+const KELLER = part("HR-EMP-0001", "M. Keller", 31, "mkeller");
+const BRANDT = part("HR-EMP-0002", "J. Brandt", 32, "jbrandt");
+
+export const PERIOD = { value: "2026-12", first: "2026-12-01", last: "2026-12-31" };
+
+export const ENTRIES = [
+	{
+		timesheet: "TS-2026-00048",
+		kimai_id: 4711,
+		date: "2026-12-02",
+		hours: 1.25,
+		description: "Concept for the start page",
+		customer: MUSTER,
+		project: { value: null, label: null, kimai: { id: 21, name: "Website Relaunch" } },
+		activity: part("Konzeption", "Konzeption", 41, "Konzeption"),
+		user: KELLER,
+		state: "unmapped",
+		missing: ["Project"],
+		stale: null,
+		mark: "set",
+		marked_at: "2026-12-02 08:00:12",
+	},
+	{
+		timesheet: "TS-2026-00047",
+		kimai_id: 4710,
+		date: "2026-12-02",
+		hours: 2,
+		description: "",
+		customer: BEISPIEL,
+		project: part("PROJ-0002", "Shop", 22, "Shop"),
+		activity: part("Entwicklung", "Entwicklung", 42, "Development"),
+		user: BRANDT,
+		state: "mapped",
+		missing: [],
+		stale: null,
+		mark: "pending",
+		marked_at: null,
+	},
+	{
+		timesheet: "TS-2026-00046",
+		kimai_id: 4709,
+		date: "2026-12-01",
+		hours: 1.7833333333,
+		description: "Weekly call <b>with</b> the team",
+		customer: MUSTER,
+		project: part("PROJ-0001", "Relaunch", 21, "Website Relaunch"),
+		activity: part("Konzeption", "Konzeption", 41, "Konzeption"),
+		user: KELLER,
+		state: "mapped",
+		missing: [],
+		stale: "changed",
+		mark: "none",
+		marked_at: null,
+	},
+	{
+		timesheet: "TS-2026-00045",
+		kimai_id: 4708,
+		date: "2026-12-01",
+		hours: 0.5,
+		description: "",
+		customer: { value: null, label: null, kimai: { id: 13, name: "Neukunde" } },
+		project: { value: null, label: null, kimai: null },
+		activity: { value: null, label: null, kimai: { id: 43, name: "Support" } },
+		user: { value: null, label: null, kimai: { id: 33, name: "extern" } },
+		state: "unmapped",
+		missing: ["Customer", "Project", "Activity", "User"],
+		stale: null,
+		mark: "set",
+		marked_at: "2026-12-01 18:30:00",
+	},
+];
+
+export const OVERVIEW = {
+	period: PERIOD,
+	customer: null,
+	export_mark: true,
+	totals: {
+		all: total(48, 41.5),
+		mapped: total(45, 39.25),
+		unmapped: total(3, 2.25),
+		stale: total(1, 1.75),
+		mark_set: total(46, 40),
+		mark_pending: total(2, 1.5),
+	},
+	missing: { Customer: 1, Project: 3, Activity: 1, User: 1 },
+	customers: [
+		{ customer: "CUST-0002", label: "Beispiel AG", entries: 12, hours: 9.5, unmapped: 0 },
+		{ customer: "CUST-0001", label: "Muster GmbH", entries: 33, hours: 30.75, unmapped: 2 },
+		{ customer: "CUST-0003", label: "Zeta & Söhne KG", entries: 1, hours: 1, unmapped: 0 },
+	],
+	without_customer: total(3, 1.25),
+};
+
+// The same period with the export mark switched off: the totals of the mark are still sent, the page hides them.
+export const OVERVIEW_WITHOUT_MARK = { ...OVERVIEW, export_mark: false };
+
+// A period that holds no entry.
+export const OVERVIEW_EMPTY = {
+	...OVERVIEW,
+	totals: Object.fromEntries(Object.keys(OVERVIEW.totals).map((key) => [key, total(0, 0)])),
+	missing: { Customer: 0, Project: 0, Activity: 0, User: 0 },
+	customers: [],
+	without_customer: total(0, 0),
+};
+
+export const PAGE = {
+	period: PERIOD,
+	customer: null,
+	state: "all",
+	page: 1,
+	page_size: 100,
+	total: 148,
+	remaining: 48,
+	more: true,
+	entries: ENTRIES,
+	days: [
+		{ date: "2026-12-02", entries: 2, hours: 3.25 },
+		{ date: "2026-12-01", entries: 5, hours: 7.75 },
+	],
+};
+
+// The list as the store keeps it (store.js, as_list).
+export const LIST = {
+	page: PAGE.page,
+	total: PAGE.total,
+	remaining: PAGE.remaining,
+	more: PAGE.more,
+	entries: PAGE.entries,
+	days: PAGE.days,
+};
+
+export const SETUP_READY = { enabled: true, complete: true, ready: true, problems: [], can_open_settings: true };
+export const SETUP_MISSING = {
+	enabled: false,
+	complete: false,
+	ready: false,
+	problems: ["disabled", "address_missing", "token_missing", "start_date_missing", "company_missing"],
+	can_open_settings: true,
+};
+
+export const LAST_RUN = {
+	name: "FETCH-2026-00012",
+	started: "2026-12-02 08:00:00",
+	finished: "2026-12-02 08:00:14",
+	status: "Success",
+	counts: {},
+	error: null,
+};
