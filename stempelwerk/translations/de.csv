@@ -581,6 +581,7 @@ Delete 1 draft,1 Entwurf löschen
 Delete {0} drafts,{0} Entwürfe löschen
 Draft {0},Entwurf {0}
 Drafts for all ready ({0}),Entwürfe für alle bereiten ({0})
+Drafts for all ready,Entwürfe für alle bereiten
 "Invoice {0} of this run has been submitted, so the run can no longer be undone.","Die Rechnung {0} dieses Stapellaufs wurde gebucht, daher kann der Stapellauf nicht mehr zurückgenommen werden."
 Keep the drafts,Entwürfe behalten
 Last billing runs,Letzte Stapelläufe
@@ -650,3 +651,6 @@ Timesheet {0} is listed on the invoice but billed on no invoice line.,"Die Zeite
 Timesheet {0} is billed on more than one invoice line.,Die Zeiterfassung {0} wird in mehr als einer Rechnungsposition abgerechnet.
 Activity report made again,Leistungsnachweis neu erstellt
 Loading the period…,Zeitraum wird geladen…
+"The Kimai address now points to another server. Enter the API token again in the same save, so that the token stored for the old server is never sent to the new one.","Die Kimai-Adresse zeigt jetzt auf einen anderen Server. Geben Sie das API-Token beim selben Speichern erneut ein, damit das für den alten Server gespeicherte Token nie an den neuen gesendet wird."
+"Some entries belong to another company than the invoice.","Einige Einträge gehören zu einem anderen Unternehmen als die Rechnung."
+"These Timesheets belong to another company than {0}, the company Stempelwerk bills, so no draft is created: {1}","Diese Zeiterfassungen gehören zu einem anderen Unternehmen als {0}, dem Unternehmen, für das Stempelwerk abrechnet, daher wird kein Entwurf erstellt: {1}"

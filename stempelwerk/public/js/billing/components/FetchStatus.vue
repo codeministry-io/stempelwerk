@@ -12,7 +12,7 @@
 			@click="store.fetch_now()"
 		>
 			<!-- Idle, an arrow into a tray ("fetch"); only while a fetch runs the turning ring, so the idle button never
-			     looks busy (design.md, Mobile: "Während des Laufs dreht sich das Symbol"). -->
+			     looks busy. -->
 			<span v-if="state.fetching" class="stempelwerk-billing__fetch-icon stempelwerk-billing__spinner" aria-hidden="true"></span>
 			<svg
 				v-else
@@ -90,7 +90,7 @@ onBeforeUnmount(() => clearInterval(timer));
 	flex-shrink: 0;
 }
 
-/* Mobile (design.md, "Abrufzeile"): one line of dot and text with the 44 px icon button at its right end, "Details"
+/* Mobile: one line of dot and text with the 44 px icon button at its right end, "Details"
    right after the text; no gaps of a wrapping flex row. */
 .stempelwerk-billing--mobile .stempelwerk-billing__fetch {
 	display: grid;

@@ -170,7 +170,7 @@ function entries_without_customer(count) {
 	return count === 1 ? __("1 entry without a customer") : __("{0} entries without a customer", [count]);
 }
 
-// A dot with its text in the three columns, a pill where the row is narrow (design.md, per viewport).
+// A dot with its text in the three columns, a pill where the row is narrow.
 function badge_class(row) {
 	return [props.layout === "desktop" ? "indicator" : "indicator-pill", status_badge(row).indicator].join(" ");
 }
@@ -181,9 +181,9 @@ function activate(key) {
 	return store.select_customer(key);
 }
 
-// Enter opens the customer and moves the focus to its entries (design.md, "Tastatur"): to the roving row of the
+// Enter opens the customer and moves the focus to its entries: to the roving row of the
 // entry list once it is there. Below 768 pixels the second level opens with the focus on its heading instead
-// (design.md, "Fokus"), which the mobile layout sets itself.
+// (so a screen reader says where the person is), which the mobile layout sets itself.
 async function open_and_enter(key) {
 	await activate(key);
 	if (props.layout === "mobile") return;
@@ -206,8 +206,7 @@ function focus_option(index) {
 	});
 }
 
-// ↑/↓, Home and End move the focus, Space opens the focused option, Enter opens it and moves on to its entries
-// (design.md, "Tastatur").
+// ↑/↓, Home and End move the focus, Space opens the focused option, Enter opens it and moves on to its entries.
 function on_key(event) {
 	if (!event.target || event.target.getAttribute("role") !== "option") return;
 	if (event.key === "Enter" || event.key === " ") {
@@ -255,7 +254,7 @@ function on_key(event) {
 	list-style: none;
 }
 
-/* The row as design.md draws it: the name takes the width and wraps to two lines before it is cut, the amount
+/* The row: the name takes the width and wraps to two lines before it is cut, the amount
    stands right and never breaks, hours and entries follow on the second line, and the status sits beside them while
    it fits and drops to a line of its own when it does not; nothing in the row ever overlaps. */
 .stempelwerk-billing__customer-row {

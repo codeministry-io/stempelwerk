@@ -46,7 +46,7 @@
 </template>
 
 <script setup>
-// Below 768 pixels: two levels with push navigation instead of columns (design.md, "Mobile (390)"). The level is
+// Below 768 pixels: two levels with push navigation instead of columns. The level is
 // read from the route (levels.js): a selected customer is the second level and "back" clears it, so the browser's
 // back button and the desk's back gesture work through the URL without logic of their own. After a move the focus
 // goes to the customer's heading, or back to the customer's row in the list.
@@ -115,7 +115,7 @@ watch(
 }
 
 /* Two tight rows instead of a loose wrap: the period with the shortcut help at its right, then the fetch line
-   across the width (design.md, Mobile "Ebene 1"). */
+   across the width. */
 .stempelwerk-billing__mobile .stempelwerk-billing__toolbar {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;

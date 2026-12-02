@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
 	min-width: 0;
 }
 
-/* The ring design.md asks for ("Barrierefreiheit": 2 px in --primary, 2 px apart) on everything that can hold the
+/* A visible focus ring (2 px in --primary, 2 px apart) on everything that can hold the
    focus, a heading focused by script included; the desk's own --focus-default shadow on its controls stays too.
    The root's class is doubled on purpose: the desk resets the outline of its native controls with rules such as
    "input[type=radio]:focus" (one attribute, one pseudo-class, one element), which outweigh a single class with
@@ -185,7 +185,7 @@ onBeforeUnmount(() => {
 	outline-offset: 2px;
 }
 
-/* Below 1200 pixels every control of the page is a 44 px touch target (design.md, "Fokus und Touch"); the desk's
+/* Below 1200 pixels every control of the page is a 44 px touch target, so a finger hits it; the desk's
    btn-xs and btn-sm keep their look, only their hit area grows. The desktop keeps the desk's sizes and the 24 px
    minimum the components set for it. The root's class is doubled on purpose: those component rules
    (".stempelwerk-billing__entry-actions .btn", ".stempelwerk-billing__state-actions .btn") have the same

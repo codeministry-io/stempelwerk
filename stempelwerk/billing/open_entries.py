@@ -150,7 +150,7 @@ def _begin(value: object) -> datetime.datetime:
 	return value
 
 
-def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
+def _entry(row: Mapping, zone: ZoneInfo, item: str, company: str | None = None) -> ReadEntry:
 	state = _part(UnreadableReason.STATE, _state, row["state"])
 	references = _part(UnreadableReason.REFERENCES, load_references, row["references"])
 	if state is EntryState.READY and row["missing_part"]:
@@ -191,6 +191,8 @@ def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
 		missing=missing,
 		exclusion_reason=(row["exclusion_reason"] or "") if state is EntryState.EXCLUDED else "",
 		missing_parts=missing_parts,
+		# A Timesheet the fetch gave another company's project (or no company at all) is not the invoice's to bill.
+		other_company=company is not None and row.get("company") != company,
 	)
 	# An entry missing its customer mapping belongs to no customer, also when its project names another customer
 	# than the mapping: then the Timesheet's customer is exactly what is in doubt. That customer is kept apart as
@@ -208,12 +210,13 @@ def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
 	return ReadEntry(customer, entry, conflict)
 
 
-def read_entry(row: Mapping, *, zone: ZoneInfo, item: str) -> ReadEntry:
+def read_entry(row: Mapping, *, zone: ZoneInfo, item: str, company: str | None = None) -> ReadEntry:
 	"""The open entry of one row, its begin in `zone`, the site's zone, and `item` the item of the settings; an
 	UnreadableEntry naming the Timesheet and the code of the part for anything that is not exactly what the app
-	writes, UnreadableReason.RECORD when the parts read but contradict each other."""
+	writes, UnreadableReason.RECORD when the parts read but contradict each other. With `company`, the company of
+	the invoice, an entry whose Timesheet names another company is marked so (OpenEntry.other_company)."""
 	try:
-		return _entry(row, zone, item)
+		return _entry(row, zone, item, company)
 	except _Unreadable as error:
 		raise UnreadableEntry(row["name"], str(error), error.reason) from None
 	except (TypeError, ValueError) as error:
@@ -235,6 +238,7 @@ def read_entries(
 	period: Period,
 	zone: ZoneInfo,
 	item: str,
+	company: str | None = None,
 ) -> Reading:
 	"""The open entries of `rows` in `period`. `invoiced` are the rows of the Timesheet tables (time_sheet,
 	timesheet_detail) of every Sales Invoice that is a draft or submitted.
@@ -244,7 +248,7 @@ def read_entries(
 	if not isinstance(period, Period):
 		raise TypeError(f"a period is a Period, not {type(period).__name__}")
 	_check_choices(zone, item)
-	found, problems = _open(rows, invoiced, zone, item)
+	found, problems = _open(rows, invoiced, zone, item, company)
 	entries = [value for value in found if period.contains(value.entry.begin, zone)]
 	names = tuple(sorted(problems))
 	return Reading(entries=tuple(entries), unreadable=names, problems=tuple(problems[name] for name in names))
@@ -260,7 +264,11 @@ def _check_choices(zone: object, item: object) -> None:
 
 
 def _open(
-	rows: Iterable[Mapping], invoiced: Iterable[Mapping], zone: ZoneInfo, item: str
+	rows: Iterable[Mapping],
+	invoiced: Iterable[Mapping],
+	zone: ZoneInfo,
+	item: str,
+	company: str | None = None,
 ) -> tuple[list[ReadEntry], dict[str, UnreadableTimesheet]]:
 	"""The open entries of the rows that read with certainty, whatever their period, and the Timesheets that do not,
 	by name: the one reading behind read_entries and read_selection."""
@@ -276,7 +284,7 @@ def _open(
 			reason: UnreadableReason | None = UnreadableReason.SEVERAL_TIME_LOGS
 		else:
 			try:
-				found = read_entry(value, zone=zone, item=item)
+				found = read_entry(value, zone=zone, item=item, company=company)
 				reason = None
 			except UnreadableEntry as error:
 				reason = error.reason

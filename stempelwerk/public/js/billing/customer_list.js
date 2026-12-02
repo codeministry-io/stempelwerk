@@ -29,7 +29,7 @@ const STATUSES = {
 	blocked: { indicator: "orange", label: () => __("Blocked") },
 	nothing_open: { indicator: "gray", label: () => __("Nothing open") },
 };
-// The groups of the list in the order of design.md: what needs work, what can be billed, then what is done.
+// The groups of the list in the order of urgency: what needs work, what can be billed, then what is done.
 const ORDER = ["blocked", "ready"];
 
 // What holds a blocked customer up, each reason with its count: its own unmapped entries and those without a
@@ -156,7 +156,7 @@ export function customer_view(overview, { filter = "all", query = "" } = {}) {
 	};
 }
 
-// The customer the desktop opens on load when the route names none (design.md, "Kunden": the first ready one is
+// The customer the desktop opens on load when the route names none (the first ready one is
 // chosen), in the order the list shows. Not below 1200 pixels: there the list itself is the first thing to see.
 export function default_customer(overview, route, layout) {
 	if (layout !== "desktop" || route.customer) return null;

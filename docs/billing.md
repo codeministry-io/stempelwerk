@@ -28,6 +28,13 @@ period the server takes the previous month (`default_period` in `stempelwerk/bil
 
 ### Customers
 
+Stempelwerk bills one company: the one in the settings. Every draft is a Sales Invoice of that company, so an open
+entry whose Timesheet belongs to another company (the fetch gives a Timesheet the company of its project) is never
+billed: it is left out with the reason `other_company`, it blocks its customer, the overview counts it under
+`counts.other_company`, and a draft or a billing run for that customer is refused with the code `other_company`
+(`OpenEntry.other_company` and `LeftOutReason.OTHER_COMPANY` in `stempelwerk/billing/preview.py`, read in
+`stempelwerk/billing/open_entries.py`). An unmapped or excluded entry keeps its own reason whatever its company.
+
 The list shows every customer with open entries in the period, each with a status (`CustomerStatus` in
 `stempelwerk/billing/preview.py`):
 
@@ -199,7 +206,13 @@ from code (`stempelwerk/operations.py`).
 
 Each customer of the run gets an outcome: Draft created, Skipped: blocked, Skipped: nothing open, Skipped: missing
 rate, or Failed with the refusal code of the draft. The run ends as Finished or Finished with errors. A run whose job
-died (killed, or lost from the queue) is recognised and ended (`stempelwerk/billing/batch_rules.py`).
+died (killed, or lost from the queue) is recognised and ended as Finished with errors
+(`stempelwerk/billing/batch_rules.py`): by a scheduler entry every 15 minutes (`close_stale_runs` in
+`stempelwerk/billing/batch.py`, listed in `stempelwerk/hooks.py`), by the next start before any of its checks, by a
+retry, and by an undo of that run, which can then go ahead. `batch_status` and `batch_runs` only read: Frappe rolls a
+GET request back instead of committing it (`after_request` in `frappe/app.py:445` at v16.61.0), so a dead run shows
+as running there until one of those has closed it. A customer blocked by entries of another company is skipped as
+blocked with the reason code `other_company`.
 
 - **Undo** deletes the drafts of a finished run and marks it Undone. It is refused while the run has not finished,
   once it is undone, and as soon as one of its invoices is submitted. It needs the right to delete Sales Invoices.
@@ -236,11 +249,12 @@ Every refusal carries a stable code; the page and the server translate it into a
 
 ### Draft
 
-`DraftRefusal` in `stempelwerk/billing/draft_plan.py`. In a billing run the first three are skips, every other one a
+`DraftRefusal` in `stempelwerk/billing/draft_plan.py`. In a billing run `other_company` and the first three below are skips, every other one a
 failure under its own code, and an error with no code is `unexpected_error` (`stempelwerk/billing/batch_rules.py`).
 
 | Code | Meaning |
 |---|---|
+| `other_company` | an entry of the customer belongs to another company than the one in the settings; a skip in a billing run, recorded as blocked with this code |
 | `blocked` | the customer has entries without a mapping in the period |
 | `no_rate` | a ready entry has no rate in ERPNext |
 | `nothing_billable` | nothing to bill for the customer in the period |

@@ -196,7 +196,7 @@ watch(
 	() => ask_total.call()
 );
 
-// The action bar is announced when it appears and when its count or its sum changes (design.md, "Barrierefreiheit").
+// The action bar is announced when it appears and when its count or its sum changes, so a screen reader hears it too.
 watch(line, (text, before) => {
 	if (summary.value.count && text !== before) store.announce(text);
 });
@@ -246,7 +246,7 @@ watch(
 );
 
 // After an exclusion the focus moves on to the next entry, else the one before, else the heading of the list
-// (design.md, "Fokus"); never to the body.
+// itself; never to the body, where the keyboard would lose its place.
 function after_exclude(references) {
 	const before = before_exclude.value || { order: order.value, current: focused.value };
 	before_exclude.value = null;

@@ -33,7 +33,7 @@ export const STORE_KEY = "stempelwerk.billing.store";
 // The status of the overview: loading before the first one, ready with customers, empty when the period has
 // nothing open, error when the first overview failed. A failure after data was shown keeps the data and the status
 // and sets `error`. Whether billing is set up is the server's setup_status (`setup`), and which state the page
-// shows from all of them is decided in states.js (design.md, "Zustände").
+// shows from all of them is decided in states.js.
 export const STATUSES = ["loading", "ready", "empty", "error"];
 
 // The status an overview gives. Empty means nothing is open, not that no customer is listed: the overview lists
@@ -57,6 +57,17 @@ function needs(before, after) {
 		return "all";
 	}
 	return before.customer !== after.customer || before.tab !== after.tab ? "customer" : null;
+}
+
+// The parts of the route each read depends on. A read notes them before it asks and drops its answer when the route
+// has moved on meanwhile: api.js tells staleness per method only, so without this a late entries answer of one
+// customer could land under the next one, and X would then exclude the first customer's Timesheets.
+const OVERVIEW_PARTS = ["period", "rule", "grouping"];
+const PREVIEW_PARTS = [...OVERVIEW_PARTS, "customer"];
+const CUSTOMER_PARTS = [...PREVIEW_PARTS, "tab"];
+
+function route_key(route, parts) {
+	return parts.map((part) => (part === "period" ? period_text(route.period) : route[part])).join("|");
 }
 
 function bare(search) {
@@ -116,6 +127,7 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 	// Loads the overview and, unless the caller already has it, the status of the last fetch.
 	async function load({ with_fetch = true } = {}) {
 		state.loading = true;
+		const asked = route_key(state.route, OVERVIEW_PARTS);
 		const [overview, fetch] = await Promise.all([
 			api.overview(options()),
 			with_fetch ? api.fetch_status() : { ok: true, value: { last_run: state.fetch } },
@@ -126,7 +138,7 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 		} else if (!fetch.stale) {
 			state.fetch_error = fetch.error.message;
 		}
-		if (overview.stale) return;
+		if (overview.stale || route_key(state.route, OVERVIEW_PARTS) !== asked) return;
 		state.loading = false;
 		if (!overview.ok) {
 			state.error = overview.error.message;
@@ -177,11 +189,12 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 		if (!period) return;
 		// The entries without a customer are asked without one; they have no preview (route.js keeps their tab).
 		const unassigned = is_unassigned(state.route);
+		const asked = route_key(state.route, CUSTOMER_PARTS);
 		const answer =
 			tab === "preview"
 				? await api.preview({ customer, ...options() })
 				: await api.entries(unassigned ? { period, rule } : { customer, period, rule });
-		if (answer.stale) return;
+		if (answer.stale || route_key(state.route, CUSTOMER_PARTS) !== asked) return;
 		if (!answer.ok) {
 			state.customer_error = answer.error.message;
 			return;
@@ -195,8 +208,9 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 	async function load_preview() {
 		const { customer } = state.route;
 		if (!customer || !state.route.period || is_unassigned(state.route)) return;
+		const asked = route_key(state.route, PREVIEW_PARTS);
 		const answer = await api.preview({ customer, ...options() });
-		if (answer.stale || state.route.customer !== customer) return;
+		if (answer.stale || route_key(state.route, PREVIEW_PARTS) !== asked) return;
 		if (!answer.ok) {
 			state.customer_error = answer.error.message;
 			return;
@@ -218,7 +232,9 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 		return Promise.all([load(), load_customer(), preview_beside()]);
 	}
 
-	// After a change on the server: the overview (the customer's status), the open customer and its preview.
+	// The one path for "the data on the server changed", whether this page changed it or a fetch or a billing run
+	// did: the overview (the customers' status), the open customer and the preview beside its entries, so the list,
+	// the total and the draft created from them never show different states.
 	function after_change() {
 		return Promise.all([load({ with_fetch: false }), load_customer(), preview_beside()]);
 	}
@@ -229,6 +245,8 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 		state.form = null;
 		state.change_error = null;
 		state.draft = null;
+		// The sum belonged to the selection just cleared; an answer still on its way then finds no key to land on.
+		state.selection_total = null;
 	}
 
 	// Sends a change (exclude, include, map) once at a time; answers the server's value or null after saying why not.
@@ -482,8 +500,8 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 			state.fetching = false;
 			state.fetch = payload && payload.last_run !== undefined ? payload.last_run : null;
 			announce(__("The fetch from Kimai has finished."));
-			// The event carries the fetch status, so only the overview and the open customer are asked again.
-			return Promise.all([load({ with_fetch: false }), load_customer()]);
+			// New entries change the data like any other change; the event carries the fetch status, which is not asked.
+			return after_change();
 		},
 
 		// The billing run and its event (BATCH_EVENT): the block at the end of this file.

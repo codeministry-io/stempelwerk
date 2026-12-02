@@ -35,7 +35,7 @@
 <script setup>
 // From 768 to 1199 pixels: the customer list (264 pixels) beside the detail area, whose tabs "Entries | Preview"
 // stand for the third column of the desktop, with the summary bar sticking to the bottom of the detail area
-// (design.md, "Tablet (820)"). The tab order follows the design: head, toolbar, customers, options, tabs, entries,
+// itself. The tab order follows the reading order: head, toolbar, customers, options, tabs, entries,
 // summary bar.
 import { inject } from "vue";
 import BatchDialog from "../components/BatchDialog.vue";
@@ -81,7 +81,7 @@ const state = inject(STORE_KEY).state;
 	margin-left: auto;
 }
 
-/* 820 (design.md, "Tablet (820)"): two rows, both from the left. The fetch line gives up width before it wraps
+/* Tablet: two rows, both from the left. The fetch line gives up width before it wraps
    whole, so period, fetch and the shortcuts share the first row and the batch buttons take the second; its text
    wraps within itself instead. */
 .stempelwerk-billing__tablet .stempelwerk-billing__toolbar {

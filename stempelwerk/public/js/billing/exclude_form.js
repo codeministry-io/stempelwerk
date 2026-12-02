@@ -1,4 +1,4 @@
-// The decisions of the exclude form: the quick choices of design.md ("Ausschlussgründe"), the reason text they
+// The decisions of the exclude form: the quick choices of a reason, the reason text they
 // make and when it may be confirmed. The server keeps the reason in a Data field of the Timesheet and refuses a
 // blank or longer one (stempelwerk/api_contract.py, MAX_REASON); the form says so before it sends.
 

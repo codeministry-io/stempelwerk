@@ -45,7 +45,7 @@ export function missing_text(missing) {
 		.join(" · ");
 }
 
-// "Tue 03.11.": the weekday and the day as design.md shows them; the server's calendar date, read without a
+// "Tue 03.11.": the weekday and the day as the list shows them; the server's calendar date, read without a
 // time zone so the day never shifts.
 export function day_text(date) {
 	const match = typeof date === "string" ? ISO_DAY.exec(date) : null;
@@ -186,7 +186,7 @@ export function selection_summary(selection, view) {
 	};
 }
 
-// The selection command of a key in the list (design.md, "Tastatur"), or null for a key that moves or does nothing.
+// The selection command of a key in the list, or null for a key that moves or does nothing.
 export function key_command(event) {
 	if (event.key === " ") return "toggle";
 	if ((event.ctrlKey || event.metaKey) && (event.key === "a" || event.key === "A")) return "all";
@@ -204,7 +204,7 @@ export function tab_stops(keys, excluded, focused) {
 }
 
 // Where the focus goes once `removed` left the list: it stays on `current` if that is still there, else it moves to
-// the next entry after it, else to the one before, else nowhere (design.md, "Fokus").
+// the next entry after it, else to the one before, else nowhere, so the keyboard keeps its place.
 export function focus_after(order, removed, current) {
 	const gone = new Set(removed);
 	if (!gone.has(current) && order.includes(current)) return current;

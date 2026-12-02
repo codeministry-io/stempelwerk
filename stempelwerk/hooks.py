@@ -31,7 +31,13 @@ ignore_links_on_delete = ["Billing Run", "Billing Run Customer"]
 # One entry at the shortest fetch interval; the method itself decides from the settings whether a fetch is due, so
 # changing the interval needs no migrate. Frappe turns the entry into a Scheduled Job Type on install and migrate
 # (sync_jobs in frappe/core/doctype/scheduled_job_type/scheduled_job_type.py at v16.61.0).
-scheduler_events = {"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled"]}}
+# The second method of the entry closes billing runs whose worker died (stempelwerk.billing.batch.close_stale_runs):
+# the page's reads are GET requests, which Frappe rolls back, so they cannot close such a run themselves.
+scheduler_events = {
+	"cron": {
+		"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.billing.batch.close_stale_runs"]
+	}
+}
 
 # The export mark in Kimai follows the invoice: set on submit, taken back on cancel (stempelwerk.billing.export).
 # On submit the activity report is made again first (stempelwerk.billing.report_submit); that hook never raises, so

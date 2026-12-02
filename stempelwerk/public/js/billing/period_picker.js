@@ -44,7 +44,7 @@ export function step_labels(period) {
 		: { previous: __("Previous period"), next: __("Next period") };
 }
 
-// Only the container changes with the layout (design.md, "Gemeinsame Komponenten"): a bottom sheet below 768
+// Only the container changes with the layout: a bottom sheet below 768
 // pixels, a popover wider.
 export function picker_container(layout) {
 	return layout === "mobile" ? "sheet" : "popover";

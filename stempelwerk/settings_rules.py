@@ -7,6 +7,7 @@ not a text, so that every text the user reads is written down once, in the contr
 guard finds it.
 """
 
+import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -50,6 +51,7 @@ class Problem(StrEnum):
 	ADDRESS_INVALID = "address_invalid"
 	ADDRESS_INSECURE = "address_insecure"
 	TOKEN_MISSING = "token_missing"  # noqa: S105 -- a code, not a token
+	NEW_ADDRESS_NEEDS_TOKEN = "new_address_needs_token"  # noqa: S105 -- a code, not a token
 	INTERVAL_UNKNOWN = "interval_unknown"
 	START_DATE_MISSING = "start_date_missing"
 	DEFAULT_ITEM_MISSING = "default_item_missing"
@@ -71,12 +73,19 @@ def check(
 	start_date: object,
 	default_item: str | None,
 	interval: object,
+	stored_address: str | None = None,
 ) -> Checked:
 	"""Check the settings as the form or the REST API sends them.
 
 	Switched-off settings may stay incomplete, so a bookkeeper can fill them in over several visits. The address is
 	cleaned up whenever there is one, so what is stored is always the address the client will use; the interval is
 	always checked, because the scheduler reads it whether fetching is on or not.
+
+	`stored_address` is the address saved before this save. Frappe keeps a stored password when the form sends its
+	mask back (Document._save_passwords in frappe/model/document.py at v16.61.0, with is_dummy_password at :3425),
+	so a new address on another server with the mask would send the stored token to that server at the next request.
+	A role that may edit the settings but cannot read the token could carry it off that way, so another origin needs
+	a token typed in the same save; an emptied token is fine too, as Frappe then deletes the stored one.
 	"""
 	problems: list[Problem] = []
 
@@ -98,6 +107,14 @@ def check(
 	# A saved token comes back as asterisks, which counts as given: the token itself stays in Frappe's store.
 	if enabled and not (token or "").strip():
 		problems.append(Problem.TOKEN_MISSING)
+	if (
+		stored_address
+		and address
+		and Problem.ADDRESS_INVALID not in problems
+		and is_kept_token(token)
+		and not same_origin(stored_address, address)
+	):
+		problems.append(Problem.NEW_ADDRESS_NEEDS_TOKEN)
 	# A tuple, not a set: a REST request may send a list, which cannot be hashed but must still be refused.
 	if interval not in tuple(FetchInterval):
 		problems.append(Problem.INTERVAL_UNKNOWN)
@@ -107,6 +124,37 @@ def check(
 		problems.append(Problem.DEFAULT_ITEM_MISSING)
 
 	return Checked(address=address, problems=tuple(problems))
+
+
+# The port a browser and the client use when an address names none; an explicit default port is the same origin.
+DEFAULT_PORTS = {"http": 80, "https": 443}
+
+
+def is_kept_token(token: object) -> bool:
+	"""Whether the form sent the stored token's mask back: Frappe then keeps the stored token
+	(Document.is_dummy_password, frappe/model/document.py:3425 at v16.61.0, a value made of asterisks only)."""
+	return isinstance(token, str) and bool(token) and set(token) == {"*"}
+
+
+def same_origin(stored: str | None, new: str | None) -> bool:
+	"""Whether two addresses reach the same server: the same scheme, host and port, ignoring case, a default port
+	written out, a trailing slash and the path. An address that cannot be read is never the same origin, so the
+	stored token is kept only when it surely goes where it went before."""
+	first = _origin(stored)
+	return first is not None and first == _origin(new)
+
+
+def _origin(address: str | None) -> tuple[str, str, int] | None:
+	parts = urllib.parse.urlsplit((address or "").strip())
+	scheme = parts.scheme.lower()
+	if scheme not in DEFAULT_PORTS or not parts.hostname:
+		return None
+	try:
+		port = parts.port
+	except ValueError:
+		return None
+	# urlsplit gives the host in lower case already.
+	return scheme, parts.hostname, port or DEFAULT_PORTS[scheme]
 
 
 def is_due(interval: object, last_started: datetime | None, now: datetime) -> bool:

@@ -50,7 +50,12 @@ address must start with `https://`.
 
 The API token lives in a Password field, which Frappe stores encrypted; the form shows it masked, and saving again
 with the masked value keeps the stored token (`test_saving_again_keeps_the_token_it_shows_masked` in
-`stempelwerk/tests/test_settings.py`). The client sends it only in the `Authorization` header and masks it in every
+`stempelwerk/tests/test_settings.py`). Changing the address to another server (another scheme, host or port; the
+path, the case and a written-out default port do not count) is refused unless a new token is typed in the same
+save, or the token is emptied, which deletes it: otherwise the stored token would be sent to the new server, and
+the Accounts Manager, who may edit the settings without being able to read the token, could carry it off that way.
+The rule is the same for every role (`same_origin` and `Problem.NEW_ADDRESS_NEEDS_TOKEN` in
+`stempelwerk/settings_rules.py`). The client sends it only in the `Authorization` header and masks it in every
 `repr` and every detail meant for a log. Tests assert that it never appears in the answer of "Check Connection", in
 a refusal or in the Error Log (`test_neither_the_answer_nor_a_refusal_nor_the_error_log_carries_the_token`), in the
 fetch result (`test_the_token_appears_nowhere_in_the_result` in `stempelwerk/tests/test_fetch.py`), in a message
@@ -146,7 +151,8 @@ references name that Kimai thing, against the mapping table as it is now, withou
 (`apply_mapping` in `stempelwerk/mapping/site.py`). A draft becomes Ready when every required part is mapped, and
 Unmapped otherwise. It is Unmapped as well when its mapped project belongs to another customer than its mapped
 customer. A Timesheet a person excluded stays excluded, but its targets follow the mapping. The company of a draft
-is that of its project, else the one in the settings. A Timesheet ERPNext refuses to save stays as it was and is
+Timesheet is that of its project, else the one in the settings; the billing page bills only the settings' company
+and leaves the entries of another company out ([billing.md](billing.md#customers)). A Timesheet ERPNext refuses to save stays as it was and is
 counted.
 
 Rows are made in the Kimai Mapping list or, for the entries of a customer, with "Map" on the billing page

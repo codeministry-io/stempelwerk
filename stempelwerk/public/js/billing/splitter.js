@@ -1,4 +1,4 @@
-// The splitters of the three columns from 1200 pixels (design.md, "Desktop (1440)"): the customers on the left and
+// The splitters of the three columns from 1200 pixels: the customers on the left and
 // the preview on the right can be made wider or narrower, the entries between them take the rest and never fall
 // below their minimum. DesktopLayout.vue only binds this model to two separators.
 //

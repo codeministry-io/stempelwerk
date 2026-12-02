@@ -154,7 +154,15 @@ def _read(period: Period, customer: str | None = None):
 	settings = _settings()
 	zone = ZoneInfo(get_system_timezone())
 	rows = _rows(period, customer)
-	reading = read_entries(rows, _invoiced(rows), period=period, zone=zone, item=settings.default_item)
+	# Stempelwerk bills the one company of its settings; an entry of another company is read, shown and left out.
+	reading = read_entries(
+		rows,
+		_invoiced(rows),
+		period=period,
+		zone=zone,
+		item=settings.default_item,
+		company=settings.company,
+	)
 	return reading, _unit(settings.company), zone
 
 
@@ -259,6 +267,7 @@ def _rows(period: Period | None, customer: str | None, names: tuple[str, ...] = 
 			timesheet.name,
 			log.name.as_("log"),
 			timesheet.customer,
+			timesheet.company,
 			timesheet.employee,
 			timesheet.employee_name,
 			timesheet[STATE].as_("state"),

@@ -49,6 +49,8 @@ class DraftRefusal(StrEnum):
 	REPORT_DIFFERS = "report_differs"
 	# The activity report could not be made as a PDF; the draft is not created without it.
 	NO_REPORT = "no_report"
+	# An entry's Timesheet belongs to another company than the invoice; follows from the preview.
+	OTHER_COMPANY = "other_company"
 
 
 def _preview(value: object) -> Preview:
@@ -68,14 +70,28 @@ def no_rate_references(preview: Preview) -> tuple[str, ...]:
 	)
 
 
+def other_company_references(preview: Preview) -> tuple[str, ...]:
+	"""The Timesheets of the entries that belong to another company than the invoice, by name."""
+	return tuple(
+		sorted(
+			value.entry.reference
+			for value in _preview(preview).left_out
+			if value.reason is LeftOutReason.OTHER_COMPANY
+		)
+	)
+
+
 def refusal(preview: Preview) -> DraftRefusal | None:
 	"""Why the preview may not become a draft, or None.
 
-	A blocked customer is refused first: something of its work still has no mapping, and the page disables its draft
+	An entry of another company than the invoice's refuses it first. A blocked customer is refused next: something of its work still has no mapping, and the page disables its draft
 	button. Then a ready entry without a rate refuses the whole draft, because billing the rest would let that work
 	slip to a later invoice unnoticed. Last, a preview without a billed entry has nothing to put on an invoice.
 	"""
 	_preview(preview)
+	# First of all: Stempelwerk bills the one company of its settings, and nothing of another company ever goes out.
+	if preview.counts[LeftOutReason.OTHER_COMPANY]:
+		return DraftRefusal.OTHER_COMPANY
 	if preview.status is CustomerStatus.BLOCKED:
 		return DraftRefusal.BLOCKED
 	if no_rate_references(preview):

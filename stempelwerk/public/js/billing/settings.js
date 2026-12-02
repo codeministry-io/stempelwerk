@@ -1,5 +1,5 @@
 // The billing page's settings per user: the rounding rule, the grouping and the widths of the columns, which
-// design.md keeps in Frappe's User Settings rather than in the browser, so they follow the person to another
+// the page keeps in Frappe's User Settings rather than in the browser, so they follow the person to another
 // machine.
 //
 // frappe.model.user_settings (frappe/public/js/frappe/model/user_settings.js at v16.61.0) keys the settings by a

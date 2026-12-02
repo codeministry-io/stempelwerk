@@ -1,4 +1,4 @@
-// The key figures above the three columns (design.md, "Seitenkopf und Kennzahlen"): open hours, net amount, ready,
+// The key figures above the three columns: open hours, net amount, ready,
 // blocked, nothing open and unmapped, each also a filter of the customer list. Every figure is the server's own
 // total from the overview answer (stempelwerk.billing.preview.overview_as_json); the page formats it and adds
 // nothing up, so the bar and the invoice can never disagree. A figure the answer lacks stays empty, never zero.

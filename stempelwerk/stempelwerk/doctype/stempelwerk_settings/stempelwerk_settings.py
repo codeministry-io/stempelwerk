@@ -31,6 +31,10 @@ class StempelwerkSettings(Document):
 
 	def validate(self):
 		# Frappe runs this before its own mandatory check, so a bookkeeper reads these messages, not the generic one.
+		# It runs before _save_passwords too (Document._validate, frappe/model/document.py:1066-1076 at v16.61.0), so
+		# api_token still holds what the form sent: the mask of the stored token, a new token or nothing. The rule is
+		# the same for every role that may save the settings, whether it may read the token or not.
+		before = self.get_doc_before_save()
 		checked = check(
 			enabled=bool(self.enabled),
 			address=self.kimai_url,
@@ -38,6 +42,7 @@ class StempelwerkSettings(Document):
 			start_date=self.start_date,
 			default_item=self.default_item,
 			interval=self.fetch_interval,
+			stored_address=before.kimai_url if before else None,
 		)
 		if checked.problems:
 			frappe.throw("<br>".join(_message(problem) for problem in checked.problems))
@@ -60,6 +65,11 @@ def _message(problem: Problem) -> str:
 			return messages.text(ErrorCode.INSECURE_ADDRESS, _)
 		case Problem.TOKEN_MISSING:
 			return _("Enter the API token before you switch fetching on.")
+		case Problem.NEW_ADDRESS_NEEDS_TOKEN:
+			return _(
+				"The Kimai address now points to another server. Enter the API token again in the same save, so that "
+				"the token stored for the old server is never sent to the new one."
+			)
 		case Problem.INTERVAL_UNKNOWN:
 			return _("Choose how often Stempelwerk fetches from Kimai.")
 		case Problem.START_DATE_MISSING:

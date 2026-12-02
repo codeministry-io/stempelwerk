@@ -1,6 +1,6 @@
 // Which of the three layouts of the billing page fits: two levels with push navigation below 768 pixels, the
-// customer list beside a detail area with tabs from 768, three columns from 1200 (design.md, "Across
-// viewports"). The width is that of the page's own element, not of the window, because the desk's sidebar
+// customer list beside a detail area with tabs from 768, three columns from 1200.
+// The width is that of the page's own element, not of the window, because the desk's sidebar
 // takes part of the window and can be opened and closed at any time.
 
 export const BREAKPOINTS = Object.freeze({ tablet: 768, desktop: 1200 });

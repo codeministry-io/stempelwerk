@@ -37,6 +37,8 @@ from stempelwerk.billing.rounding import RoundingRule
 from stempelwerk.billing.run_rules import SKIP_REASONS, RunState
 
 JOB_METHOD = "stempelwerk.billing.batch.job"
+# The scheduler entry of hooks.py that closes dead runs, so a run whose worker died does not show running for ever.
+CLOSE_STALE = "stempelwerk.billing.batch.close_stale_runs"
 _SAVEPOINT = "stempelwerk_batch_customer"
 ERROR_TITLE = "Stempelwerk billing run"
 # The states of a run whose job may still write to it.
@@ -57,6 +59,9 @@ def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarte
 		frappe.throw(
 			_("You may not create Sales Invoices, so you cannot start a billing run."), frappe.PermissionError
 		)
+	# Before anything else, so that every check below sees dead runs as closed. A refusal below rolls this request
+	# back, closing included; the scheduler entry (close_stale_runs) keeps the close in that case.
+	_close_stale()
 	# A run with nothing to do is refused rather than recorded: it would only add an empty row to the list of runs.
 	if not site.overview(period, rule, grouping).totals.ready:
 		frappe.throw(
@@ -70,7 +75,6 @@ def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarte
 			title=_("Billing run not started"),
 		)
 	frappe.db.get_value("Company", company, "name", for_update=True)
-	_close_stale()
 	_refuse_overlap(period)
 	name = records.create_run(period=period, rounding=rule, grouping=grouping, company=company)
 	_enqueue(name)
@@ -174,6 +178,13 @@ def _refuse_unknown(run: str) -> None:
 		)
 
 
+def close_stale_runs() -> None:
+	"""The scheduler entry (hooks.py): close dead runs for the pages that only read them. batch_status and batch_runs
+	are GET requests, and Frappe rolls a GET request back instead of committing it (after_request in frappe/app.py:445
+	at v16.61.0), so a close there would not last; the scheduler's runner commits after the method returns."""
+	_close_stale()
+
+
 def _close_stale() -> None:
 	"""Close every queued or running run whose job is dead, by the rule of batch_rules.is_stale."""
 	import frappe
@@ -187,14 +198,16 @@ def _close_stale() -> None:
 	for run in frappe.get_all(
 		records.DOCTYPE, filters={"state": ["in", list(_OPEN)]}, fields=["name", "state", "modified"]
 	):
-		if batch_rules.is_stale(
+		stale = batch_rules.is_stale(
 			run.state,
 			job_alive=bool(is_job_enqueued(batch_rules.job_id(run.name))),
 			last_write=get_datetime(run.modified),
 			now=now,
 			limit=batch_rules.STALE_AFTER,
 			grace=batch_rules.QUEUE_GRACE,
-		):
+		)
+		# Read again under the row lock: another request or the scheduler may have closed it since the list.
+		if stale and frappe.db.get_value(records.DOCTYPE, run.name, "state", for_update=True) in _OPEN:
 			records.move_state(run.name, RunState.FINISHED_WITH_ERRORS)
 
 
@@ -284,9 +297,12 @@ def _work(run: str, row, period: Period, rule: RoundingRule, grouping: Grouping)
 	left_open = {**figures, "entries": row.entries}
 	skip = batch_rules.skip_for(row.status, row.no_rate)
 	if skip is not None:
-		code = SKIP_REASONS[skip]
+		code = batch_rules.skip_code(skip, row.other_company)
 		records.record_outcome(
-			run, CustomerOutcome(row.customer, skip, reason_text=shorten(_reason(code)), **left_open)
+			run,
+			CustomerOutcome(
+				row.customer, skip, reason_code=code, reason_text=shorten(_reason(code)), **left_open
+			),
 		)
 		return skip
 	frappe.db.savepoint(_SAVEPOINT)
@@ -330,6 +346,8 @@ def _reason(code: str) -> str:
 			return _("Nothing billable is open for this customer in the period.")
 		case "no_rate":
 			return _("An entry of this customer has no rate.")
+		case "other_company":
+			return _("Some entries belong to another company than the invoice.")
 		case "settings_incomplete":
 			return _("The Stempelwerk Settings lack what an invoice needs.")
 		case "already_billed":
@@ -398,6 +416,8 @@ def undo(run: str) -> UndoResult:
 			_("You may not delete Sales Invoices, so you cannot undo a billing run."), frappe.PermissionError
 		)
 	_refuse_unknown(run)
+	# A run whose worker died is closed first, so that it can be undone instead of being refused as still running.
+	_close_stale()
 	decision = records.undo_decision(run)
 	# A submitted invoice, a run still going and a run undone already are states the page shows, not errors.
 	if not decision.allowed:
@@ -431,7 +451,8 @@ def _summary(record) -> RunSummary:
 
 def status(run: str) -> RunStatus:
 	"""A run read again, with whether it may be undone now, by the same decision undo takes, and the currency of its
-	amounts: the one it was created in, the company's (billing_run.create_run)."""
+	amounts: the one it was created in, the company's (billing_run.create_run). It only reads: a dead run is closed by
+	close_stale_runs, by the next start and by its undo."""
 	import frappe
 
 	from stempelwerk.billing import site

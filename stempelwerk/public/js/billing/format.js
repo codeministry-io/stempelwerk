@@ -1,5 +1,5 @@
 // How the billing page writes the server's numbers: durations as "h:mm", hours as a decimal and amounts in the
-// currency of the answer, with the separators and the symbol the desk uses (design.md, "Zahlen").
+// currency of the answer, with the separators and the symbol the desk uses.
 //
 // The server sends every amount and every count of hours as fixed-point text ("1250.00", "37.5"), so that nothing
 // is lost on the way. The desk's own format_currency and format_number parse that text into a float first

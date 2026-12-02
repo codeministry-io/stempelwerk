@@ -39,8 +39,11 @@ _SKIPS = MappingProxyType(
 		DraftRefusal.BLOCKED.value: Outcome.BLOCKED,
 		DraftRefusal.NOTHING_BILLABLE.value: Outcome.NOTHING_OPEN,
 		DraftRefusal.NO_RATE.value: Outcome.NO_RATE,
+		DraftRefusal.OTHER_COMPANY.value: Outcome.BLOCKED,
 	}
 )
+# The skips that keep the refusal as their code instead of the outcome's fixed one (run_rules.OTHER_SKIP_CODES).
+_OWN_CODE = frozenset({DraftRefusal.OTHER_COMPANY.value})
 FAILURE_CODES = frozenset(code.value for code in DraftRefusal if code.value not in _SKIPS)
 
 _SECONDS_PER_HOUR = Decimal(3600)
@@ -73,6 +76,15 @@ def skip_for(status: object, no_rate: object) -> Outcome | None:
 	return Outcome.NO_RATE if missing_rates else Outcome.NOTHING_OPEN
 
 
+def skip_code(skip: Outcome, other_company: object) -> str:
+	"""The reason code a skip of the overview is recorded with: a customer blocked while entries of another company
+	are among its entries is skipped for them, the reason draft_plan.refusal names first; any other skip keeps the
+	outcome's fixed code."""
+	if _count("count of entries of another company", other_company) and skip is Outcome.BLOCKED:
+		return DraftRefusal.OTHER_COMPANY.value
+	return SKIP_REASONS[skip]
+
+
 def classify(refusal: object) -> tuple[Outcome, str]:
 	"""The outcome and the reason code of a draft that was not created, from the code create_draft refused with
 	(None for an error that carried none). A refusal the preview decides is a skip with its fixed code; another
@@ -80,7 +92,7 @@ def classify(refusal: object) -> tuple[Outcome, str]:
 	is never stored as if it were one."""
 	if isinstance(refusal, str) and refusal in _SKIPS:
 		outcome = _SKIPS[refusal]
-		return outcome, SKIP_REASONS[outcome]
+		return outcome, refusal if refusal in _OWN_CODE else SKIP_REASONS[outcome]
 	if isinstance(refusal, str) and refusal in FAILURE_CODES:
 		return Outcome.FAILED, refusal
 	return Outcome.FAILED, UNEXPECTED_ERROR

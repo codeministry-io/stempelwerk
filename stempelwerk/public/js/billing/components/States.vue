@@ -152,7 +152,7 @@ function run(action) {
 	gap: 8px;
 }
 
-/* Targets of at least 24 × 24 pixels (design.md, "Fokus"). */
+/* Targets of at least 24 × 24 pixels (WCAG 2.2, target size minimum). */
 .stempelwerk-billing__state-actions .btn {
 	min-height: 24px;
 }

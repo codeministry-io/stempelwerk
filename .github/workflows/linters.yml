@@ -33,7 +33,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.14'
+          python-version: '3.14.10'
           cache: pip
           cache-dependency-path: requirements-dev.txt
 
@@ -61,7 +61,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.14'
+          python-version: '3.14.10'
 
       # Pinned here rather than in requirements-dev.txt: this job needs nothing else from that file.
       - name: Install zizmor

@@ -1,4 +1,4 @@
-// The motion of the billing page in one place (design.md, "Bewegung"): three durations and one easing, shared by
+// The motion of the billing page in one place: three durations and one easing, shared by
 // every component as custom properties on the page's root element. When the person asks the system for reduced
 // motion, every duration is zero, so no level slides, no row collapses, no skeleton shimmers and no sum glows;
 // the change itself still happens at once.

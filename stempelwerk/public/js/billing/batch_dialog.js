@@ -123,7 +123,8 @@ function rows_of(overview, status) {
 }
 
 // The primary button in the page head: how many are ready, or the progress of a run still going, which reopens
-// the dialog. Nothing ready disables it, with the reason beside it.
+// the dialog. Nothing ready disables it, with the reason beside it; while no overview is known (loading, or it
+// failed) it is disabled without a count or a reason, since nothing is known to be ready or not.
 export function batch_button(state) {
 	const own = state || {};
 	if (own.batch_run && !is_settled(run_state(own.batch_status))) {
@@ -132,6 +133,7 @@ export function batch_button(state) {
 			progress && progress.total ? __("Billing run: {0} of {1}", [progress.done, progress.total]) : __("Billing run running…");
 		return { label, disabled: false, why: "", busy: true };
 	}
+	if (!own.overview) return { label: __("Drafts for all ready"), disabled: true, why: "", busy: false };
 	const ready = ready_count(own.overview) || 0;
 	return { label: __("Drafts for all ready ({0})", [ready]), disabled: !ready, why: ready ? "" : nobody_ready(), busy: false };
 }

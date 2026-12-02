@@ -62,7 +62,7 @@ def create_draft(customer: str, period: Period, rule: RoundingRule, grouping: Gr
 		_submit(sorted(logs))
 		invoice = _insert(customer, company, period, plan, logs, money)
 		_verify(invoice, plan)
-		# The activity report hangs on the draft, or there is no draft (ISC-26).
+		# The activity report hangs on the draft, or there is no draft.
 		report = _attach_report(invoice, plan, preview)
 	except FiscalYearError:
 		frappe.db.rollback(save_point=SAVEPOINT)
@@ -156,7 +156,7 @@ def _named(names) -> str:
 def _refuse_preview(code, customer: str, preview):
 	from frappe import _
 
-	from stempelwerk.billing.draft_plan import DraftRefusal, no_rate_references
+	from stempelwerk.billing.draft_plan import DraftRefusal, no_rate_references, other_company_references
 
 	if code is DraftRefusal.BLOCKED:
 		_refuse(
@@ -164,6 +164,13 @@ def _refuse_preview(code, customer: str, preview):
 			_(
 				"The customer {0} has entries without a mapping in this period. Map them before creating a draft."
 			).format(customer),
+		)
+	if code is DraftRefusal.OTHER_COMPANY:
+		_refuse(
+			code,
+			_(
+				"These Timesheets belong to another company than {0}, the company Stempelwerk bills, so no draft is created: {1}"
+			).format(_settings_company(), _named(other_company_references(preview))),
 		)
 	if code is DraftRefusal.NO_RATE:
 		_refuse(
@@ -173,6 +180,14 @@ def _refuse_preview(code, customer: str, preview):
 			).format(_named(no_rate_references(preview))),
 		)
 	_refuse(code, _("The customer {0} has nothing to bill in this period.").format(customer))
+
+
+def _settings_company() -> str:
+	import frappe
+
+	from stempelwerk.billing import site
+
+	return frappe.get_cached_doc(site.SETTINGS).company
 
 
 def _refuse_fiscal_year():

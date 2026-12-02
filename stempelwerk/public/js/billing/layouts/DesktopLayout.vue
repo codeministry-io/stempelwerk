@@ -84,7 +84,7 @@
 
 <script setup>
 // From 1200 pixels: three columns in one card with splitters between them, the key figures above them as filters
-// (design.md, "Desktop (1440)"). The widths a person sets are kept in the User Settings of the desk through
+// of the customer list. The widths a person sets are kept in the User Settings of the desk through
 // settings.js, saved once after the last move; splitter.js decides the limits, the keys, the drag and how a saved
 // width fits the screen it is shown on. The key figures are the server's totals (kpi.js).
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
@@ -259,7 +259,7 @@ onBeforeUnmount(() => {
 	padding-top: 12px;
 }
 
-/* A line of one pixel with a target of 24 pixels around it (design.md: targets at least 24 × 24). */
+/* A line of one pixel with a target of 24 pixels around it (WCAG 2.2: targets at least 24 × 24). */
 .stempelwerk-billing__splitter {
 	position: relative;
 	z-index: 2;

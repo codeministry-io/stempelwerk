@@ -1,5 +1,5 @@
 // The focus trap of the page's sheets and dialogs: Tab and Shift+Tab stay inside, wrapping at either end, so a
-// modal sheet is never left by the keyboard without closing it (design.md, "Fokus"). The component finds the
+// modal sheet is never left by the keyboard without closing it. The component finds the
 // focusable elements with FOCUSABLE and moves the focus to the index this answers.
 
 export const FOCUSABLE =

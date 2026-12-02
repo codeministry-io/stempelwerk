@@ -78,7 +78,7 @@ export function kimai_label(part) {
 }
 
 // What a mapping applies to: with the server's count, "Kimai project “Website”, 6 entries and future fetches"
-// (design.md, "Einträge"); without it, every entry of the value.
+// as the form shows it; without it, every entry of the value.
 export function applies_to(part) {
 	const kind = KINDS[part.kind];
 	if (part.kimai_name && part.entries) {

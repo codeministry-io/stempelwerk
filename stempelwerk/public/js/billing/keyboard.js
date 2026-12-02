@@ -1,4 +1,4 @@
-// The keyboard of the billing page (design.md, "Tastatur, überall gleich"): one table of the shortcuts, the command a
+// The keyboard of the billing page (the same keys everywhere on it): one table of the shortcuts, the command a
 // key event is, where the focus is, and what each command does through the store. The shell binds it once; the
 // shortcut help and the desk's own shortcut dialog are both built from the same table, so neither can drift.
 //
@@ -18,7 +18,7 @@
 import { UNASSIGNED_KEY, customer_view, selection_title } from "./customer_list.js";
 import { is_unassigned } from "./route.js";
 
-// The rows of design.md in its order. `keys` are what the help shows, `desk` the names add_shortcut lists them
+// The rows of the shortcut help in its order. `keys` are what the help shows, `desk` the names add_shortcut lists them
 // under, `command` what the shell runs; a row without a command is handled where the focus is (the lists and their
 // roving tabindex) or by the desk ("?"), and is listed so the help is complete.
 export const SHORTCUTS = Object.freeze([
@@ -119,7 +119,7 @@ export function neighbour_customer(overview, route, step) {
 	return order[index + step] || null;
 }
 
-// The entries X, U and M act on (design.md, "X · U · M"): the selection when there is one, else the entry row that
+// The entries X, U and M act on: the selection when there is one, else the entry row that
 // holds the focus, else none. A focused, unselected row is what a keyboard user points at; asking them to select it
 // first would make the single-entry case two keys long.
 export function acting_on(selection, focused) {
@@ -211,7 +211,7 @@ const RUN = {
 	previous_region: (store, helpers) => helpers.focus_region(-1),
 };
 
-// Runs a command through the store, and says its result where the store does not (design.md, "Barrierefreiheit").
+// Runs a command through the store, and says its result where the store does not, so a screen reader hears it.
 // `helpers` are the shell's few DOM steps: focus_region(step), focus_filter() and period_label().
 export async function run_command(command, store, helpers) {
 	const run = RUN[command];

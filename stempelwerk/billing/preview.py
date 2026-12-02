@@ -76,6 +76,8 @@ class LeftOutReason(StrEnum):
 	EXCLUDED = "excluded"
 	ZERO_DURATION = "zero_duration"
 	NO_RATE = "no_rate"
+	# The Timesheet belongs to another company than the invoice: Stempelwerk bills one company, the settings' one.
+	OTHER_COMPANY = "other_company"
 
 
 class CustomerStatus(StrEnum):
@@ -129,9 +131,13 @@ class OpenEntry:
 	missing: tuple[MappingKind, ...] = ()
 	exclusion_reason: str = ""
 	missing_parts: tuple[MissingPart, ...] = ()
+	# The Timesheet belongs to another company than the invoice (open_entries.read_entries); never billed.
+	other_company: bool = False
 
 	def __post_init__(self) -> None:
 		_name("reference", self.reference)
+		if not isinstance(self.other_company, bool):
+			raise TypeError(f"other_company is a bool, not {type(self.other_company).__name__}")
 		if not isinstance(self.begin, datetime.datetime):
 			raise TypeError(f"the begin of an entry is a datetime, not {type(self.begin).__name__}")
 		# A tzinfo that cannot tell its offset leaves the datetime just as naive as no tzinfo at all.
@@ -228,7 +234,8 @@ class Preview:
 
 	@property
 	def status(self) -> CustomerStatus:
-		if any(value.reason is LeftOutReason.UNMAPPED for value in self.left_out):
+		# An entry of another company blocks like an unmapped one: no draft goes out while it is among the entries.
+		if any(value.reason in _BLOCKING for value in self.left_out):
 			return CustomerStatus.BLOCKED
 		if self.entries:
 			return CustomerStatus.READY
@@ -243,12 +250,18 @@ class Preview:
 		return result
 
 
+_BLOCKING = frozenset({LeftOutReason.UNMAPPED, LeftOutReason.OTHER_COMPANY})
+
+
 def _reason(entry: OpenEntry, duration: RoundedDuration) -> LeftOutReason | None:
 	match entry.state:
 		case EntryState.UNMAPPED:
 			return LeftOutReason.UNMAPPED
 		case EntryState.EXCLUDED:
 			return LeftOutReason.EXCLUDED
+	# After the states, which leave the entry out anyway; before everything a person could still fix on the entry.
+	if entry.other_company:
+		return LeftOutReason.OTHER_COMPANY
 	# A zero duration is named before a missing rate: nothing would be billed whatever the rate.
 	if duration.billed == 0:
 		return LeftOutReason.ZERO_DURATION
@@ -603,10 +616,18 @@ class CustomerRow:
 	# belongs to another customer while their Timesheet names this one, and Timesheets naming it that cannot be read.
 	conflicts: int = 0
 	unreadable: int = 0
+	other_company: int = 0
 
 	@property
 	def entries(self) -> int:
-		return self.billed + self.unmapped + self.excluded + self.zero_duration + self.no_rate
+		return (
+			self.billed
+			+ self.unmapped
+			+ self.excluded
+			+ self.zero_duration
+			+ self.no_rate
+			+ self.other_company
+		)
 
 
 @dataclass(frozen=True, slots=True)
@@ -732,6 +753,7 @@ def _row(customer: str, preview: Preview, conflicts: int = 0, unreadable: int = 
 		excluded=counts[LeftOutReason.EXCLUDED],
 		zero_duration=counts[LeftOutReason.ZERO_DURATION],
 		no_rate=counts[LeftOutReason.NO_RATE],
+		other_company=counts[LeftOutReason.OTHER_COMPANY],
 	)
 
 
@@ -891,6 +913,7 @@ def overview_as_json(overview: Overview) -> dict:
 					LeftOutReason.EXCLUDED.value: row.excluded,
 					LeftOutReason.ZERO_DURATION.value: row.zero_duration,
 					LeftOutReason.NO_RATE.value: row.no_rate,
+					LeftOutReason.OTHER_COMPANY.value: row.other_company,
 				},
 				"blocks": {"conflict": row.conflicts, "unreadable": row.unreadable},
 			}

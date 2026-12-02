@@ -87,6 +87,11 @@ SKIP_REASONS: Mapping[Outcome, str] = {
 	Outcome.NOTHING_OPEN: CustomerStatus.NOTHING_OPEN.value,
 	Outcome.NO_RATE: LeftOutReason.NO_RATE.value,
 }
+# A skip may name a second code instead of its fixed one: a customer blocked by entries of another company
+# (draft_plan.DraftRefusal.OTHER_COMPANY), so the run's row says why in its own words.
+OTHER_SKIP_CODES: Mapping[Outcome, frozenset[str]] = {
+	Outcome.BLOCKED: frozenset({LeftOutReason.OTHER_COMPANY.value}),
+}
 # The reason text is stored in a Data field, which Frappe keeps in a column of 140 characters.
 REASON_TEXT_LIMIT = 140
 _CODE = re.compile(r"[a-z][a-z0-9_]*")
@@ -155,9 +160,9 @@ class CustomerOutcome:
 		code = self.reason_code or ""
 		fixed = SKIP_REASONS.get(outcome)
 		if fixed is not None:
-			if code and code != fixed:
+			if code and code != fixed and code not in OTHER_SKIP_CODES.get(outcome, frozenset()):
 				raise RunError(f"the reason code of {outcome} is {fixed}, got {code!r}")
-			code = fixed
+			code = code or fixed
 		elif not (isinstance(code, str) and _CODE.fullmatch(code)):
 			raise RunError(f"a failure needs a reason code in lower snake case, got {self.reason_code!r}")
 		object.__setattr__(self, "reason_code", code)

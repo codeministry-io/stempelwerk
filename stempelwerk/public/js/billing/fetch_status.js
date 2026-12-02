@@ -1,6 +1,6 @@
 // What the fetch status says in each state, from the store's `fetch` (the fetch_status answer's last_run:
 // stempelwerk.kimai.fetch.last_run), `fetching` and `fetch_error`. FetchStatus.vue only binds the line to its
-// markup. The indicator colour always comes with a text, never alone (design.md, "Status-Vokabular").
+// markup. The indicator colour always comes with a text, never alone, so no state is told by colour only.
 
 // The list of fetch runs in the desk, where "Details" leads.
 export const FETCH_LOG_ROUTE = "/app/kimai-fetch-log";

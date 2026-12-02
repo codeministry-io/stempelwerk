@@ -1,4 +1,4 @@
-// The sum of the selected entries in the action bar ("4 selected · 3:45", design.md, "Einträge"). The server adds
+// The sum of the selected entries in the action bar ("4 selected · 3:45"). The server adds
 // the durations up under the page's rounding (selection_total); the page adds nothing itself, so the bar can never
 // show another sum than the preview would. While the answer for the current selection is unknown, or the selection is
 // above what the server takes, the bar shows the count alone.

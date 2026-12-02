@@ -1,4 +1,4 @@
-// Which state the billing page shows (design.md, "Zustände"): one decision from the store's state, so the
+// Which state the billing page shows: one decision from the store's state, so the
 // precedence between loading, no access, not set up, error, empty and ready lives in one place and States.vue only
 // binds it. Every state has a heading, a sentence and at most one primary action, and says what stays usable.
 //

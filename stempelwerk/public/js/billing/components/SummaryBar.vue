@@ -81,7 +81,7 @@ function ensure() {
 onMounted(ensure);
 watch(() => [state.route.customer, Boolean(state.preview)], ensure);
 
-// A changed sum is said once (design.md: aria-live for the sum); the success moves the focus to its heading.
+// A changed sum is said once to screen readers; the success moves the focus to its heading.
 watch(
 	() => summary.value.figures && summary.value.figures.amount,
 	(amount, before) => {

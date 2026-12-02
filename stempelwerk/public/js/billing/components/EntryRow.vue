@@ -125,7 +125,7 @@ function choose(action) {
 	background: var(--subtle-fg);
 }
 
-/* The orange edge of design.md, always together with the missing part as text. */
+/* The orange edge of an unmapped entry, always together with the missing part as text. */
 .stempelwerk-billing__entry--unmapped {
 	border-left-color: var(--orange-500);
 }
