@@ -38,7 +38,7 @@ def create_draft(customer: str, period: Period, rule: RoundingRule, grouping: Gr
 	stable code (DraftRefusal, in the attribute `refusal` of the raised error) and create nothing while the customer
 	is blocked, has nothing to bill, has an entry without a rate, or the site lacks what an invoice needs.
 
-	The report URL of the answer stays None until the activity report is attached."""
+	The answer carries the URL of the activity report, a private PDF attached to the draft in the same savepoint."""
 	import frappe
 	from erpnext.accounts.utils import FiscalYearError
 
@@ -62,14 +62,73 @@ def create_draft(customer: str, period: Period, rule: RoundingRule, grouping: Gr
 		_submit(sorted(logs))
 		invoice = _insert(customer, company, period, plan, logs, money)
 		_verify(invoice, plan)
+		# The activity report hangs on the draft, or there is no draft (ISC-26).
+		report = _attach_report(invoice, plan, preview)
 	except FiscalYearError:
 		frappe.db.rollback(save_point=SAVEPOINT)
 		_refuse_fiscal_year()
 	except Exception:
-		# Nothing half made stays: no draft, and no Timesheet submitted for nothing.
+		# Nothing half made stays: no draft, no report, and no Timesheet submitted for nothing.
 		frappe.db.rollback(save_point=SAVEPOINT)
 		raise
-	return Draft(invoice=invoice.name, report=None)
+	return Draft(invoice=invoice.name, report=report)
+
+
+def _attach_report(invoice, plan, preview) -> str:
+	"""Keep the rule on the draft, read its activity report back the way the print format reads it, check it against
+	the preview and the stored quantities, render it to a PDF and attach that privately; answer the File's URL.
+
+	Refused, inside the caller's savepoint so nothing stays: a report that is not the preview's or whose hours are not
+	the invoice's line by line (REPORT_DIFFERS), and a report that cannot be made as a PDF (NO_REPORT), because the
+	claim is a draft with its report, not a draft that may lack it."""
+	from decimal import Decimal
+
+	import frappe
+	from frappe import _
+
+	from stempelwerk.billing import report_site
+	from stempelwerk.billing.draft_plan import DraftRefusal
+	from stempelwerk.billing.report import invoice_differences
+
+	report_site.keep_rule(invoice.name, preview.rule)
+	try:
+		report = report_site.invoice_report(invoice.name)
+	except (TypeError, ValueError) as error:
+		_refuse(
+			DraftRefusal.REPORT_DIFFERS,
+			_("The activity report cannot be read back from the draft, so no draft is created: {0}").format(
+				str(error)
+			),
+		)
+	if report is None or report != preview.report:
+		_refuse(
+			DraftRefusal.REPORT_DIFFERS,
+			_("The activity report of the draft is not the one of the preview, so no draft is created."),
+		)
+	lines = [
+		(Decimal(str(row.qty)), item.timesheets) for row, item in zip(invoice.items, plan.items, strict=True)
+	]
+	found = invoice_differences(report, lines, quantity_digits=preview.quantity_digits, method=preview.method)
+	if found:
+		_refuse(
+			DraftRefusal.REPORT_DIFFERS,
+			_(
+				"The hours of the activity report are not the quantities of the invoice, so no draft is created: {0}"
+			).format(", ".join([*(str(number) for number in found.lines), *found.references])),
+		)
+	try:
+		content = report_site.render_pdf(invoice.name)
+	except Exception as error:
+		# Any failure of the engine or the template: a missing wkhtmltopdf, a rendering error, printing of drafts
+		# switched off in Print Settings. The draft is not created without its report.
+		frappe.clear_messages()
+		_refuse(
+			DraftRefusal.NO_REPORT,
+			_("The activity report could not be made as a PDF, so no draft is created: {0}").format(
+				str(error) or type(error).__name__
+			),
+		)
+	return report_site.attach_pdf(invoice.name, content)
 
 
 def _refuse(code, message: str):

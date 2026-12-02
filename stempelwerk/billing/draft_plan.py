@@ -45,6 +45,10 @@ class DraftRefusal(StrEnum):
 	PRICE_LIST_CURRENCY = "price_list_currency"
 	INVOICE_REFUSED = "invoice_refused"
 	DRAFT_DIFFERS = "draft_differs"
+	# The activity report read back from the stored draft is not the preview's, or its hours are not the invoice's.
+	REPORT_DIFFERS = "report_differs"
+	# The activity report could not be made as a PDF; the draft is not created without it.
+	NO_REPORT = "no_report"
 
 
 def _preview(value: object) -> Preview:

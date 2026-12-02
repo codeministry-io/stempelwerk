@@ -1,0 +1,176 @@
+<template>
+	<section class="stempelwerk-billing__summary-bar" :class="`stempelwerk-billing__summary-bar--${summary.state}`" :aria-label="__('Summary')">
+		<div v-if="summary.state === 'done'" class="stempelwerk-billing__success">
+			<h3 ref="success" class="stempelwerk-billing__success-title" tabindex="-1">✓ {{ summary.reason }}</h3>
+			<div class="stempelwerk-billing__actions">
+				<a class="btn btn-primary btn-sm" :href="summary.invoice_url">{{ __("Open draft {0}", [summary.invoice]) }}</a>
+				<a v-if="summary.report" class="btn btn-default btn-sm" :href="summary.report" target="_blank" rel="noopener">
+					{{ __("Activity report (PDF)") }}
+				</a>
+			</div>
+		</div>
+		<template v-else>
+			<p v-if="summary.figures" class="stempelwerk-billing__figures">
+				<span>{{ summary.figures.hours }}</span>
+				<span v-if="summary.figures.rounding">{{ __("{0} rounding", [summary.figures.rounding]) }}</span>
+				<strong class="stempelwerk-billing__figures-amount">{{ summary.figures.amount }}</strong>
+			</p>
+			<div class="stempelwerk-billing__summary-actions">
+				<button
+					type="button"
+					class="btn btn-primary btn-sm stempelwerk-billing__create"
+					:disabled="!can_create"
+					:aria-describedby="summary.reason ? reason_id : undefined"
+					@click="store.create_draft()"
+				>
+					<span v-if="summary.state === 'busy'" class="stempelwerk-billing__spinner" aria-hidden="true"></span>
+					{{ button_label(summary.state) }}
+				</button>
+				<span v-if="summary.reason" :id="reason_id" class="stempelwerk-billing__summary-reason" :role="summary.state === 'error' ? 'alert' : undefined">
+					{{ summary.reason }}
+				</span>
+				<button v-if="summary.code === 'blocked' && first_unmapped" type="button" class="btn btn-link btn-sm" @click="go_to_first">
+					{{ __("Go to the first") }}
+				</button>
+			</div>
+		</template>
+	</section>
+</template>
+
+<script setup>
+// The sums of the preview and "Create draft": disabled with its reason beside it (aria-describedby) while the
+// customer is blocked, busy while the draft is made, and the success with the links to the draft and its report,
+// where the focus goes (summary_bar.js). Creating goes through the store, which the shortcut Ctrl/Cmd+Enter calls too.
+import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import { entry_source, entry_view } from "../entry_list.js";
+import { desk_numbers } from "../format.js";
+import { STORE_KEY } from "../store.js";
+import { button_label, summary_state } from "../summary_bar.js";
+
+const props = defineProps({ layout: { type: String, default: null } });
+
+const store = inject(STORE_KEY);
+const state = store.state;
+const numbers = desk_numbers();
+const success = ref(null);
+const reason_id = "stempelwerk-billing-summary-reason";
+
+const summary = computed(() =>
+	summary_state(
+		{ customer: state.route.customer, preview: state.preview, customer_error: state.customer_error, draft: state.draft },
+		numbers
+	)
+);
+const can_create = computed(() => summary.value.state === "ready" || summary.value.state === "error");
+const first_unmapped = computed(() => entry_view(entry_source(state)).first_unmapped);
+
+function go_to_first() {
+	const key = first_unmapped.value;
+	// Below the three columns the entries are a tab of their own and are opened first.
+	if (state.route.tab === "preview" && props.layout !== "desktop") store.switch_tab("entries");
+	store.request_focus(key);
+}
+
+function ensure() {
+	if (state.route.customer && !state.preview && !state.customer_error) store.load_preview();
+}
+onMounted(ensure);
+watch(() => [state.route.customer, Boolean(state.preview)], ensure);
+
+// A changed sum is said once (design.md: aria-live for the sum); the success moves the focus to its heading.
+watch(
+	() => summary.value.figures && summary.value.figures.amount,
+	(amount, before) => {
+		if (amount && before && amount !== before) store.announce(`${summary.value.figures.hours} · ${amount}`);
+	}
+);
+watch(
+	() => summary.value.state,
+	(now) => {
+		if (now === "done") nextTick(() => success.value && success.value.focus());
+	}
+);
+</script>
+
+<style>
+.stempelwerk-billing__summary-bar {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
+	display: grid;
+	gap: 8px;
+	padding: 12px;
+	background: var(--fg-color);
+	border-top: 1px solid var(--border-color);
+}
+
+.stempelwerk-billing--mobile .stempelwerk-billing__summary-bar {
+	padding-bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+.stempelwerk-billing__figures {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 4px 12px;
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.stempelwerk-billing__figures-amount {
+	margin-left: auto;
+	font-size: var(--text-lg);
+}
+
+.stempelwerk-billing__summary-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+}
+
+.stempelwerk-billing__summary-reason {
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+}
+
+.stempelwerk-billing__summary-bar--error .stempelwerk-billing__summary-reason {
+	color: var(--text-color);
+	font-weight: 600;
+}
+
+.stempelwerk-billing__success {
+	display: grid;
+	gap: 8px;
+	padding-left: 12px;
+	border-left: 3px solid var(--green-500);
+}
+
+.stempelwerk-billing__success-title {
+	margin: 0;
+	font-size: var(--text-lg);
+}
+
+.stempelwerk-billing__spinner {
+	display: inline-block;
+	width: 12px;
+	height: 12px;
+	margin-right: 4px;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	border-radius: 50%;
+	animation: stempelwerk-billing-spin 720ms linear infinite;
+}
+
+@keyframes stempelwerk-billing-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.stempelwerk-billing__spinner {
+		animation-duration: 2s;
+	}
+}
+</style>

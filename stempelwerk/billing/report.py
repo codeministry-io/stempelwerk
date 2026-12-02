@@ -11,7 +11,7 @@ them, because escaping here as well would show the reader "&amp;amp;" for every 
 No Frappe import, so it is tested completely without a bench.
 """
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -241,3 +241,109 @@ def build_report(entries: Iterable[BilledEntry], zone: ZoneInfo) -> ActivityRepo
 		first_date=min(dates),
 		last_date=max(dates),
 	)
+
+
+@dataclass(frozen=True, slots=True)
+class InvoiceDifferences:
+	"""Where a report and the item lines of its invoice disagree: the numbers (from 1) of the lines whose quantity is
+	not the hours of the report's rows on them, and the Timesheets on the report but on no line, on a line but not on
+	the report, or on two lines. Falsy when they agree."""
+
+	lines: tuple[int, ...]
+	references: tuple[str, ...]
+
+	def __bool__(self) -> bool:
+		return bool(self.lines or self.references)
+
+
+def invoice_differences(
+	report: ActivityReport,
+	lines: Iterable[tuple[Decimal, Iterable[str]]],
+	*,
+	quantity_digits: int,
+	method: str | None,
+) -> InvoiceDifferences:
+	"""Compare the report with the item lines of the invoice, each given as its stored quantity and the Timesheets it
+	bills. A line must state exactly the billed seconds of its rows as the quantity ERPNext stores
+	(`grouping.erpnext_quantity`, the function the draft's lines come from). Lines are compared one by one and not
+	the grand total: ERPNext cuts each line's quantity on its own, so under the rule "none" the lines may add up to
+	a thousandth less or more than the exact total of the same rows, and both are right."""
+	# Imported here: grouping is a sibling of this module, and the report itself needs nothing of it.
+	from stempelwerk.billing.grouping import erpnext_quantity
+
+	if not isinstance(report, ActivityReport):
+		raise TypeError(f"the differences compare an ActivityReport, not {type(report).__name__}")
+	billed = {row.reference: row.billed for row in report.rows}
+	seen: set[str] = set()
+	twice: set[str] = set()
+	wrong: list[int] = []
+	for number, (quantity, references) in enumerate(lines, start=1):
+		# A float quantity would compare by its binary expansion and a stored 0.1 would never equal 0.1 h.
+		if not isinstance(quantity, Decimal):
+			raise TypeError(f"a stored quantity is compared as a Decimal, not {type(quantity).__name__}")
+		names = tuple(references)
+		twice.update(name for name in names if name in seen)
+		seen.update(names)
+		seconds = sum(billed.get(name, 0) for name in names)
+		if erpnext_quantity(seconds, quantity_digits, method) != quantity:
+			wrong.append(number)
+	return InvoiceDifferences(lines=tuple(wrong), references=tuple(sorted(twice | (set(billed) ^ seen))))
+
+
+def hours_places(value: Decimal) -> int:
+	"""The decimal places an hours value is shown with: two, as the billing page shows hours, or as many as the value
+	carries beyond them, so a quantity ERPNext stored as 0.833 reads 0.833 and never a rounded 0.83."""
+	if not isinstance(value, Decimal):
+		raise TypeError(f"hours are a Decimal, not {type(value).__name__}")
+	if not value.is_finite():
+		raise ValueError(f"hours must be finite, got {value}")
+	return max(2, -value.normalize().as_tuple().exponent)
+
+
+def report_view(
+	report: ActivityReport,
+	*,
+	first: date,
+	last: date,
+	invoice_hours: Decimal,
+	format_date: Callable[[date], str],
+	format_hours: Callable[[Decimal], str],
+) -> dict:
+	"""What the print format shows, as plain texts and numbers: the period billed, every row with its billed
+	duration, the subtotals per project when there is more than one, and the total with the invoice's hours.
+
+	Only the billed duration is shown, the one the customer pays for; the recorded duration and the difference stay
+	on the billing page. The formatters are Frappe's, handed in by the caller, so dates and hours follow the site's
+	formats. The texts are not escaped: the template escapes them."""
+	if not isinstance(report, ActivityReport):
+		raise TypeError(f"the view shows an ActivityReport, not {type(report).__name__}")
+	return {
+		"period": {"first": format_date(first), "last": format_date(last)},
+		"rows": [
+			{
+				"reference": row.reference,
+				"date": format_date(row.date),
+				"person": row.person,
+				"project": row.project,
+				"activity": row.activity,
+				"description": row.description,
+				"duration": row.billed_text,
+			}
+			for row in report.rows
+		],
+		"subtotals": [
+			{
+				"project": subtotal.project,
+				"entries": subtotal.entries,
+				"duration": subtotal.totals.billed_text,
+			}
+			for subtotal in report.subtotals
+		]
+		if len(report.subtotals) > 1
+		else [],
+		"total": {
+			"entries": report.entries,
+			"duration": report.totals.billed_text,
+			"hours": format_hours(invoice_hours),
+		},
+	}

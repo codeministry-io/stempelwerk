@@ -92,9 +92,7 @@
 							</button>
 							<h2 ref="heading" class="stempelwerk-billing__customer" tabindex="-1">{{ state.route.customer }}</h2>
 						</div>
-						<div class="stempelwerk-billing__placeholder" data-component="OptionsBar">
-							{{ __("The rounding and grouping options follow in a later step.") }}
-						</div>
+						<OptionsBar :layout="layout" />
 						<div
 							v-if="layout !== 'desktop'"
 							class="stempelwerk-billing__tabs"
@@ -123,24 +121,10 @@
 							:role="layout !== 'desktop' ? 'tabpanel' : undefined"
 							:aria-labelledby="layout !== 'desktop' ? `stempelwerk-billing-tab-${state.route.tab}` : undefined"
 						>
-							<div
-								v-if="layout === 'desktop' || state.route.tab === 'entries'"
-								class="stempelwerk-billing__placeholder"
-								data-component="EntryList"
-							>
-								{{ __("The entries follow in a later step.") }}
-							</div>
-							<div v-else class="stempelwerk-billing__placeholder" data-component="InvoicePreview">
-								{{ __("The invoice preview follows in a later step.") }}
-							</div>
+							<EntryList v-if="layout === 'desktop' || state.route.tab === 'entries'" :layout="layout" />
+							<InvoicePreview v-else :layout="layout" />
 						</div>
-						<div
-							v-if="layout !== 'desktop'"
-							class="stempelwerk-billing__placeholder stempelwerk-billing__summary"
-							data-component="SummaryBar"
-						>
-							{{ __("The summary bar follows in a later step.") }}
-						</div>
+						<SummaryBar v-if="layout !== 'desktop'" :layout="layout" />
 					</template>
 					<p v-else class="stempelwerk-billing__hint">{{ __("Choose a customer from the list.") }}</p>
 				</section>
@@ -150,9 +134,10 @@
 					class="stempelwerk-billing__column stempelwerk-billing__preview"
 					:aria-label="__('Preview')"
 				>
-					<div v-if="state.route.customer" class="stempelwerk-billing__placeholder" data-component="InvoicePreview">
-						{{ __("The invoice preview follows in a later step.") }}
-					</div>
+					<template v-if="state.route.customer">
+						<InvoicePreview :layout="layout" />
+						<SummaryBar :layout="layout" />
+					</template>
 				</aside>
 			</div>
 		</template>
@@ -160,13 +145,16 @@
 </template>
 
 <script setup>
-// The shell of the billing page: its landmarks, the states of the whole page and the places of the components
-// of later steps, each marked with data-component and shown as an honest placeholder until it is built. The
+// The shell of the billing page: its landmarks, the states of the whole page and where each component sits. The
 // layout class on the root follows the width of the page's element (layout.js), not that of the window.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import CustomerList from "./components/CustomerList.vue";
+import EntryList from "./components/EntryList.vue";
 import FetchStatus from "./components/FetchStatus.vue";
+import InvoicePreview from "./components/InvoicePreview.vue";
+import OptionsBar from "./components/OptionsBar.vue";
 import PeriodPicker from "./components/PeriodPicker.vue";
+import SummaryBar from "./components/SummaryBar.vue";
 import { layout_class, layout_for, watch_width } from "./layout.js";
 import { motion_properties, watch_reduced_motion } from "./motion.js";
 import { STORE_KEY } from "./store.js";
@@ -281,14 +269,6 @@ onBeforeUnmount(() => {
 	margin-bottom: 12px;
 }
 
-.stempelwerk-billing__placeholder {
-	padding: 12px;
-	border: 1px dashed var(--border-color);
-	border-radius: var(--border-radius);
-	color: var(--text-muted);
-	font-size: var(--text-sm);
-}
-
 .stempelwerk-billing__skeleton {
 	display: grid;
 	gap: 8px;
@@ -342,16 +322,6 @@ onBeforeUnmount(() => {
 	align-content: start;
 	gap: 12px;
 	min-width: 0;
-}
-
-.stempelwerk-billing__summary {
-	position: sticky;
-	bottom: 0;
-	background: var(--fg-color);
-}
-
-.stempelwerk-billing--mobile .stempelwerk-billing__summary {
-	padding-bottom: calc(12px + env(safe-area-inset-bottom));
 }
 
 .stempelwerk-billing--mobile .btn,

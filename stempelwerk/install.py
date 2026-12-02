@@ -13,7 +13,7 @@ from collections.abc import Mapping
 
 import frappe
 
-from stempelwerk import timesheet_fields
+from stempelwerk import invoice_fields, timesheet_fields
 
 APP = "stempelwerk"
 MODULE = "Stempelwerk"
@@ -59,7 +59,10 @@ TRACES = (
 # The custom fields of the app per stock DocType, in the form Frappe's create_custom_fields takes, without the
 # module, which ensure_fields sets. Each DocType's definitions live in a module of their own without a Frappe import,
 # so they are tested without a bench.
-CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {timesheet_fields.DOCTYPE: timesheet_fields.FIELDS}
+CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {
+	timesheet_fields.DOCTYPE: timesheet_fields.FIELDS,
+	invoice_fields.DOCTYPE: invoice_fields.FIELDS,
+}
 
 
 def after_install():

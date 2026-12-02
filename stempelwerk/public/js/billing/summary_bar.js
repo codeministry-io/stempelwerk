@@ -1,0 +1,51 @@
+// The state of the summary bar: the preview's sums and whether "Create draft" can be pressed: ready, waiting for
+// the preview, blocked with a visible reason (an error of the customer, unmapped entries, entries without a rate,
+// nothing to bill), busy, refused by the server, or done with the links to the draft and its report.
+
+import { currency_text, hours_text } from "./format.js";
+import { signed_hours } from "./invoice_preview.js";
+import { draft_block, error_text } from "./refusals.js";
+
+function figures_of(preview, numbers) {
+	const totals = preview.totals || {};
+	return {
+		hours: hours_text(totals.billed_hours_display, numbers),
+		rounding: totals.difference ? signed_hours(totals.difference_hours_display, numbers) : "",
+		amount: currency_text(preview.total, numbers),
+	};
+}
+
+export function summary_state(state, numbers) {
+	const { customer, preview, customer_error, draft } = state || {};
+	const result = {
+		state: "ready",
+		reason: "",
+		code: null,
+		figures: preview ? figures_of(preview, numbers) : null,
+		invoice: null,
+		invoice_url: null,
+		report: null,
+	};
+	// A draft belongs to the customer it was made for; another customer's never shows here.
+	const own = draft && draft.customer === customer ? draft : null;
+	if (own && own.state === "done") {
+		return {
+			...result,
+			state: "done",
+			reason: __("Draft {0} created.", [own.invoice]),
+			invoice: own.invoice,
+			invoice_url: `/app/sales-invoice/${encodeURIComponent(own.invoice)}`,
+			report: own.report || null,
+		};
+	}
+	if (own && own.state === "busy") return { ...result, state: "busy" };
+	if (customer_error) return { ...result, state: "blocked", code: "error", reason: customer_error };
+	if (own && own.state === "error") return { ...result, state: "error", code: own.refusal, reason: error_text(own) };
+	if (!preview) return { ...result, state: "waiting", reason: __("Waiting for the preview…") };
+	const block = draft_block(preview);
+	return block ? { ...result, state: "blocked", code: block.code, reason: block.text } : result;
+}
+
+export function button_label(state) {
+	return state === "busy" ? __("Creating the draft…") : __("Create draft");
+}

@@ -46,3 +46,7 @@ doc_events = {
 # hook makes the records the tests stand on once per run and keeps them; it is a dotted path that only the test
 # runner resolves, so the app itself never imports its tests.
 before_tests = ["stempelwerk.tests.site_data.before_tests"]
+
+# The one function the Print Format "Activity Report" calls for its data (frappe/utils/jinja.py get_jinja_hooks at
+# v16.61.0 takes a path to a function under its own name).
+jinja = {"methods": ["stempelwerk.billing.report_site.stempelwerk_activity_report"]}

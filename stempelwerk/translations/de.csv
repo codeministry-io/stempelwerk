@@ -253,11 +253,7 @@ Fetch now,Jetzt abrufen
 No open hours for {0},Keine offenen Stunden für {0}
 Previous period,Vorheriger Zeitraum
 Back to the customers,Zurück zu den Kunden
-The rounding and grouping options follow in a later step.,Die Optionen für Rundung und Gruppierung folgen in einem späteren Schritt.
 Entries and preview,Einträge und Vorschau
-The entries follow in a later step.,Die Einträge folgen in einem späteren Schritt.
-The invoice preview follows in a later step.,Die Rechnungsvorschau folgt in einem späteren Schritt.
-The summary bar follows in a later step.,Die Summenleiste folgt in einem späteren Schritt.
 Choose a customer from the list.,Wählen Sie einen Kunden aus der Liste.
 Preview,Vorschau
 {0} to {1},{0} bis {1}
@@ -350,3 +346,144 @@ Nothing open ({0}),Nichts offen ({0})
 {0} entries,{0} Einträge
 1 entry without a customer,1 Eintrag ohne Kunden
 {0} entries without a customer,{0} Einträge ohne Kunden
+Activity Report,Leistungsnachweis
+Invoice,Rechnung
+Period,Zeitraum
+Date,Datum
+Employee,Mitarbeiter
+Description,Beschreibung
+Duration,Dauer
+Subtotal {0},Zwischensumme {0}
+Total of {0} entries,Summe aus {0} Einträgen
+Hours on the invoice,Stunden laut Rechnung
+"This invoice was not created by Stempelwerk, so it has no activity report.",Diese Rechnung wurde nicht mit Stempelwerk erstellt und hat daher keinen Leistungsnachweis.
+Rounding Rule,Rundungsregel
+"The activity report cannot be read back from the draft, so no draft is created: {0}","Der Leistungsnachweis lässt sich aus dem Entwurf nicht zurücklesen, daher wird kein Entwurf erstellt: {0}"
+"The activity report of the draft is not the one of the preview, so no draft is created.","Der Leistungsnachweis des Entwurfs ist nicht der aus der Vorschau, daher wird kein Entwurf erstellt."
+"The hours of the activity report are not the quantities of the invoice, so no draft is created: {0}","Die Stunden des Leistungsnachweises entsprechen nicht den Mengen der Rechnung, daher wird kein Entwurf erstellt: {0}"
+"The activity report could not be made as a PDF, so no draft is created: {0}","Der Leistungsnachweis konnte nicht als PDF erstellt werden, daher wird kein Entwurf erstellt: {0}"
+1 entry excluded.,1 Eintrag ausgeschlossen.
+1 entry has no rate in ERPNext.,1 Eintrag hat keinen Satz in ERPNext.
+1 entry is not mapped yet.,1 Eintrag ist noch nicht zugeordnet.
+1 entry taken back in.,1 Eintrag wieder aufgenommen.
+1 entry unmapped – {0},1 Eintrag nicht zugeordnet – {0}
+15 min,15 Min.
+6 min,6 Min.
+A Timesheet of these entries cannot be submitted.,Ein Zeiterfassungsbogen dieser Einträge kann nicht gebucht werden.
+Activity Type,Tätigkeitsart
+Activity missing,Tätigkeit fehlt
+Activity report (PDF),Leistungsnachweis (PDF)
+All ({0}),Alle ({0})
+An entry cannot be read.,Ein Eintrag kann nicht gelesen werden.
+An entry could not be saved.,Ein Eintrag konnte nicht gespeichert werden.
+An entry has a state the page does not know.,"Ein Eintrag hat einen Status, den die Seite nicht kennt."
+An entry has been cancelled.,Ein Eintrag wurde storniert.
+An entry is on an invoice already.,Ein Eintrag steht bereits auf einer Rechnung.
+An entry no longer exists.,Ein Eintrag existiert nicht mehr.
+An entry was not fetched from Kimai.,Ein Eintrag wurde nicht aus Kimai abgerufen.
+Applies to all entries of the Kimai activity “{0}” and to future fetches.,Gilt für alle Einträge der Kimai-Tätigkeit „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai customer “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Kunden „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai project “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Projekts „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai user “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Benutzers „{0}“ und für künftige Abrufe.
+Applies to all entries of this Kimai activity and to future fetches.,Gilt für alle Einträge dieser Kimai-Tätigkeit und für künftige Abrufe.
+Applies to all entries of this Kimai customer and to future fetches.,Gilt für alle Einträge dieses Kimai-Kunden und für künftige Abrufe.
+Applies to all entries of this Kimai project and to future fetches.,Gilt für alle Einträge dieses Kimai-Projekts und für künftige Abrufe.
+Applies to all entries of this Kimai user and to future fetches.,Gilt für alle Einträge dieses Kimai-Benutzers und für künftige Abrufe.
+Billed {0},Berechnet {0}
+Cancel,Abbrechen
+Choose a reason.,Wählen Sie einen Grund.
+Choose a value for {0}.,Wählen Sie einen Wert für {0}.
+Clear the selection,Auswahl aufheben
+Create draft,Entwurf erstellen
+Creating the draft…,Entwurf wird erstellt…
+Customer missing,Kunde fehlt
+Describe the reason.,Beschreiben Sie den Grund.
+Description (required),Beschreibung (Pflichtfeld)
+Draft {0} created.,Entwurf {0} erstellt.
+ERPNext refused the invoice.,ERPNext hat die Rechnung abgelehnt.
+"ERPNext stored the invoice otherwise than the preview showed it, so it was not kept.","ERPNext hat die Rechnung anders gespeichert, als die Vorschau sie zeigte, daher wurde sie nicht behalten."
+Entries of this customer are not mapped yet. Map them before creating a draft.,"Einträge dieses Kunden sind noch nicht zugeordnet. Ordnen Sie sie zu, bevor Sie einen Entwurf erstellen."
+Entry,Eintrag
+Exclude,Ausschließen
+Exclude 1 entry,1 Eintrag ausschließen
+Exclude {0} entries,{0} Einträge ausschließen
+Excluded ({0}),Ausgeschlossen ({0})
+Excluded: {0},Ausgeschlossen: {0}
+Exclude…,Ausschließen…
+Fri,Fr
+Give a reason for the exclusion.,Geben Sie einen Grund für den Ausschluss an.
+Go to the first,Zum ersten
+Goodwill,Kulanz
+Internal,Intern
+Invoice options,Rechnungsoptionen
+Kimai activity,Kimai-Tätigkeit
+Kimai activity “{0}”,Kimai-Tätigkeit „{0}“
+Kimai customer,Kimai-Kunde
+Kimai customer “{0}”,Kimai-Kunde „{0}“
+Kimai project,Kimai-Projekt
+Kimai project “{0}”,Kimai-Projekt „{0}“
+Kimai user,Kimai-Benutzer
+Kimai user “{0}”,Kimai-Benutzer „{0}“
+Later period,Späterer Zeitraum
+Loading the entries…,Einträge werden geladen…
+Loading the preview…,Vorschau wird geladen…
+Map,Zuordnen
+Map the {0},{0} zuordnen
+Mapping saved. {0} entries are mapped now.,Zuordnung gespeichert. {0} Einträge sind jetzt zugeordnet.
+Map…,Zuordnen…
+Missing parts,Fehlende Angaben
+Mon,Mo
+More actions for the entry of {0},Weitere Aktionen für den Eintrag vom {0}
+Net total,Summe netto
+No line would be on the invoice.,Auf der Rechnung stünde keine Position.
+No rate in ERPNext,Kein Satz in ERPNext
+No rounding difference from the {0} recorded,Keine Rundungsdifferenz zu den erfassten {0}
+No selling price list is set.,Es ist keine Verkaufspreisliste eingestellt.
+No time recorded,Keine Zeit erfasst
+None,Keine
+Note (optional),Notiz (optional)
+Nothing in this period can be billed.,In diesem Zeitraum gibt es nichts abzurechnen.
+Open draft {0},Entwurf {0} öffnen
+Other,Sonstiges
+Person missing,Person fehlt
+Position,Position
+Project and activity,Projekt und Tätigkeit
+Project missing,Projekt fehlt
+Quantity,Menge
+Rate,Satz
+Rates from ERPNext,Sätze aus ERPNext
+"Recorded {0}, difference {1}","Erfasst {0}, Differenz {1}"
+Rounding {0} compared with {1} recorded,Rundung {0} gegenüber erfassten {1}
+Sat,Sa
+Save mapping,Zuordnung speichern
+Select all entries,Alle Einträge auswählen
+Select the entry of {0},Eintrag vom {0} auswählen
+Selection,Auswahl
+Some entries are on an invoice already.,Einige Einträge stehen bereits auf einer Rechnung.
+Some entries have no rate in ERPNext.,Einige Einträge haben keinen Satz in ERPNext.
+Something went wrong. Try again.,Etwas ist schiefgegangen. Versuchen Sie es erneut.
+Summary,Zusammenfassung
+Sun,So
+Take back in,Wieder aufnehmen
+The Stempelwerk Settings are incomplete.,Die Stempelwerk-Einstellungen sind unvollständig.
+"The activity report (PDF, 1 entry) is attached.","Der Leistungsnachweis (PDF, 1 Eintrag) wird angehängt."
+"The activity report (PDF, {0} entries) is attached.","Der Leistungsnachweis (PDF, {0} Einträge) wird angehängt."
+The currency of the price list differs from that of the customer.,Die Währung der Preisliste weicht von der des Kunden ab.
+The mapping of an entry can no longer change.,Die Zuordnung eines Eintrags kann sich nicht mehr ändern.
+The reason can be at most {0} characters long.,Der Grund darf höchstens {0} Zeichen lang sein.
+The reason is too long.,Der Grund ist zu lang.
+"The server did not say which Kimai record this is, so it cannot be mapped here. Map it in the Kimai Mapping list.","Der Server hat nicht mitgeteilt, um welchen Kimai-Datensatz es sich handelt, daher lässt er sich hier nicht zuordnen. Ordnen Sie ihn in der Liste der Kimai-Zuordnungen zu."
+There is no fiscal year for the date of the invoice.,Für das Rechnungsdatum gibt es kein Geschäftsjahr.
+This customer has no open entries in the period.,Dieser Kunde hat im Zeitraum keine offenen Einträge.
+Thu,Do
+Tue,Di
+Waiting for the preview…,Warten auf die Vorschau…
+Wed,Mi
+{0} entries are not mapped yet.,{0} Einträge sind noch nicht zugeordnet.
+{0} entries excluded.,{0} Einträge ausgeschlossen.
+{0} entries have no rate in ERPNext.,{0} Einträge haben keinen Satz in ERPNext.
+{0} entries taken back in.,{0} Einträge wieder aufgenommen.
+{0} entries unmapped – {1},{0} Einträge nicht zugeordnet – {1}
+{0} missing,{0} fehlt
+{0} rounding,{0} Rundung
+{0} selected,{0} ausgewählt

@@ -267,6 +267,19 @@ def _billed(entry: OpenEntry, duration: RoundedDuration) -> BilledEntry:
 	)
 
 
+def billed_entries(entries: Iterable[OpenEntry], rule: RoundingRule) -> tuple[BilledEntry, ...]:
+	"""The billed entries of these entries under `rule`, each rounded by `round_entry` as the preview rounds it. The
+	print format builds the activity report of a stored draft from them, read back from its Timesheets and the rule
+	kept on the invoice, so it is the report the draft was made from."""
+	if not isinstance(rule, RoundingRule):
+		raise TypeError(f"a rule must be a RoundingRule, not {type(rule).__name__}; use parse_rule")
+	values = tuple(entries)
+	for value in values:
+		if not isinstance(value, OpenEntry):
+			raise TypeError(f"billed entries come from OpenEntry values, not {type(value).__name__}")
+	return tuple(_billed(value, round_entry(value.seconds, rule)) for value in values)
+
+
 def build_preview(
 	entries: Iterable[OpenEntry],
 	*,

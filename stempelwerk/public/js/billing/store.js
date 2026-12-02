@@ -21,6 +21,8 @@ import {
 	switch_tab,
 	toggle_tab,
 } from "./route.js";
+import { entry_source, entry_view, part_kind } from "./entry_list.js";
+import { draft_block } from "./refusals.js";
 
 export const STORE_KEY = "stempelwerk.billing.store";
 
@@ -71,6 +73,17 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		customer_error: null,
 		batch: null,
 		announcement: "",
+		// The work on the open customer: the selected entries and the anchor of a shift range (entry_list.js), the
+		// open form ({ kind: "exclude", references } or { kind: "map", reference, part }), whether a change is on
+		// its way and the server's sentence if it was refused, the draft ({ state: "busy" | "done" | "error", … })
+		// and the entry the list should move the focus to.
+		selection: [],
+		anchor: null,
+		form: null,
+		changing: false,
+		change_error: null,
+		draft: null,
+		focus_request: null,
 	});
 
 	function options() {
@@ -127,8 +140,66 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		state[tab] = answer.value;
 	}
 
+	// The preview of the open customer whatever the tab: the desktop shows it beside the entries and the summary bar
+	// needs its sums on both tabs.
+	async function load_preview() {
+		const { customer } = state.route;
+		if (!customer) return;
+		const answer = await api.preview({ customer, ...options() });
+		if (answer.stale || state.route.customer !== customer) return;
+		if (!answer.ok) {
+			state.customer_error = answer.error.message;
+			return;
+		}
+		state.preview = answer.value;
+	}
+
+	// A preview shown beside the entries tab is asked again with it, so the two never show different states.
+	function preview_beside() {
+		return state.route.tab !== "preview" && state.preview ? load_preview() : null;
+	}
+
 	function refresh() {
-		return Promise.all([load(), load_customer()]);
+		return Promise.all([load(), load_customer(), preview_beside()]);
+	}
+
+	// After a change on the server: the overview (the customer's status), the open customer and its preview.
+	function after_change() {
+		return Promise.all([load({ with_fetch: false }), load_customer(), preview_beside()]);
+	}
+
+	function reset_work() {
+		state.selection = [];
+		state.anchor = null;
+		state.form = null;
+		state.change_error = null;
+		state.draft = null;
+	}
+
+	// Sends a change (exclude, include, map) once at a time; answers the server's value or null after saying why not.
+	async function change(send) {
+		if (state.changing) return null;
+		state.changing = true;
+		const answer = await send();
+		state.changing = false;
+		if (!answer.ok) {
+			state.change_error = answer.error.message;
+			announce(answer.error.message);
+			return null;
+		}
+		state.change_error = null;
+		state.form = null;
+		return answer.value || {};
+	}
+
+	function deselect(references) {
+		const gone = new Set(references);
+		state.selection = state.selection.filter((key) => !gone.has(key));
+		if (gone.has(state.anchor)) state.anchor = null;
+	}
+
+	function current_view() {
+		return entry_view(entry_source(state));
 	}
 
 	function reload(before, after) {
@@ -137,6 +208,7 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 			state.preview = null;
 		}
 		const need = needs(before, after);
+		if (before.customer !== after.customer || need === "all") reset_work();
 		if (need === "all") return refresh();
 		return need === "customer" ? load_customer() : Promise.resolve();
 	}
@@ -156,7 +228,105 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		announce,
 		load,
 		load_customer,
+		load_preview,
 		refresh,
+
+		// --- the work on the open customer; the keyboard shortcuts X, U, M and Ctrl/Cmd+Enter call these ----------
+		select({ selection, anchor }) {
+			state.selection = selection;
+			state.anchor = anchor;
+		},
+		clear_selection() {
+			state.selection = [];
+			state.anchor = null;
+		},
+		request_focus(reference) {
+			state.focus_request = reference;
+		},
+		close_form() {
+			state.form = null;
+			state.change_error = null;
+		},
+
+		// Opens the exclude form for the entries given, by default the selected ones that are not excluded yet.
+		open_exclude(references) {
+			const chosen = references || current_view().rows.filter((row) => state.selection.includes(row.key)).map((row) => row.key);
+			if (!chosen.length) return false;
+			state.change_error = null;
+			state.form = { kind: "exclude", references: chosen };
+			return true;
+		},
+
+		async exclude(references, reason) {
+			if (!references || !references.length) return false;
+			const value = await change(() => api.exclude({ timesheets: references, reason }));
+			if (!value) return false;
+			deselect(references);
+			announce(references.length === 1 ? __("1 entry excluded.") : __("{0} entries excluded.", [references.length]));
+			await after_change();
+			return true;
+		},
+
+		// Takes the entries given back in, by default the selected excluded ones.
+		async include(references) {
+			const chosen = references || current_view().excluded.filter((row) => state.selection.includes(row.key)).map((row) => row.key);
+			if (!chosen.length) return false;
+			const value = await change(() => api.include({ timesheets: chosen }));
+			if (!value) return false;
+			deselect(chosen);
+			announce(chosen.length === 1 ? __("1 entry taken back in.") : __("{0} entries taken back in.", [chosen.length]));
+			await after_change();
+			return true;
+		},
+
+		// Opens the mapping of a missing part of an unmapped entry: the entry given, else the first selected
+		// unmapped one, else the first unmapped one; the part given, else the entry's first missing part.
+		open_mapping(reference, kind) {
+			const unmapped = current_view().rows.filter((row) => row.state === "unmapped");
+			const row = reference
+				? unmapped.find((each) => each.key === reference)
+				: unmapped.find((each) => state.selection.includes(each.key)) || unmapped[0];
+			if (!row) return false;
+			const kinds = row.missing.map(part_kind);
+			const part = kind || kinds[0];
+			if (!kinds.includes(part)) return false;
+			state.change_error = null;
+			state.form = { kind: "map", reference: row.key, part };
+			return true;
+		},
+
+		// Saves a mapping ({ kind, kimai_id, target }, mapping_form.js builds it) and loads what it changed.
+		async map_part(request) {
+			const value = await change(() => api.map(request));
+			if (!value) return false;
+			announce(__("Mapping saved. {0} entries are mapped now.", [value.mapped]));
+			await after_change();
+			return true;
+		},
+
+		// Creates the draft of the open customer, unless the preview already shows why the server would refuse it.
+		async create_draft() {
+			const { customer } = state.route;
+			if (!customer || (state.draft && state.draft.state === "busy")) return false;
+			const block = draft_block(state.preview);
+			if (block) {
+				announce(block.text);
+				return false;
+			}
+			state.draft = { state: "busy", customer };
+			const answer = await api.create_draft({ customer, ...options() });
+			if (!answer.ok) {
+				const { message, refusal = null } = answer.error;
+				state.draft = { state: "error", customer, message, refusal };
+				announce(message);
+				return false;
+			}
+			const { invoice, report } = answer.value;
+			state.draft = { state: "done", customer, invoice, report };
+			announce(__("Draft {0} created.", [invoice]));
+			await after_change();
+			return true;
+		},
 
 		// Reads the URL the page was opened with, fills rounding and grouping from the user's settings, puts the
 		// complete route back into the URL without a new history entry, and loads.
