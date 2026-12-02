@@ -241,3 +241,30 @@ Settings incomplete,Einstellungen unvollständig
 "These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}","Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen, daher wird nichts abgerechnet, bis sie korrigiert oder gelöscht sind: {0}"
 Entries cannot be read,Einträge können nicht gelesen werden
 Fetch not started,Abruf nicht gestartet
+"The date of the site is unknown, so the page cannot choose a period. Reload the page.","Das Datum der Website ist unbekannt, deshalb kann die Seite keinen Zeitraum wählen. Laden Sie die Seite neu."
+Fetching from Kimai…,Abruf aus Kimai läuft…
+A fetch from Kimai is already running.,Ein Abruf aus Kimai läuft bereits.
+The fetch from Kimai has finished.,Der Abruf aus Kimai ist beendet.
+The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
+Period and fetch,Zeitraum und Abruf
+The period picker follows in a later step.,Die Zeitraumauswahl folgt in einem späteren Schritt.
+The fetch status follows in a later step.,Der Abrufstatus folgt in einem späteren Schritt.
+Loading the billing page…,Die Abrechnungsseite wird geladen…
+The billing page could not be loaded.,Die Abrechnungsseite konnte nicht geladen werden.
+Try again,Erneut versuchen
+Nothing has been fetched from Kimai yet.,Aus Kimai wurde noch nichts abgerufen.
+"Check the Stempelwerk Settings, then fetch the time entries from Kimai.",Prüfen Sie die Stempelwerk-Einstellungen und rufen Sie dann die Zeiteinträge aus Kimai ab.
+Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
+Fetch now,Jetzt abrufen
+No open hours for {0},Keine offenen Stunden für {0}
+Previous period,Vorheriger Zeitraum
+The customer list follows in a later step.,Die Kundenliste folgt in einem späteren Schritt.
+Back to the customers,Zurück zu den Kunden
+The rounding and grouping options follow in a later step.,Die Optionen für Rundung und Gruppierung folgen in einem späteren Schritt.
+Entries and preview,Einträge und Vorschau
+The entries follow in a later step.,Die Einträge folgen in einem späteren Schritt.
+The invoice preview follows in a later step.,Die Rechnungsvorschau folgt in einem späteren Schritt.
+The summary bar follows in a later step.,Die Summenleiste folgt in einem späteren Schritt.
+Choose a customer from the list.,Wählen Sie einen Kunden aus der Liste.
+Preview,Vorschau
+{0} to {1},{0} bis {1}
