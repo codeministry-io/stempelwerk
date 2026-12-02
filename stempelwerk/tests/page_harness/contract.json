@@ -9,6 +9,7 @@
 	"max_page": 10000,
 	"max_period_days": 366,
 	"max_name": 140,
+	"max_affected": 500,
 	"no_customer": "<none>",
 	"period_forms": [
 		"YYYY-MM",
@@ -38,6 +39,11 @@
 		"set",
 		"pending",
 		"none"
+	],
+	"run_states": [
+		"success",
+		"partial",
+		"failed"
 	],
 	"kinds": [
 		"Customer",
@@ -136,6 +142,33 @@
 			"status",
 			"counts",
 			"error"
+		],
+		"affected": [
+			"timesheet",
+			"state",
+			"missing",
+			"stale"
+		],
+		"counts": [
+			"read",
+			"created",
+			"updated",
+			"unchanged",
+			"removed",
+			"skipped_running",
+			"refused",
+			"not_saved",
+			"unmapped",
+			"marked",
+			"export_caught_up",
+			"export_pending",
+			"users",
+			"own_only"
+		],
+		"mark_counts": [
+			"marked",
+			"export_caught_up",
+			"export_pending"
 		]
 	},
 	"methods": [
@@ -155,10 +188,13 @@
 			"verb": "GET",
 			"arguments": [],
 			"answer": [
-				"last_run"
+				"last_run",
+				"running",
+				"queued",
+				"export_mark"
 			],
 			"realtime": null,
-			"doc": "The last fetch run with LAST_RUN_KEYS, or None."
+			"doc": "The state of the fetch, as FetchStatus: the last run with LAST_RUN_KEYS, or None before the first; whether a fetch is running now; whether one waits in the queue; and whether the export mark is switched on."
 		},
 		{
 			"name": "overview",
@@ -213,10 +249,15 @@
 			],
 			"answer": [
 				"mapping",
-				"mapped"
+				"mapped",
+				"unmapped",
+				"not_saved",
+				"affected",
+				"affected_total",
+				"affected_more"
 			],
 			"realtime": null,
-			"doc": "Saves the mapping and applies it to the open entries; answers the record and how many entries it mapped."
+			"doc": "Saves the mapping and applies it, without a fetch, to every Timesheet of the same Kimai value, as MapResult: the record, how many entries it mapped, how many still wait and how many it could not change, and each Timesheet it reached with AFFECTED_KEYS, at most MAX_AFFECTED of them."
 		},
 		{
 			"name": "setup_status",
