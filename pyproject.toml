@@ -87,6 +87,7 @@ testpaths = [
   "stempelwerk/tests/test_api_contract.py",
   "stempelwerk/tests/test_fetch_rules.py",
   "stempelwerk/tests/test_export_rules.py",
+  "stempelwerk/tests/test_overview_rules.py",
 ]
 addopts = "--strict-markers"
 
@@ -105,6 +106,7 @@ source = [
   "stempelwerk.api_contract",
   "stempelwerk.kimai.fetch_rules",
   "stempelwerk.kimai.export_rules",
+  "stempelwerk.overview.rules",
 ]
 branch = true
 

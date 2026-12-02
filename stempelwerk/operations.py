@@ -23,10 +23,7 @@ from stempelwerk.api_contract import EntriesRequest, MappingRequest, OverviewReq
 from stempelwerk.kimai import fetch
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import site as mapping_site
-
-# The seam of the overview: its two operations are named here with their parameter, and the read path that answers
-# them is not built yet. Until it is, a call says so instead of answering with something made up.
-_NO_READ_PATH = "the read path of the overview is not built yet"
+from stempelwerk.overview import site as overview_site
 
 
 def fetch_now() -> dict:
@@ -42,12 +39,12 @@ def fetch_status() -> dict:
 
 def overview(request: OverviewRequest) -> dict:
 	"""The totals per state and the customers of a period, for the request the contract read."""
-	raise NotImplementedError(_NO_READ_PATH)
+	return overview_site.overview(request).as_json()
 
 
 def entries(request: EntriesRequest) -> dict:
 	"""One page of the imported entries of a period, for the request the contract read."""
-	raise NotImplementedError(_NO_READ_PATH)
+	return overview_site.entries(request).as_json()
 
 
 def map(request: MappingRequest) -> dict:
