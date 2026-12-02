@@ -179,3 +179,26 @@ def test_the_own_entries_warning_goes_through_the_translation_and_fits_a_detail(
 	assert messages.own_entries_text(marked) == f"[{text}]"
 	assert "view_other_timesheet" in text
 	assert len(text) <= MAX_DETAIL_TEXT
+
+
+def test_a_refused_delete_says_what_did_not_happen_and_carries_the_reason():
+	text = messages.release_refused_text("Kimai did not answer in time. Try again later.", identity)
+	assert text.startswith("The Timesheet was not deleted")
+	assert text.endswith("Kimai did not answer in time. Try again later.")
+	assert messages.release_refused_text("why", marked).startswith("[The Timesheet was not deleted")
+	assert messages.release_refused_text("why", marked).endswith("why")
+
+
+def test_a_refused_delete_has_a_title():
+	assert messages.release_title(identity) == "Timesheet not deleted"
+	assert messages.release_title(marked) == "[Timesheet not deleted]"
+
+
+def test_the_reasons_of_a_delete_refused_before_kimai_was_asked_say_when_to_try_again():
+	busy = messages.release_busy_text(identity)
+	unavailable = messages.release_lock_text(identity)
+	assert "Try again in a moment" in busy
+	assert "Try again later" in unavailable
+	assert busy != unavailable
+	assert messages.release_busy_text(marked) == f"[{busy}]"
+	assert messages.release_lock_text(marked) == f"[{unavailable}]"
