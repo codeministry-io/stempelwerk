@@ -38,6 +38,7 @@ COUNTERS = Counters(
 	unmapped=3,
 	export_caught_up=4,
 	export_pending=2,
+	users=3,
 )
 COUNTER_FIELDS = {
 	"read": "entries_read",
@@ -51,6 +52,8 @@ COUNTER_FIELDS = {
 	"unmapped": "unmapped",
 	"export_caught_up": "exports_caught_up",
 	"export_pending": "exports_pending",
+	"users": "kimai_users",
+	"own_only": "own_entries_only",
 }
 
 
