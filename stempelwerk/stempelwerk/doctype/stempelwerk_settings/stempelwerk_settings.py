@@ -75,6 +75,10 @@ def _message(problem: Problem) -> str:
 				"Enter the API token again together with the address: a stored token is only used for the address it "
 				"was saved with."
 			)
+		case Problem.TOKEN_INVALID:
+			return _(
+				"The API token contains a character that no Kimai token has. Copy the token from Kimai again."
+			)
 		case Problem.INTERVAL_UNKNOWN:
 			return _("Choose how often Stempelwerk fetches from Kimai.")
 		case Problem.START_DATE_MISSING:

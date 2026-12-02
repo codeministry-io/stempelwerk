@@ -53,6 +53,7 @@ class Problem(StrEnum):
 	TOKEN_MISSING = "token_missing"  # noqa: S105 -- a code, not a token
 	NEW_ADDRESS_NEEDS_TOKEN = "new_address_needs_token"  # noqa: S105 -- a code, not a token
 	STORED_TOKEN_NEEDS_ADDRESS = "stored_token_needs_address"  # noqa: S105 -- a code, not a token
+	TOKEN_INVALID = "token_invalid"  # noqa: S105 -- a code, not a token
 	INTERVAL_UNKNOWN = "interval_unknown"
 	START_DATE_MISSING = "start_date_missing"
 	DEFAULT_ITEM_MISSING = "default_item_missing"
@@ -132,6 +133,12 @@ def check(
 			if _is_empty(stored_address)
 			else Problem.NEW_ADDRESS_NEEDS_TOKEN
 		)
+	# A typed token is made of plain characters only. Anything else is refused here, before Frappe cleans the
+	# value: it strips markup from a text before it stores it (Document._sanitize_content, then _save_passwords,
+	# frappe/model/document.py:1066-1077 at v16.61.0), so asterisks followed by a tag would reach its store as
+	# asterisks alone, keep the stored token, and carry it to whatever address came with them.
+	if isinstance(token, str) and token.strip() and not is_kept_token(token) and not is_plain_token(token):
+		problems.append(Problem.TOKEN_INVALID)
 	# A tuple, not a set: a REST request may send a list, which cannot be hashed but must still be refused.
 	if interval not in tuple(FetchInterval):
 		problems.append(Problem.INTERVAL_UNKNOWN)
@@ -150,6 +157,16 @@ DEFAULT_PORTS = {"http": 80, "https": 443}
 def _is_empty(stored_address: object) -> bool:
 	"""Whether no address was stored: none, or only blanks, which name no server either."""
 	return not (stored_address.strip() if isinstance(stored_address, str) else stored_address)
+
+
+# The characters of an API token: Kimai generates its tokens from letters and digits; the few signs besides are
+# those of the encodings a token of another length or form could use. No space, no asterisk, no markup.
+TOKEN_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/=")
+
+
+def is_plain_token(token: str) -> bool:
+	"""Whether a typed token holds only the characters a token is made of, apart from spaces around it."""
+	return set(token.strip()) <= TOKEN_CHARACTERS
 
 
 def is_kept_token(token: object) -> bool:
