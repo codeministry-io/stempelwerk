@@ -528,17 +528,22 @@ class _Writer:
 		differs from Kimai, with the change reported and not applied, and the mark goes once it matches again."""
 		import frappe
 
-		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.kimai import export_rules, fetch_rules
 		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES, STALE
 
 		if fetch_rules.changed(draft, stored_values(frappe.get_doc("Timesheet", row.name))):
 			self._mark_stale(entry_id, row, fetch_rules.Problem.STALE_CHANGED)
 			return
-		# The references take the digest when they had none; the stale mark goes. A flag or the time of a mark left
-		# from before goes with the mark switched off, as on a draft (`_seen_open`).
+		# The references take the digest when they had none; the stale mark goes. What the open entry means for the
+		# mark is decided as for a draft (`_seen_open`): with the mark switched on, a submitted Timesheet that matches
+		# Kimai is flagged and its entry marked after the commit, which is how a Timesheet submitted while the mark
+		# was off gets its mark; with the mark off, a flag or the time of a mark left from before goes. A Timesheet
+		# that differs from Kimai never gets here: a mark would lock in Kimai what ERPNext does not hold.
 		mark, flags = self._seen_open(row)
-		values = {LAST_SEEN: self.now, REFERENCES: draft.references, STALE: None, **({} if flags else mark)}
+		values = {LAST_SEEN: self.now, REFERENCES: draft.references, STALE: None, **mark}
 		frappe.db.set_value("Timesheet", row.name, values, update_modified=False)
+		if flags:
+			self.to_mark.append(export_rules.Target(row.name, entry_id))
 		self.tally["unchanged"] += 1
 
 	def _mark_stale(self, entry_id: int, row, problem):

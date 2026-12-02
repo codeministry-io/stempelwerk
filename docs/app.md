@@ -66,6 +66,13 @@ its entry in the open set, where Kimai shows it without the mark, and is followe
 (`seen_open` in `stempelwerk/kimai/fetch_rules.py`). A Timesheet whose entry is not in the open set keeps what it
 carries and is never removed: Kimai may hold its mark (`stempelwerk/tests/test_fetch_mark_off.py`).
 
+Ticking the mark later needs no further step: the next fetch marks every entry it reads in Kimai's open set whose
+Timesheet is stored, the ones imported before as well, drafts and submitted Timesheets that match Kimai alike, and
+it catches up the flags that stayed pending. A submitted Timesheet that differs from Kimai is not marked; it stays
+reported as stale. Unticking the mark takes nothing back: the marks that are set stay, with their Timesheets, and a
+pending flag whose entry Kimai does not show open waits until the mark is ticked again
+(`stempelwerk/tests/test_export_switch_later.py`).
+
 What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messages in
 `stempelwerk_settings.py`), all reported together, in the order of the form:
 
