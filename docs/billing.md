@@ -341,7 +341,19 @@ The only thing the app writes to Kimai is the export mark (`stempelwerk/billing/
   in place. If an invoice
   was submitted or cancelled while Kimai answered, the flag stays set (`state_changed`) and the next round sets the
   state the invoices ask for now. An entry another round is asking Kimai about at that moment is left to it
-  (`busy`).
+  (`busy`). When the Timesheet row itself cannot be locked in time, nothing is written either: the flag is still
+  set, a second wait for the same row could time out again, and the round goes on with the next entry; neither the
+  job nor the fetch ends because of one entry's lock.
+
+The codes of an entry the export leaves pending, as the fetch log and the Error Log name them:
+
+| Code | What happened | Reported to the person and in the Error Log |
+|---|---|---|
+| `busy` | another live round holds the entry's lock in the cache and is asking Kimai about it at this moment; a lock left by a worker that died expires after its timeout (120 seconds, `ENTRY_LOCK_SECONDS`) and the next fetch settles the entry | no: the round holding it reports its own failure |
+| `lock_unavailable` | the entry's lock could not be asked for at all, because the cache that holds the locks did not answer; no request was sent | yes |
+| `locked` | Kimai was set, but the Timesheet row or an invoice that lists it was locked when the flag was to be written | no: only the flag waits, the next round finds the mark in place |
+| `state_changed` | an invoice was submitted or cancelled while Kimai answered | yes |
+| a client code such as `unreachable`, `forbidden` | Kimai refused or did not answer | yes |
 - **An entry deleted in Kimai** is final: nothing is left to mark, so it is no longer pending, and it is reported.
 - **Cancel:** cancelling the invoice takes the mark back the same way.
 - **Credit notes** never change the mark: a credit note may be partial or a price correction, and whether the work

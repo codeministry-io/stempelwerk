@@ -136,8 +136,17 @@ def check(
 	# A typed token is made of plain characters only. Anything else is refused here, before Frappe cleans the
 	# value: it strips markup from a text before it stores it (Document._sanitize_content, then _save_passwords,
 	# frappe/model/document.py:1066-1077 at v16.61.0), so asterisks followed by a tag would reach its store as
-	# asterisks alone, keep the stored token, and carry it to whatever address came with them.
-	if isinstance(token, str) and token.strip() and not is_kept_token(token) and not is_plain_token(token):
+	# asterisks alone, keep the stored token, and carry it to whatever address came with them. The rule guards a
+	# save only, like the rule about a kept token: read before a fetch, the token is the decrypted one Frappe
+	# stored, which no cleaning touches any more, and refusing it for a character would stop every fetch while
+	# "Check Connection" and the export job still use it. What is sent is guarded by the client (_check_token).
+	if (
+		stored_address is not NOT_SAVING
+		and isinstance(token, str)
+		and token.strip()
+		and not is_kept_token(token)
+		and not is_plain_token(token)
+	):
 		problems.append(Problem.TOKEN_INVALID)
 	# A tuple, not a set: a REST request may send a list, which cannot be hashed but must still be refused.
 	if interval not in tuple(FetchInterval):
@@ -159,8 +168,15 @@ def _is_empty(stored_address: object) -> bool:
 	return not (stored_address.strip() if isinstance(stored_address, str) else stored_address)
 
 
-# The characters of an API token: Kimai generates its tokens from letters and digits; the few signs besides are
-# those of the encodings a token of another length or form could use. No space, no asterisk, no markup.
+# The characters a typed API token may hold. Kimai 2.74.0 creates every API token itself, as the first 25
+# characters of bin2hex(random_bytes(100)), so 25 lowercase hexadecimal digits (src/Controller/ProfileController.php:
+# 190); its form lets the user choose only the token's name and expiry, never the token (src/Form/AccessTokenForm.php:
+# 25 and :28), and the column holds 2 to 100 characters (src/Entity/AccessToken.php:33-36). The legacy API password,
+# which a user may choose and which is deprecated since 2.55 (src/Entity/User.php:140-151), is not a Bearer token and
+# the client never sends one. The list is wider
+# than hexadecimal on purpose, letters of both cases and the signs of the usual encodings, so a token of another
+# form still passes, and it holds nothing that Frappe's cleaning could remove or the mask could be made of: no
+# space, no asterisk, no markup, no quote, no ampersand.
 TOKEN_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~+/=")
 
 

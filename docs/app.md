@@ -59,8 +59,15 @@ The rule is the same for every role (`same_origin` and `Problem.NEW_ADDRESS_NEED
 names an address while no address is stored needs the token typed again too: that covers a first setup in two
 saves (the token saved first while fetching is off, the address entered later) and an address emptied in one save
 and filled in again in the next. That case has a sentence of its own, which asks for the token together with the
-address instead of speaking of another server (`Problem.STORED_TOKEN_NEEDS_ADDRESS`). Switched-off settings may
-otherwise stay incomplete over several visits. The client sends it only in the `Authorization` header and masks it in every
+address instead of speaking of another server (`Problem.STORED_TOKEN_NEEDS_ADDRESS`). A typed token may hold
+letters, digits and `-._~+/=` only; any other character is refused on save (`Problem.TOKEN_INVALID`,
+`TOKEN_CHARACTERS`). Kimai 2.74.0 creates every token itself as 25 lowercase hexadecimal digits, and the user cannot
+choose it (see [kimai.md](kimai.md#authentication)), so no real token is refused. The rule exists for safety: Frappe
+strips markup from a text before it stores a password (`Document._sanitize_content`, then `_save_passwords`,
+`frappe/model/document.py:1066-1077` at v16.61.0), so asterisks followed by a tag would arrive as asterisks alone,
+which Frappe reads as the mask and which would keep the stored token for a new address. The rule applies to a save
+only: when the settings are read before a fetch, a token stored earlier is never refused for its characters; the
+client checks what it sends. Switched-off settings may otherwise stay incomplete over several visits. The client sends it only in the `Authorization` header and masks it in every
 `repr` and every detail meant for a log. Tests assert that it never appears in the answer of "Check Connection", in
 a refusal or in the Error Log (`test_neither_the_answer_nor_a_refusal_nor_the_error_log_carries_the_token`), in the
 fetch result (`test_the_token_appears_nowhere_in_the_result` in `stempelwerk/tests/test_fetch.py`), in a message

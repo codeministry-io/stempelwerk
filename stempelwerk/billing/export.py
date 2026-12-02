@@ -33,7 +33,8 @@ export_rules.rechecked whether the state Kimai was just set to is still the one 
 ends the transaction (`_end_entry`). Two rounds, two
 jobs or a job and the fetch, never ask Kimai about the same entry at once: a lock in Frappe's Redis cache per
 Timesheet, taken without waiting and held until the flag is committed, leaves the entry to the round holding it
-(export_rules.BUSY), as two interleaved toggles could leave Kimai in the wrong state with the flag cleared.
+(export_rules.BUSY), as two interleaved toggles could leave Kimai in the wrong state with the flag cleared. A cache
+that cannot be asked for the lock leaves the entry pending as well, but reported (export_rules.LOCK_UNAVAILABLE).
 
 A failure never raises: the person's submit has gone through already. It leaves the flag set, writes one Error Log
 naming Timesheets and stable codes only, and sends the person one translated notice; neither carries the token or
@@ -176,8 +177,10 @@ def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
 		acquired = lock.acquire()
 	except Exception:
 		# The cache cannot be reached, so another round asking at this moment cannot be ruled out: the entry waits.
-		# The error class belongs to the Redis client under Frappe's cache, which the app does not import.
-		acquired = False
+		# Unlike a lock held by another round, no round is known to settle it, so this one is reported (the job's
+		# Error Log and notice). The error class belongs to the Redis client under Frappe's cache, which the app does
+		# not import.
+		return export_rules.unattempted(target, export_rules.LOCK_UNAVAILABLE)
 	if not acquired:
 		return export_rules.unattempted(target, export_rules.BUSY)
 	try:
@@ -216,7 +219,13 @@ def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 	round's first read is seen. With snapshot isolation (innodb_snapshot_isolation, on by default since MariaDB
 	11.6), a locking read of a row changed after that first read fails instead, which Frappe raises as
 	QueryDeadlockError (is_deadlocked in frappe/database/mariadb/database.py:26-28 at v16.61.0); it leaves the flag
-	set the same way. No lock is held while Kimai answers: both are taken after the request."""
+	set the same way. No lock is held while Kimai answers: both are taken after the request.
+
+	When a lock cannot be had, nothing is written, as the flag needs no write: this round read it set, a round that
+	cleared it since did so on the invoices' state read under these same locks, and every submit or cancel that
+	changes that state sets it again in its own transaction (_flag_and_queue). Writing it here would wait for the Timesheet row
+	a second time after a wait for it has just timed out, and could raise. No lock wait timeout and no deadlock leaves
+	this function, so one entry never ends the job's round or the fetch."""
 	import frappe
 
 	from stempelwerk.timesheet_fields import EXPORT_PENDING
@@ -232,17 +241,17 @@ def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 			for update nowait""",
 			{"timesheet": timesheet},
 		)
+		checked = export_rules.rechecked(attempt, export_rules.wanted_exported(listings))
+		# Both locks are held here, so this write waits for nothing.
+		frappe.db.set_value(
+			"Timesheet", timesheet, EXPORT_PENDING, 0 if checked.settled else 1, update_modified=False
+		)
 	except frappe.QueryTimeoutError, frappe.QueryDeadlockError:
-		# A failed lock request ends only that statement in InnoDB, a deadlock the whole transaction; either way
-		# the flag is set again below, waiting at most for the Timesheet row, the one lock this round may wait for.
-		attempt = export_rules.locked(attempt)
-	else:
-		attempt = export_rules.rechecked(attempt, export_rules.wanted_exported(listings))
-	frappe.db.set_value(
-		"Timesheet", timesheet, EXPORT_PENDING, 0 if attempt.settled else 1, update_modified=False
-	)
+		# A failed lock request ends only that statement in InnoDB, a deadlock the whole transaction; the flag
+		# stays as it is, set, and the next round finds the mark in place.
+		checked = export_rules.locked(attempt)
 	_end_entry()
-	return attempt
+	return checked
 
 
 def _end_entry() -> None:

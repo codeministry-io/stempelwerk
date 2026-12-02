@@ -40,6 +40,10 @@ SETTINGS_INCOMPLETE = "settings_incomplete"
 # one the invoices ask for.
 BUSY = "busy"
 STATE_CHANGED = "state_changed"
+# The code of an attempt that sent no request because the entry's lock could not be asked for at all: the cache
+# that holds the locks did not answer. Unlike BUSY, no other round is known to be asking Kimai about the entry, so
+# this one is reported like any other pending entry.
+LOCK_UNAVAILABLE = "lock_unavailable"
 # The code of an attempt whose flag is left set because an invoice that lists the Timesheet was locked by another
 # transaction at the moment the flag was to be written: Kimai was set, and the next round only confirms it.
 LOCKED = "locked"
@@ -224,9 +228,10 @@ def summarise(attempts: Iterable[Attempt]) -> Summary:
 def reported(attempts: Iterable[Attempt]) -> tuple[Attempt, ...]:
 	"""The attempts the export job reports in an Error Log and in the notice to the person, in their order: all but
 	those left as BUSY or LOCKED. BUSY: another round holds the entry's lock and is asking Kimai about it at that very
-	moment, so the entry is not left undone, only left to that round, which reports its own failure. LOCKED: Kimai
-	was set, only the flag waits for the next round. The flag stays set either way, so the fetch still counts the
-	entry as pending until it is settled."""
+	moment, so the entry is not left undone, only left to that round, which reports its own failure; a lock left by
+	a worker that died expires after its timeout, and the next fetch settles the entry. LOCKED: Kimai was set, only
+	the flag waits for the next round. The flag stays set either way, so the fetch still counts the entry as pending
+	until it is settled. LOCK_UNAVAILABLE is reported: no round is known to hold the entry, so nobody else would."""
 	return tuple(
 		attempt
 		for attempt in attempts
