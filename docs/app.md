@@ -369,7 +369,9 @@ A CI job checks both lists on a site, before and after the removal ([development
 
 ## Coming from version 0.1.0
 
-Version 0.1.0 created Sales Invoice drafts itself. That part is removed, and no patch carries a site of 0.1.0 over:
+Version 0.1.0 was never released: no tag carries it, and the number names the state of the main branch the changelog
+records under it. This section is for a site that installed the app from that state. Version 0.1.0 created Sales
+Invoice drafts itself. That part is removed, and no patch carries a site of 0.1.0 over:
 the app was never meant for a site with real data in that version. The first `bench migrate` with the newer code
 takes away what belonged to the invoicing:
 

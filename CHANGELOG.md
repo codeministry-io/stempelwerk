@@ -60,7 +60,8 @@ The details are in `docs/app.md` under "Coming from version 0.1.0".
 
 ## [0.1.0] - 2026-12-02
 
-The first version. It is tested on a Frappe 16 site with ERPNext 16 and against a rebuilt Kimai that follows Kimai's
+The first version. It was recorded here but never released: no tag and no release carry it, so it names the state
+of the main branch on that day. It is tested on a Frappe 16 site with ERPNext 16 and against a rebuilt Kimai that follows Kimai's
 source at 2.74.0; it has never run against a real Kimai or a productive ERPNext, so try it on a test site first.
 
 ### Added
