@@ -559,7 +559,7 @@ describe("fetching", () => {
 		const { store, state, start } = make();
 		await start();
 		await store.on_fetch(undefined);
-		expect(state.fetch).toEqual({ name: "FETCH-1", status: "Success" });
+		expect(state.fetch).toEqual({ name: "FETCH-1", status: "success" });
 		await store.on_fetch({ last_run: null });
 		expect(state.fetch).toBeNull();
 	});

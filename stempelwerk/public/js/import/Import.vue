@@ -17,7 +17,7 @@
 			<template #period><PeriodPicker :layout="layout" /></template>
 			<template #filter><CustomerFilter :layout="layout" /></template>
 			<!-- The place of the fetch status with "Fetch now", the one action of the page. -->
-			<template #fetch></template>
+			<template #fetch><FetchStatus :layout="layout" /></template>
 			<!-- The place of the shortcut help. -->
 			<template #help></template>
 			<template #totals><StateTotals :layout="layout" /></template>
@@ -39,6 +39,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import CustomerFilter from "./components/CustomerFilter.vue";
 import EntryList from "./components/EntryList.vue";
+import FetchStatus from "./components/FetchStatus.vue";
 import MappingForm from "./components/MappingForm.vue";
 import PeriodPicker from "./components/PeriodPicker.vue";
 import StateTotals from "./components/StateTotals.vue";

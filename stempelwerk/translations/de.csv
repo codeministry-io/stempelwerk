@@ -322,3 +322,17 @@ No entry changed.,Kein Eintrag hat sich geändert.
 {0} still miss another mapping.,{0} warten noch auf eine weitere Zuordnung.
 {0} could not be changed.,{0} ließen sich nicht ändern.
 "You may not create Kimai Mappings, so you cannot map this value here. Ask a person who may.","Sie dürfen keine Kimai-Zuordnungen anlegen und können diesen Wert daher hier nicht zuordnen. Bitten Sie jemanden, der das darf."
+Fetched {0},Abgerufen {0}
+Fetching from Kimai…,Abruf aus Kimai läuft…
+Nothing has been fetched from Kimai yet.,Aus Kimai wurde noch nichts abgerufen.
+Retry,Erneut
+The last fetch failed.,Der letzte Abruf ist fehlgeschlagen.
+The last fetch failed: {0},Der letzte Abruf ist fehlgeschlagen: {0}
+The state of the fetch is not known yet.,Der Stand des Abrufs ist noch nicht bekannt.
+only the API token's own entries,nur eigene Einträge des API-Tokens
+{0} not saved,{0} nicht gespeichert
+{0} read,{0} gelesen
+{0} unmapped,{0} nicht zugeordnet
+1 mark pending,1 Marke offen
+{0} marks pending,{0} Marken offen
+The fetch has finished: {0}. The overview was updated.,Der Abruf ist beendet: {0}. Die Übersicht wurde aktualisiert.

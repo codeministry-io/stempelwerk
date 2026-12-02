@@ -45,6 +45,8 @@ export function fake_store(state = {}) {
 			fetch: undefined,
 			fetch_error: null,
 			fetching: false,
+			fetch_mark: null,
+			fresh: [],
 			form: null,
 			form_error: null,
 			saving: false,

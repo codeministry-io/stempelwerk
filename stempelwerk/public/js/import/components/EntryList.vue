@@ -41,7 +41,7 @@
 					<span>{{ group.total }}</span>
 				</h3>
 				<ul class="stempelwerk-import__day-entries">
-					<EntryRow v-for="row in group.rows" :key="row.key" :row="row" layout="mobile" :export_mark="export_mark" @map="store.open_mapping" />
+					<EntryRow v-for="row in group.rows" :key="row.key" :row="row" layout="mobile" :export_mark="export_mark" :fresh="state.fresh.includes(row.key)" @map="store.open_mapping" />
 				</ul>
 			</section>
 			<!-- The mapping form is a bottom sheet here; it stands once, outside the days. -->
@@ -67,7 +67,7 @@
 				>{{ column.label }}</span>
 			</div>
 			<template v-for="row in rows" :key="row.key">
-				<EntryRow :row="row" :layout="layout" :export_mark="export_mark" @map="store.open_mapping" />
+				<EntryRow :row="row" :layout="layout" :export_mark="export_mark" :fresh="state.fresh.includes(row.key)" @map="store.open_mapping" />
 				<!-- The mapping form unfolds as a row of its own below the entry it maps. -->
 				<div v-if="$slots.mapping && open_entry && open_entry.timesheet === row.key" role="row" class="stempelwerk-import__form-row">
 					<div role="gridcell" :aria-colspan="shown_columns.length">
