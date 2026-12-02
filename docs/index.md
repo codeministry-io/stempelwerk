@@ -4,6 +4,11 @@ Stempelwerk is a Frappe app that bills time tracked in [Kimai](https://www.kimai
 finished time entries through Kimai's REST API, keeps each one as an ERPNext Timesheet, and turns them into Sales
 Invoice drafts that a person checks and submits.
 
+The parts of the app and the way of an hour through them. The
+[interactive version](https://codeministry-io.github.io/stempelwerk/architecture.html) names the source of each part.
+
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets, billing, the Sales Invoice draft, and beside them the settings, the scheduler, the mapping, the billing page and the export mark](architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
+
 - [Architecture](architecture.html): an interactive overview of the parts and how an hour gets from Kimai to an
   invoice draft.
 - [The app](app.md): installing, every setting, the token, the schedule, the fetch log, mappings, roles, the fields

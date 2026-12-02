@@ -9,45 +9,448 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "997b49d75dd149bd3c1c90bcd6afccacbe808915"
+      "revision": "5947093279e6278fa520f74226a32245053b3dd1"
     }
   },
   "components": [
-    { "id": "kimai", "type": "external", "label": "Kimai", "sublabel": "REST API 2.74", "pos": [40, 220], "size": [140, 64], "sources": [{ "path": "docs/kimai.md", "line": 1, "end_line": 12 }] },
-    { "id": "client", "type": "backend", "label": "Kimai client", "sublabel": "https only, Bearer", "pos": [310, 220], "size": [140, 64], "sources": [{ "path": "stempelwerk/kimai/client.py", "line": 488, "end_line": 500 }, { "path": "stempelwerk/kimai/client.py", "line": 601, "end_line": 612 }] },
-    { "id": "fetch", "type": "backend", "label": "Fetch", "sublabel": "open entries", "pos": [580, 220], "size": [140, 64], "sources": [{ "path": "stempelwerk/kimai/fetch.py", "line": 241, "end_line": 273 }] },
-    { "id": "timesheets", "type": "database", "label": "Timesheets", "sublabel": "one per Kimai entry", "pos": [850, 220], "size": [140, 64], "sources": [{ "path": "stempelwerk/install.py", "line": 65, "end_line": 80 }] },
-    { "id": "billing", "type": "backend", "label": "Billing", "sublabel": "preview, draft, run", "pos": [1120, 220], "size": [140, 64], "sources": [{ "path": "stempelwerk/billing/site.py", "line": 65, "end_line": 90 }, { "path": "stempelwerk/billing/drafts.py", "line": 36, "end_line": 60 }, { "path": "stempelwerk/billing/batch.py", "line": 63, "end_line": 80 }] },
-    { "id": "invoice", "type": "database", "label": "Sales Invoice", "sublabel": "draft with report", "pos": [1390, 220], "size": [140, 64], "sources": [{ "path": "stempelwerk/billing/report_site.py", "line": 186, "end_line": 210 }] },
-    { "id": "settings", "type": "security", "label": "Settings", "sublabel": "address and token", "pos": [310, 50], "size": [140, 64], "tag": "Password field", "sources": [{ "path": "stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.py", "line": 32, "end_line": 50 }, { "path": "stempelwerk/settings_rules.py", "line": 75, "end_line": 95 }] },
-    { "id": "scheduler", "type": "messagebus", "label": "Scheduler", "sublabel": "Frappe worker", "pos": [580, 50], "size": [140, 64], "sources": [{ "path": "stempelwerk/hooks.py", "line": 36, "end_line": 40 }] },
-    { "id": "mapping", "type": "backend", "label": "Mapping", "sublabel": "Kimai to ERPNext", "pos": [850, 50], "size": [140, 64], "sources": [{ "path": "stempelwerk/mapping/site.py", "line": 49, "end_line": 62 }] },
-    { "id": "page", "type": "frontend", "label": "Billing page", "sublabel": "Vue 3 in the desk", "pos": [1120, 50], "size": [140, 64], "sources": [{ "path": "stempelwerk/public/js/billing/store.js", "line": 80, "end_line": 90 }, { "path": "stempelwerk/api.py", "line": 130, "end_line": 142 }] },
-    { "id": "user", "type": "external", "label": "Bookkeeper", "sublabel": "checks and submits", "pos": [1605, 50], "size": [140, 64], "sources": [{ "path": "docs/billing.md", "line": 1, "end_line": 10 }] },
-    { "id": "export", "type": "backend", "label": "Export mark", "sublabel": "after the submit", "pos": [310, 400], "size": [140, 64], "sources": [{ "path": "stempelwerk/billing/export.py", "line": 61, "end_line": 70 }, { "path": "stempelwerk/hooks.py", "line": 45, "end_line": 52 }] }
+    {
+      "id": "kimai",
+      "type": "external",
+      "label": "Kimai",
+      "sublabel": "REST API 2.74",
+      "pos": [
+        40,
+        220
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docs/kimai.md",
+          "line": 1,
+          "end_line": 12
+        }
+      ]
+    },
+    {
+      "id": "client",
+      "type": "backend",
+      "label": "Kimai client",
+      "sublabel": "https only, Bearer",
+      "pos": [
+        310,
+        220
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/client.py",
+          "line": 488,
+          "end_line": 500
+        },
+        {
+          "path": "stempelwerk/kimai/client.py",
+          "line": 601,
+          "end_line": 612
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "type": "backend",
+      "label": "Fetch",
+      "sublabel": "open entries",
+      "pos": [
+        580,
+        220
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 241,
+          "end_line": 273
+        }
+      ]
+    },
+    {
+      "id": "timesheets",
+      "type": "database",
+      "label": "Timesheets",
+      "sublabel": "one per Kimai entry",
+      "pos": [
+        850,
+        220
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/install.py",
+          "line": 65,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "billing",
+      "type": "backend",
+      "label": "Billing",
+      "sublabel": "preview, draft, run",
+      "pos": [
+        1120,
+        220
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/billing/site.py",
+          "line": 65,
+          "end_line": 90
+        },
+        {
+          "path": "stempelwerk/billing/drafts.py",
+          "line": 36,
+          "end_line": 60
+        },
+        {
+          "path": "stempelwerk/billing/batch.py",
+          "line": 63,
+          "end_line": 80
+        }
+      ]
+    },
+    {
+      "id": "invoice",
+      "type": "database",
+      "label": "Sales Invoice",
+      "sublabel": "draft with report",
+      "pos": [
+        1390,
+        220
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/billing/report_site.py",
+          "line": 186,
+          "end_line": 210
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "type": "security",
+      "label": "Settings",
+      "sublabel": "address and token",
+      "pos": [
+        310,
+        50
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "Password field",
+      "sources": [
+        {
+          "path": "stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.py",
+          "line": 32,
+          "end_line": 50
+        },
+        {
+          "path": "stempelwerk/settings_rules.py",
+          "line": 75,
+          "end_line": 95
+        }
+      ]
+    },
+    {
+      "id": "scheduler",
+      "type": "messagebus",
+      "label": "Scheduler",
+      "sublabel": "Frappe worker",
+      "pos": [
+        580,
+        50
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/hooks.py",
+          "line": 36,
+          "end_line": 40
+        }
+      ]
+    },
+    {
+      "id": "mapping",
+      "type": "backend",
+      "label": "Mapping",
+      "sublabel": "Kimai to ERPNext",
+      "pos": [
+        850,
+        50
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/mapping/site.py",
+          "line": 49,
+          "end_line": 62
+        }
+      ]
+    },
+    {
+      "id": "page",
+      "type": "frontend",
+      "label": "Billing page",
+      "sublabel": "Vue 3 in the desk",
+      "pos": [
+        1120,
+        50
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/public/js/billing/store.js",
+          "line": 80,
+          "end_line": 90
+        },
+        {
+          "path": "stempelwerk/api.py",
+          "line": 130,
+          "end_line": 142
+        }
+      ]
+    },
+    {
+      "id": "user",
+      "type": "external",
+      "label": "Bookkeeper",
+      "sublabel": "checks and submits",
+      "pos": [
+        1605,
+        50
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "docs/billing.md",
+          "line": 1,
+          "end_line": 10
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "type": "backend",
+      "label": "Export mark",
+      "sublabel": "after the submit",
+      "pos": [
+        310,
+        400
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/billing/export.py",
+          "line": 61,
+          "end_line": 70
+        },
+        {
+          "path": "stempelwerk/hooks.py",
+          "line": 45,
+          "end_line": 52
+        }
+      ]
+    }
   ],
   "boundaries": [
-    { "kind": "region", "label": "Frappe app Stempelwerk inside ERPNext", "wraps": ["client", "fetch", "timesheets", "billing", "invoice", "settings", "scheduler", "mapping", "page", "export"] }
+    {
+      "kind": "region",
+      "label": "Frappe app Stempelwerk inside ERPNext",
+      "wraps": [
+        "client",
+        "fetch",
+        "timesheets",
+        "billing",
+        "invoice",
+        "settings",
+        "scheduler",
+        "mapping",
+        "page",
+        "export"
+      ]
+    }
   ],
   "connections": [
-    { "id": "client-to-kimai", "from": "client", "to": "kimai", "label": "GET …/timesheets", "variant": "emphasis" },
-    { "id": "fetch-to-client", "from": "fetch", "to": "client", "label": "reads pages" },
-    { "id": "fetch-to-timesheets", "from": "fetch", "to": "timesheets", "label": "creates drafts", "variant": "emphasis" },
-    { "id": "billing-to-timesheets", "from": "billing", "to": "timesheets", "label": "reads open ones" },
-    { "id": "billing-to-invoice", "from": "billing", "to": "invoice", "label": "draft + PDF", "variant": "emphasis" },
-    { "id": "settings-to-client", "from": "settings", "to": "client", "label": "address + token", "variant": "security", "fromSide": "bottom", "toSide": "top" },
-    { "id": "scheduler-to-fetch", "from": "scheduler", "to": "fetch", "label": "every 15 minutes", "variant": "dashed", "fromSide": "bottom", "toSide": "top" },
-    { "id": "mapping-to-timesheets", "from": "mapping", "to": "timesheets", "label": "resolves targets", "fromSide": "bottom", "toSide": "top" },
-    { "id": "page-to-billing", "from": "page", "to": "billing", "label": "frappe.call", "fromSide": "bottom", "toSide": "top" },
-    { "id": "user-to-page", "from": "user", "to": "page", "label": "checks, excludes" },
-    { "id": "user-to-invoice", "from": "user", "to": "invoice", "label": "submits", "fromSide": "bottom", "toSide": "right" },
-    { "id": "invoice-to-export", "from": "invoice", "to": "export", "label": "on_submit / on_cancel", "variant": "dashed", "fromSide": "bottom", "toSide": "right" },
-    { "id": "export-to-client", "from": "export", "to": "client", "label": "PATCH …/export", "fromSide": "top", "toSide": "bottom" }
+    {
+      "id": "client-to-kimai",
+      "from": "client",
+      "to": "kimai",
+      "label": "GET …/timesheets",
+      "variant": "emphasis"
+    },
+    {
+      "id": "fetch-to-client",
+      "from": "fetch",
+      "to": "client",
+      "label": "reads pages"
+    },
+    {
+      "id": "fetch-to-timesheets",
+      "from": "fetch",
+      "to": "timesheets",
+      "label": "creates drafts",
+      "variant": "emphasis"
+    },
+    {
+      "id": "billing-to-timesheets",
+      "from": "billing",
+      "to": "timesheets",
+      "label": "reads open ones"
+    },
+    {
+      "id": "billing-to-invoice",
+      "from": "billing",
+      "to": "invoice",
+      "label": "draft + PDF",
+      "variant": "emphasis"
+    },
+    {
+      "id": "settings-to-client",
+      "from": "settings",
+      "to": "client",
+      "label": "address + token",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "scheduler-to-fetch",
+      "from": "scheduler",
+      "to": "fetch",
+      "label": "every 15 minutes",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "mapping-to-timesheets",
+      "from": "mapping",
+      "to": "timesheets",
+      "label": "resolves targets",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "page-to-billing",
+      "from": "page",
+      "to": "billing",
+      "label": "frappe.call",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "user-to-page",
+      "from": "user",
+      "to": "page",
+      "label": "checks, excludes"
+    },
+    {
+      "id": "user-to-invoice",
+      "from": "user",
+      "to": "invoice",
+      "label": "submits",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "invoice-to-export",
+      "from": "invoice",
+      "to": "export",
+      "label": "on_submit / on_cancel",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "export-to-client",
+      "from": "export",
+      "to": "client",
+      "label": "PATCH …/export",
+      "fromSide": "top",
+      "toSide": "bottom"
+    }
   ],
   "cards": [
-    { "dot": "emerald", "title": "Fetch", "items": ["Reads only finished, billable entries that are not exported", "One draft Timesheet per Kimai entry, found again by its Kimai id", "What cannot be read or mapped with certainty is counted and never billed"] },
-    { "dot": "violet", "title": "Billing", "items": ["Preview and draft come from the same reader, so lines and totals agree", "The app creates drafts only and never submits an invoice", "The billing run works in a background job and can be undone"] },
-    { "dot": "rose", "title": "Security", "items": ["The token lives in a Password field and appears in no log", "A stored token is used only for the address it was saved with", "The page shows and changes only what the user may read and write in ERPNext"] },
-    { "dot": "amber", "title": "After the submit", "items": ["Only the submit marks the entries as exported in Kimai", "A cancel releases them again", "If Kimai fails, the mark stays pending and the next fetch catches up"] }
+    {
+      "dot": "emerald",
+      "title": "Fetch",
+      "items": [
+        "Reads only finished, billable entries that are not exported",
+        "One draft Timesheet per Kimai entry, found again by its Kimai id",
+        "What cannot be read or mapped with certainty is counted and never billed"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Billing",
+      "items": [
+        "Preview and draft come from the same reader, so lines and totals agree",
+        "The app creates drafts only and never submits an invoice",
+        "The billing run works in a background job and can be undone"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Security",
+      "items": [
+        "The token lives in a Password field and appears in no log",
+        "A stored token is used only for the address it was saved with",
+        "The page shows and changes only what the user may read and write in ERPNext"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "After the submit",
+      "items": [
+        "Only the submit marks the entries as exported in Kimai",
+        "A cancel releases them again",
+        "If Kimai fails, the mark stays pending and the next fetch catches up"
+      ]
+    }
   ]
 }

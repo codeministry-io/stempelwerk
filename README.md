@@ -62,6 +62,13 @@ flowchart LR
    submit is committed. When a mark cannot be set at once, the Timesheet keeps a pending flag and the next fetch
    tries again. Cancelling the invoice takes the mark back in the same way. A credit note never changes the mark.
 
+### The parts
+
+The parts of the app and the way of an hour through them. The
+[interactive version](https://codeministry-io.github.io/stempelwerk/architecture.html) names the source of each part.
+
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets, billing, the Sales Invoice draft, and beside them the settings, the scheduler, the mapping, the billing page and the export mark](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
+
 ## Requirements
 
 - Frappe 16 and ERPNext 16. CI tests against v16.61.0 of both, on MariaDB 11.8.
