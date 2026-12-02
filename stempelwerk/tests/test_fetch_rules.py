@@ -656,3 +656,38 @@ class TestStale:
 		assert fetch_rules.stale_reason(Problem.STALE_GONE) is Stale.GONE
 		assert fetch_rules.stale_reason(Problem.STALE_CHANGED) is Stale.CHANGED
 		assert fetch_rules.stale_reason(Problem.OVERLAP) is None
+
+
+class TestSeenOpen:
+	"""What the fetch does about the mark of a Timesheet whose entry it has just read in Kimai's open set."""
+
+	MARKED_AT = datetime(2026, 11, 30, 8, 0)
+
+	def test_with_the_mark_on_an_entry_that_is_not_flagged_yet_is_flagged(self):
+		assert fetch_rules.seen_open(marks=True, pending=0, exported_at=None) is fetch_rules.Seen.FLAG
+		assert fetch_rules.seen_open(marks=True, pending=None, exported_at="") is fetch_rules.Seen.FLAG
+		# Kimai took the mark once and shows none now: the entry is marked again.
+		assert (
+			fetch_rules.seen_open(marks=True, pending=0, exported_at=self.MARKED_AT) is fetch_rules.Seen.FLAG
+		)
+
+	def test_with_the_mark_on_a_flagged_entry_is_left_to_the_catch_up(self):
+		assert fetch_rules.seen_open(marks=True, pending=1, exported_at=None) is fetch_rules.Seen.KEEP
+
+	def test_with_the_mark_off_an_entry_that_carries_nothing_of_a_mark_is_left_as_it_is(self):
+		assert fetch_rules.seen_open(marks=False, pending=0, exported_at=None) is fetch_rules.Seen.KEEP
+		assert fetch_rules.seen_open(marks=False, pending=None, exported_at="") is fetch_rules.Seen.KEEP
+
+	def test_with_the_mark_off_a_flag_or_a_time_of_the_mark_is_forgotten_as_kimai_shows_the_entry_open(self):
+		assert fetch_rules.seen_open(marks=False, pending=1, exported_at=None) is fetch_rules.Seen.FORGET
+		assert (
+			fetch_rules.seen_open(marks=False, pending=0, exported_at=self.MARKED_AT)
+			is fetch_rules.Seen.FORGET
+		)
+		assert (
+			fetch_rules.seen_open(marks=False, pending=1, exported_at=self.MARKED_AT)
+			is fetch_rules.Seen.FORGET
+		)
+
+	def test_the_values_are_stable(self):
+		assert [seen.value for seen in fetch_rules.Seen] == ["flag", "forget", "keep"]
