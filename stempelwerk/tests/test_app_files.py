@@ -150,12 +150,17 @@ def bar(x: float, y: float, width: float, height: float, radius: float) -> str:
 	)
 
 
+# The total bar turns up at its right end in a short tick, so the card smiles: the bar of the design with a stub
+# two units wide (one on the 16 grid) that rises above its right end.
+SMILE_24 = "M9 14H14.5V13A1 1 0 0 1 16.5 13V15.5A1.5 1.5 0 0 1 15 17H9A1.5 1.5 0 0 1 9 14Z"
+SMILE_16 = "M6 9H9V8H11V10A1 1 0 0 1 10 11H6A1 1 0 0 1 6 9Z"
+
 MARK_24 = " ".join(
 	(
 		"M6 2H15L20 7V20A2 2 0 0 1 18 22H6A2 2 0 0 1 4 20V4A2 2 0 0 1 6 2Z",
 		circle(9, 9, 1.5),
 		circle(13, 9, 1.5),
-		bar(7.5, 14, 9, 3, 1.5),
+		SMILE_24,
 	)
 )
 ICON_16 = " ".join(
@@ -163,7 +168,7 @@ ICON_16 = " ".join(
 		"M4 1H10L14 5V13A2 2 0 0 1 12 15H4A2 2 0 0 1 2 13V3A2 2 0 0 1 4 1Z",
 		square(5, 5, 2),
 		square(8, 5, 2),
-		bar(5, 9, 6, 2, 1),
+		SMILE_16,
 	)
 )
 SYMBOLS = {
