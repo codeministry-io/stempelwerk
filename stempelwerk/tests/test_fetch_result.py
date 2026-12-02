@@ -291,6 +291,29 @@ class TestExportMark:
 		done = result(counters=Counters(export_pending=1, export_caught_up=1), details=details)
 		assert done.details == tuple(details)
 
+	def test_an_entry_left_unmarked_because_it_changed_in_kimai_has_a_counter_of_its_own(self):
+		assert Counters().export_changed == 0
+		with pytest.raises(FetchResultError, match="export_changed"):
+			Counters(export_changed=-1)
+
+	def test_a_run_that_left_changed_entries_unmarked_is_no_partial_run(self):
+		# Nothing is pending and nothing was refused: the entry is in Kimai's open set, where the next fetch reads it.
+		assert outcome_of(Counters(read=2, created=2, marked=1, export_changed=1), None) is Outcome.SUCCESS
+
+	def test_the_detail_of_a_changed_entry_is_counted_by_its_own_counter(self):
+		details = [Detail(1, Reason.EXPORT, "entry_changed: changed in Kimai")]
+		done = result(counters=Counters(marked=1, export_changed=1), details=details)
+		assert done.details == tuple(details)
+		with pytest.raises(FetchResultError, match="details"):
+			result(counters=Counters(marked=1), details=details)
+
+	def test_more_export_details_than_pending_caught_up_and_changed_entries_are_refused(self):
+		details = [Detail(number, Reason.EXPORT, "invented") for number in (1, 2, 3, 4)]
+		counters = Counters(export_pending=1, export_caught_up=1, export_changed=1)
+		assert len(result(counters=counters, details=details[:3]).details) == 3
+		with pytest.raises(FetchResultError, match="details"):
+			result(counters=counters, details=details)
+
 	def test_more_export_details_than_pending_and_caught_up_entries_are_refused(self):
 		details = [Detail(1, Reason.EXPORT, "first"), Detail(2, Reason.EXPORT, "second")]
 		with pytest.raises(FetchResultError, match="details"):

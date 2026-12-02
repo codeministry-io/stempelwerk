@@ -39,6 +39,7 @@ COUNTERS = Counters(
 	marked=6,
 	export_caught_up=4,
 	export_pending=2,
+	export_changed=7,
 	users=3,
 )
 COUNTER_FIELDS = {
@@ -54,6 +55,7 @@ COUNTER_FIELDS = {
 	"marked": "entries_marked",
 	"export_caught_up": "exports_caught_up",
 	"export_pending": "exports_pending",
+	"export_changed": "exports_changed",
 	"users": "kimai_users",
 	"own_only": "own_entries_only",
 }
@@ -131,6 +133,9 @@ class KimaiFetchLogTest(IntegrationTestCase):
 		for fieldname in COUNTER_FIELDS.values():
 			with self.subTest(fieldname=fieldname):
 				self.assertEqual(meta.get_field(fieldname).fieldtype, "Int")
+		changed = meta.get_field("exports_changed")
+		self.assertEqual((changed.read_only, changed.non_negative, changed.hidden), (1, 1, 0))
+		self.assertTrue(changed.label and changed.description)
 
 	def test_a_successful_run_reads_back_as_success(self):
 		self.assertEqual(self.stored(run(counters=Counters(read=3, created=3))).outcome, "Success")

@@ -3,11 +3,15 @@ entry in Kimai and takes it out of the open set, so an entry edited between the 
 would be locked with values the Timesheet does not hold, and no later fetch would read it again. Such an entry is
 left without the mark and without the pending flag: it is in Kimai's open set, where the next fetch reads it, brings
 its Timesheet up to date and marks it then. That holds after an import, for a mark caught up by a later run, and for
-a submitted Timesheet that gets its mark after the mark was switched on."""
+a submitted Timesheet that gets its mark after the mark was switched on. The run counts such an entry under a counter
+of its own and names it in a detail, in either round, so a run that marked nothing says why."""
 
 from datetime import timedelta
 
+import frappe
+
 from stempelwerk.kimai.fetch_result import Outcome, Reason
+from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
 from stempelwerk.tests.test_export_switches import SwitchCase
 from stempelwerk.timesheet_fields import REFERENCES, STALE, Stale, load_references
 
@@ -57,11 +61,17 @@ class ExportChangedTest(SwitchCase):
 		self.assert_unmarked(edited)
 		self.assertTrue(self.exported(untouched))
 		self.assertEqual((result.counters.created, result.counters.marked), (2, 1))
-		# Nothing is pending and nothing is reported about the mark: the entry is simply unmarked, as one deleted in
-		# Kimai in the same moment would be, and the next run accounts for it.
 		self.assertEqual(result.counters.export_pending, 0)
-		self.assertEqual(self.export_details(result), [])
+		self.assertEqual(self.export_details(result), [(edited, "entry_changed")])
+		# Counted on its own, and no failure: the entry is in the open set, where the next fetch reads it.
+		self.assertEqual((result.counters.export_changed, result.counters.export_caught_up), (1, 0))
 		self.assertEqual(result.outcome, Outcome.SUCCESS)
+		record = frappe.get_doc("Kimai Fetch Log", store(result))
+		self.assertEqual((record.outcome, record.entries_marked, record.exports_changed), ("Success", 1, 1))
+		self.assertEqual(
+			[(row.entry_id, row.reason, row.text.split(":")[0]) for row in record.details],
+			[(edited, "Export mark", "entry_changed")],
+		)
 
 		self.kimai.requests.clear()
 		second = self.run_fetch()
@@ -74,6 +84,7 @@ class ExportChangedTest(SwitchCase):
 		self.assertIsNotNone(self.exported_at(edited))
 		self.assertEqual((second.counters.updated, second.counters.marked), (1, 1))
 		self.assertEqual(self.export_details(second), [])
+		self.assertEqual(second.counters.export_changed, 0)
 		self.assertEqual(self.kimai_timesheets(), 2)
 
 	def test_each_value_the_timesheet_holds_keeps_an_edited_entry_from_being_marked(self):
@@ -103,7 +114,11 @@ class ExportChangedTest(SwitchCase):
 		for name, entry_id in ids.items():
 			with self.subTest(edited=name):
 				self.assert_unmarked(entry_id)
-		self.assertEqual((result.counters.marked, result.counters.export_pending), (1, 0))
+		self.assertEqual(result.counters.marked, 1)
+		self.assertEqual(
+			sorted(self.export_details(result)), sorted((i, "entry_changed") for i in ids.values())
+		)
+		self.assertEqual((result.counters.export_changed, result.counters.export_pending), (len(ids), 0))
 
 	def test_a_pending_mark_is_not_caught_up_for_an_entry_edited_since_and_the_same_run_updates_and_marks_it(
 		self,
@@ -129,10 +144,12 @@ class ExportChangedTest(SwitchCase):
 				result.counters.marked,
 				result.counters.export_pending,
 			),
-			(2, 1, 1, 0),
+			(1, 1, 1, 0),
 		)
-		# The pending mark of the edited entry counts as settled by the catch-up, and its detail says how.
 		self.assertEqual(self.export_details(result), [(edited, "entry_changed")])
+		# The catch-up settled one mark; the entry it found changed is counted as changed and not as caught up.
+		self.assertEqual(result.counters.export_changed, 1)
+		self.assertEqual(result.outcome, Outcome.SUCCESS)
 
 	def test_a_pending_mark_of_an_entry_that_is_no_longer_billable_is_dropped_and_its_draft_removed(self):
 		(entry_id,) = self.stored_pending(1)
@@ -162,7 +179,9 @@ class ExportChangedTest(SwitchCase):
 		# The run read the entry as it was, found the submitted Timesheet matching and flagged it; by the time of the
 		# mark Kimai showed another text.
 		self.assert_unmarked(submitted)
-		self.assertEqual((result.counters.marked, result.counters.export_pending), (0, 0))
+		self.assertEqual(self.export_details(result), [(submitted, "entry_changed")])
+		self.assertEqual(result.counters.marked, 0)
+		self.assertEqual((result.counters.export_changed, result.counters.export_pending), (1, 0))
 
 		second = self.run_fetch()
 
@@ -183,6 +202,8 @@ class ExportChangedTest(SwitchCase):
 		self.assertEqual((doc.docstatus, doc.get(STALE)), (1, Stale.CHANGED))
 		self.assertEqual(self.seconds(entry_id), 3600)
 		self.assertEqual(result.counters.export_pending, 0)
+		self.assertEqual((result.counters.export_changed, result.counters.export_caught_up), (1, 0))
+		self.assertEqual(self.export_details(result), [(entry_id, "entry_changed")])
 
 	def test_an_entry_that_is_exported_already_needs_no_toggle_and_is_settled_as_before(self):
 		(entry_id,) = self.stored_pending(1)

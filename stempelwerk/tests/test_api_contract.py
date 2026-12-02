@@ -227,9 +227,13 @@ def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_con
 		"marked",
 		"export_caught_up",
 		"export_pending",
+		"export_changed",
 		"users",
 		"own_only",
 	)
+	# The entries left unmarked because they changed in Kimai are bookkeeping of the log record: the page draws
+	# nothing from that counter, so it is neither a counter of its line nor one it hides with the mark.
+	assert "export_changed" not in contract.LINE_COUNT_KEYS + contract.MARK_COUNT_KEYS
 	assert contract.MARK_COUNT_KEYS == ("marked", "export_caught_up", "export_pending")
 	assert set(contract.MARK_COUNT_KEYS) < set(contract.COUNT_KEYS)
 	assert contract.RUN_STATES == ("success", "partial", "failed")

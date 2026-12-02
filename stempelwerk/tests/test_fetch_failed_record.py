@@ -32,6 +32,31 @@ class FetchFailedRecordTest(MarkCase):
 		self.assertIn(KEPT, result.error_message)
 		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (2, 0))
 
+	def test_a_run_that_stops_after_the_catch_up_counts_the_entry_it_found_changed_as_changed(self):
+		edited, untouched = self.stored_pending()
+		entry = self.kimai.entry(edited)
+		self.kimai.update_entry(edited, description="Invented second text")
+		self.assertFalse(entry.exported)
+
+		with patch.object(fetch_rules, "collect", side_effect=RuntimeError("invented breakdown")):
+			result = self.run_fetch()
+
+		self.assertEqual(result.error_code, "unexpected_error")
+		self.assertTrue(self.exported(untouched))
+		self.assertFalse(self.exported(edited))
+		self.assertEqual(
+			(
+				result.counters.export_caught_up,
+				result.counters.export_changed,
+				result.counters.export_pending,
+			),
+			(1, 1, 0),
+		)
+		self.assertEqual(
+			[(detail.entry_id, detail.text.split(":")[0]) for detail in result.details],
+			[(edited, "entry_changed")],
+		)
+
 	def test_a_run_that_stops_before_anything_was_settled_counts_nothing(self):
 		self.entry()
 
