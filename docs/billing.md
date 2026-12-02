@@ -358,18 +358,21 @@ The only thing the app writes to Kimai is the export mark (`stempelwerk/billing/
   codes only. An entry left only because another round was asking Kimai about it at that moment (`busy`) is no
   failure: it gets neither a notice nor an Error Log entry, keeps its flag and is counted as pending by the fetch
   until it is settled.
-- **No database lock while Kimai answers:** the pending Timesheets are read without a lock, Kimai is asked, and
-  only then, entry by entry, the Timesheet is locked and the invoices that list it are read again under a lock just
+- **No database lock while Kimai answers:** the pending Timesheets are read without a lock, and when an entry's turn
+  comes, under its lock in the cache, its flag and the state its invoices ask for are read once more in a fresh
+  transaction: an entry another round settled meanwhile is left alone, and any other is asked for the state wanted
+  at that moment, not the one read at the start of the round. Kimai is asked, and only then, entry by entry, the Timesheet is locked and the invoices that list it are read again under a lock just
   before the flag is cleared; the flag is committed at once, so a person submitting or cancelling an invoice never
   waits for Kimai. The Timesheet is locked first, as creating a draft and excluding or including do; ERPNext's
   submit and cancel lock the invoice first, so the invoices are read with `FOR UPDATE NOWAIT` and never waited
-  for: when one of them is locked at that moment, the flag stays set (`locked`) and the next round finds the mark
+  for: when one of them is locked at that moment, the flag is set (`locked`) and the next round finds the mark
   in place. If an invoice
   was submitted or cancelled while Kimai answered, the flag stays set (`state_changed`) and the next round sets the
   state the invoices ask for now. An entry another round is asking Kimai about at that moment is left to it
-  (`busy`). When the Timesheet row itself cannot be locked in time, nothing is written either: the flag is still
-  set, a second wait for the same row could time out again, and the round goes on with the next entry; neither the
-  job nor the fetch ends because of one entry's lock.
+  (`busy`). When the Timesheet row itself cannot be locked in time, the flag is set by a write that never waits
+  (`SELECT … FOR UPDATE NOWAIT` on the row, then the update), because a second wait for the same row could time out
+  again; if that is refused too, nothing is written, and the round goes on with the next entry. Neither the job nor
+  the fetch ends because of one entry's lock.
 
 The codes of an entry the export leaves pending, as the fetch log and the Error Log name them:
 
@@ -377,7 +380,7 @@ The codes of an entry the export leaves pending, as the fetch log and the Error 
 |---|---|---|
 | `busy` | another live round holds the entry's lock in the cache and is asking Kimai about it at this moment; a lock left by a worker that died expires after its timeout (120 seconds, `ENTRY_LOCK_SECONDS`) and the next fetch settles the entry | no: the round holding it reports its own failure |
 | `lock_unavailable` | the entry's lock could not be asked for at all, because the cache that holds the locks did not answer; no request was sent | yes |
-| `locked` | Kimai was set, but the Timesheet row or an invoice that lists it was locked when the flag was to be written | no: only the flag waits, the next round finds the mark in place |
+| `locked` | Kimai was set, but the Timesheet row or an invoice that lists it was locked when the flag was to be written; the flag is set again by a write that never waits. Residue: if the entry's cache lock was lost and another round cleared the flag meanwhile, and that write is refused as well, the flag may stay cleared while Kimai shows the wrong state; the next submit or cancel of an invoice listing the Timesheet sets it again, or a person corrects the mark | no: only the flag waits, the next round finds the mark in place |
 | `state_changed` | an invoice was submitted or cancelled while Kimai answered | yes |
 | a client code such as `unreachable`, `forbidden` | Kimai refused or did not answer | yes |
 - **An entry deleted in Kimai** is final: nothing is left to mark, so it is no longer pending, and it is reported.
@@ -459,7 +462,7 @@ failure under its own code, and an error with no code is `unexpected_error` (`st
 | `entry_gone` | the entry no longer exists in Kimai; final |
 | `state_changed` | an invoice listing the entry was submitted or cancelled while Kimai answered; the next round sets the state asked for now |
 | `busy` | another round was asking Kimai about the entry at that moment, so no request was sent |
-| `locked` | Kimai took the mark, but an invoice listing the entry was locked when the flag was to be cleared; the next round confirms it |
+| `locked` | Kimai took the mark, but the Timesheet or an invoice listing the entry was locked when the flag was to be written; the flag is set again without waiting, and the next round confirms the mark or sets the state wanted then. If that write is refused too after another round cleared the flag, the flag can stay cleared while Kimai is wrong: the next submit or cancel of an invoice listing the Timesheet, or a person, corrects it |
 | a code of the client | why Kimai did not take the mark, such as `unreachable` or `export_conflict` ([kimai.md](kimai.md#error-answers)) |
 
 ### Requests of the page

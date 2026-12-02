@@ -44,8 +44,9 @@ STATE_CHANGED = "state_changed"
 # that holds the locks did not answer. Unlike BUSY, no other round is known to be asking Kimai about the entry, so
 # this one is reported like any other pending entry.
 LOCK_UNAVAILABLE = "lock_unavailable"
-# The code of an attempt whose flag is left set because an invoice that lists the Timesheet was locked by another
-# transaction at the moment the flag was to be written: Kimai was set, and the next round only confirms it.
+# The code of an attempt whose flag is left set because the Timesheet row or an invoice that lists it was locked by
+# another transaction at the moment the flag was to be written: Kimai was set, the flag is set again by a write that
+# never waits, and the next round only confirms the mark or sets the state wanted then.
 LOCKED = "locked"
 
 # The client's code of an entry deleted in Kimai (stempelwerk.kimai.client.ErrorCode.ENTRY_GONE).
@@ -180,8 +181,8 @@ def rechecked(attempt: Attempt, wanted_now: bool) -> Attempt:
 
 
 def locked(attempt: Attempt) -> Attempt:
-	"""The attempt as it stands when the invoices listing its Timesheet could not be read under a lock at once: its
-	flag stays set, and the next round asks Kimai again, which then answers that the entry has the state already."""
+	"""The attempt as it stands when its Timesheet or the invoices listing it could not be read under a lock in time:
+	its flag stays set, and the next round asks Kimai again for the state wanted then."""
 	return Attempt(attempt.target, Outcome.PENDING, LOCKED)
 
 

@@ -27,8 +27,8 @@ the job ran simply releases nothing.
 
 No row lock is held while Kimai answers (two requests of up to 15 seconds each per entry): a person submitting or
 cancelling an invoice updates the same Timesheets and would otherwise wait on the lock until the database gives up
-(innodb_lock_wait_timeout). So `settle` reads what is pending without a lock, asks Kimai, and only then, per entry,
-locks the Timesheet, reads the listing invoices under a lock that is never waited for (`_write_flag`), decides with
+(innodb_lock_wait_timeout). So `settle` reads what is pending without a lock, reads each entry once more when its
+turn comes (`_current`), asks Kimai for the state wanted at that moment, and only then, per entry, locks the Timesheet, reads the listing invoices under a lock that is never waited for (`_write_flag`), decides with
 export_rules.rechecked whether the state Kimai was just set to is still the one they ask for, writes the flag and
 ends the transaction (`_end_entry`). Two rounds, two
 jobs or a job and the fetch, never ask Kimai about the same entry at once: a lock in Frappe's Redis cache per
@@ -167,7 +167,9 @@ def entry_lock_key(timesheet: str) -> bytes:
 
 def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
 	"""Ask Kimai about one entry under its cache lock, then write the flag. The lock is released only after the
-	flag is committed, so the next round reads the flag this one wrote."""
+	flag is committed, so the next round reads the flag this one wrote: `_current` reads it again once the lock is
+	held, and the entry is asked for the state wanted at that moment, not the one `settle` read for all its targets
+	at the start of the round."""
 	import frappe
 
 	from stempelwerk.kimai.client import KimaiError
@@ -184,14 +186,21 @@ def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
 	if not acquired:
 		return export_rules.unattempted(target, export_rules.BUSY)
 	try:
-		try:
-			result = client.set_exported(target.entry_id, target.exported)
-		except KimaiError as error:
-			attempt = export_rules.failed(target, error.code.value)
+		current = _current(target)
+		if current is None:
+			# Another round cleared the flag after this one read its targets, under the lock now held: it set Kimai to
+			# the state the invoices asked for and confirmed that state before clearing. Nothing is left to do, and
+			# asking Kimai for the state read before would undo it.
+			attempt = export_rules.succeeded(target, changed=False)
 		else:
-			attempt = export_rules.succeeded(target, changed=result.changed)
-		if attempt.settled:
-			attempt = _write_flag(attempt)
+			try:
+				result = client.set_exported(current.entry_id, current.exported)
+			except KimaiError as error:
+				attempt = export_rules.failed(current, error.code.value)
+			else:
+				attempt = export_rules.succeeded(current, changed=result.changed)
+			if attempt.settled:
+				attempt = _write_flag(attempt)
 	finally:
 		# A lock that expired already refuses the release, and so it is free either way.
 		with contextlib.suppress(Exception):
@@ -199,11 +208,32 @@ def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
 	return attempt
 
 
+def _current(target: export_rules.Target) -> export_rules.Target | None:
+	"""The target as it stands now, read once the entry's cache lock is held: None when its flag is no longer set (or
+	the Timesheet is no longer one the round would pick), otherwise with the state the invoices ask for now.
+
+	`settle` reads all its targets before the first request, and a round works them one by one, so a target can be
+	minutes old when its turn comes: in between, its invoice may have been cancelled and the cancel's job may have
+	set Kimai and cleared the flag. Asking Kimai for the old state would undo that, and the flag the other round
+	cleared would no longer say that Kimai is wrong. Every round clears a flag only while it holds the entry's cache
+	lock and commits before releasing it (`_end_entry`, then the release in `_settle_one`), so this read, taken
+	under that lock, sees every clearing such a round did.
+
+	It must see it in a read view that starts after the lock was taken: InnoDB's REPEATABLE READ, Frappe's default
+	on MariaDB, gives every plain read of a transaction the view of its first read, which here may be the round's own
+	`_targets` or the last entry that wrote nothing. So the transaction is ended first; nothing has written to it,
+	as the docstring of `_end_entry` says. In a test that is no commit, and the one transaction sees every change of
+	the test anyway. The read takes no lock: Kimai is asked next, and `_write_flag` re-checks under a lock."""
+	_end_entry()
+	current = _targets([target.timesheet])
+	return current[0] if current else None
+
+
 def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 	"""Re-check the invoices of a settled entry under a short lock and write its flag: cleared while the state Kimai
-	was set to is still the wanted one, set otherwise, also when another round cleared it after this one had read
-	the state it asked Kimai for, and when the invoices could not be locked at once. Answer the attempt as it stands
-	after the re-check.
+	was set to is still the wanted one, set otherwise. When the Timesheet row or the invoices cannot be locked in
+	time, the flag is set again by a write that never waits (`_keep_pending`). Answer the attempt as it stands after
+	the re-check.
 
 	The lock order. The paths of the app that lock both tables take the Timesheet first and the invoices that list
 	it after: create_draft (stempelwerk.billing.drafts._lock) and exclude/include. ERPNext's submit and cancel take
@@ -221,11 +251,15 @@ def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 	QueryDeadlockError (is_deadlocked in frappe/database/mariadb/database.py:26-28 at v16.61.0); it leaves the flag
 	set the same way. No lock is held while Kimai answers: both are taken after the request.
 
-	When a lock cannot be had, nothing is written, as the flag needs no write: this round read it set, a round that
-	cleared it since did so on the invoices' state read under these same locks, and every submit or cancel that
-	changes that state sets it again in its own transaction (_flag_and_queue). Writing it here would wait for the Timesheet row
-	a second time after a wait for it has just timed out, and could raise. No lock wait timeout and no deadlock leaves
-	this function, so one entry never ends the job's round or the fetch."""
+	When a lock cannot be had, the attempt is LOCKED and the flag is set to 1 once more, by a write that fails at once
+	instead of waiting (`_keep_pending`). `_current` read the flag set under the entry's cache lock, and while that
+	lock is held only a submit or a cancel writes the flag, which sets it (`_flag_and_queue`); so the flag is set
+	already, and this write only covers a cache lock that was lost meanwhile (expired, or the cache restarted), after
+	which another round may have cleared the flag while this one set Kimai to a state that is no longer wanted. If
+	that write cannot be had either, nothing is written: the flag may then be 0 while Kimai shows the wrong state, but
+	only if another round cleared it in between and both the re-check and the write failed. That residue is corrected
+	by the next submit or cancel of an invoice listing the Timesheet, which sets the flag again, or by a person. No lock
+	wait timeout and no deadlock leaves this function, so one entry never ends the job's round or the fetch."""
 	import frappe
 
 	from stempelwerk.timesheet_fields import EXPORT_PENDING
@@ -247,16 +281,42 @@ def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 			"Timesheet", timesheet, EXPORT_PENDING, 0 if checked.settled else 1, update_modified=False
 		)
 	except frappe.QueryTimeoutError, frappe.QueryDeadlockError:
-		# A failed lock request ends only that statement in InnoDB, a deadlock the whole transaction; the flag
-		# stays as it is, set, and the next round finds the mark in place.
 		checked = export_rules.locked(attempt)
+		_keep_pending(timesheet)
 	_end_entry()
 	return checked
 
 
+# One Timesheet row, locked or refused at once. MariaDB accepts NOWAIT (and WAIT n) on SELECT ... FOR UPDATE, LOCK
+# TABLES and some DDL, not on UPDATE (https://mariadb.com/kb/en/wait-and-nowait/, MariaDB 10.3 and later), so the
+# write that must not wait locks the row with this statement first, as the invoices are read in `_write_flag`.
+LOCK_TIMESHEET_AT_ONCE = """select name from `tabTimesheet` where name = %(timesheet)s for update nowait"""
+
+
+def _keep_pending(timesheet: str) -> None:
+	"""Set the flag of a Timesheet whose re-check failed on a lock, without waiting for anything: the row is locked
+	with NOWAIT, and only once it is held is the flag written, which then waits for nothing.
+
+	The re-check failed in one of two ways. A lock wait timeout, also NOWAIT's refusal (ER_LOCK_WAIT_TIMEOUT), ends
+	only the statement in InnoDB, so a Timesheet row locked before stays held and is granted again at once; a row
+	another transaction holds is refused at once again. A deadlock, or a row changed since the read view under
+	snapshot isolation, which Frappe raises as QueryDeadlockError as well, has rolled the whole transaction back:
+	this write then starts a new one, which held nothing and wrote nothing, as the round's own writes before were
+	committed by `_end_entry`, and `_end_entry` commits it after this function. Either way a second refusal is
+	caught here and the flag stays as it is (see `_write_flag` for what that leaves)."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import EXPORT_PENDING
+
+	with contextlib.suppress(frappe.QueryTimeoutError, frappe.QueryDeadlockError):
+		frappe.db.sql(LOCK_TIMESHEET_AT_ONCE, {"timesheet": timesheet})
+		frappe.db.set_value("Timesheet", timesheet, EXPORT_PENDING, 1, update_modified=False)
+
+
 def _end_entry() -> None:
 	"""End the transaction after the flag of one entry, so that its row locks last only for that write: InnoDB keeps
-	the lock of a locking read or of an update until the transaction ends, not until the statement does.
+	the lock of a locking read or of an update until the transaction ends, not until the statement does. It ends it
+	before the entry is read again as well (`_current`), so that read starts a read view of its own.
 
 	Both callers own a transaction that nothing before this has written to. The job runs in a worker, which commits
 	after it returns (frappe/utils/background_jobs.py:305, execute_job, at v16.61.0). The catch-up comes first in a
