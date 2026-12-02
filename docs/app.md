@@ -33,6 +33,18 @@ A single DocType. The labels are those of
 | Company | `company` | The company of the invoice drafts when the project of an entry names none. Not required by the form, but the fetch and the billing refuse to run without it. |
 | Default invoice item | `default_item` | The item the hours are billed with on a draft. Required once fetching is on. |
 | Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry is billed only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
+| Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
+| Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
+
+The last two form the section "Actions in Kimai": what the app changes in Kimai itself, each for the administrator
+to switch on and off. Both ship ticked, and a switch is off only once someone saved it unticked
+(`switch_on` in `stempelwerk/settings_rules.py`, read by `switch` in `stempelwerk/kimai/site.py`). Frappe answers 0
+for a Check of a single document that has no stored value (`Database.get_single_value`,
+`frappe/database/database.py:931-942` at v16.61.0), and it fills a form with the defaults of its fields only while
+the document was never saved (`Document.load_from_db`, `frappe/model/document.py:497-502` at v16.61.0). So on a
+site whose settings were saved before a switch existed the app reads the missing value as on, and `bench migrate`
+writes it as ticked (`ensure_switches` in `stempelwerk/install.py`), leaving a switch that was saved, ticked or
+not, as it is.
 
 What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messages in
 `stempelwerk_settings.py`), all reported together, in the order of the form:

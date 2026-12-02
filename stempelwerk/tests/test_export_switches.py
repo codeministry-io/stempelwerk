@@ -38,7 +38,10 @@ class SwitchCase(MarkCase):
 		return [request for request in self.kimai.requests if request.method != "GET"]
 
 	def stored_value(self, fieldname: str):
-		return frappe.db.get_value("Singles", {"doctype": SETTINGS, "field": fieldname}, "value")
+		rows = frappe.db.sql(
+			"select `value` from `tabSingles` where `doctype` = %s and `field` = %s", (SETTINGS, fieldname)
+		)
+		return rows[0][0] if rows else None
 
 	def forget(self, fieldname: str) -> None:
 		"""The settings as a site stored them before the switch existed: no value of the field at all."""

@@ -23,16 +23,14 @@ START_DATE = "2026-11-01"
 
 
 class FetchCase(IntegrationTestCase):
-	# Whether a fetch marks the entries it stored as exported in Kimai, as the app does. A test class about entries
-	# that stay in Kimai's open set after their import (followed, updated, removed when they vanish) switches it off.
+	# Whether a fetch marks the entries it stored as exported in Kimai, as the app does when it ships: the switch of
+	# the settings every test of the class starts with. A test class about entries that stay in Kimai's open set
+	# after their import (followed, updated, removed when they vanish) switches it off.
 	marks_after_import = True
 
 	def setUp(self):
 		super().setUp()
 		frappe.set_user("Administrator")
-		marking = patch.object(fetch, "MARKS_AFTER_IMPORT", self.marks_after_import)
-		marking.start()
-		self.addCleanup(marking.stop)
 		self.kimai = FakeKimai(token=TOKEN)
 		hook = patch.object(site, "transport", self.kimai.transport())
 		hook.start()
@@ -77,6 +75,8 @@ class FetchCase(IntegrationTestCase):
 				"company": self.company,
 				"default_item": self.item,
 				"require_employee_mapping": 1,
+				"mark_after_import": int(self.marks_after_import),
+				"release_on_delete": 1,
 				**values,
 			}
 		)

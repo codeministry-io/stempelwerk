@@ -52,9 +52,6 @@ LOCK = "stempelwerk_fetch_lock"
 LOCK_SECONDS = 15 * 60
 # The title of the Error Log of an unforeseen failure, the same one `run` uses.
 ERROR_TITLE = "Stempelwerk fetch"
-# Whether a run marks the entries whose Timesheets it stored as exported in Kimai. Without the mark an entry stays in
-# Kimai's open set, and every later run follows it there: it takes over what changes and removes what vanishes.
-MARKS_AFTER_IMPORT = True
 
 
 def enqueue() -> FetchQueued:
@@ -353,7 +350,7 @@ def _run(settings, token, started):
 	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
-	writer = _Writer(settings, table, stored, tally, details, marks=MARKS_AFTER_IMPORT)
+	writer = _Writer(settings, table, stored, tally, details, marks=export.marks_after_import())
 	for entry in collected.entries:
 		writer.keep(entry)
 	writer.remove_vanished(collected)

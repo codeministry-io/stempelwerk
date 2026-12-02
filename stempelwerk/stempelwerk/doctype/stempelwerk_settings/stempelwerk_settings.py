@@ -25,6 +25,8 @@ class StempelwerkSettings(Document):
 		enabled: DF.Check
 		fetch_interval: DF.Literal["Every 15 minutes", "Hourly", "Every 6 hours", "Daily"]
 		kimai_url: DF.Data | None
+		mark_after_import: DF.Check
+		release_on_delete: DF.Check
 		require_employee_mapping: DF.Check
 		start_date: DF.Date | None
 	# end: auto-generated types

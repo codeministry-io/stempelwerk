@@ -73,11 +73,24 @@ def settle(names: list[str], client) -> tuple[export_rules.Attempt, ...]:
 	return tuple(attempts)
 
 
+def marks_after_import() -> bool:
+	"""Whether a fetch marks the entries whose Timesheets it stored as exported in Kimai: the switch "Mark entries as
+	exported after import" of the settings, on as shipped. Switched off, an entry stays in Kimai's open set, and
+	every later fetch follows it there: it takes over what changes and removes what vanishes."""
+	from stempelwerk import settings_rules
+	from stempelwerk.kimai import site
+
+	return site.switch(settings_rules.MARK_AFTER_IMPORT)
+
+
 def releases_on_delete() -> bool:
-	"""Whether deleting a Timesheet takes the export mark of its entry back in Kimai. The one place that answers it,
-	as fetch.MARKS_AFTER_IMPORT answers whether a fetch sets the mark; switched off, a Timesheet is deleted without
-	a request and its entry stays marked."""
-	return True
+	"""Whether deleting a Timesheet takes the export mark of its entry back in Kimai: the switch "Release the mark
+	when a Timesheet is deleted" of the settings, on as shipped. Switched off, a Timesheet is deleted without a
+	request and its entry stays marked."""
+	from stempelwerk import settings_rules
+	from stempelwerk.kimai import site
+
+	return site.switch(settings_rules.RELEASE_ON_DELETE)
 
 
 def release_for_delete(doc) -> None:
