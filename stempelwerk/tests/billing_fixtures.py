@@ -64,6 +64,7 @@ FETCH_COUNTERS = (
 	"refused",
 	"not_saved",
 	"unmapped",
+	"marked",
 	"export_caught_up",
 	"export_pending",
 	"users",
@@ -628,10 +629,10 @@ def build() -> dict:
 		"nothing_open": previews([]),
 		"unassigned": previews(unassigned()),
 		"fetch_status": {
-			"partial": last_run("partial", (214, 48, 6, 157, 0, 1, 1, 1, 3, 54, 0, 7, 0)),
-			"success": last_run("success", (12, 12, 0, 0, 0, 0, 0, 0, 0, 12, 0, 3, 0)),
+			"partial": last_run("partial", (214, 48, 6, 157, 0, 1, 1, 1, 3, 54, 54, 0, 7, 0)),
+			"success": last_run("success", (12, 12, 0, 0, 0, 0, 0, 0, 0, 12, 12, 0, 3, 0)),
 			"failed": last_run(
-				"failed", (0,) * 13, {"code": "unreachable", "message": "Kimai antwortet nicht."}
+				"failed", (0,) * 14, {"code": "unreachable", "message": "Kimai antwortet nicht."}
 			),
 		},
 		"fetch_now": FetchQueued(True, "fetch-kimai-0815").as_json(),

@@ -9,11 +9,13 @@ switched on and the interval they name has passed (settings_rules.is_due). `enqu
 Frappe is imported inside each function, as in stempelwerk.mapping.site, so the pure modules of the package stay
 importable without a bench.
 
-Transactions: nothing here commits, with two exceptions. The catch-up of pending export marks, which is the first
+Transactions: nothing here commits, with three exceptions. The catch-up of pending export marks, which is the first
 write of a run, commits the flag of each entry on its own, so that no row lock is held while Kimai is asked
-(stempelwerk.kimai.export). And after Kimai's open set is read, the run ends its transaction once more, which has
+(stempelwerk.kimai.export). After Kimai's open set is read, the run ends its transaction once more, which has
 read but written nothing since the catch-up, so it commits nothing: the second look at the invoices that follows
-then reads in a fresh read view (`_end_read`). Both runners of Frappe commit after the method returns and roll back when it
+then reads in a fresh read view (`_end_read`). And once every Timesheet of the run is written, the run commits them
+before it marks their entries as exported in Kimai (`_commit_stored`): Kimai cannot be rolled back, so an entry is
+marked only for a Timesheet that is durably stored. Both runners of Frappe commit after the method returns and roll back when it
 raises (frappe/utils/background_jobs.py:296-305, execute_job, and
 frappe/core/doctype/scheduled_job_type/scheduled_job_type.py:159-163, execute, at v16.61.0), and a test keeps its
 transaction. `run` rolls back what it wrote when something unforeseen stops it, and a refused read writes nothing,
@@ -51,6 +53,9 @@ LOCK = "stempelwerk_fetch_lock"
 LOCK_SECONDS = 15 * 60
 # The title of the Error Log of an unforeseen failure, the same one `run` uses.
 ERROR_TITLE = "Stempelwerk fetch"
+# Whether a run marks the entries whose Timesheets it stored as exported in Kimai. Without the mark an entry stays in
+# Kimai's open set, and every later run follows it there: it takes over what changes and removes what vanishes.
+MARKS_AFTER_IMPORT = True
 
 
 def enqueue() -> FetchQueued:
@@ -323,6 +328,7 @@ def _run(settings, token, started):
 		# 4. The transaction, which has only read since step 1, is ended (`_end_read`).
 		# 5. The invoices and pending flags of the Timesheets free in step 2 are read again (`_SecondLook`).
 		# 6. Only then is anything written.
+		# 7. What was written is committed, and only then are the entries of the stored drafts marked in Kimai.
 		# A freed Timesheet is marked only when it was free in step 2 and is still free in step 5
 		# (fetch_rules.marks_stale). A cancel that lands after step 2 leaves it invoiced for this run, so the absence
 		# of an entry from a set read while it was still exported is never taken for "gone": the next run decides.
@@ -361,22 +367,62 @@ def _run(settings, token, started):
 	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
-	writer = _Writer(settings, table, stored, after, tally, details)
+	writer = _Writer(settings, table, stored, after, tally, details, marks=MARKS_AFTER_IMPORT)
 	for entry in collected.entries:
 		writer.keep(entry)
 	writer.remove_vanished(collected)
+	marks = _mark_stored(client, writer.to_mark)
+	marked = export_rules.summarise(marks)
+	# An entry deleted in Kimai between the read and the mark is named by no detail: its draft has no mark and no
+	# flag, so the next run removes and counts it as every entry that left the open set.
+	details += export_rules.details(attempt for attempt in marks if not attempt.settled)
 
 	counters = Counters(
 		read=len(collected.entries),
 		skipped_running=max(running, collected.running),
 		refused=len(collected.refused),
+		marked=marked.marked,
 		export_caught_up=caught.settled,
-		export_pending=caught.pending,
+		export_pending=caught.pending + marked.pending,
 		users=len(fetch_rules.users_of(collected.entries)),
 		own_only=len(collected.entries) if own_only else 0,
 		**tally,
 	)
 	return FetchResult(started=started, finished=datetime.now(UTC), counters=counters, details=details)
+
+
+def _mark_stored(client, names: list[str]):
+	"""Mark the entries of the drafts this run stored as exported in Kimai, and answer the attempts.
+
+	The order is what keeps an entry from being marked without a Timesheet: the run wrote each draft with its mark
+	flagged as pending inside the draft's own savepoint, so a draft ERPNext refused carries no flag and is not among
+	`names`; the transaction is committed (`_commit_stored`); and only then is Kimai asked, through the flag
+	(stempelwerk.kimai.export.settle reads the names again and marks only what is flagged). A mark Kimai does not
+	take leaves the flag set on a stored Timesheet, and the next run catches it up."""
+	from stempelwerk.kimai import export
+
+	if not names:
+		return ()
+	_commit_stored()
+	return export.settle(names, client)
+
+
+def _commit_stored() -> None:
+	"""Commit the Timesheets of the run before their entries are marked in Kimai.
+
+	A run that failed after the mark would otherwise roll its Timesheets back while Kimai keeps the marks: the
+	entries would have left the open set and never be fetched again. Committed first, the worst a failure after
+	this point leaves is a stored Timesheet whose flag is still pending, which the next run catches up.
+
+	The run registers no commit or rollback callback before this point (`fetch_and_log` adds the release of its
+	lock only after `run` returns, see `_end_read`), so the commit fires nothing of the fetch. In a test the fetch
+	runs inside the test's transaction, which the test case rolls back afterwards
+	(frappe/tests/classes/integration_test_case.py:72 at v16.61.0); a commit there would keep the test's data."""
+	import frappe
+
+	if frappe.in_test:
+		return
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the Timesheets must be durable before Kimai is marked, see the docstring
 
 
 def _own_only(client, collected) -> bool:
@@ -474,7 +520,9 @@ class _SecondLook:
 class _Writer:
 	"""Writes the Timesheets of one run, entry by entry, and counts what it did."""
 
-	def __init__(self, settings, table, stored: _Stored, after: _SecondLook, tally: dict, details: list):
+	def __init__(
+		self, settings, table, stored: _Stored, after: _SecondLook, tally: dict, details: list, *, marks: bool
+	):
 		from frappe.utils import get_system_timezone, now_datetime
 
 		self.table = table
@@ -489,6 +537,9 @@ class _Writer:
 		self.existing = stored.existing
 		self.invoiced = stored.invoiced
 		self.after = after
+		# Whether a stored draft is flagged for its mark in Kimai, and the drafts this run flagged.
+		self.marks = marks
+		self.to_mark: list[str] = []
 
 	def _project(self, project: str | None) -> tuple[str | None, str | None]:
 		"""The customer and the company of a mapped project, read once per run."""
@@ -598,23 +649,31 @@ class _Writer:
 			self.tally["unchanged"] += 1
 
 	def _save(self, entry_id: int, row, draft) -> str | None:
-		"""Create or update the draft inside its own savepoint; the counter it adds to, or None when refused."""
+		"""Create or update the draft inside its own savepoint; the counter it adds to, or None when refused.
+
+		With the mark switched on, the draft is flagged in the same savepoint: its entry is in Kimai's open set, so
+		Kimai does not show the mark, whatever the Timesheet says. A draft whose flag was set already is left to the
+		catch-up, which tried it at the start of this very run."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
-		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES
+		from stempelwerk.timesheet_fields import EXPORT_PENDING, LAST_SEEN, REFERENCES
 
+		flags = self.marks and not (row and row.get(EXPORT_PENDING))
+		pending = {EXPORT_PENDING: 1} if flags else {}
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
 			if row is None:
 				doc = frappe.new_doc("Timesheet")
 				_fill(doc, draft, self.now)
+				doc.update(pending)
 				doc.insert(ignore_permissions=True)
 				outcome = "created"
 			else:
 				doc = frappe.get_doc("Timesheet", row.name)
 				if fetch_rules.changed(draft, stored_values(doc)):
 					_fill(doc, draft, self.now)
+					doc.update(pending)
 					doc.save(ignore_permissions=True)
 					outcome = "updated"
 				else:
@@ -623,7 +682,7 @@ class _Writer:
 					frappe.db.set_value(
 						"Timesheet",
 						row.name,
-						{LAST_SEEN: self.now, REFERENCES: draft.references},
+						{LAST_SEEN: self.now, REFERENCES: draft.references, **pending},
 						update_modified=False,
 					)
 					outcome = "unchanged"
@@ -634,6 +693,8 @@ class _Writer:
 			self._refuse(entry_id, _problem(error))
 			return None
 		frappe.db.release_savepoint(_SAVEPOINT)
+		if flags:
+			self.to_mark.append(doc.name)
 		return outcome
 
 	def remove_vanished(self, collected):

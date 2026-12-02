@@ -16,13 +16,17 @@ class MarkCase(FetchCase):
 		self.since = now_datetime()
 
 	def stored_pending(self, count: int = 2) -> list[int]:
-		"""Entries whose Timesheets are stored and whose mark is pending, as a fetch leaves them when Kimai does not
-		take the mark; the requests so far are forgotten."""
+		"""Entries whose Timesheets a fetch stored while Kimai refused their mark, so that it is pending; Kimai takes
+		marks again afterwards, and the requests so far are forgotten."""
 		ids = [self.entry() for _ in range(count)]
+		self.kimai.revoke("edit_export_other_timesheet")
 		result = self.run_fetch()
+		self.kimai.grant("edit_export_other_timesheet")
 		self.assertIsNone(result.error_code)
+		self.assertEqual((result.counters.marked, result.counters.export_pending), (0, count))
 		for entry_id in ids:
-			frappe.db.set_value("Timesheet", self.name_of(entry_id), EXPORT_PENDING, 1, update_modified=False)
+			self.assertEqual(self.pending(entry_id), 1)
+			self.assertIsNone(self.exported_at(entry_id))
 			self.assertFalse(self.exported(entry_id))
 		self.kimai.requests.clear()
 		return ids

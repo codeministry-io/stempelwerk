@@ -45,7 +45,9 @@ class TestCounters:
 			counters.not_saved,
 			counters.unmapped,
 			counters.export_caught_up,
-		) == (0,) * 10
+			counters.export_pending,
+			counters.marked,
+		) == (0,) * 12
 
 	@pytest.mark.parametrize("value", [-1, 1.0, "3", True, None])
 	def test_a_counter_that_is_no_non_negative_whole_number_is_refused(self, value):
@@ -273,6 +275,13 @@ class TestExportMark:
 
 	def test_a_run_that_caught_every_export_mark_up_succeeded(self):
 		assert outcome_of(Counters(read=2, export_caught_up=3), None) is Outcome.SUCCESS
+
+	def test_marks_set_after_the_import_leave_a_success(self):
+		assert outcome_of(Counters(read=3, created=3, marked=3), None) is Outcome.SUCCESS
+
+	def test_a_mark_is_a_count_like_every_other(self):
+		with pytest.raises(FetchResultError, match="marked"):
+			Counters(marked=-1)
 
 	def test_export_details_name_pending_or_settled_entries_the_counters_counted(self):
 		details = [

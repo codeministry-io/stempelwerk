@@ -25,6 +25,7 @@
   "refused_unreadable",
   "not_saved",
   "unmapped",
+  "entries_marked",
   "exports_caught_up",
   "exports_pending",
   "kimai_users",
@@ -154,6 +155,14 @@
    "description": "Entries still waiting for a mapping after this run."
   },
   {
+   "fieldname": "entries_marked",
+   "fieldtype": "Int",
+   "label": "Marked as Exported",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries this run stored and marked as exported in Kimai."
+  },
+  {
    "fieldname": "exports_caught_up",
    "fieldtype": "Int",
    "label": "Export Marks Caught Up",
@@ -226,7 +235,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 12:00:00.000000",
+ "modified": "2026-12-02 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Kimai Fetch Log",

@@ -128,6 +128,8 @@ Refused as Unreadable,Als unlesbar abgelehnt
 Not Saved,Nicht gespeichert
 Entries whose Timesheet ERPNext refused.,"Einträge, deren Zeiterfassung ERPNext abgelehnt hat."
 Entries still waiting for a mapping after this run.,"Einträge, die nach diesem Lauf noch auf eine Zuordnung warten."
+Marked as Exported,Als exportiert markiert
+Entries this run stored and marked as exported in Kimai.,"Einträge, die dieser Lauf gespeichert und in Kimai als exportiert markiert hat."
 Export Marks Caught Up,Nachgeholte Exportmarkierungen
 Error,Fehler
 Error Code,Fehlercode

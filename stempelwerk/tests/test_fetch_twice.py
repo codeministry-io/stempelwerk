@@ -28,6 +28,9 @@ MARKUP = "<b>Invented & checked</b> <script>alert(1)</script> fish & chips"
 
 
 class FetchTwiceTest(FetchCase):
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
+
 	def test_a_second_run_creates_nothing_and_changes_nothing(self):
 		ids = [self.entry(), self.entry()]
 		self.run_fetch()

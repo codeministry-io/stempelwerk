@@ -19,6 +19,9 @@ from stempelwerk.timesheet_fields import STALE, Stale
 
 
 class FetchFreedTest(DraftCase):
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
+
 	def undo(self) -> None:
 		"""A draft with the entries of customer A, then deleted as undoing its run does (billing.batch.undo)."""
 		invoice = self.create()
@@ -116,6 +119,9 @@ class FetchFreedTest(DraftCase):
 class FetchFreedByCancelTest(ExportCase):
 	"""A Timesheet freed by a cancelled invoice is followed like every freed one."""
 
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
+
 	def stale(self, entry_id: int):
 		return self.timesheet(entry_id).get(STALE) or None
 
@@ -172,6 +178,9 @@ class FetchFreedTwoSidedTest(ExportCase):
 	connection; the manual check takes two sessions: hold the fetch in its read of Kimai (a slow Kimai or a breakpoint
 	in KimaiClient.timesheet_pages), submit a draft of a freed Timesheet in the desk meanwhile, let the fetch go on,
 	and find the Timesheet on its invoice without a Stale Reason."""
+
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
 
 	def stale(self, entry_id: int):
 		return self.timesheet(entry_id).get(STALE) or None

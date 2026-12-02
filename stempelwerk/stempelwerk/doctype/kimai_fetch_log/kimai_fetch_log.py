@@ -46,6 +46,7 @@ COUNTER_FIELDS = {
 	"refused": "refused_unreadable",
 	"not_saved": "not_saved",
 	"unmapped": "unmapped",
+	"marked": "entries_marked",
 	"export_caught_up": "exports_caught_up",
 	"export_pending": "exports_pending",
 	"users": "kimai_users",
@@ -68,6 +69,7 @@ class KimaiFetchLog(Document):
 
 		details: DF.Table[KimaiFetchLogDetail]
 		details_omitted: DF.Int
+		entries_marked: DF.Int
 		entries_read: DF.Int
 		error_code: DF.Data | None
 		error_message: DF.SmallText | None

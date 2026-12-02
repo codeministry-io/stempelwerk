@@ -19,6 +19,9 @@ CLERK = "kimai-mapping-site-clerk@example.com"
 
 
 class MappingSiteTest(FetchCase):
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
+
 	def save(self, kind: str, kimai_id: int, target: str):
 		"""save_mapping as the page will call it, with Kimai out of reach: nothing here may read from it."""
 		with patch.object(kimai_site, "client", side_effect=AssertionError("Kimai was asked")):

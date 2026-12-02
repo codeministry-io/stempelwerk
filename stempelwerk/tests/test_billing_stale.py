@@ -24,6 +24,9 @@ from stempelwerk.timesheet_fields import STALE, Stale
 
 
 class TestBillingStale(BatchCase):
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
+
 	def free(self) -> None:
 		"""A draft with the entries of customer A, then deleted as undoing its run does (billing.batch.undo)."""
 		invoice = self.create()

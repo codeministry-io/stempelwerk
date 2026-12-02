@@ -19,6 +19,9 @@ REASON = "Invented goodwill: the second visit is not billed"
 
 
 class TestExclude(DraftCase):
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
+
 	# --- requests and reading back --------------------------------------------------------------------------------
 
 	def exclude(self, *entry_ids: int, reason: str = REASON) -> dict:

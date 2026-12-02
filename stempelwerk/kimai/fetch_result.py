@@ -75,6 +75,8 @@ class Counters:
 	not_saved: int = 0
 	# Entries still waiting for a mapping after this run.
 	unmapped: int = 0
+	# Entries this run stored and Kimai then showed as exported: it took the mark of the app or held one already.
+	marked: int = 0
 	# Export marks Kimai did not take before and this run settled (stempelwerk.kimai.export).
 	export_caught_up: int = 0
 	# Export marks still pending after this run.

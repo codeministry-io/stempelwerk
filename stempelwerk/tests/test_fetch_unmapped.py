@@ -13,6 +13,9 @@ from stempelwerk.timesheet_fields import MISSING_PART, REFERENCES, STATE, State,
 
 
 class FetchUnmappedTest(FetchCase):
+	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
+	marks_after_import = False
+
 	def kimai_id_of(self, kind: str) -> int:
 		return {
 			"Customer": self.kimai_customer,
