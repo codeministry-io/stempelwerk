@@ -33,6 +33,45 @@ A single DocType. The labels are those of
 | Company | `company` | The company of the invoice drafts when the project of an entry names none. Not required by the form, but the fetch and the billing refuse to run without it. |
 | Default invoice item | `default_item` | The item the hours are billed with on a draft. Required once fetching is on. |
 | Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry is billed only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
+| Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
+| Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
+
+The last two form the section "Actions in Kimai": what the app changes in Kimai itself, each for the administrator
+to switch on and off. Both ship ticked, and a switch is off only once someone saved it unticked
+(`switch_on` in `stempelwerk/settings_rules.py`, read by `switch` in `stempelwerk/kimai/site.py`). Frappe answers 0
+for a Check of a single document that has no stored value (`Database.get_single_value`,
+`frappe/database/database.py:931-942` at v16.61.0), and it fills a form with the defaults of its fields only while
+the document was never saved (`Document.load_from_db`, `frappe/model/document.py:497-502` at v16.61.0). So on a
+site whose settings were saved before a switch existed the app reads the missing value as on, and `bench migrate`
+writes it as ticked (`ensure_switches` in `stempelwerk/install.py`), leaving a switch that was saved, ticked or
+not, as it is.
+
+With "Mark entries as exported after import" unticked the app sends Kimai no request that changes a time entry:
+a fetch sets no mark and catches up none that is pending (`settle` in `stempelwerk/kimai/export.py`), and no mark
+is taken back. The two switches therefore decide a delete together (`release_for_delete`):
+
+| Mark | Release | Deleting a Timesheet that carries a mark of the app, or a pending one |
+|---|---|---|
+| on | on | The mark is taken back in Kimai first; when that fails, the delete is refused with the reason. |
+| on or off | off | The Timesheet is deleted without a request; its entry stays marked in Kimai. |
+| off | on | The delete is refused without a request, and the message names both switches as the ways out. |
+
+A Timesheet that carries neither a mark nor a pending one is deleted without a request in every row
+(`stempelwerk/tests/test_export_switches.py`, `stempelwerk/tests/test_export_off_no_writes.py`).
+
+While the mark is unticked, a fetch follows every entry in Kimai's open set as before the mark existed: it creates
+nothing twice, takes over what changed and removes the draft of an entry that left the open set. A Timesheet that
+still carries a pending flag or the time of a mark from the days the mark was ticked loses both once a fetch reads
+its entry in the open set, where Kimai shows it without the mark, and is followed like the others from then on
+(`seen_open` in `stempelwerk/kimai/fetch_rules.py`). A Timesheet whose entry is not in the open set keeps what it
+carries and is never removed: Kimai may hold its mark (`stempelwerk/tests/test_fetch_mark_off.py`).
+
+Ticking the mark later needs no further step: the next fetch marks every entry it reads in Kimai's open set whose
+Timesheet is stored, the ones imported before as well, drafts and submitted Timesheets that match Kimai alike, and
+it catches up the flags that stayed pending. A submitted Timesheet that differs from Kimai is not marked; it stays
+reported as stale. Unticking the mark takes nothing back: the marks that are set stay, with their Timesheets, and a
+pending flag whose entry Kimai does not show open waits until the mark is ticked again
+(`stempelwerk/tests/test_export_switch_later.py`).
 
 What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messages in
 `stempelwerk_settings.py`), all reported together, in the order of the form:
@@ -119,6 +158,31 @@ What a run reads: every stopped, billable, not exported entry of every Kimai use
 date ([kimai.md](kimai.md#the-timesheet-query)). Each becomes one draft Timesheet with one row, found again by its
 Kimai ID on the next run. After a complete read, the draft of an entry that has left that set is deleted. A change
 in Kimai to an entry that is already on an invoice is not applied and is reported.
+
+Deleting an imported Timesheet in ERPNext takes the export mark of its entry back in Kimai first, so the next run
+imports the entry again ([kimai.md](kimai.md#the-export-toggle)). When Kimai cannot be reached or refuses, for
+instance because the role of the token's user lacks `edit_exported_timesheet`, the delete is refused with the reason
+and the Timesheet stays. This holds for every delete that runs through Frappe, the bulk delete of the list view
+included, one Timesheet at a time. A delete that goes around Frappe's document deletion, such as ERPNext's deletion
+of all transactions of a company, calls no hook and leaves the marks in Kimai (`stempelwerk/timesheet_events.py`).
+
+## Billing an imported Timesheet
+
+The app bills nothing; ERPNext does, with its own means. A person submits the Timesheet and uses "Create Sales
+Invoice" on it, which calls `make_sales_invoice` (`erpnext/projects/doctype/timesheet/timesheet.py:550-602` at
+v16.61.0) with the customer and the currency of the Timesheet and the item chosen in the dialog
+(`timesheet.js:236-247`). That function refuses a Timesheet without billable hours and takes every billable row
+that is on no invoice yet, with its billing hours and its billing amount; the item line gets the open hours as
+quantity. The invoice can be saved only for a submitted Timesheet (`validate_time_sheets_are_submitted` in
+`erpnext/accounts/doctype/sales_invoice/sales_invoice.py`), and submitting it writes the invoice onto the rows and
+counts the Timesheet as billed.
+
+What the fetch leaves on the Timesheet for this: the one row is billable and holds the hours of the Kimai entry as
+billing hours, the Timesheet names the mapped customer, and the billing rate is left empty, so that ERPNext fills it
+from the Activity Cost of the employee or from the Activity Type (`update_cost` in
+`erpnext/projects/doctype/timesheet_detail/timesheet_detail.py:74-89`). The currency of the Timesheet is the
+default currency of the site, as for a Timesheet made by hand. `stempelwerk/tests/test_erpnext_billing.py` walks
+this path on a site: fetch, submit, pull, save and submit the invoice, without a difference in hours.
 
 ## The fetch log
 

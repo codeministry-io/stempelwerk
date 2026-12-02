@@ -40,6 +40,23 @@ def client() -> KimaiClient:
 	return KimaiClient(settings.kimai_url, token, transport=transport)
 
 
+def switch(fieldname: str) -> bool:
+	"""Whether a switch of the section "Actions in Kimai" is on, as last saved (settings_rules.SWITCHES). The stored
+	value is read as it stands in the table of the single documents, where a switch nobody ever saved has no row:
+	such a switch is on, as it ships (settings_rules.switch_on)."""
+	import frappe
+
+	from stempelwerk import settings_rules
+
+	if fieldname not in settings_rules.SWITCHES:
+		raise ValueError(f"not a switch of the settings: {fieldname!r}")
+	# The table has no creation time to order by, which the query builder of get_value would add.
+	rows = frappe.db.sql(
+		"select `value` from `tabSingles` where `doctype` = %s and `field` = %s", (SETTINGS, fieldname)
+	)
+	return settings_rules.switch_on(rows[0][0] if rows else None)
+
+
 def describe(error: KimaiError) -> str:
 	"""The translated text of `error` for a person, as HTML for the desk, with the helpful part of its detail."""
 	from frappe import _

@@ -25,6 +25,10 @@ after_uninstall = "stempelwerk.install.after_uninstall"
 # (sync_jobs in frappe/core/doctype/scheduled_job_type/scheduled_job_type.py at v16.61.0).
 scheduler_events = {"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled"]}}
 
+# The export mark in Kimai follows the Timesheet: the fetch sets it once the Timesheet is stored
+# (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).
+doc_events = {"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"}}
+
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext
 # (_run_before_test_hooks in frappe/testing/environment.py at v16.61.0), and a fresh test site has no Company. The
 # hook makes the records the tests stand on once per run and keeps them; it is a dotted path that only the test

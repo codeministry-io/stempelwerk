@@ -435,6 +435,31 @@ def marked(*, exported_at: object, pending: object) -> bool:
 	return bool(exported_at) or bool(pending)
 
 
+class Seen(StrEnum):
+	"""What a run does about the mark of a stored Timesheet whose entry it read in Kimai's open set."""
+
+	FLAG = "flag"
+	FORGET = "forget"
+	KEEP = "keep"
+
+
+def seen_open(*, marks: bool, pending: object, exported_at: object) -> Seen:
+	"""What becomes of the mark of a Timesheet whose entry the run has just read in Kimai's open set, where Kimai
+	shows it without the mark, whatever the Timesheet says.
+
+	With the mark switched on (`marks`) the Timesheet is flagged as pending and its entry marked after the run's
+	commit, unless it is flagged already: the catch-up at the start of the same run tried that one. This is also
+	what marks, once the mark is switched on, the entries imported while it was off.
+
+	With the mark switched off, a flag or the time of a mark left from the days it was on is forgotten: nothing is
+	going to set the mark, and the entry is shown open, so it is expected in the open set from now on like every
+	other, updated when it changes and removed when it vanishes (`marked`). A Timesheet whose entry is not read
+	in the open set is never asked here and keeps both: Kimai may well hold its mark."""
+	if marks:
+		return Seen.KEEP if pending else Seen.FLAG
+	return Seen.FORGET if pending or exported_at else Seen.KEEP
+
+
 def not_saved(entry_id: int, problem: Problem) -> Detail:
 	return Detail(entry_id, Reason.NOT_SAVED, f"{problem.value}: {PROBLEM_TEXTS[problem]}")
 

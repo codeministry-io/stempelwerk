@@ -29,7 +29,9 @@ of its own it turns open Timesheets into Sales Invoice drafts, which a person ch
   address, the encrypted API token and the fetch settings), `Kimai Mapping`, `Kimai Fetch Log` with `Kimai Fetch Log
   Detail`, and `Billing Run` with `Billing Run Customer`. `stempelwerk/install.py` is the one place that writes
   outside the app's own DocTypes: it creates the custom fields of the registry on install and migrate and removes
-  them, the menu remnants and the copies of deleted documents on uninstall. `stempelwerk/api.py` holds the
+  them, the menu remnants and the copies of deleted documents on uninstall. `stempelwerk/timesheet_events.py` holds the
+  hook on a Timesheet that is deleted, which takes the export mark in Kimai back or refuses the delete.
+  `stempelwerk/api.py` holds the
   whitelisted methods of the billing page; `stempelwerk/operations.py` holds their plain counterparts for callers
   without the page. The `site.py` modules in `kimai/`, `billing/` and `mapping/` connect the pure modules to a site
   and import Frappe only inside their functions. The workspace, the sidebar and the entry on the rail of the desk
