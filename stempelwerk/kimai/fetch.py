@@ -31,10 +31,11 @@ are committed; its expiry frees it should a worker die in between.
 """
 
 import contextlib
+import dataclasses
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from stempelwerk.api_contract import FETCH_EVENT, LAST_RUN_KEYS, FetchQueued
+from stempelwerk.api_contract import FETCH_EVENT, LAST_RUN_KEYS, FetchQueued, FetchStatus
 
 _SAVEPOINT = "stempelwerk_fetch_entry"
 
@@ -83,6 +84,33 @@ def enqueue() -> FetchQueued:
 		requester=frappe.session.user,
 	)
 	return FetchQueued(queued=queued is not None, job=JOB_ID)
+
+
+def status() -> FetchStatus:
+	"""The state of the fetch for the page: the last run, whether a run holds the site's lock at this moment, whether
+	the job of "Fetch now" is queued or started, and whether the export mark is switched on.
+
+	The lock tells of every run, the scheduler's as well as a queued one, and it is held until the transaction of
+	the run ends, so a run counts as running until its Timesheets are committed. The queue knows the job from the
+	moment it is queued until it ends (is_job_enqueued answers for the states queued and started,
+	frappe/utils/background_jobs.py at v16.61.0). A queue that cannot be asked answers as one without the job: the
+	status is also what a run publishes after it stored its record, and neither that run nor the page loses the
+	last run to a queue that is out of reach."""
+	import frappe
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	from stempelwerk.kimai import export
+
+	queued = False
+	# The error class belongs to the Redis client under Frappe's queue, which the app does not import.
+	with contextlib.suppress(Exception):
+		queued = bool(is_job_enqueued(JOB_ID))
+	return FetchStatus(
+		last_run=last_run(),
+		running=bool(frappe.cache.lock(lock_key()).locked()),
+		queued=queued,
+		export_mark=export.marks_after_import(),
+	)
 
 
 def last_run() -> dict | None:
@@ -134,13 +162,14 @@ def scheduled() -> None:
 
 def job(requester: str | None = None) -> None:
 	"""The queued "Fetch now"; the status of the run goes to the person who asked as well."""
-	fetch_and_log(requester)
+	fetch_and_log(requester, queued=True)
 
 
-def fetch_and_log(requester: str | None = None) -> str | None:
+def fetch_and_log(requester: str | None = None, *, queued: bool = False) -> str | None:
 	"""One run under the site's lock: fetch, store the result, publish the status. Answer the name of the record,
 	or None when another run holds the lock, in which case nothing is fetched, stored or published: that run
-	publishes its own status when it ends."""
+	publishes its own status when it ends. `queued` says that this run is the job of "Fetch now", which the queue
+	names until it ends."""
 	import frappe
 
 	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
@@ -153,7 +182,7 @@ def fetch_and_log(requester: str | None = None) -> str | None:
 	frappe.db.after_commit.add(lambda: _release(lock))
 	frappe.db.after_rollback.add(lambda: _release(lock))
 	name = _store_guarded(result)
-	_publish(requester)
+	_publish(requester, queued=queued)
 	return name
 
 
@@ -208,8 +237,13 @@ def _unexpected(started):
 	)
 
 
-def _publish(requester: str | None) -> None:
+def _publish(requester: str | None, *, queued: bool = False) -> None:
 	"""Send the fetch_status answer to every user of the page and to the person who asked.
+
+	The message tells of a run that ended, and is sent once its transaction is committed: no fetch is running in it,
+	although the lock is held until that commit. Nor is one queued when the run is the queued job itself, which the
+	queue still names while this is written; after any other run, a job that waits in the queue is one more fetch to
+	come, and the message says so.
 
 	Every user of the page gets it, not only the one who pressed the button: a scheduled run has no one who asked,
 	and a page open elsewhere would otherwise show a stale last fetch and miss the new entries. The answer holds only
@@ -220,7 +254,8 @@ def _publish(requester: str | None) -> None:
 
 	from stempelwerk.api_contract import PAGE_ROLES
 
-	message = {"last_run": last_run()}
+	state = status()
+	message = dataclasses.replace(state, running=False, queued=state.queued and not queued).as_json()
 	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
 	if requester and requester != "Guest":
 		users.add(requester)
