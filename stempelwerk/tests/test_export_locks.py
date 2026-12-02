@@ -38,9 +38,9 @@ class ExportLockTest(MarkCase):
 				events.append("write")
 			return sql(query, *args, **kwargs)
 
-		def set_exported(client, entry_id, exported):
+		def set_exported(client, entry_id, exported, **options):
 			events.append("kimai")
-			return original(client, entry_id, exported)
+			return original(client, entry_id, exported, **options)
 
 		with (
 			patch.object(frappe.db, "sql", side_effect=recording_sql),
@@ -61,9 +61,9 @@ class ExportLockTest(MarkCase):
 		asked = []
 		original = KimaiClient.set_exported
 
-		def set_exported(client, entry_id, exported):
+		def set_exported(client, entry_id, exported, **options):
 			asked.append((entry_id, exported))
-			return original(client, entry_id, exported)
+			return original(client, entry_id, exported, **options)
 
 		with patch.object(KimaiClient, "set_exported", autospec=True, side_effect=set_exported):
 			export.catch_up(site.client())
@@ -85,8 +85,8 @@ class ExportLockTest(MarkCase):
 				raise error
 			return sql(query, *args, **kwargs)
 
-		def set_exported(client, entry_id, exported):
-			result = original(client, entry_id, exported)
+		def set_exported(client, entry_id, exported, **options):
+			result = original(client, entry_id, exported, **options)
 			asked.append(entry_id)
 			state["armed"] = True
 			return result
@@ -155,8 +155,8 @@ class ExportLockTest(MarkCase):
 		original = KimaiClient.set_exported
 		settled = []
 
-		def set_exported(client, entry_id, exported):
-			result = original(client, entry_id, exported)
+		def set_exported(client, entry_id, exported, **options):
+			result = original(client, entry_id, exported, **options)
 			if not settled:
 				settled.append(second)
 				self.kimai.entry(second).exported = True

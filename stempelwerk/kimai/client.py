@@ -319,7 +319,8 @@ class TimesheetPage:
 @dataclass(frozen=True)
 class ExportResult:
 	"""What `KimaiClient.set_exported` did: the entry now has `exported`, and `changed` says whether a toggle was
-	sent for it or the entry already had that state."""
+	sent for it or the entry already had that state. `exported` is not the state asked for only when the caller's
+	`confirm` kept the toggle from being sent: the entry was left as it was."""
 
 	entry_id: int
 	exported: bool
@@ -676,8 +677,17 @@ class KimaiClient:
 		flag, _ = self._entry_flag("GET", entry_id, f"reading time entry {entry_id}", Call.ENTRY)
 		return flag
 
-	def set_exported(self, entry_id: int, exported: bool) -> ExportResult:
+	def set_exported(
+		self, entry_id: int, exported: bool, *, confirm: Callable[[dict], bool] | None = None
+	) -> ExportResult:
 		"""Gives the time entry `entry_id` the export mark `exported`, sending a toggle only when it differs.
+
+		`confirm` is asked before a toggle is sent, with the entry as the read answered it (the decoded JSON of
+		`GET /api/timesheets/{id}`): when it answers False nothing is toggled, and the result names the state the
+		entry was left in. The mark locks an entry in Kimai, so a caller that marks an entry for values it stored
+		checks here that Kimai still shows them. Kimai 2.74.0 has no call that toggles only an unchanged entry
+		(exportAction takes no body and no condition, src/API/TimesheetController.php:550-565), so an edit in the
+		moment between this read and the toggle is not seen.
 
 		Kimai 2.74.0 has no call that sets the mark: `PATCH /api/timesheets/{id}/export` toggles it
 		(src/API/TimesheetController.php, exportAction). Toggling unread would take a mark back that is already set,
@@ -691,8 +701,11 @@ class KimaiClient:
 		_check_entry_id(entry_id)
 		if type(exported) is not bool:
 			raise ValueError("exported must be True or False")
-		if self.is_exported(entry_id) is exported:
+		data, _ = self._entry_answer("GET", entry_id, f"reading time entry {entry_id}", Call.ENTRY)
+		if data["exported"] is exported:
 			return ExportResult(entry_id=entry_id, exported=exported, changed=False)
+		if confirm is not None and not confirm(data):
+			return ExportResult(entry_id=entry_id, exported=not exported, changed=False)
 		if exported:
 			action = (
 				f"marking time entry {entry_id} as exported, which needs the permission "
@@ -716,7 +729,14 @@ class KimaiClient:
 
 	def _entry_flag(self, method: str, entry_id: int, action: str, call: Call) -> tuple[bool, int]:
 		"""The `exported` flag of the one entry that a GET of it or a PATCH of its export mark answers with, and the
-		status of that answer. `action` names the request in the detail of a 403, `call` picks its sentence."""
+		status of that answer (`_entry_answer`)."""
+		data, status = self._entry_answer(method, entry_id, action, call)
+		return data["exported"], status
+
+	def _entry_answer(self, method: str, entry_id: int, action: str, call: Call) -> tuple[dict, int]:
+		"""The one entry that a GET of it or a PATCH of its export mark answers with, as decoded JSON that is this
+		very entry with a boolean `exported`, and the status of that answer. `action` names the request in the
+		detail of a 403, `call` picks its sentence."""
 		path = f"timesheets/{entry_id}" if method == "GET" else f"timesheets/{entry_id}/export"
 		url, response = self._exchange(method, path)
 		if response.status == 404 and _is_kimai_not_found(response):
@@ -741,7 +761,7 @@ class KimaiClient:
 				status=response.status,
 				detail=f"the answer for time entry {entry_id} is not that entry with a boolean exported",
 			)
-		return data["exported"], response.status
+		return data, response.status
 
 	def _send(
 		self,

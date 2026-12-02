@@ -119,6 +119,26 @@ class KimaiEntry:
 
 
 @dataclass(frozen=True, slots=True)
+class KimaiEntryValues:
+	"""One entry as `GET /api/timesheets/{id}` answers it: the values of KimaiEntry, with the ids of its user,
+	project and activity in place of the objects, which Kimai sends only in a list read with full=true."""
+
+	id: int
+	user_id: int
+	project_id: int
+	activity_id: int
+	begin: datetime
+	end: datetime | None
+	# As in KimaiEntry: computed from begin, end and break, None while the entry is running; and as Kimai reports it.
+	duration: int | None
+	reported_duration: int | None
+	break_seconds: int
+	description: str
+	exported: bool
+	billable: bool
+
+
+@dataclass(frozen=True, slots=True)
 class KimaiPage:
 	entries: tuple[KimaiEntry, ...]
 	# One error per entry that was not taken, so the caller can count and report each.
@@ -134,6 +154,37 @@ def parse_entry(data: object) -> KimaiEntry:
 		return _entry(entry_id, data)
 	except KimaiRecordError as error:
 		# The readers below know the field but not the entry; the id is added once, here.
+		raise KimaiRecordError(entry_id, error.field, error.reason) from None
+
+
+def parse_entry_values(data: object) -> KimaiEntryValues:
+	"""The one entry of `GET /api/timesheets/{id}` of Kimai 2.74.0, or a KimaiRecordError.
+
+	Kimai renders it with the groups Default, Entity, Timesheet, Timesheet_Entity and Not_Expanded
+	(src/API/TimesheetController.php:53 and 289-296, GROUPS_ENTITY and getAction): the fields of the group Default
+	(src/Entity/Timesheet.php:89-90 id, 106 begin, 117 end, 133-134 duration, 139-141 break, 165-166 description,
+	215 exported, 223 billable) and the ids of user, project and activity (the virtual properties of lines 46-48,
+	group Not_Expanded). The times are read exactly as those of the list form."""
+	if not isinstance(data, dict):
+		raise KimaiRecordError(None, "entry", f"must be an object, got {_kind(data)}")
+	entry_id = _identifier(data, "id")
+	try:
+		begin, end, duration, reported_duration, break_seconds = _times(data)
+		return KimaiEntryValues(
+			id=entry_id,
+			user_id=_identifier(data, "user"),
+			project_id=_identifier(data, "project"),
+			activity_id=_identifier(data, "activity"),
+			begin=begin,
+			end=end,
+			duration=duration,
+			reported_duration=reported_duration,
+			break_seconds=break_seconds,
+			description=_optional_text(data, "description") or "",
+			exported=_flag(data, "exported"),
+			billable=_flag(data, "billable"),
+		)
+	except KimaiRecordError as error:
 		raise KimaiRecordError(entry_id, error.field, error.reason) from None
 
 
@@ -173,21 +224,7 @@ def _entry(entry_id: int, data: dict) -> KimaiEntry:
 			f"is {activity.project_id}, but the entry belongs to project {project.id}",
 		)
 
-	begin = _moment(data, "begin")
-	end = _moment(data, "end", nullable=True)
-	# Kimai's Timesheet::getBreak counts a null break as no break; the same is done here, not a guess.
-	break_seconds = _seconds(data, "break") or 0
-	reported_duration = _seconds(data, "duration")
-	duration = None
-	if end is not None:
-		if end < begin:
-			raise KimaiRecordError(None, "end", "lies before begin")
-		# As Timesheet::getCalculatedDuration of Kimai: end less begin less break, in whole seconds of real time,
-		# so a change of the clock between begin and end is counted correctly.
-		duration = (end - begin) // _SECOND - break_seconds
-		if duration < 0:
-			raise KimaiRecordError(None, "break", "is longer than the time between begin and end")
-
+	begin, end, duration, reported_duration, break_seconds = _times(data)
 	return KimaiEntry(
 		id=entry_id,
 		user=_user(_object(data, "user")),
@@ -203,6 +240,26 @@ def _entry(entry_id: int, data: dict) -> KimaiEntry:
 		billable=_flag(data, "billable"),
 		tags=_tags(data, "tags"),
 	)
+
+
+def _times(data: dict) -> tuple[datetime, datetime | None, int | None, int | None, int]:
+	"""Begin, end, the duration computed from them, the duration Kimai reports and the break of an entry, the same
+	in the list form and in the single entry."""
+	begin = _moment(data, "begin")
+	end = _moment(data, "end", nullable=True)
+	# Kimai's Timesheet::getBreak counts a null break as no break; the same is done here, not a guess.
+	break_seconds = _seconds(data, "break") or 0
+	reported_duration = _seconds(data, "duration")
+	duration = None
+	if end is not None:
+		if end < begin:
+			raise KimaiRecordError(None, "end", "lies before begin")
+		# As Timesheet::getCalculatedDuration of Kimai: end less begin less break, in whole seconds of real time,
+		# so a change of the clock between begin and end is counted correctly.
+		duration = (end - begin) // _SECOND - break_seconds
+		if duration < 0:
+			raise KimaiRecordError(None, "break", "is longer than the time between begin and end")
+	return begin, end, duration, reported_duration, break_seconds
 
 
 def _user(data: dict) -> KimaiUser:

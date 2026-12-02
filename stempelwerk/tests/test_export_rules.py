@@ -278,7 +278,7 @@ class TestChangedInKimai:
 		assert (attempt.settled, attempt.marked) == (True, False)
 		assert not export_rules.ends_round(attempt)
 		summary = export_rules.summarise([attempt, export_rules.succeeded(SECOND, changed=True)])
-		assert (summary.changed, summary.marked, summary.settled, summary.pending) == (1, 1, 1, 0)
+		assert (summary.changed, summary.marked, summary.settled, summary.pending) == (1, 1, 2, 0)
 		(detail,) = export_rules.details([attempt])
 		assert (detail.entry_id, detail.reason) == (11, Reason.EXPORT)
 		assert detail.text.startswith("entry_changed: ")

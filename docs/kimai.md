@@ -142,11 +142,27 @@ The begin of an entry becomes the start of its Timesheet row as the wall-clock t
 |---|---|---|---|---|
 | Kimai has no call that **sets** the export mark. `PATCH /api/timesheets/{id}/export` **toggles** it and answers the entry. | `stempelwerk/kimai/client.py` (`set_exported`) | [TimesheetController.php:550-565](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L550-L565) (`exportAction`) | yes | read in the source |
 | `GET /api/timesheets/{id}` answers the entry with its boolean `exported`, with ids instead of objects. | `stempelwerk/kimai/client.py` (`is_exported`) | [TimesheetController.php:289-296](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L289-L296), [:53](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L53) (`GROUPS_ENTITY` with `Not_Expanded`) | yes | read in the source |
+| The single entry carries the same fields as an entry of the list, group `Default`: `id`, `begin`, `end`, `duration`, `break`, `description`, `exported`, `billable`; `user`, `project` and `activity` are their ids (group `Not_Expanded`). The customer is not in it; it belongs to the project. | `stempelwerk/kimai/records.py` (`parse_entry_values`), `stempelwerk/kimai/export_rules.py` (`same_entry`) | [Timesheet.php:46-48](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L46-L48) (the ids), [:89-90](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L89-L90), [:106](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L106), [:117](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L117), [:133-141](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L133-L141), [:165-166](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L165-L166), [:215-223](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L215-L223) | yes | read in the source |
+| The toggle takes no body and no condition: Kimai cannot be asked to mark an entry only if it is unchanged. | `stempelwerk/kimai/client.py` (`set_exported`, `confirm`) | [TimesheetController.php:550-565](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L550-L565) (`exportAction`) | yes | read in the source |
 
 How the app avoids toggling the wrong way (`set_exported`): it reads the entry first and sends the toggle only when
 the mark differs from the wanted state. It then checks that Kimai's answer shows the wanted state. If it does not,
 someone toggled in between and Kimai's toggle undid theirs; the client raises `export_conflict` instead of toggling
 again, since a second blind toggle could flip it back once more.
+
+How the app avoids locking an entry it does not hold: the mark locks an entry in Kimai and takes it out of the open
+set, so no later fetch reads it again. Between the read of the open set and the mark of an entry, or between a run
+that left a mark pending and the run that catches it up, a person may edit the entry in Kimai. So the read that
+precedes the toggle is held against the Timesheet (`same_entry` in `stempelwerk/kimai/export_rules.py`): the begin,
+the duration computed from begin, end and break and the one Kimai reports, the ids of user, project and activity,
+the description by its digest, and that the entry is finished and billable. The toggle is sent only when all of
+them are what the Timesheet was stored from. Otherwise the entry stays unmarked and the pending flag of its
+Timesheet is cleared, with the time of an earlier mark: the entry is in the open set, where the next read brings a
+draft up to date and marks it then, sets the Stale Reason "Changed" on a submitted Timesheet, and removes a draft
+whose entry left the open set with the edit. An answer that cannot be read, and a Timesheet that is not the one
+row the app wrote, confirm nothing and are treated the same way. An entry that already carries the mark needs no
+toggle and is settled as before. What remains is the moment between this read and the toggle, which Kimai offers
+no way to close (`stempelwerk/tests/test_export_changed.py`).
 
 The app asks for one of two states. A fetch asks for "exported" for every entry whose Timesheet it stored
 (`stempelwerk/kimai/export.py`, `settle`). Deleting such a Timesheet asks for "not exported" before the Timesheet

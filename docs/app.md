@@ -185,6 +185,13 @@ after the import, so that Kimai shows which entries are in ERPNext and the next 
   it under Export Marks Pending and names it in a detail row with the reason, and every later fetch tries again
   first and counts what it settled under Export Marks Caught Up. A failure of one entry never fails the run. An
   entry that no longer exists in Kimai has nothing left to mark: its flag is cleared and the case is reported.
+- **When the entry changed in Kimai meanwhile.** Before it marks an entry, the app holds what Kimai shows against
+  what the Timesheet was stored from ([kimai.md](kimai.md#the-export-toggle)). An entry that was edited since is
+  not marked, and its Timesheet is not left pending: the entry is still in the open set, so the next read of it
+  brings the draft up to date and marks it, or sets the Stale Reason "Changed" on a submitted Timesheet. A mark
+  that was pending from an earlier run is counted under Export Marks Caught Up with a detail row that says so
+  (`entry_changed`), and the same run then updates and marks the entry; an entry edited between the read and the
+  mark of one run is taken up by the next run.
 - **A marked entry is no longer followed.** It has left the open set, so a fetch neither reads it again nor takes
   its absence for a deletion: a Timesheet that carries the time of the mark or a pending flag is never removed and
   never marked stale because its entry is missing (`marked` in `stempelwerk/kimai/fetch_rules.py`). A later change

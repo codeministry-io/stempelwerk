@@ -5,9 +5,13 @@ stempelwerk.kimai.export does the reading and writing; this module decides:
 - which Timesheets stand for a Kimai entry that is to be marked (`targets`): those whose mark is pending and that
   carry a Kimai id the app itself wrote. A value the app would not have written cannot be told apart from one a
   person keyed, so it costs no request.
-- how one attempt ended (`succeeded`, `failed`, `unattempted`, `locked`): done, already marked, entry gone in Kimai
-  (nothing left to mark, so not pending, but reported), or pending with the stable code of the reason, to be tried
-  again by the next fetch. Only a deleted entry is final; every other failure keeps the obligation (fail closed).
+- whether Kimai still shows the entry a Timesheet was stored from (`stored_of`, `same_entry`): the mark locks an
+  entry in Kimai and takes it out of the open set, so an entry edited since is not marked.
+- how one attempt ended (`succeeded`, `failed`, `unattempted`, `locked`, `changed_in_kimai`): done, already marked,
+  entry gone in Kimai (nothing left to mark, so not pending, but reported), entry changed in Kimai (not marked and
+  not pending: it is in the open set, where the next fetch reads it), or pending with the stable code of the
+  reason, to be tried again by the next fetch. Only a deleted entry is final; every other failure keeps the
+  obligation (fail closed).
 - whether a round goes on after an attempt (`ends_round`).
 - what a round reports (`summarise`, `details`).
 - whether deleting a Timesheet asks Kimai to take the mark back (`release_target`), and whether a failure of that
@@ -19,12 +23,21 @@ only, when the Timesheet is deleted, and that needs no flag: the delete waits fo
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, tzinfo
 from enum import StrEnum
 
 from stempelwerk.kimai.fetch_result import Detail, Reason
-from stempelwerk.timesheet_fields import parse_kimai_id
+from stempelwerk.kimai.fetch_rules import local_naive
+from stempelwerk.kimai.records import KimaiRecordError, parse_entry_values
+from stempelwerk.timesheet_fields import (
+	KimaiReferences,
+	ReferencesError,
+	description_digest,
+	load_references,
+	parse_kimai_id,
+)
 
 # The code of an attempt whose entry is left to another round: that round was asking Kimai about it at that moment.
 BUSY = "busy"
@@ -41,6 +54,8 @@ UNEXPECTED = "unexpected_error"
 
 # The client's code of an entry deleted in Kimai (stempelwerk.kimai.client.ErrorCode.ENTRY_GONE).
 ENTRY_GONE = "entry_gone"
+# The code of an entry that Kimai shows with other values than its Timesheet was stored from.
+ENTRY_CHANGED = "entry_changed"
 # The client's codes of a request that got no answer at all: the next request would wait for the same Kimai, so the
 # round stops and leaves the rest pending instead of waiting out one timeout per entry.
 TRANSPORT_CODES = frozenset({"unreachable", "timeout", "tls", "insecure_address"})
@@ -55,6 +70,7 @@ class Outcome(StrEnum):
 	DONE = "done"
 	ALREADY = "already"
 	GONE = "entry_gone"
+	CHANGED = "entry_changed"
 	PENDING = "pending"
 
 
@@ -142,6 +158,17 @@ def failed(target: Target, code: str) -> Attempt:
 	return Attempt(target, Outcome.PENDING, code)
 
 
+def changed_in_kimai(target: Target) -> Attempt:
+	"""Kimai shows the entry unmarked and with other values than its Timesheet was stored from (`same_entry`), so
+	no toggle was sent: the mark would lock in Kimai what the Timesheet does not hold, and no later fetch would read
+	the entry again. The attempt is settled without a mark. The flag goes, so that the entry is expected in Kimai's
+	open set like every unmarked one: the next read of it brings a draft up to date and flags it again, marks a
+	submitted Timesheet stale, and removes a draft whose entry left the open set with the edit. Kept pending
+	instead, the flag would only make every catch-up read the entry again and find the same difference, as the
+	catch-up comes before the read that updates the Timesheet."""
+	return Attempt(target, Outcome.CHANGED, ENTRY_CHANGED)
+
+
 def unattempted(target: Target, code: str) -> Attempt:
 	"""No request was sent: the round stopped at an unreachable Kimai, or the entry's lock could not be had."""
 	return Attempt(target, Outcome.PENDING, _checked(code))
@@ -159,6 +186,57 @@ def locked(attempt: Attempt) -> Attempt:
 
 
 @dataclass(frozen=True, slots=True)
+class Stored:
+	"""What a Timesheet holds of its Kimai entry, as far as the single read of an entry can be held against it: the
+	begin as the naive wall-clock time of the site, the first time of its one row, and the Kimai references."""
+
+	from_time: datetime
+	references: KimaiReferences
+
+
+def stored_of(from_times: Sequence[object], references: object) -> Stored | None:
+	"""The stored values of a Timesheet from the first times of its rows and the text of its references, or None
+	when it is not the one row the app writes with references the app wrote. Such a Timesheet confirms no entry:
+	the fetch rewrites a draft like that anyway (stempelwerk.kimai.fetch.stored_values)."""
+	if len(from_times) != 1 or not isinstance(from_times[0], datetime):
+		return None
+	try:
+		return Stored(from_times[0], load_references(references))
+	except ReferencesError:
+		return None
+
+
+def same_entry(data: object, stored: Stored | None, zone: tzinfo) -> bool:
+	"""Whether the entry Kimai answers a single read with (`data`, the decoded JSON of `GET /api/timesheets/{id}`)
+	is still the one the Timesheet was stored from. `zone` is the site's, in which the Timesheet keeps its times.
+
+	Compared is everything of the entry the Timesheet holds and the single read shows: the begin, the duration
+	computed from begin, end and break and the one Kimai reports (which stand for the end), the ids of user,
+	project and activity, the description by its digest, and that the entry is finished and billable, as every
+	entry of the open set is. The customer is not in the single read (it belongs to the project), and the names are
+	no part of the entry. An answer that cannot be read, a Timesheet without readable stored values and references
+	without the digest of the description confirm nothing: the answer is False, and nothing is guessed."""
+	if stored is None:
+		return False
+	try:
+		entry = parse_entry_values(data)
+	except KimaiRecordError:
+		return False
+	references = stored.references
+	return (
+		entry.end is not None
+		and entry.billable
+		and local_naive(entry.begin, zone) == stored.from_time
+		and entry.duration == references.seconds
+		and entry.reported_duration == references.reported_seconds
+		and entry.user_id == references.user.id
+		and entry.project_id == references.project.id
+		and entry.activity_id == references.activity.id
+		and references.description_digest == description_digest(entry.description)
+	)
+
+
+@dataclass(frozen=True, slots=True)
 class Summary:
 	"""What one round did, for the counters of the fetch."""
 
@@ -166,6 +244,9 @@ class Summary:
 	already: int
 	gone: int
 	pending: int
+	# Entries left without the mark because Kimai shows them changed: their flag is cleared, so they are settled
+	# like an entry that is gone, and not marked.
+	changed: int = 0
 
 	@property
 	def marked(self) -> int:
@@ -173,7 +254,7 @@ class Summary:
 
 	@property
 	def settled(self) -> int:
-		return self.done + self.already + self.gone
+		return self.done + self.already + self.gone + self.changed
 
 
 def summarise(attempts: Iterable[Attempt]) -> Summary:
@@ -187,16 +268,19 @@ def summarise(attempts: Iterable[Attempt]) -> Summary:
 		already=count(Outcome.ALREADY),
 		gone=count(Outcome.GONE),
 		pending=count(Outcome.PENDING),
+		changed=count(Outcome.CHANGED),
 	)
 
 
 def details(attempts: Iterable[Attempt]) -> tuple[Detail, ...]:
-	"""One detail of the fetch log per entry that is still pending or that is gone in Kimai: its id and the stable
-	code, never a text of Kimai, which might echo a request."""
+	"""One detail of the fetch log per entry that is still pending, that is gone in Kimai or that changed there: its
+	id and the stable code, never a text of Kimai, which might echo a request."""
 	found = []
 	for attempt in attempts:
 		if attempt.outcome is Outcome.GONE:
 			text = f"{ENTRY_GONE}: the entry no longer exists in Kimai, so its export mark is settled"
+		elif attempt.outcome is Outcome.CHANGED:
+			text = f"{ENTRY_CHANGED}: changed in Kimai since it was stored, so it was not marked; the next fetch reads it again"
 		elif attempt.outcome is Outcome.PENDING:
 			text = f"{attempt.code}: not yet marked as exported in Kimai; the next fetch tries again"
 		else:

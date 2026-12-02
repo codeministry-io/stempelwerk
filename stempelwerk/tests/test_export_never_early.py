@@ -119,10 +119,10 @@ class ExportNeverEarlyTest(MarkCase):
 		first, second, third = self.entry(), self.entry(), self.entry()
 		real = KimaiClient.set_exported
 
-		def failing(client, entry_id, exported):
+		def failing(client, entry_id, exported, **options):
 			if entry_id == second:
 				raise RuntimeError("invented failure")
-			return real(client, entry_id, exported)
+			return real(client, entry_id, exported, **options)
 
 		with patch.object(KimaiClient, "set_exported", failing):
 			result = self.run_fetch()

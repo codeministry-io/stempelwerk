@@ -8,7 +8,11 @@ site's database: an entry marked for a Timesheet that was never stored would lea
 fetched again. A flag that is read here belongs to a stored Timesheet.
 
 Kimai's export endpoint toggles the mark, so the client reads the entry first and toggles only an entry that is not
-exported (KimaiClient.set_exported). Two rounds, a catch-up and the marking after an import of two workers, never
+exported (KimaiClient.set_exported). The same read says whether the entry is still the one the Timesheet was stored
+from: the mark locks an entry in Kimai and takes it out of the open set, so an entry edited since, between the read
+of the open set and its mark or since an earlier run left its mark pending, is not toggled. Its flag is cleared
+instead (export_rules.changed_in_kimai, `_stored`), and the next read of the open set brings the Timesheet up to
+date and flags it again. Two rounds, a catch-up and the marking after an import of two workers, never
 ask Kimai about the same entry at once: a lock in Frappe's Redis cache per Timesheet, taken without waiting and held
 until the flag is committed, leaves the entry to the round holding it (export_rules.BUSY), as two interleaved
 toggles could leave Kimai without the mark while the flag is cleared. A cache that cannot be asked for the lock
@@ -272,12 +276,20 @@ def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
 			# Another round cleared the flag after this one read its targets, under the lock now held: Kimai took
 			# the mark from it. Nothing is left to do.
 			return export_rules.succeeded(target, changed=False)
+		stored = _stored(target)
+		zone = _site_zone()
 		try:
-			result = client.set_exported(target.entry_id, True)
+			# The toggle is sent only for the entry the Timesheet was stored from (export_rules.same_entry).
+			result = client.set_exported(
+				target.entry_id, True, confirm=lambda data: export_rules.same_entry(data, stored, zone)
+			)
 		except KimaiError as error:
 			attempt = export_rules.failed(target, error.code.value)
 		else:
-			attempt = export_rules.succeeded(target, changed=result.changed)
+			if result.exported:
+				attempt = export_rules.succeeded(target, changed=result.changed)
+			else:
+				attempt = export_rules.changed_in_kimai(target)
 		if attempt.settled:
 			attempt = _write_flag(attempt)
 		return attempt
@@ -304,9 +316,36 @@ def _current(target: export_rules.Target) -> bool:
 	return bool(_targets([target.timesheet]))
 
 
+def _stored(target: export_rules.Target) -> export_rules.Stored | None:
+	"""What the Timesheet of a target holds of its Kimai entry, read in the read view `_current` has just started,
+	without a lock: Kimai is asked next. None when the Timesheet is not the one row the app writes."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import REFERENCES
+
+	rows = frappe.get_all(
+		"Timesheet Detail",
+		filters={"parent": target.timesheet, "parenttype": "Timesheet", "parentfield": "time_logs"},
+		pluck="from_time",
+		limit=2,
+	)
+	references = frappe.db.get_value("Timesheet", target.timesheet, REFERENCES)
+	return export_rules.stored_of(rows, references)
+
+
+def _site_zone():
+	"""The zone every Datetime of the site is kept in as naive wall-clock time, as the fetch writes them."""
+	from zoneinfo import ZoneInfo
+
+	from frappe.utils import get_system_timezone
+
+	return ZoneInfo(get_system_timezone())
+
+
 def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 	"""Clear the flag of a settled entry and, when Kimai shows the mark, write when it was taken; then end the
-	transaction. Answer the attempt as it stands after the write.
+	transaction. Answer the attempt as it stands after the write. An entry Kimai shows changed loses the flag and
+	the time of an earlier mark alike (export_rules.changed_in_kimai).
 
 	The write is the only statement of the entry that waits for a row lock, and it is sent after Kimai answered. A
 	person saving the Timesheet at that moment holds its row; when the write cannot have it in time (a lock wait
@@ -324,6 +363,10 @@ def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
 	values = {EXPORT_PENDING: 0}
 	if attempt.marked:
 		values[EXPORTED_AT] = now_datetime()
+	elif attempt.outcome is export_rules.Outcome.CHANGED:
+		# Kimai has just shown the entry without a mark, so a time of a mark kept from before no longer holds; left
+		# standing, it would keep the Timesheet from being expected in the open set (fetch_rules.marked).
+		values[EXPORTED_AT] = None
 	try:
 		frappe.db.set_value("Timesheet", attempt.target.timesheet, values, update_modified=False)
 	except frappe.QueryTimeoutError, frappe.QueryDeadlockError:

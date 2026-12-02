@@ -434,7 +434,11 @@ def _run(settings, token, started, caught_up: list):
 	marks = _mark_stored(client, writer.to_mark)
 	marked = export_rules.summarise(marks)
 	# An entry deleted in Kimai between the read and the mark is named by no detail: its draft has no mark and no
-	# flag, so the next run removes and counts it as every entry that left the open set.
+	# flag, so the next run removes and counts it as every entry that left the open set. Nor is an entry edited in
+	# Kimai between the read and the mark (export_rules.changed_in_kimai): it is not marked and not pending, and
+	# the next run reads it in the open set and counts it as updated and marked, or reports the submitted Timesheet
+	# it no longer matches. Both are missing from `marked`, and a detail of the mark needs a counter of the mark
+	# (fetch_result.FetchResult).
 	details += export_rules.details(attempt for attempt in marks if not attempt.settled)
 
 	counters = Counters(
