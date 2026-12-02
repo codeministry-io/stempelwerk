@@ -11,7 +11,10 @@ from stempelwerk.settings_rules import (
 	DEFAULT_INTERVAL,
 	DUE_TOLERANCE,
 	INTERVAL_LENGTHS,
+	MARK_AFTER_IMPORT,
+	RELEASE_ON_DELETE,
 	SCHEDULER_STEP,
+	SWITCHES,
 	TOKEN_CHARACTERS,
 	Checked,
 	FetchInterval,
@@ -20,6 +23,7 @@ from stempelwerk.settings_rules import (
 	is_due,
 	is_kept_token,
 	same_origin,
+	switch_on,
 )
 
 DOCTYPE_FILE = (
@@ -230,6 +234,8 @@ def test_the_fields_are_the_settings_of_the_feature_in_the_order_of_the_form(doc
 		("company", "Link", "Company"),
 		("default_item", "Link", "Item"),
 		("require_employee_mapping", "Check", None),
+		("mark_after_import", "Check", None),
+		("release_on_delete", "Check", None),
 	]
 	assert doctype["field_order"] == [field["fieldname"] for field in doctype["fields"]]
 
@@ -240,6 +246,30 @@ def test_the_defaults_are_off_hourly_today_and_mapping_required(doctype):
 	assert fields["fetch_interval"]["default"] == DEFAULT_INTERVAL.value
 	assert fields["start_date"]["default"] == "Today"
 	assert fields["require_employee_mapping"]["default"] == "1"
+
+
+def test_the_actions_in_kimai_are_their_own_section_at_the_end_of_the_form_and_ticked_as_shipped(doctype):
+	assert [
+		(field["fieldname"], field["fieldtype"], field.get("label")) for field in doctype["fields"][-4:]
+	] == [
+		("section_kimai_actions", "Section Break", "Actions in Kimai"),
+		(MARK_AFTER_IMPORT, "Check", "Mark entries as exported after import"),
+		("column_break_kimai_actions", "Column Break", None),
+		(RELEASE_ON_DELETE, "Check", "Release the mark when a Timesheet is deleted"),
+	]
+	fields = fields_of(doctype)
+	assert SWITCHES == (MARK_AFTER_IMPORT, RELEASE_ON_DELETE)
+	assert [fields[name]["default"] for name in SWITCHES] == ["1", "1"]
+
+
+@pytest.mark.parametrize("stored", [None, "1", 1, True, " 1 "])
+def test_a_switch_is_on_when_it_is_ticked_or_was_never_stored(stored):
+	assert switch_on(stored)
+
+
+@pytest.mark.parametrize("stored", ["0", 0, False, " 0 "])
+def test_a_switch_is_off_only_when_it_was_stored_unticked(stored):
+	assert not switch_on(stored)
 
 
 def test_the_form_marks_what_the_rules_require_once_fetching_is_on(doctype):
