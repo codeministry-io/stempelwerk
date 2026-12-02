@@ -10,7 +10,7 @@ from frappe.tests import IntegrationTestCase
 
 from stempelwerk import install
 from stempelwerk.kimai import site
-from stempelwerk.kimai.client import MESSAGES, ErrorCode
+from stempelwerk.kimai.client import MESSAGES, ErrorCode, KimaiClient, KimaiError
 from stempelwerk.stempelwerk.doctype.stempelwerk_settings.stempelwerk_settings import check_connection
 from stempelwerk.tests.fake_kimai import BASE_URL, FakeKimai
 
@@ -116,6 +116,26 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 			"The Kimai address is not a complete web address.",
 		)
 
+	def test_plain_http_to_another_machine_is_refused_on_save(self):
+		# The sentence the client's refusal reads as at "Check Connection", now already on save.
+		self.assert_refused(
+			self.settings(kimai_url="http://kimai.example.com"), MESSAGES[ErrorCode.INSECURE_ADDRESS]
+		)
+
+	def test_plain_http_on_this_machine_is_kept(self):
+		self.settings(kimai_url="http://localhost:8001/").save()
+		self.assertEqual(frappe.db.get_single_value(DOCTYPE, "kimai_url"), "http://localhost:8001")
+
+	def test_a_stored_insecure_address_still_opens_and_can_be_corrected(self):
+		# Saved before the rule existed: reading a Single runs no validation, so the form opens to correct it.
+		frappe.db.set_single_value(DOCTYPE, "kimai_url", "http://kimai.example.com")
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		doc = frappe.get_doc(DOCTYPE)
+		self.assertEqual(doc.kimai_url, "http://kimai.example.com")
+		doc.update({"enabled": 0, "kimai_url": "https://kimai.example.com", "fetch_interval": "Hourly"})
+		doc.save()
+		self.assertEqual(frappe.db.get_single_value(DOCTYPE, "kimai_url"), "https://kimai.example.com")
+
 	def test_a_pasted_api_suffix_is_stripped_on_save(self):
 		self.settings(kimai_url=" https://kimai.example.com/api/ ").save()
 		self.assertEqual(frappe.db.get_single_value(DOCTYPE, "kimai_url"), "https://kimai.example.com")
@@ -200,15 +220,61 @@ class CheckConnectionTest(IntegrationTestCase):
 
 	def test_a_working_connection_names_the_kimai_version(self):
 		self.save()
+		self.kimai.add_entry(user=self.kimai.api_user)
+		self.kimai.add_entry(user=self.kimai.add_user("robin.other"))
 		answer = check_connection()
 		self.assertEqual(answer["version"], "2.74.0")
-		self.assertEqual(answer["message"], "Connected to Kimai 2.74.0.")
-		self.assertEqual([(r.method, r.path) for r in self.kimai.requests], [("GET", "/api/version")])
+		self.assertTrue(answer["message"].startswith("Connected to Kimai 2.74.0.<br>"))
+		self.assertEqual(answer["all_entries"], "yes")
+		self.assertIn("may read the time entries of all users", answer["message"])
+		# Reads only: nothing in Kimai is toggled or changed to find out what the token may.
+		self.assertEqual(
+			[(r.method, r.path) for r in self.kimai.requests],
+			[("GET", "/api/version"), ("GET", "/api/users/me"), ("GET", "/api/timesheets")],
+		)
 
 	def test_the_answer_reaches_the_user_in_german(self):
 		self.save()
 		frappe.local.lang = "de"
-		self.assertEqual(check_connection()["message"], "Verbunden mit Kimai 2.74.0.")
+		message = check_connection()["message"]
+		self.assertTrue(message.startswith("Verbunden mit Kimai 2.74.0.<br>"))
+		self.assertIn("Exportmarkierung", message)
+
+	def test_a_token_that_sees_only_its_own_entries_is_reported_with_the_permission_to_grant(self):
+		self.save()
+		self.kimai.add_user("robin.other")
+		self.kimai.add_entry(user=self.kimai.api_user)
+		self.kimai.revoke("view_other_timesheet")
+		self.kimai.grant("view_user")
+		answer = check_connection()
+		self.assertEqual(answer["all_entries"], "no")
+		self.assertIn("sees only the time entries of its own user", answer["message"])
+		self.assertIn("view_other_timesheet", answer["message"])
+		self.assertEqual({r.method for r in self.kimai.requests}, {"GET"})
+
+	def test_without_entries_to_compare_reading_all_cannot_be_told(self):
+		self.save()
+		answer = check_connection()
+		self.assertEqual(answer["all_entries"], "unknown")
+		self.assertIn("cannot be told", answer["message"])
+
+	def test_the_export_mark_is_reported_as_cannot_be_told_with_its_permissions(self):
+		self.save()
+		answer = check_connection()
+		self.assertEqual(answer["export_mark"], "unknown")
+		self.assertIn("edit_exported_timesheet", answer["message"])
+		self.assertNotIn("/export", [r.path[-7:] for r in self.kimai.requests])
+
+	def test_a_failing_permission_read_keeps_the_connection_and_cannot_be_told(self):
+		self.save()
+		failing = patch.object(
+			KimaiClient, "access", side_effect=KimaiError(ErrorCode.SERVER_ERROR, status=500)
+		)
+		with failing:
+			answer = check_connection()
+		self.assertEqual(answer["version"], "2.74.0")
+		self.assertEqual(answer["all_entries"], "unknown")
+		self.assertNotIn(TOKEN, json.dumps(answer))
 
 	def test_switched_off_but_complete_settings_can_be_checked(self):
 		self.save(enabled=0)
@@ -290,8 +356,9 @@ class CheckConnectionTest(IntegrationTestCase):
 					with self.assertRaises(frappe.PermissionError):
 						check_connection()
 		frappe.set_user("Administrator")
-		# Two allowed roles, two requests: a refused user never got as far as Kimai.
-		self.assertEqual(len(self.kimai.requests), 2)
+		# Two allowed roles, two checks of three reads each (version, users/me, the list of entries, which is empty
+		# here): a refused user never got as far as Kimai.
+		self.assertEqual(len(self.kimai.requests), 6)
 
 	def test_neither_the_answer_nor_a_refusal_nor_the_error_log_carries_the_token(self):
 		self.save()

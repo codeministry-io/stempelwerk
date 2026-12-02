@@ -24,6 +24,11 @@ import pytest
 from stempelwerk import __version__
 from stempelwerk.kimai import client
 from stempelwerk.kimai.client import (
+	MESSAGES,
+	PERMISSION_MESSAGES,
+	Access,
+	Answer,
+	Call,
 	ErrorCode,
 	KimaiClient,
 	KimaiError,
@@ -34,6 +39,7 @@ from stempelwerk.kimai.client import (
 	TransportError,
 	UrllibTransport,
 )
+from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, FakeKimai
 
 BASE = "https://kimai.example.com"
 # Invented; long and distinctive enough that a leak shows up in a plain substring check.
@@ -597,3 +603,257 @@ def test_the_module_imports_neither_frappe_nor_a_third_party_package():
 			imported.add((node.module or "").split(".")[0])
 	assert imported
 	assert imported <= {*sys.stdlib_module_names, "stempelwerk"}
+
+
+# --- the rule for a secure address --------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+	("address", "secure"),
+	[
+		("https://kimai.example.com", True),
+		("HTTPS://kimai.example.com/kimai", True),
+		("http://localhost", True),
+		("http://localhost:8001", True),
+		("http://LOCALHOST:8001/kimai", True),
+		("http://127.0.0.1:8001", True),
+		("http://kimai.example.com", False),
+		("http://192.0.2.10:8001", False),
+		# A name that merely starts with "localhost" is another machine.
+		("http://localhost.example.com", False),
+		("ftp://kimai.example.com", False),
+		("kimai.example.com", False),
+		("", False),
+	],
+)
+def test_only_https_or_plain_http_on_this_machine_counts_as_secure(address, secure):
+	# The one rule the transport and the settings both apply, so the form refuses what a request would refuse.
+	assert client.is_secure_address(address) is secure
+
+
+# --- which call a 403 refused -------------------------------------------------------------------------------------
+
+
+def test_the_calls_are_stable():
+	assert {call.value for call in Call} == {"version", "user", "list", "entry", "export", "unexport"}
+
+
+def test_every_call_has_a_sentence_that_names_the_kimai_permission_it_needs():
+	assert set(PERMISSION_MESSAGES) == set(Call)
+	assert "api_access" in PERMISSION_MESSAGES[Call.VERSION]
+	assert PERMISSION_MESSAGES[Call.USER] == PERMISSION_MESSAGES[Call.VERSION]
+	assert "view_other_timesheet" in PERMISSION_MESSAGES[Call.LIST]
+	assert "view_own_timesheet" in PERMISSION_MESSAGES[Call.ENTRY]
+	assert "view_other_timesheet" in PERMISSION_MESSAGES[Call.ENTRY]
+	assert "edit_export_own_timesheet" in PERMISSION_MESSAGES[Call.EXPORT]
+	assert "edit_export_other_timesheet" in PERMISSION_MESSAGES[Call.EXPORT]
+	assert "edit_exported_timesheet" in PERMISSION_MESSAGES[Call.UNEXPORT]
+	# Version and user share the one permission api_access; every other call has a sentence of its own.
+	distinct = {PERMISSION_MESSAGES[call] for call in Call if call is not Call.USER}
+	assert len(distinct) == len(Call) - 1
+	others = {text for code, text in MESSAGES.items() if code is not ErrorCode.PERMISSION_MISSING}
+	assert not distinct & others
+	assert not any("{" in sentence for sentence in distinct)
+
+
+def test_a_missing_permission_without_a_call_keeps_the_api_access_sentence():
+	error = KimaiError(ErrorCode.PERMISSION_MISSING)
+	assert error.call is None
+	assert error.message == MESSAGES[ErrorCode.PERMISSION_MISSING] == PERMISSION_MESSAGES[Call.VERSION]
+
+
+def test_a_403_of_the_version_names_api_access():
+	error = failure(json_response({"code": 403, "message": "Forbidden"}, status=403))
+	assert error.call is Call.VERSION
+	assert error.message == PERMISSION_MESSAGES[Call.VERSION]
+
+
+def refused_call(change, do) -> KimaiError:
+	fake = FakeKimai(token=TOKEN)
+	entry = fake.add_entry(user=fake.add_user("robin.other"), exported=True)
+	change(fake, entry)
+	with pytest.raises(KimaiError) as caught:
+		do(fake.client(), entry)
+	assert caught.value.code is ErrorCode.PERMISSION_MISSING
+	assert caught.value.status == 403
+	return caught.value
+
+
+def unmarked_without(permission: str):
+	def change(fake: FakeKimai, entry: int) -> None:
+		fake.update_entry(entry, exported=False)
+		fake.revoke(permission)
+
+	return change
+
+
+@pytest.mark.parametrize(
+	("change", "do", "call"),
+	[
+		(lambda fake, entry: fake.revoke("api_access"), lambda kimai, entry: kimai.version(), Call.VERSION),
+		(lambda fake, entry: fake.revoke("api_access"), lambda kimai, entry: kimai.me(), Call.USER),
+		(
+			lambda fake, entry: (fake.revoke("view_own_timesheet"), fake.revoke("view_other_timesheet")),
+			lambda kimai, entry: next(kimai.timesheet_pages()),
+			Call.LIST,
+		),
+		(
+			lambda fake, entry: fake.revoke("view_other_timesheet"),
+			lambda kimai, entry: kimai.is_exported(entry),
+			Call.ENTRY,
+		),
+		(
+			unmarked_without("edit_export_other_timesheet"),
+			lambda kimai, entry: kimai.set_exported(entry, True),
+			Call.EXPORT,
+		),
+		(
+			lambda fake, entry: fake.revoke("edit_exported_timesheet"),
+			lambda kimai, entry: kimai.set_exported(entry, False),
+			Call.UNEXPORT,
+		),
+	],
+)
+def test_a_403_names_the_permission_of_the_call_kimai_refused(change, do, call):
+	error = refused_call(change, do)
+	assert error.call is call
+	assert error.message == PERMISSION_MESSAGES[call]
+	assert str(error) == error.message
+	for text in (str(error), repr(error), error.message, error.detail):
+		assert TOKEN not in text
+
+
+# --- whether the token may read every user's entries --------------------------------------------------------------
+
+
+def access_of(fake: FakeKimai) -> Access:
+	answer = fake.client().access()
+	# The check only reads: nothing in Kimai is toggled or changed to find out.
+	assert {request.method for request in fake.requests} == {"GET"}
+	assert TOKEN not in repr(answer)
+	return answer
+
+
+def kimai_with(*, own: int = 0, other: int = 0, revoke: tuple[str, ...] = (), grant: tuple[str, ...] = ()):
+	fake = FakeKimai(token=TOKEN)
+	colleague = fake.add_user("robin.other", alias="Robin Other")
+	for _ in range(own):
+		fake.add_entry(user=fake.api_user)
+	for _ in range(other):
+		fake.add_entry(user=colleague)
+	for permission in revoke:
+		fake.revoke(permission)
+	for permission in grant:
+		fake.grant(permission)
+	return fake, colleague
+
+
+def test_an_entry_of_another_user_in_the_list_of_all_proves_the_permission():
+	fake, _ = kimai_with(own=2, other=1)
+	assert access_of(fake) == Access(all_entries=Answer.YES)
+	assert [request.path for request in fake.requests] == ["/api/users/me", "/api/timesheets"]
+	assert fake.requests[1].params["user"] == "all"
+
+
+def test_own_entries_for_another_named_user_prove_the_permission_is_missing():
+	# Without view_other_timesheet Kimai ignores the user parameter and lists the API user's own entries
+	# (TimesheetController.php:141-166), so asking for a colleague and getting one's own entries says "no".
+	fake, colleague = kimai_with(own=2, revoke=("view_other_timesheet",), grant=("view_user",))
+	assert access_of(fake) == Access(all_entries=Answer.NO)
+	assert [request.path for request in fake.requests] == [
+		"/api/users/me",
+		"/api/timesheets",
+		"/api/users",
+		"/api/timesheets",
+	]
+	assert fake.requests[3].params["user"] == str(colleague)
+
+
+def test_no_entries_for_another_named_user_prove_the_permission_when_own_entries_exist():
+	# With view_other_timesheet a named user filters to that user alone; a colleague without entries answers empty,
+	# where the missing permission would have answered with the own entries the list of all just showed.
+	fake, _ = kimai_with(own=2, grant=("view_user",))
+	assert access_of(fake) == Access(all_entries=Answer.YES)
+
+
+def test_a_colleague_kimai_refuses_to_show_still_proves_the_permission():
+	# The access_user check runs only inside the view_other_timesheet branch (TimesheetController.php:153-156).
+	fake, colleague = kimai_with(own=1, grant=("view_user",))
+	fake.deny_access_to(colleague)
+	assert access_of(fake) == Access(all_entries=Answer.YES)
+
+
+def test_a_role_that_may_not_list_any_entry_cannot_read_all():
+	fake, _ = kimai_with(other=1, revoke=("view_own_timesheet", "view_other_timesheet"))
+	assert access_of(fake) == Access(all_entries=Answer.NO)
+
+
+@pytest.mark.parametrize(
+	"setup",
+	[
+		# Nothing recorded at all: there is nothing to compare.
+		lambda: kimai_with(grant=("view_user",))[0],
+		# Only own entries, and the users are not listed to this token (view_user, UserController.php:83).
+		lambda: kimai_with(own=2, revoke=("view_other_timesheet",))[0],
+	],
+)
+def test_without_anything_to_compare_it_cannot_be_told(setup):
+	assert access_of(setup()) == Access(all_entries=Answer.UNKNOWN)
+
+
+def test_a_kimai_whose_only_listed_user_is_the_token_user_cannot_be_told():
+	fake = FakeKimai(token=TOKEN, permissions=DEFAULT_PERMISSIONS | {"view_user"})
+	fake.add_entry(user=fake.api_user)
+	assert access_of(fake) == Access(all_entries=Answer.UNKNOWN)
+
+
+def test_the_export_mark_cannot_be_told_without_changing_an_entry():
+	fake, _ = kimai_with(own=1, other=1)
+	assert access_of(fake).export_mark is Answer.UNKNOWN
+
+
+def test_the_answers_are_stable_strings():
+	assert {answer.value for answer in Answer} == {"yes", "no", "unknown"}
+
+
+def test_me_is_the_id_of_the_token_user():
+	fake = FakeKimai(token=TOKEN)
+	assert fake.client().me() == fake.api_user
+
+
+@pytest.mark.parametrize(
+	("path", "body"),
+	[
+		("users/me", {"username": "no-id"}),
+		("users/me", {"id": "1"}),
+		("users/me", [1]),
+		("timesheets", {"id": 1}),
+		("timesheets", [{"id": 1000, "user": {"id": 1}}]),
+		("users", {"id": 2}),
+		("users", [{"id": "2"}]),
+	],
+)
+def test_an_answer_of_the_check_that_is_not_kimai_is_named_as_such(path, body):
+	fake, _ = kimai_with(own=1, revoke=("view_other_timesheet",), grant=("view_user",))
+	original = fake.transport()
+
+	def transport(request: Request) -> Response:
+		answer = original(request)
+		if request.url.split("?")[0].endswith(f"/api/{path}"):
+			return json_response(body)
+		return answer
+
+	with pytest.raises(KimaiError) as caught:
+		KimaiClient(BASE_URL, TOKEN, transport=transport).access()
+	assert caught.value.code is ErrorCode.NOT_KIMAI
+
+
+@pytest.mark.parametrize("answer", leaky_answers())
+def test_the_token_never_appears_in_an_error_of_the_check(answer):
+	kimai, _ = make_client(answer)
+	with pytest.raises(KimaiError) as caught:
+		kimai.access()
+	error = caught.value
+	for text in (str(error), repr(error), error.message, error.detail):
+		assert TOKEN not in text
+	assert error.__cause__ is None

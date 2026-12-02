@@ -5,7 +5,15 @@ identity stands in for Frappe's."""
 import pytest
 
 from stempelwerk.kimai import messages
-from stempelwerk.kimai.client import MESSAGES, ErrorCode, KimaiError
+from stempelwerk.kimai.client import (
+	MESSAGES,
+	PERMISSION_MESSAGES,
+	Access,
+	Answer,
+	Call,
+	ErrorCode,
+	KimaiError,
+)
 from stempelwerk.tests.fake_kimai import TOKEN, FakeKimai
 
 
@@ -100,3 +108,66 @@ def test_no_description_carries_the_token(provoke):
 	with pytest.raises(KimaiError) as raised:
 		fake.client().version()
 	assert TOKEN not in messages.describe(raised.value, identity)
+
+
+# --- the permission a refused call needs --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("call", list(Call))
+def test_every_call_has_the_permission_sentence_the_client_documents(call):
+	assert messages.permission_text(call, identity) == PERMISSION_MESSAGES[call]
+	assert messages.permission_text(call, marked) == f"[{PERMISSION_MESSAGES[call]}]"
+
+
+def test_a_value_that_is_no_call_has_no_permission_sentence():
+	with pytest.raises(LookupError):
+		messages.permission_text("made_up", identity)
+
+
+@pytest.mark.parametrize("call", list(Call))
+def test_a_refusal_is_described_with_the_permission_of_its_call(call):
+	error = KimaiError(ErrorCode.PERMISSION_MISSING, status=403, call=call)
+	assert messages.describe(error, marked) == f"[{PERMISSION_MESSAGES[call]}]"
+
+
+def test_a_refusal_without_a_call_is_described_with_api_access():
+	error = KimaiError(ErrorCode.PERMISSION_MISSING, status=403)
+	assert messages.describe(error, identity) == MESSAGES[ErrorCode.PERMISSION_MISSING]
+
+
+# --- what "Check Connection" says about the permissions -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("answer", list(Answer))
+def test_each_answer_about_all_entries_has_its_sentence_naming_the_permission(answer):
+	sentence = messages.all_entries_text(answer, identity)
+	assert "view_other_timesheet" in sentence
+	assert messages.all_entries_text(answer, marked) == f"[{sentence}]"
+
+
+def test_the_three_answers_about_all_entries_read_differently():
+	assert len({messages.all_entries_text(answer, identity) for answer in Answer}) == len(Answer)
+
+
+def test_a_value_that_is_no_answer_has_no_sentence():
+	with pytest.raises(LookupError):
+		messages.all_entries_text("maybe", identity)
+
+
+def test_the_export_mark_sentence_names_every_permission_to_grant():
+	sentence = messages.export_mark_text(identity)
+	for permission in ("edit_export_own_timesheet", "edit_export_other_timesheet", "edit_exported_timesheet"):
+		assert permission in sentence
+	assert messages.export_mark_text(marked) == f"[{sentence}]"
+
+
+def test_the_access_is_described_as_one_line_each():
+	described = messages.access_lines(Access(all_entries=Answer.NO), identity)
+	assert described == [messages.all_entries_text(Answer.NO, identity), messages.export_mark_text(identity)]
+
+
+def test_no_access_line_carries_the_token():
+	fake = FakeKimai()
+	fake.add_entry(user=fake.api_user)
+	described = " ".join(messages.access_lines(fake.client().access(), identity))
+	assert TOKEN not in described

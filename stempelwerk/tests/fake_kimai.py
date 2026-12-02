@@ -179,6 +179,9 @@ class FakeKimai:
 		self._lies: dict[int, dict[str, str]] = {}
 		self._before_page: dict[int, list[Callable[[FakeKimai], None]]] = {}
 		self._races = 0
+		# Users the voter denies access_user to (src/Voter/UserVoter.php, team rules): naming one in the user
+		# parameter of the list answers 403 (TimesheetController.php:153-156).
+		self.denied_users: set[int] = set()
 		self.api_user = self.add_user("api-reader")
 
 	def __repr__(self) -> str:
@@ -322,6 +325,10 @@ class FakeKimai:
 	def grant(self, permission: str) -> None:
 		self.permissions.add(permission)
 
+	def deny_access_to(self, user_id: int) -> None:
+		"""The API user may no longer access this user, as a team rule of Kimai would decide."""
+		self.denied_users.add(self.users[user_id].id)
+
 	def _may(self, permission: str) -> bool:
 		return permission in self.permissions
 
@@ -403,6 +410,18 @@ class FakeKimai:
 				return _json(200, VERSION)
 			case "ping":
 				return _json(200, {"message": "pong"})
+			case "me":
+				# src/API/UserController.php:148-155: no permission beyond the API on the class (line 41); the entity
+				# groups (line 45) add the role names, which say nothing about what a role may (that mapping lives in
+				# the database, src/Security/RolePermissionManager.php:49-71).
+				return _json(200, {**self._user_object(self.users[self.api_user]), "roles": ["ROLE_USER"]})
+			case "users":
+				# UserController.php:83, #[IsGranted('view_user')]; the collection groups (line 47) carry no roles.
+				if not self._may("view_user"):
+					return _forbidden()
+				return _json(
+					200, [self._user_object(user) for user in sorted(self.users.values(), key=_by_id)]
+				)
 			case "list":
 				return self._list(dict(query))
 			case "get":
@@ -435,6 +454,10 @@ class FakeKimai:
 	def _list(self, params: dict[str, str]) -> Response:
 		# TimesheetController.php:111, either view permission opens the list.
 		if not (self._may("view_own_timesheet") or self._may("view_other_timesheet")):
+			return _forbidden()
+		named = self._named_user(params)
+		if named is not None and named in self.denied_users:
+			# TimesheetController.php:153-156, "Cannot access user"; reached only with view_other_timesheet.
 			return _forbidden()
 		for name, requirement in _REQUIREMENTS.items():
 			value = params.get(name)
@@ -484,15 +507,12 @@ class FakeKimai:
 
 	def _matches(self, entry: Entry, params: dict[str, str]) -> bool:
 		# Which users: TimesheetController.php:141-166. Without view_other_timesheet the user parameter is ignored and
-		# only the API user's own entries are listed; without any user parameter as well. The access_user check of a
-		# named user (line 154) is not modelled: the API user may access everyone.
-		user = params.get("user")
-		if self._may("view_other_timesheet") and user == "all":
+		# only the API user's own entries are listed, silently; without any user parameter as well.
+		if self._may("view_other_timesheet") and params.get("user") == "all":
 			users = None
-		elif self._may("view_other_timesheet") and user is not None:
-			users = {int(user)}
 		else:
-			users = {self.api_user}
+			named = self._named_user(params)
+			users = {self.api_user} if named is None else {named}
 		if users is not None and entry.user not in users:
 			return False
 		# The filters of src/Repository/TimesheetRepository.php, getQueryBuilderForQuery (lines 687-716). begin and end
@@ -515,6 +535,17 @@ class FakeKimai:
 			if entry.modified_at < bound:
 				return False
 		return True
+
+	def _named_user(self, params: dict[str, str]) -> int | None:
+		"""The user a list request filters to by id, or None for the API user's own entries.
+
+		TimesheetController.php:141-166: only with view_other_timesheet is the parameter read, and the id goes through
+		`findByIds` (line 153), so an id no user has adds nobody and the list falls back to the API user (line
+		163-164) instead of answering empty."""
+		user = params.get("user")
+		if not self._may("view_other_timesheet") or user is None or not user.isdigit():
+			return None
+		return int(user) if int(user) in self.users else None
 
 	def _user_time(self, value: str) -> datetime:
 		return datetime.strptime(value, _QUERY_DATETIME).replace(tzinfo=self.api_user_zone)
@@ -632,6 +663,10 @@ class FakeKimai:
 		}
 
 
+def _by_id(user: User) -> int:
+	return user.id
+
+
 def _sort_key(order_by: str) -> Callable[[Entry], tuple]:
 	# TimesheetRepository.php:626-649: order by the chosen column, then by t.id in the same direction. Rates are not
 	# modelled, so `rate` orders by id alone. A running entry has no end; that the database sorts NULL first in
@@ -656,6 +691,8 @@ def _route(method: str, path: str) -> tuple[str, int | None] | Response:
 	routes = [
 		(r"/api/version", "GET", "version"),
 		(r"/api/ping", "GET", "ping"),
+		(r"/api/users/me", "GET", "me"),
+		(r"/api/users", "GET", "users"),
 		(r"/api/timesheets", "GET", "list"),
 		(r"/api/timesheets/(\d+)", "GET", "get"),
 		(r"/api/timesheets/(\d+)/export", "PATCH", "export"),

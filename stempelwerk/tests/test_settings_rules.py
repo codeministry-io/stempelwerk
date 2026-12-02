@@ -165,10 +165,30 @@ def test_an_address_that_is_no_plain_web_address_is_refused_and_not_kept(address
 	assert checked(enabled=False, address=address).problems == (Problem.ADDRESS_INVALID,)
 
 
+@pytest.mark.parametrize("address", ["http://kimai.example.com", " http://192.0.2.10:8001/api/ "])
+def test_plain_http_to_another_machine_is_refused_on_save(address):
+	# The same rule the client applies before its first request (client.is_secure_address), so the form refuses
+	# what "Check Connection" and every fetch would refuse later.
+	assert checked(address=address).problems == (Problem.ADDRESS_INSECURE,)
+	assert checked(enabled=False, address=address).problems == (Problem.ADDRESS_INSECURE,)
+
+
+@pytest.mark.parametrize(
+	("address", "kept"),
+	[
+		("http://localhost:8001/", "http://localhost:8001"),
+		("http://127.0.0.1/kimai", "http://127.0.0.1/kimai"),
+	],
+)
+def test_plain_http_on_this_machine_is_accepted(address, kept):
+	assert checked(address=address) == Checked(address=kept, problems=())
+
+
 def test_the_problems_are_stable_strings_for_the_controller_and_the_log():
 	assert {problem.value for problem in Problem} == {
 		"address_missing",
 		"address_invalid",
+		"address_insecure",
 		"token_missing",
 		"interval_unknown",
 		"start_date_missing",
