@@ -76,7 +76,59 @@ def test_the_target_of_a_mapping_is_a_bounded_non_blank_name_without_surrounding
 def test_the_small_answers_turn_into_plain_values_with_their_documented_keys():
 	queued = contract.FetchQueued(queued=True, job="stempelwerk-fetch")
 	assert queued.as_json() == {"queued": True, "job": "stempelwerk-fetch"}
-	assert contract.MapResult("Project-42", 3).as_json() == {"mapping": "Project-42", "mapped": 3}
+	assert contract.MapResult("Project-42", 3).as_json() == {
+		"mapping": "Project-42",
+		"mapped": 3,
+		"unmapped": 0,
+		"not_saved": 0,
+		"affected": [],
+		"affected_total": 0,
+		"affected_more": False,
+	}
+
+
+def test_the_answer_of_map_names_each_affected_timesheet_with_its_new_state():
+	mapped = contract.Affected("TS-2026-00001", "mapped", (), None)
+	waiting = contract.Affected(
+		"TS-2026-00002", contract.EntryState.UNMAPPED, ("User", MappingKind.ACTIVITY), None
+	)
+	submitted = contract.Affected("TS-2026-00003", "mapped", (), contract.StaleReason.CHANGED)
+	assert tuple(mapped.as_json()) == contract.AFFECTED_KEYS
+	assert mapped.as_json() == {"timesheet": "TS-2026-00001", "state": "mapped", "missing": [], "stale": None}
+	# The missing kinds come in the order of MappingKind, as those of an entry do.
+	assert waiting.as_json()["missing"] == ["Activity", "User"]
+	assert submitted.as_json()["stale"] == "changed"
+	with pytest.raises(ValueError):
+		contract.Affected("TS-2026-00004", "open", (), None).as_json()
+	with pytest.raises(ValueError):
+		contract.Affected("TS-2026-00004", "mapped", ("Team",), None).as_json()
+	with pytest.raises(ValueError):
+		contract.Affected("TS-2026-00004", "mapped", (), "lost").as_json()
+
+	answer = contract.MapResult(
+		"Project-42", 1, unmapped=1, not_saved=1, affected=(mapped, waiting, submitted)
+	).as_json()
+	assert answer == {
+		"mapping": "Project-42",
+		"mapped": 1,
+		"unmapped": 1,
+		"not_saved": 1,
+		"affected": [mapped.as_json(), waiting.as_json(), submitted.as_json()],
+		"affected_total": 3,
+		"affected_more": False,
+	}
+
+
+def test_the_affected_timesheets_of_map_are_cut_at_the_bound_and_the_answer_says_so():
+	assert contract.MAX_AFFECTED == 500
+	rows = tuple(contract.Affected(f"TS-{number:05}", "mapped", (), None) for number in range(501))
+	whole = contract.MapResult("Project-42", 500, affected=rows[:500]).as_json()
+	assert (len(whole["affected"]), whole["affected_total"], whole["affected_more"]) == (500, 500, False)
+	cut = contract.MapResult("Project-42", 501, affected=rows).as_json()
+	assert (len(cut["affected"]), cut["affected_total"], cut["affected_more"]) == (500, 501, True)
+	# The first ones, in the order given.
+	assert cut["affected"][0]["timesheet"] == "TS-00000"
+	assert cut["affected"][-1]["timesheet"] == "TS-00499"
 
 
 def test_every_answer_key_list_matches_the_value_that_builds_it():
@@ -319,6 +371,7 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_six_methods():
 		"Method",
 		"refusal_of",
 		"FetchQueued",
+		"Affected",
 		"MapResult",
 		"SetupProblem",
 		"SetupStatus",
@@ -726,7 +779,18 @@ def test_the_contract_describes_itself_in_plain_values():
 		"kimai": list(contract.KIMAI_KEYS),
 		"day": list(contract.DAY_KEYS),
 		"last_run": list(contract.LAST_RUN_KEYS),
+		"affected": ["timesheet", "state", "missing", "stale"],
 	}
+	assert described["max_affected"] == 500
+	assert described["methods"][4]["answer"] == [
+		"mapping",
+		"mapped",
+		"unmapped",
+		"not_saved",
+		"affected",
+		"affected_total",
+		"affected_more",
+	]
 	assert [method["name"] for method in described["methods"]] == list(PAGE_METHODS)
 	assert described["methods"][3] == {
 		"name": "entries",
