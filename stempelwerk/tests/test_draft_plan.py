@@ -9,22 +9,36 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from stempelwerk.api_contract import MAX_REASON
 from stempelwerk.billing.draft_plan import (
+	Change,
+	ChangeRefusal,
+	ChangeRefused,
 	DraftPlan,
 	DraftRefusal,
 	ItemRow,
+	Refused,
+	Step,
 	StoredItem,
+	StoredTimesheet,
 	TimesheetRow,
+	decide,
 	describe,
 	differences,
+	exclusion_reason,
 	no_rate_references,
+	plan_change,
 	plan_draft,
 	refusal,
+	take_back_refusal,
+	targets_changed,
 )
 from stempelwerk.billing.grouping import Grouping, InvoiceLine, priced_as_erpnext
 from stempelwerk.billing.preview import EntryState, OpenEntry, Preview, build_preview
 from stempelwerk.billing.rounding import RoundingRule
+from stempelwerk.kimai.fetch_rules import Resolution
 from stempelwerk.mapping.rules import MappingKind
+from stempelwerk.timesheet_fields import State
 
 BERLIN = ZoneInfo("Europe/Berlin")
 CENT = Decimal("0.01")
@@ -286,3 +300,200 @@ def test_differences_take_only_stored_items():
 	plan = plan_draft(preview(READY))
 	with pytest.raises(TypeError, match="StoredItem"):
 		differences(plan, [("CONSULTING", Decimal(1), Decimal(1), Decimal(1))])
+
+
+# --- excluding entries and taking them back in ------------------------------------------------------------------
+
+
+def kept(name: str = "TS-0001", **values) -> StoredTimesheet:
+	"""A Timesheet as the fetch keeps an open Kimai entry: a draft with a Kimai id, Ready, on no invoice."""
+	return StoredTimesheet(
+		**{"name": name, "kimai_id": "41", "docstatus": 0, "state": "Ready", "on_invoice": False, **values}
+	)
+
+
+@pytest.mark.parametrize("state", ["Ready", "Unmapped", "Excluded"])
+@pytest.mark.parametrize("docstatus", [0, 1])
+def test_every_open_entry_may_be_excluded_and_an_excluded_one_takes_the_new_reason(state, docstatus):
+	# An Unmapped entry too: a bookkeeper sets aside an entry that will never be mapped. A submitted Timesheet whose
+	# draft invoice was deleted is open again and may be set aside as well.
+	assert decide(kept(state=state, docstatus=docstatus), Change.EXCLUDE) is Step.EXCLUDE
+
+
+@pytest.mark.parametrize("docstatus", [0, 1])
+def test_including_an_excluded_entry_resolves_it_again(docstatus):
+	assert decide(kept(state="Excluded", docstatus=docstatus), Change.INCLUDE) is Step.RESOLVE
+
+
+@pytest.mark.parametrize("state", ["Ready", "Unmapped"])
+def test_including_an_entry_that_is_not_excluded_keeps_it_as_it_is(state):
+	assert decide(kept(state=state), Change.INCLUDE) is Step.KEEP
+
+
+@pytest.mark.parametrize("change", list(Change))
+@pytest.mark.parametrize(
+	("values", "code"),
+	[
+		({"kimai_id": None}, ChangeRefusal.NOT_FROM_KIMAI),
+		({"kimai_id": ""}, ChangeRefusal.NOT_FROM_KIMAI),
+		({"kimai_id": "  "}, ChangeRefusal.NOT_FROM_KIMAI),
+		({"docstatus": 2}, ChangeRefusal.CANCELLED),
+		({"docstatus": 2, "on_invoice": True}, ChangeRefusal.CANCELLED),
+		({"on_invoice": True}, ChangeRefusal.ON_INVOICE),
+		({"on_invoice": True, "docstatus": 1, "state": "Excluded"}, ChangeRefusal.ON_INVOICE),
+		({"state": None}, ChangeRefusal.UNKNOWN_STATE),
+		({"state": ""}, ChangeRefusal.UNKNOWN_STATE),
+		({"state": "Billed"}, ChangeRefusal.UNKNOWN_STATE),
+	],
+)
+def test_what_is_not_an_open_entry_from_kimai_is_refused_with_a_stable_code(values, code, change):
+	assert decide(kept(**values), change) is code
+
+
+def test_the_change_is_taken_by_its_value():
+	assert decide(kept(), "exclude") is Step.EXCLUDE
+	assert decide(kept(state="Excluded"), "include") is Step.RESOLVE
+	with pytest.raises(ValueError):
+		decide(kept(), "delete")
+
+
+def test_decide_takes_only_a_stored_timesheet_with_a_known_docstatus():
+	with pytest.raises(TypeError, match="StoredTimesheet"):
+		decide({"name": "TS-0001"}, Change.EXCLUDE)
+	with pytest.raises(ValueError, match="docstatus"):
+		decide(kept(docstatus=3), Change.EXCLUDE)
+
+
+def test_the_plan_answers_each_name_once_in_the_order_asked():
+	rows = [kept("TS-0002", state="Excluded"), kept("TS-0001"), kept("TS-0003", state="Unmapped")]
+	assert plan_change(("TS-0002", "TS-0001"), rows, Change.INCLUDE) == (
+		("TS-0002", Step.RESOLVE),
+		("TS-0001", Step.KEEP),
+	)
+	assert plan_change(["TS-0003"], rows, "exclude") == (("TS-0003", Step.EXCLUDE),)
+
+
+def test_one_refused_name_refuses_the_whole_list_and_each_refused_name_is_named_with_its_code():
+	rows = [kept("TS-0001"), kept("TS-0002", docstatus=2), kept("TS-0003", on_invoice=True)]
+	with pytest.raises(ChangeRefused) as caught:
+		plan_change(("TS-0004", "TS-0003", "TS-0001", "TS-0002"), rows, Change.EXCLUDE)
+	assert caught.value.refused == (
+		Refused("TS-0002", ChangeRefusal.CANCELLED),
+		Refused("TS-0003", ChangeRefusal.ON_INVOICE),
+		Refused("TS-0004", ChangeRefusal.NOT_FOUND),
+	)
+	# The code of the error is the one of the first refused name, so a caller with room for one code gets a stable one.
+	assert caught.value.refusal is ChangeRefusal.CANCELLED
+	assert "TS-0004: not_found" in str(caught.value)
+	assert "TS-0001" not in str(caught.value)
+
+
+def test_the_plan_takes_only_stored_timesheets():
+	with pytest.raises(TypeError, match="StoredTimesheet"):
+		plan_change(("TS-0001",), [("TS-0001", "41", 0, "Ready", False)], Change.EXCLUDE)
+
+
+def test_a_refusal_of_names_needs_at_least_one_name():
+	with pytest.raises(ValueError, match="at least one"):
+		ChangeRefused.of([])
+
+
+def test_a_refusal_of_the_request_names_no_timesheet():
+	error = ChangeRefused(ChangeRefusal.NO_REASON)
+	assert (error.refusal, error.refused) == (ChangeRefusal.NO_REASON, ())
+	assert str(error) == "no_reason"
+
+
+def test_the_reason_is_kept_trimmed():
+	assert exclusion_reason("  Invented goodwill: second visit not billed \n") == (
+		"Invented goodwill: second visit not billed"
+	)
+	assert exclusion_reason("x" * MAX_REASON) == "x" * MAX_REASON
+
+
+@pytest.mark.parametrize("value", [None, "", "   ", "\n\t", 7, ["Invented reason"]])
+def test_without_a_reason_nothing_is_excluded(value):
+	with pytest.raises(ChangeRefused) as caught:
+		exclusion_reason(value)
+	assert caught.value.refusal is ChangeRefusal.NO_REASON
+
+
+def test_a_reason_longer_than_its_field_is_refused():
+	with pytest.raises(ChangeRefused) as caught:
+		exclusion_reason(" " + "x" * (MAX_REASON + 1))
+	assert caught.value.refusal is ChangeRefusal.REASON_TOO_LONG
+
+
+def resolution(**values) -> Resolution:
+	return Resolution(
+		**{
+			"employee": "HR-EMP-00001",
+			"customer": "Invented Customer",
+			"company": "Invented Company",
+			"state": State.READY,
+			"missing_part": "",
+			"activity_type": "Invented Consulting",
+			"project": "PROJ-0001",
+			**values,
+		}
+	)
+
+
+def stored_values(**values) -> dict:
+	"""The values fetch.stored_values reads from an excluded Timesheet; the database gives None for empty text."""
+	return {
+		"employee": "HR-EMP-00001",
+		"customer": "Invented Customer",
+		"company": "Invented Company",
+		"state": "Excluded",
+		"missing_part": None,
+		"activity_type": "Invented Consulting",
+		"project": "PROJ-0001",
+		**values,
+	}
+
+
+def test_only_the_state_and_the_missing_part_changing_is_no_change_of_targets():
+	assert not targets_changed(resolution(), stored_values())
+	assert not targets_changed(
+		resolution(state=State.UNMAPPED, missing_part="User", employee=None), stored_values(employee="")
+	)
+
+
+@pytest.mark.parametrize("target", ["employee", "customer", "company", "activity_type", "project"])
+def test_any_other_target_is_a_change(target):
+	assert targets_changed(resolution(), stored_values(**{target: "Invented Other"}))
+
+
+def test_a_draft_is_taken_back_with_whatever_the_mapping_says_now():
+	assert take_back_refusal(submitted=False, logs=1, resolution=resolution(), stored=stored_values()) is None
+	assert (
+		take_back_refusal(
+			submitted=False, logs=1, resolution=resolution(project="PROJ-0002"), stored=stored_values()
+		)
+		is None
+	)
+
+
+def test_a_submitted_timesheet_is_taken_back_only_while_the_mapping_still_names_its_targets():
+	# A submitted Timesheet cannot take new targets; billing it with the old ones would contradict the mapping.
+	assert take_back_refusal(submitted=True, logs=1, resolution=resolution(), stored=stored_values()) is None
+	assert (
+		take_back_refusal(
+			submitted=True, logs=1, resolution=resolution(project="PROJ-0002"), stored=stored_values()
+		)
+		is ChangeRefusal.TARGETS_FIXED
+	)
+	assert (
+		take_back_refusal(submitted=True, logs=1, resolution=resolution(), stored={})
+		is ChangeRefusal.TARGETS_FIXED
+	)
+
+
+@pytest.mark.parametrize("submitted", [False, True])
+@pytest.mark.parametrize("logs", [0, 2])
+def test_a_timesheet_without_exactly_the_one_time_log_the_app_writes_is_not_taken_back(submitted, logs):
+	assert (
+		take_back_refusal(submitted=submitted, logs=logs, resolution=resolution(), stored=stored_values())
+		is ChangeRefusal.UNREADABLE
+	)

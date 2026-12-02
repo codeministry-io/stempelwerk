@@ -37,6 +37,7 @@ COUNTERS = Counters(
 	not_saved=1,
 	unmapped=3,
 	export_caught_up=4,
+	export_pending=2,
 )
 COUNTER_FIELDS = {
 	"read": "entries_read",
@@ -49,6 +50,7 @@ COUNTER_FIELDS = {
 	"not_saved": "not_saved",
 	"unmapped": "unmapped",
 	"export_caught_up": "exports_caught_up",
+	"export_pending": "exports_pending",
 }
 
 

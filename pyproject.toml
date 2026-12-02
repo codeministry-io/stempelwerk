@@ -95,6 +95,8 @@ testpaths = [
   "stempelwerk/tests/test_open_entries.py",
   "stempelwerk/tests/test_billing_page_contract.py",
   "stempelwerk/tests/test_draft_plan.py",
+  "stempelwerk/tests/test_export_rules.py",
+  "stempelwerk/tests/test_batch_rules.py",
 ]
 addopts = "--strict-markers"
 
@@ -119,6 +121,8 @@ source = [
   "stempelwerk.kimai.fetch_rules",
   "stempelwerk.billing.open_entries",
   "stempelwerk.billing.draft_plan",
+  "stempelwerk.billing.export_rules",
+  "stempelwerk.billing.batch_rules",
 ]
 branch = true
 

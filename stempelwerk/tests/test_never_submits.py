@@ -3,11 +3,13 @@ app submits anything but the Timesheets that go onto a draft. All data is invent
 
 import pathlib
 import re
+from unittest.mock import patch
 
 import frappe
 
 import stempelwerk
 from stempelwerk import operations
+from stempelwerk.billing import batch
 from stempelwerk.billing.grouping import Grouping
 from stempelwerk.billing.preview import calendar_month
 from stempelwerk.billing.rounding import RoundingRule
@@ -20,16 +22,25 @@ SUBMITTING = re.compile(r"\.submit\(|submit_doc|[\"']docstatus[\"']\s*:\s*1|docs
 
 class TestNeverSubmits(DraftCase):
 	def test_every_path_that_creates_an_invoice_leaves_it_a_draft(self):
+		# One draft of a single customer through the page's method, which operations.create_draft serves.
 		self.create()
-		operations.create_draft(
-			self.other_customer, calendar_month(2026, 11), RoundingRule.FIFTEEN, Grouping.PROJECT
+		# The other customer through a billing run: its job is run here as the worker would run it, with the queue,
+		# the job's commit and the realtime messages patched so that everything stays in the test's transaction.
+		with (
+			patch("frappe.enqueue", return_value=None),
+			patch("frappe.publish_realtime"),
+			patch.object(batch, "_commit"),
+		):
+			run = operations.create_batch(calendar_month(2026, 11), RoundingRule.FIFTEEN, Grouping.PROJECT)[
+				"run"
+			]
+			batch.job(run=run)
+		from_run = frappe.get_all(
+			"Billing Run Customer", filters={"parent": run, "invoice": ["is", "set"]}, pluck="invoice"
 		)
-		try:
-			operations.create_batch(calendar_month(2026, 11), RoundingRule.FIFTEEN, Grouping.PROJECT)
-		except frappe.ValidationError:
-			# Billing runs are not built yet and refuse; once they are, their drafts are walked here as well.
-			frappe.clear_messages()
 		created = self.new_invoices()
+		self.assertEqual(len(from_run), 1)
+		self.assertIn(from_run[0], created)
 		self.assertGreaterEqual(len(created), 2)
 		self.assertEqual(
 			{name: frappe.db.get_value("Sales Invoice", name, "docstatus") for name in created},

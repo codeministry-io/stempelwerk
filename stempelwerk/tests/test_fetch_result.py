@@ -70,7 +70,7 @@ class TestDetail:
 		assert Detail(5, "not_saved", "refused by ERPNext").reason is Reason.NOT_SAVED
 
 	def test_the_reason_values_are_stable(self):
-		assert [reason.value for reason in Reason] == ["unreadable", "not_saved"]
+		assert [reason.value for reason in Reason] == ["unreadable", "not_saved", "export"]
 
 	@pytest.mark.parametrize("reason", ["broken", 3, None])
 	def test_an_unknown_reason_is_refused(self, reason):
@@ -265,3 +265,24 @@ class TestWithholding:
 
 def test_the_module_imports_no_frappe():
 	assert "frappe" not in fetch_result.__dict__
+
+
+class TestExportMark:
+	def test_a_run_that_leaves_an_export_mark_pending_is_partial(self):
+		assert outcome_of(Counters(read=2, export_pending=1), None) is Outcome.PARTIAL
+
+	def test_a_run_that_caught_every_export_mark_up_succeeded(self):
+		assert outcome_of(Counters(read=2, export_caught_up=3), None) is Outcome.SUCCESS
+
+	def test_export_details_name_pending_or_settled_entries_the_counters_counted(self):
+		details = [
+			Detail(1, Reason.EXPORT, "unreachable: pending"),
+			Detail(2, Reason.EXPORT, "entry_gone: gone"),
+		]
+		done = result(counters=Counters(export_pending=1, export_caught_up=1), details=details)
+		assert done.details == tuple(details)
+
+	def test_more_export_details_than_pending_and_caught_up_entries_are_refused(self):
+		details = [Detail(1, Reason.EXPORT, "first"), Detail(2, Reason.EXPORT, "second")]
+		with pytest.raises(FetchResultError, match="details"):
+			result(counters=Counters(export_pending=1), details=details)

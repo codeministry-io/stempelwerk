@@ -127,14 +127,32 @@ def test_no_colour_and_no_browser_storage_of_its_own(path):
 	assert re.findall(r"\b(?:localStorage|sessionStorage|indexedDB)\b", source) == []
 
 
+# The custom properties of the page's own: the easing and the three durations of design.md, which motion.js sets
+# on the page's root element for every component to read. Each holds a timing, never a colour.
+TIMINGS = frozenset(
+	{
+		"--stempelwerk-billing-ease",
+		"--stempelwerk-billing-duration-short",
+		"--stempelwerk-billing-duration-medium",
+		"--stempelwerk-billing-duration-long",
+	}
+)
+
+
+def test_motion_sets_exactly_the_timings_of_the_page():
+	source = (PAGE / "motion.js").read_text(encoding="utf-8")
+	named = set(re.findall(r"(--stempelwerk-billing-[\w-]+)", source))
+	assert named == {"--stempelwerk-billing-ease", "--stempelwerk-billing-duration-"}
+	assert re.search(r"DURATIONS = Object\.freeze\(\{ short: 120, medium: 180, long: 240 \}\);", source)
+
+
 @pytest.mark.parametrize("path", SOURCES, ids=lambda path: path.name)
 def test_only_the_desks_custom_properties(path):
 	source = path.read_text(encoding="utf-8")
 	used = set(re.findall(r"var\((--[\w-]+)", source))
 	own = set(re.findall(r"^\s*(--[\w-]+):", source, re.MULTILINE))
-	assert sorted(used - DESK_PROPERTIES - own) == []
-	# A custom property of the page's own holds a timing, never a colour.
-	assert all(name.startswith("--stempelwerk-billing-ease") for name in own)
+	assert sorted(used - DESK_PROPERTIES - own - TIMINGS) == []
+	assert sorted(own - TIMINGS) == []
 
 
 def test_the_tools_of_the_harness_are_pinned_to_frappes():
