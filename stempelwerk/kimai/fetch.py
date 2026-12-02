@@ -19,8 +19,10 @@ raises (frappe/utils/background_jobs.py:296-305, execute_job, and
 frappe/core/doctype/scheduled_job_type/scheduled_job_type.py:159-163, execute, at v16.61.0), and a test keeps its
 transaction. `run` rolls back what it wrote when something unforeseen stops it, and a refused read writes nothing,
 so the record of a failed run is the only write left when the runner commits: the log survives the failure because
-it is written after the rollback, not beside the data. Each entry is written inside a savepoint of its own, so one
-Timesheet ERPNext refuses rolls back alone and the others stay.
+it is written after the rollback, not beside the data. A rollback undoes only what is not committed yet: the marks
+the catch-up settled, and the Timesheets of a run that had reached `_commit_stored`, stay. So the record of such a
+run says that a part may have been kept, and counts the marks the catch-up settled (`_stopped`). Each entry is
+written inside a savepoint of its own, so one Timesheet ERPNext refuses rolls back alone and the others stay.
 
 One run at a time: a lock in Frappe's Redis cache, the store every worker of the site shares, taken without
 waiting. A file lock (frappe.utils.synchronization.filelock) holds only where all workers share one disk and
@@ -229,11 +231,38 @@ def _store_guarded(result) -> str:
 		return store(_unexpected(result.started))
 
 
-def _unexpected(started):
+def _unexpected(started, exports=()):
+	"""The result of a run that stopped at an error no rule foresaw. Its sentence does not claim that nothing was
+	kept: the catch-up commits each mark it settles before the run reads anything, and a run commits its Timesheets
+	before it marks their entries, so a part of the run may be durable when the error comes. `exports` are the
+	attempts of the catch-up as far as the caller knows them; they are counted as in every other result. The
+	Timesheets are not counted: whether the rollback took them depends on how far the run had come."""
 	from frappe import _
 
-	return _failed(
-		started, "unexpected_error", _("The fetch stopped at an unexpected error; nothing of it was kept.")
+	return _stopped(
+		started,
+		exports,
+		"unexpected_error",
+		_(
+			"The fetch stopped at an unexpected error. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again."
+		),
+	)
+
+
+def _stopped(started, exports, code: str, message: str):
+	"""The result of a run that ended with an error after its catch-up: what the catch-up settled stays settled, as
+	each of its flags is committed on its own, and is counted and named."""
+	from stempelwerk.kimai import export_rules
+	from stempelwerk.kimai.fetch_result import Counters, FetchResult
+
+	caught = export_rules.summarise(exports)
+	return FetchResult(
+		started=started,
+		finished=datetime.now(UTC),
+		counters=Counters(export_caught_up=caught.settled, export_pending=caught.pending),
+		error_code=code,
+		error_message=message,
+		details=export_rules.details(exports),
 	)
 
 
@@ -285,18 +314,18 @@ def run():
 	started = datetime.now(UTC)
 	settings = frappe.get_single(site.SETTINGS)
 	token = settings.get_password("api_token", raise_exception=False)
+	# The attempts of the catch-up, which `_run` notes as soon as it has them: they are committed, so a run that
+	# stops later still counts them.
+	caught_up: list = []
 	try:
-		result = _run(settings, token, started)
+		result = _run(settings, token, started, caught_up)
 	except Exception:
-		# Something no rule foresaw, such as a lost database connection: what this run wrote is undone, and the
-		# run still ends with a result. The traceback goes to the Error Log, which never sees the token.
+		# Something no rule foresaw, such as a lost database connection: what this run wrote and did not commit is
+		# undone, and the run still ends with a result. The traceback goes to the Error Log, which never sees the
+		# token.
 		frappe.db.rollback()
 		frappe.log_error(title="Stempelwerk fetch")
-		result = _failed(
-			started,
-			"unexpected_error",
-			_("The fetch stopped at an unexpected error; nothing of it was kept."),
-		)
+		result = _unexpected(started, caught_up)
 	return result.withholding(token, _("This text was withheld because it contained the API token."))
 
 
@@ -306,7 +335,7 @@ def _failed(started, code: str, message: str):
 	return FetchResult(started=started, finished=datetime.now(UTC), error_code=code, error_message=message)
 
 
-def _run(settings, token, started):
+def _run(settings, token, started, caught_up: list):
 	from frappe import _
 	from frappe.utils import getdate
 
@@ -355,6 +384,7 @@ def _run(settings, token, started):
 		# the whole open set is read is anything written, and what was written is committed before the entries of
 		# the stored drafts are marked in Kimai.
 		exports = export.catch_up(client)
+		caught_up.extend(exports)
 		stored = _Stored()
 		collected = fetch_rules.collect(
 			parse_page(page.entries) for page in client.timesheet_pages(fetch_rules.query(start_date))
@@ -364,15 +394,7 @@ def _run(settings, token, started):
 	except KimaiError as error:
 		# A read that did not get through writes nothing: half a set cannot tell which drafts to remove, and the
 		# next run reads the whole set again anyway. What the catch-up settled before it stays settled and counted.
-		caught = export_rules.summarise(exports)
-		return FetchResult(
-			started=started,
-			finished=datetime.now(UTC),
-			counters=Counters(export_caught_up=caught.settled, export_pending=caught.pending),
-			error_code=error.code.value,
-			error_message=site.describe(error),
-			details=export_rules.details(exports),
-		)
+		return _stopped(started, exports, error.code.value, site.describe(error))
 
 	tally = dict.fromkeys(
 		("created", "updated", "unchanged", "removed", "not_saved", "unmapped"),

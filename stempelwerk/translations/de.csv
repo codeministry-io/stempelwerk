@@ -157,7 +157,7 @@ State,Stand
 Page,Seite
 "Stempelwerk is open to the roles Accounts Manager, Accounts User, Projects Manager and Projects User. Ask your administrator for one of them.","Stempelwerk steht den Rollen Accounts Manager, Accounts User, Projects Manager und Projects User offen. Bitten Sie Ihren Administrator um eine dieser Rollen."
 Request not accepted,Anfrage nicht angenommen
-The fetch stopped at an unexpected error; nothing of it was kept.,Der Abruf brach an einem unerwarteten Fehler ab; nichts davon wurde behalten.
+The fetch stopped at an unexpected error. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again.,"Der Abruf brach an einem unerwarteten Fehler ab. Zeiterfassungen, die er davor gespeichert hatte, und Exportmarkierungen, die er davor gesetzt hatte, können erhalten geblieben sein; der nächste Abruf liest alles erneut."
 This text was withheld because it contained the API token.,"Dieser Text wurde zurückgehalten, weil er das API-Token enthielt."
 Fetching from Kimai is switched off in the Stempelwerk Settings.,Der Abruf aus Kimai ist in den Stempelwerk-Einstellungen ausgeschaltet.
 "The Stempelwerk Settings are incomplete: fetching needs the Kimai address, the API token, the start date, the company and the default item.","Die Stempelwerk-Einstellungen sind unvollständig: Der Abruf braucht die Kimai-Adresse, das API-Token, das Startdatum, das Unternehmen und den Standardartikel."
