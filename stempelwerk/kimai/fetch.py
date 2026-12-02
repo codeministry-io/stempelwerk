@@ -2,43 +2,234 @@
 each run written to the fetch log.
 
 `run` is the fetch itself: it reads the complete open set of Kimai and keeps one draft Timesheet per entry, and it
-answers a FetchResult instead of raising, so a run is never lost to an exception. Storing that result and queueing
-the run are `enqueue` and `last_run`, which refuse until they are built. Frappe is imported inside each function, as
-in stempelwerk.mapping.site, so the pure modules of the package stay importable without a bench.
+answers a FetchResult instead of raising, so a run is never lost to an exception. `fetch_and_log` wraps it for both
+callers: it takes the site's lock, runs, stores the result in the fetch log and publishes the new fetch status.
+`scheduled` is what the one cron entry in hooks.py calls every 15 minutes; it fetches only when the settings are
+switched on and the interval they name has passed (settings_rules.is_due). `enqueue` queues `job` for "Fetch now".
+Frappe is imported inside each function, as in stempelwerk.mapping.site, so the pure modules of the package stay
+importable without a bench.
 
-Transactions: `run` never commits. Both runners of Frappe commit after the method returns and roll back when it
-raises (frappe/utils/background_jobs.py:303-304, execute_job, and
-frappe/core/doctype/scheduled_job_type/scheduled_job_type.py:156-157, execute, at v16.0.0), and a test keeps its
-transaction. Each entry is written inside a savepoint of its own, so one Timesheet ERPNext refuses rolls back
-alone and the others stay.
+Transactions: nothing here commits. Both runners of Frappe commit after the method returns and roll back when it
+raises (frappe/utils/background_jobs.py:296-305, execute_job, and
+frappe/core/doctype/scheduled_job_type/scheduled_job_type.py:159-163, execute, at v16.61.0), and a test keeps its
+transaction. `run` rolls back what it wrote when something unforeseen stops it, and a refused read writes nothing,
+so the record of a failed run is the only write left when the runner commits: the log survives the failure because
+it is written after the rollback, not beside the data. Each entry is written inside a savepoint of its own, so one
+Timesheet ERPNext refuses rolls back alone and the others stay.
+
+One run at a time: a lock in Frappe's Redis cache, the store every worker of the site shares, taken without
+waiting. A file lock (frappe.utils.synchronization.filelock) holds only where all workers share one disk and
+writes an Error Log each time it is found taken; job_id deduplication of the queue covers "Fetch now" but not the
+scheduler, whose job has an id of its own (scheduled_job_type.py:98-101). The lock is released only when the
+transaction of the run ends, by commit or rollback, so the next run cannot read the Timesheets before this one's
+are committed; its expiry frees it should a worker die in between.
 """
 
+import contextlib
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from stempelwerk.api_contract import FetchQueued
+from stempelwerk.api_contract import FETCH_EVENT, LAST_RUN_KEYS, FetchQueued
 
 _SAVEPOINT = "stempelwerk_fetch_entry"
 
-
-def _not_available():
-	import frappe
-	from frappe import _
-
-	frappe.throw(_("Fetching from Kimai is not available yet."), title=_("Not available yet"))
+# The method of the cron entry in hooks.py.
+SCHEDULED = "stempelwerk.kimai.fetch.scheduled"
+# The method and the id of the queued "Fetch now" job; Frappe prefixes the id with the site (create_job_id in
+# frappe/utils/background_jobs.py at v16.61.0), so one id serves every site of a bench.
+JOB_METHOD = "stempelwerk.kimai.fetch.job"
+JOB_ID = "stempelwerk_fetch"
+# The name of the lock, made a key of the site by Frappe's cache.
+LOCK = "stempelwerk_fetch_lock"
+# How long the lock outlives a worker that died while holding it. Longer than the timeout Frappe gives a job on the
+# short and default queues (300 seconds), so a running fetch never loses it; short enough to cost one or two
+# scheduler steps at most.
+LOCK_SECONDS = 15 * 60
+# The title of the Error Log of an unforeseen failure, the same one `run` uses.
+ERROR_TITLE = "Stempelwerk fetch"
 
 
 def enqueue() -> FetchQueued:
 	"""Queue one fetch for the current user unless one is queued or running already, and answer whether it was
 	queued and the id of its job. When the run ends, its fetch_status answer is published to that user as
-	stempelwerk.api_contract.FETCH_EVENT."""
-	_not_available()
+	stempelwerk.api_contract.FETCH_EVENT.
+
+	Switched-off settings are refused here, with the sentence the fetch log would show: a queued job would only
+	write a failed record, and the person pressing "Fetch now" learns the reason at once instead."""
+	import frappe
+	from frappe import _
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	from stempelwerk.kimai import site
+
+	if not frappe.db.get_single_value(site.SETTINGS, "enabled"):
+		frappe.throw(
+			_("Fetching from Kimai is switched off in the Stempelwerk Settings."),
+			title=_("Fetch not started"),
+		)
+	if is_job_enqueued(JOB_ID):
+		return FetchQueued(queued=False, job=JOB_ID)
+	# deduplicate repeats the check inside enqueue and answers None when the job arrived in between.
+	queued = frappe.enqueue(
+		JOB_METHOD,
+		queue="short",
+		job_id=JOB_ID,
+		deduplicate=True,
+		requester=frappe.session.user,
+	)
+	return FetchQueued(queued=queued is not None, job=JOB_ID)
 
 
 def last_run() -> dict | None:
 	"""The last run of the fetch log with the keys of stempelwerk.api_contract.LAST_RUN_KEYS, or None before the
-	first run."""
-	_not_available()
+	first run. The times are the wall-clock times of the site's zone as the desk shows them, the status is the
+	stable outcome value of fetch_result, the counts carry the counter names of fetch_result.Counters, and the
+	error is None or {code, message}."""
+	from frappe.utils import get_datetime_str
+
+	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import COUNTER_FIELDS, OUTCOME_LABELS
+
+	record = _newest_record(
+		["name", "started", "finished", "outcome", "error_code", "error_message", *COUNTER_FIELDS.values()]
+	)
+	if record is None:
+		return None
+	outcomes = {label: outcome.value for outcome, label in OUTCOME_LABELS.items()}
+	answer = {
+		"name": record.name,
+		"started": get_datetime_str(record.started),
+		"finished": get_datetime_str(record.finished) if record.finished else None,
+		"status": outcomes[record.outcome],
+		"counts": {counter: record[field] or 0 for counter, field in COUNTER_FIELDS.items()},
+		"error": {"code": record.error_code, "message": record.error_message} if record.error_code else None,
+	}
+	return {key: answer[key] for key in LAST_RUN_KEYS}
+
+
+def scheduled() -> None:
+	"""The cron entry: fetch when the settings are switched on and a run is due, otherwise do nothing at all, not
+	even write a record, so a switched-off site keeps an empty log."""
+	import frappe
+	from frappe.utils import get_datetime, now_datetime
+
+	from stempelwerk import settings_rules
+	from stempelwerk.kimai import site
+
+	settings = frappe.db.get_value(site.SETTINGS, site.SETTINGS, ["enabled", "fetch_interval"], as_dict=True)
+	if not settings or not settings.enabled:
+		return
+	newest = _newest_record(["started"])
+	# The log keeps the wall-clock time of the site's zone, which now_datetime reads too.
+	last_started = get_datetime(newest.started) if newest else None
+	if settings_rules.is_due(settings.fetch_interval, last_started, now_datetime()):
+		fetch_and_log()
+
+
+def job(requester: str | None = None) -> None:
+	"""The queued "Fetch now"; the status of the run goes to the person who asked as well."""
+	fetch_and_log(requester)
+
+
+def fetch_and_log(requester: str | None = None) -> str | None:
+	"""One run under the site's lock: fetch, store the result, publish the status. Answer the name of the record,
+	or None when another run holds the lock, in which case nothing is fetched, stored or published: that run
+	publishes its own status when it ends."""
+	import frappe
+
+	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
+	if not lock.acquire():
+		return None
+	result = _run_guarded()
+	# Registered only now: run() may roll back, which would have fired the release mid-run. Exactly one of the two
+	# callbacks runs, as a commit drops the rollback callbacks and a rollback the commit ones
+	# (frappe/database/database.py:1227-1268 at v16.61.0).
+	frappe.db.after_commit.add(lambda: _release(lock))
+	frappe.db.after_rollback.add(lambda: _release(lock))
+	name = _store_guarded(result)
+	_publish(requester)
+	return name
+
+
+def lock_key() -> bytes:
+	"""The site's key of the lock in Frappe's cache."""
+	import frappe
+
+	return frappe.cache.make_key(LOCK)
+
+
+def _release(lock) -> None:
+	# A lock that expired already refuses the release, and so it is free either way. Its error class belongs to the
+	# Redis client under Frappe's cache, which the app does not import (test_boundary), hence the broad suppress.
+	with contextlib.suppress(Exception):
+		lock.release()
+
+
+def _run_guarded():
+	"""run() answers a result for everything it foresaw and for errors inside the fetch; this catches what escapes
+	before it gets there, such as settings that cannot be read, so that such a run still leaves a failed record."""
+	import frappe
+
+	started = datetime.now(UTC)
+	try:
+		return run()
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error(title=ERROR_TITLE)
+		return _unexpected(started)
+
+
+def _store_guarded(result) -> str:
+	"""Store the result; should that fail, roll back what the run wrote, log the error and store a failed record in
+	its place. A second failure is left to the job runner, which rolls back and logs it."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
+
+	try:
+		return store(result)
+	except Exception:
+		frappe.db.rollback()
+		frappe.log_error(title=ERROR_TITLE)
+		return store(_unexpected(result.started))
+
+
+def _unexpected(started):
+	from frappe import _
+
+	return _failed(
+		started, "unexpected_error", _("The fetch stopped at an unexpected error; nothing of it was kept.")
+	)
+
+
+def _publish(requester: str | None) -> None:
+	"""Send the fetch_status answer to every user of the billing page and to the person who asked.
+
+	Every user of the page gets it, not only the one who pressed the button: a scheduled run has no one who asked,
+	and a page open elsewhere would otherwise show a stale last fetch and miss the new entries. The answer holds only
+	what those users may read in the fetch log anyway. after_commit holds the message until the runner has
+	committed, so a page that reloads on it reads the stored record."""
+	import frappe
+	from frappe.utils.user import get_users_with_role
+
+	from stempelwerk.api import PAGE_ROLES
+
+	message = {"last_run": last_run()}
+	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
+	if requester and requester != "Guest":
+		users.add(requester)
+	for user in sorted(users):
+		frappe.publish_realtime(FETCH_EVENT, message, user=user, after_commit=True)
+
+
+def _newest_record(fields: list[str]):
+	"""The newest record of the fetch log by the time it was written, or None. Not by its start: a start that a
+	wrong clock put in the future would otherwise stay the newest for good."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import DOCTYPE
+
+	records = frappe.get_all(DOCTYPE, fields=fields, order_by="creation desc", limit=1)
+	return records[0] if records else None
 
 
 def run():

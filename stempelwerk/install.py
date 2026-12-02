@@ -53,6 +53,7 @@ def after_uninstall():
 	remove_menu()
 	remove_deleted_copies()
 	remove_fetch_log_traces()
+	remove_scheduled_jobs()
 	# bench uninstall-app commits before it calls this hook and closes the connection after it without a commit,
 	# so what the hook deletes would be rolled back.
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see above
@@ -120,6 +121,15 @@ def remove_fetch_log_traces():
 	frappe.db.delete("Deleted Document", {"deleted_doctype": ["in", [FETCH_LOG, FETCH_LOG_DETAIL]]})
 	series = frappe.qb.DocType("Series")
 	frappe.qb.from_(series).delete().where(series.name.like(f"{FETCH_LOG_SERIES}%")).run()
+
+
+def remove_scheduled_jobs():
+	"""Delete the Scheduled Job Types of the app's scheduler entries. They name a method, not a module, so bench
+	uninstall-app leaves them, and only the next migrate would drop them; until then the scheduler would try to call
+	a method that is gone (frappe/installer.py and sync_jobs in scheduled_job_type.py at v16.61.0). Deleting each as
+	a document runs its on_trash, which takes its Scheduled Job Log records with it."""
+	for name in frappe.get_all("Scheduled Job Type", filters={"method": ["like", f"{APP}.%"]}, pluck="name"):
+		frappe.delete_doc("Scheduled Job Type", name, ignore_permissions=True, force=True)
 
 
 def remaining() -> list[str]:
