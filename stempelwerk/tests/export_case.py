@@ -1,15 +1,12 @@
-"""The common ground of the bench tests of the export mark in Kimai: the ground of the invoice draft, a notice
-channel that is listened to instead of sent, and the requests the fake Kimai receives, read back per entry.
-
-The export job runs at once in a test (enqueue with now=frappe.in_test), inside the submit or cancel and inside the
-test's transaction, which IntegrationTestCase rolls back afterwards. All data is invented."""
+"""The common ground of the bench tests that submit or cancel an invoice of the app: the ground of the invoice draft, a
+notice channel that is listened to instead of sent, and the requests the fake Kimai receives, read back per entry.
+All data is invented."""
 
 from unittest.mock import patch
 
 import frappe
 from frappe.utils import now_datetime
 
-from stempelwerk.billing import export
 from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
 from stempelwerk.tests.draft_case import DraftCase
 from stempelwerk.tests.fake_kimai import TOKEN
@@ -91,6 +88,3 @@ class ExportCase(DraftCase):
 		if result is not None:
 			self.assertFalse(result.mentions(TOKEN))
 			self.assertNotIn(TOKEN, frappe.get_doc("Kimai Fetch Log", store(result)).as_json())
-
-	def assert_export_logged(self):
-		self.assertIn(export.ERROR_TITLE, [log.method for log in self.error_logs()])

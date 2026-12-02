@@ -287,11 +287,6 @@ These Timesheets from Kimai cannot be read with certainty: {0},Diese Zeiterfassu
 ERPNext refused to save these Timesheets: {0},ERPNext hat das Speichern dieser Zeiterfassungen abgelehnt: {0}
 Export Marks Pending,Offene Exportmarkierungen
 Export mark,Exportmarkierung
-{0} time entries of the invoice could not be marked as exported in Kimai yet.,{0} Zeiteinträge der Rechnung konnten in Kimai noch nicht als exportiert markiert werden.
-{0} time entries of the invoice could not be released in Kimai yet.,{0} Zeiteinträge der Rechnung konnten in Kimai noch nicht wieder freigegeben werden.
-The next fetch from Kimai tries again.,Der nächste Abruf aus Kimai versucht es erneut.
-"{0} time entries no longer exist in Kimai, so nothing was left to change there.","{0} Zeiteinträge gibt es in Kimai nicht mehr, dort war also nichts mehr zu ändern."
-Kimai not updated,Kimai nicht aktualisiert
 "You may not create Sales Invoices, so you cannot start a billing run.",Sie dürfen keine Ausgangsrechnungen anlegen und können daher keinen Stapellauf starten.
 "No customer is ready to bill in this period, so no billing run was started.","In diesem Zeitraum ist kein Kunde abrechnungsbereit, daher wurde kein Stapellauf gestartet."
 Billing run not started,Stapellauf nicht gestartet

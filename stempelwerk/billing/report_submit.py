@@ -21,13 +21,11 @@ What Frappe and ERPNext do, from their source at v16.61.0:
   with frappe.db.set_value, which bypasses validate_update_after_submit. The File's bytes on disk go only after the
   commit (frappe.db.after_commit, file.py:311), so a rolled back submit keeps the old File whole.
 - The hook runs inside the person's request, so frappe.msgprint reaches the person with the response
-  (frappe/utils/messages.py:115-118 puts it in the message log). The export job is different: it runs after the
-  response, which is why stempelwerk.billing.export publishes its notice instead.
+  (frappe/utils/messages.py:115-118 puts it in the message log).
 
-Order and independence: hooks.py lists this hook before the export hook. This hook never raises, so it cannot keep
-the export from flagging the Timesheets; the export's job runs after the commit, so it never sees whether the report
-was made. Every write of this hook happens inside a savepoint and is rolled back on failure, leaving the draft's
-report and the export's work untouched. Frappe is imported inside the functions, as everywhere in the app.
+This hook never raises, so it never stands in the way of a submit. Every write of this hook happens inside a
+savepoint and is rolled back on failure, leaving the draft's report untouched. Frappe is imported inside the
+functions, as everywhere in the app.
 """
 
 from stempelwerk.billing.report_site import DOCTYPE
@@ -56,6 +54,30 @@ def on_submit(doc, method=None):
 		_notify_differences(found)
 
 
+def _lists_app_timesheet(doc) -> bool:
+	"""Whether the invoice lists a Timesheet that carries a Kimai id the app wrote. A value the app would not have
+	written cannot be told apart from one a person keyed, so it does not count."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import KIMAI_ID, parse_kimai_id
+
+	listed = sorted({row.time_sheet for row in doc.get("timesheets") or [] if row.time_sheet})
+	if not listed:
+		return False
+	stored = frappe.get_all(
+		"Timesheet",
+		filters={"name": ["in", listed], KIMAI_ID: ["is", "set"], "docstatus": ["<", 2]},
+		pluck=KIMAI_ID,
+	)
+	for value in stored:
+		try:
+			parse_kimai_id(value)
+		except ValueError:
+			continue
+		return True
+	return False
+
+
 def _replace(doc):
 	"""Build the report from the invoice as it is booked, render it, attach it and delete the app's previous report
 	File; answer how the item lines compare with the report, or None for an invoice this hook leaves alone."""
@@ -63,14 +85,14 @@ def _replace(doc):
 
 	import frappe
 
-	from stempelwerk.billing import export, report_site, site
+	from stempelwerk.billing import report_site, site
 	from stempelwerk.billing.report import compare_lines
 	from stempelwerk.invoice_fields import ITEM_TIMESHEETS, REPORT_FILE, read_timesheets
 
-	# The same test as the export mark: a credit note and an invoice without Timesheets of the app are not ours.
+	# A credit note and an invoice without Timesheets of the app are not ours.
 	if doc.get("is_return"):
 		return None
-	if not export.app_timesheets([row.time_sheet for row in doc.get("timesheets") or []]):
+	if not _lists_app_timesheet(doc):
 		return None
 	# The path the draft took: the Timesheets the invoice lists and the rule kept on it. No rule means an invoice the
 	# app did not draft (an amended copy keeps none, the field is no_copy), which never had a report.

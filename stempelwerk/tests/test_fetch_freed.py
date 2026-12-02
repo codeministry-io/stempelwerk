@@ -113,45 +113,13 @@ class FetchFreedTest(DraftCase):
 		self.assertEqual(self.timesheet(self.a1).time_logs[0].activity_type, self.activity_type)
 
 
-class FetchFreedPendingTest(ExportCase):
-	"""A Timesheet freed by a cancel whose release in Kimai is still pending is not gone from Kimai: its entry is still
-	exported there, so it is missing from the open set only until the app's own release goes through."""
+class FetchFreedByCancelTest(ExportCase):
+	"""A Timesheet freed by a cancelled invoice is followed like every freed one."""
 
 	def stale(self, entry_id: int):
 		return self.timesheet(entry_id).get(STALE) or None
 
-	def cancelled_with_the_release_refused(self):
-		invoice = self.submitted()
-		self.kimai.revoke("edit_export_other_timesheet")
-		invoice.cancel()
-		for entry_id in self.billed_entries:
-			self.assertTrue(self.exported(entry_id))
-			self.assertEqual(self.pending(entry_id), 1)
-		return invoice
-
-	def test_a_freed_timesheet_waiting_for_its_release_is_not_marked_gone_and_is_billable_once_released(self):
-		self.cancelled_with_the_release_refused()
-
-		waiting = self.run_fetch()
-
-		for entry_id in self.billed_entries:
-			self.assertIsNone(self.stale(entry_id))
-			self.assertEqual(self.pending(entry_id), 1)
-		self.assertEqual((waiting.counters.export_caught_up, waiting.counters.export_pending), (0, 2))
-		self.assertFalse([d for d in waiting.details if d.reason is Reason.NOT_SAVED])
-
-		self.kimai.grant("edit_export_other_timesheet")
-		released = self.run_fetch()
-
-		self.assertEqual((released.counters.export_caught_up, released.counters.export_pending), (2, 0))
-		for entry_id in self.billed_entries:
-			self.assertFalse(self.exported(entry_id))
-			self.assertEqual(self.pending(entry_id), 0)
-			self.assertIsNone(self.stale(entry_id))
-		names = sorted(self.name_of(entry_id) for entry_id in self.billed_entries)
-		self.assertEqual(self.billed(self.create()), names)
-
-	def test_a_freed_timesheet_without_a_pending_release_whose_entry_left_kimai_is_still_marked_gone(self):
+	def test_a_timesheet_freed_by_a_cancel_whose_entry_left_kimai_is_marked_gone(self):
 		self.submitted().cancel()
 		self.assertEqual(self.pending(self.a1), 0)
 		del self.kimai.entries[self.a1]
@@ -162,8 +130,8 @@ class FetchFreedPendingTest(ExportCase):
 		self.assertIsNone(self.stale(self.a2))
 
 	def test_a_timesheet_freed_after_the_read_is_left_to_the_next_run(self):
-		# The cancel and its release land after the open set was read: the entries were exported when Kimai answered,
-		# so this run cannot tell them from gone ones and leaves them; the next run reads them open again.
+		# The cancel lands after the open set was read: the Timesheets were on their invoice when the run looked
+		# first, so this run leaves them; the next run follows them as freed ones.
 		invoice = self.submitted()
 		count = KimaiClient.timesheet_count
 		cancelled = []
@@ -226,7 +194,7 @@ class FetchFreedTwoSidedTest(ExportCase):
 		self.assertEqual(len(done), 1)
 		return result
 
-	def test_a_freed_timesheet_submitted_and_exported_during_the_read_is_left_on_its_invoice(self):
+	def test_a_freed_timesheet_submitted_during_the_read_is_left_on_its_invoice(self):
 		self.submitted().cancel()
 		for entry_id in self.billed_entries:
 			self.assertEqual(self.pending(entry_id), 0)
@@ -245,8 +213,6 @@ class FetchFreedTwoSidedTest(ExportCase):
 		[invoice] = [name for name in self.new_invoices() if name in submitted]
 		self.assertEqual(self.billed(invoice), names)
 		for entry_id in self.billed_entries:
-			# Exported by the submit, so missing from the open set Kimai answered.
-			self.assertTrue(self.exported(entry_id))
 			doc = self.timesheet(entry_id)
 			self.assertEqual((doc.docstatus, doc.get(STALE) or None), (1, None))
 			self.assertEqual(doc.time_logs[0].hours, hours[entry_id])

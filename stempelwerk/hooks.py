@@ -39,18 +39,10 @@ scheduler_events = {
 	}
 }
 
-# The export mark in Kimai follows the invoice: set on submit, taken back on cancel (stempelwerk.billing.export).
-# On submit the activity report is made again first (stempelwerk.billing.report_submit); that hook never raises, so
-# it never stands in the export's way, and neither depends on the other's success.
-doc_events = {
-	"Sales Invoice": {
-		"on_submit": [
-			"stempelwerk.billing.report_submit.on_submit",
-			"stempelwerk.billing.export.on_submit",
-		],
-		"on_cancel": "stempelwerk.billing.export.on_cancel",
-	}
-}
+# When a person submits an invoice, its activity report is made again (stempelwerk.billing.report_submit); that hook
+# never raises. The export mark in Kimai does not follow the invoice: the fetch sets it once the Timesheet is stored
+# (stempelwerk.kimai.export).
+doc_events = {"Sales Invoice": {"on_submit": "stempelwerk.billing.report_submit.on_submit"}}
 
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext
 # (_run_before_test_hooks in frappe/testing/environment.py at v16.61.0), and a fresh test site has no Company. The

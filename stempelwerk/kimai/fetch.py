@@ -11,7 +11,7 @@ importable without a bench.
 
 Transactions: nothing here commits, with two exceptions. The catch-up of pending export marks, which is the first
 write of a run, commits the flag of each entry on its own, so that no row lock is held while Kimai is asked
-(stempelwerk.billing.export). And after Kimai's open set is read, the run ends its transaction once more, which has
+(stempelwerk.kimai.export). And after Kimai's open set is read, the run ends its transaction once more, which has
 read but written nothing since the catch-up, so it commits nothing: the second look at the invoices that follows
 then reads in a fresh read view (`_end_read`). Both runners of Frappe commit after the method returns and roll back when it
 raises (frappe/utils/background_jobs.py:296-305, execute_job, and
@@ -274,8 +274,7 @@ def _run(settings, token, started):
 	from frappe import _
 	from frappe.utils import getdate
 
-	from stempelwerk.billing import export, export_rules
-	from stempelwerk.kimai import fetch_rules, messages, site
+	from stempelwerk.kimai import export, export_rules, fetch_rules, messages, site
 	from stempelwerk.kimai.client import KimaiError
 	from stempelwerk.kimai.fetch_result import Counters, FetchResult
 	from stempelwerk.kimai.records import parse_page
@@ -317,9 +316,8 @@ def _run(settings, token, started):
 	try:
 		client = site.client()
 		# The order of the reads is what makes a stale mark of a freed Timesheet safe to decide:
-		# 1. The export marks a submit or cancel could not set are caught up, so the open set read below already
-		#    reflects them: an entry marked now has left it, an entry released now is back in it. Read first, a
-		#    marked entry would be listed once more and a released one missed until the run after.
+		# 1. The export marks Kimai did not take before are caught up, so the open set read below already reflects
+		#    them: an entry marked now has left it. Read first, a marked entry would be listed once more.
 		# 2. The stored Timesheets, their pending flags and the invoices that list them are read (`_Stored`).
 		# 3. Kimai's open set is read.
 		# 4. The transaction, which has only read since step 1, is ended (`_end_read`).
@@ -405,7 +403,7 @@ class _Stored:
 		import frappe
 
 		from stempelwerk.mapping.site import on_invoice
-		from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID, STALE, STATE
+		from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT, KIMAI_ID, STALE, STATE
 
 		# Drafts and submitted and cancelled ones alike: the id is unique, so a cancelled Timesheet still holds it.
 		self.existing = {
@@ -413,7 +411,7 @@ class _Stored:
 			for row in frappe.get_all(
 				"Timesheet",
 				filters={KIMAI_ID: ["is", "set"]},
-				fields=["name", "docstatus", KIMAI_ID, STATE, STALE, EXPORT_PENDING],
+				fields=["name", "docstatus", KIMAI_ID, STATE, STALE, EXPORT_PENDING, EXPORTED_AT],
 			)
 		}
 		# The submitted Timesheets a draft or submitted invoice lists. Every other submitted one is "freed": its
@@ -642,27 +640,26 @@ class _Writer:
 		"""Delete the drafts of entries that left Kimai's open set (deleted, exported elsewhere or no longer
 		billable), and mark the freed Timesheets of such entries stale, after a clean read only.
 
-		A freed Timesheet whose export flag is still pending is never marked: its invoice was cancelled and the app's
-		own release of the entry in Kimai has not gone through yet (no permission, Kimai unreachable, or another
-		round busy with it), so the entry is still exported and missing from the open set for that reason alone.
-		Marking it gone would tell the person to cancel a Timesheet whose entry is still in Kimai, and doing so would
-		leave the entry unbillable for good. The fetch log counts it as a pending export already, and the run after
-		the release reads it open again. Nor is one marked that a person put on an invoice while Kimai was read: the
-		submit exported its entry, which is missing from the open set for that reason alone (`_SecondLook`)."""
+		A Timesheet whose entry the app itself marked as exported is neither: the mark is what took the entry out of
+		the open set, so its absence says nothing about the entry (`_marked`).
+
+		A freed Timesheet whose export flag is still pending is never marked stale (fetch_rules.marks_stale). Nor is
+		one marked that a person put on an invoice while Kimai was read (`_SecondLook`)."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
 		fetched = {entry.id for entry in collected.entries}
+		unmarked = {kimai_id: row for kimai_id, row in self.existing.items() if not _marked(row)}
 		freed = {
 			kimai_id: row
-			for kimai_id, row in self.existing.items()
+			for kimai_id, row in unmarked.items()
 			if self._freed(row, fetch_rules.Problem.STALE_GONE)
 		}
 		for kimai_id in fetch_rules.vanished(freed, fetched, clean=collected.clean):
 			self._mark_stale(parse_kimai_id(kimai_id), freed[kimai_id], fetch_rules.Problem.STALE_GONE)
-		drafts = {kimai_id: row for kimai_id, row in self.existing.items() if row.docstatus == 0}
+		drafts = {kimai_id: row for kimai_id, row in unmarked.items() if row.docstatus == 0}
 		gone = fetch_rules.vanished(drafts, fetched, clean=collected.clean)
 		for kimai_id in gone:
 			frappe.db.savepoint(_SAVEPOINT)
@@ -681,6 +678,17 @@ class _Writer:
 
 		self.tally["not_saved"] += 1
 		self.details.append(fetch_rules.not_saved(entry_id, problem))
+
+
+def _marked(row) -> bool:
+	"""Whether the absence of a stored Timesheet's entry from Kimai's open set may be the app's own doing: Kimai took
+	the app's mark at some time (the time is kept on the Timesheet), or the mark is still pending after the catch-up
+	of this run, in which case Kimai may have taken it while the flag could not be written, or another round may be
+	setting it at this moment. An entry that was deleted in Kimai before its mark is neither: the catch-up clears
+	its flag without a time."""
+	from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT
+
+	return bool(row.get(EXPORTED_AT) or row.get(EXPORT_PENDING))
 
 
 def _problem(error: Exception):

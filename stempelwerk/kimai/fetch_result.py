@@ -75,7 +75,7 @@ class Counters:
 	not_saved: int = 0
 	# Entries still waiting for a mapping after this run.
 	unmapped: int = 0
-	# Export marks in Kimai a former submit or cancel could not set and this run settled (stempelwerk.billing.export).
+	# Export marks Kimai did not take before and this run settled (stempelwerk.kimai.export).
 	export_caught_up: int = 0
 	# Export marks still pending after this run.
 	export_pending: int = 0
@@ -117,7 +117,7 @@ def outcome_of(counters: Counters, error_code: str | None) -> Outcome:
 	"""The outcome the counters and the error allow, and no other."""
 	if error_code:
 		return Outcome.FAILED
-	# A pending export mark is work the run left undone: Kimai does not yet show what ERPNext billed. A token that
+	# A pending export mark is work the run left undone: Kimai does not yet show what the site has stored. A token that
 	# saw only its own entries is no outcome of its own: every entry it read was kept, and a team of one, whose only
 	# Kimai user is the token's, would otherwise get a partial run for good and stop noticing the real ones. The
 	# warning stays in the details and the page shows it from the own_only counter.

@@ -139,7 +139,7 @@ def check(
 	# asterisks alone, keep the stored token, and carry it to whatever address came with them. The rule guards a
 	# save only, like the rule about a kept token: read before a fetch, the token is the decrypted one Frappe
 	# stored, which no cleaning touches any more, and refusing it for a character would stop every fetch while
-	# "Check Connection" and the export job still use it. What is sent is guarded by the client (_check_token).
+	# "Check Connection" still uses it. What is sent is guarded by the client (_check_token).
 	if (
 		stored_address is not NOT_SAVING
 		and isinstance(token, str)

@@ -64,15 +64,17 @@ class TestReportSubmit(ExportCase):
 
 	# --- the hook ---------------------------------------------------------------------------------------------------
 
-	def test_the_report_hook_runs_before_the_export_hook_and_both_on_submit(self):
-		# ERPNext's own hooks for the same event come first in the merged list; ours keep their order among them.
-		ours = [
-			handler
-			for handler in frappe.get_hooks("doc_events")["Sales Invoice"]["on_submit"]
-			if handler.startswith("stempelwerk.")
-		]
+	def test_the_report_hook_is_the_only_one_of_the_app_on_an_invoice(self):
+		# The export mark in Kimai follows the import, not the invoice: no hook of the app sets or releases it when
+		# an invoice is submitted or cancelled.
+		events = frappe.get_hooks("doc_events")["Sales Invoice"]
+		ours = {
+			event: [handler for handler in handlers if handler.startswith("stempelwerk.")]
+			for event, handlers in events.items()
+		}
 		self.assertEqual(
-			ours, ["stempelwerk.billing.report_submit.on_submit", "stempelwerk.billing.export.on_submit"]
+			{event: handlers for event, handlers in ours.items() if handlers},
+			{"on_submit": ["stempelwerk.billing.report_submit.on_submit"]},
 		)
 
 	def test_an_untouched_draft_gets_a_new_report_with_the_same_entries_and_no_notice(self):
@@ -130,8 +132,7 @@ class TestReportSubmit(ExportCase):
 		"""ERPNext sets the invoice on the time logs of the Timesheets the invoice lists at submit and on no others
 		(update_time_sheet, erpnext/accounts/doctype/sales_invoice/sales_invoice.py:596 and :940-990 at v16.61.0).
 		The removed Timesheet stays submitted, as the draft left it, with no invoice on its time log; the app keeps
-		its state Ready, the export hook does not flag it, and stempelwerk.billing.site reads it as open: it can be
-		billed again, and Kimai still shows it as not exported."""
+		its state Ready, and stempelwerk.billing.site reads it as open: it can be billed again."""
 		invoice = self.draft()
 		before = self.report_file(invoice.name)
 		removed = self.name_of(self.a2)
@@ -149,9 +150,6 @@ class TestReportSubmit(ExportCase):
 		self.assertEqual(timesheet.docstatus, 1)
 		self.assertEqual([log.sales_invoice for log in timesheet.time_logs], [None])
 		self.assertEqual(timesheet.get(STATE), State.READY.value)
-		self.assertEqual(self.pending(self.a2), 0)
-		self.assertFalse(self.exported(self.a2))
-		self.assertTrue(self.exported(self.a1))
 		# Open for billing again: the next draft of the customer for the month bills it, and only it.
 		self.assertEqual(self.billed(self.create()), [removed])
 
@@ -173,9 +171,6 @@ class TestReportSubmit(ExportCase):
 		self.assertIn("OSError", logs[0].error)
 		self.assertNotIn(SECRET, logs[0].error)
 		self.assert_token_nowhere()
-		# The export hook does not depend on the report: the entries are marked all the same.
-		for entry_id in self.billed_entries:
-			self.assertTrue(self.exported(entry_id))
 
 	def test_an_attachment_of_the_person_stays(self):
 		invoice = self.draft()
