@@ -25,7 +25,7 @@ concurrency:
 jobs:
   core:
     name: Tests without bench
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Check out the repository
@@ -49,7 +49,7 @@ jobs:
 
   page:
     name: Billing page without bench
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Check out the repository
@@ -79,7 +79,7 @@ jobs:
 
   browser:
     name: Billing page in a browser
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - name: Check out the repository
@@ -126,7 +126,7 @@ jobs:
 
   semgrep:
     name: Semgrep (Frappe and Python correctness rules)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Check out the repository
@@ -173,7 +173,7 @@ jobs:
 
   frappe:
     name: Frappe site (ERPNext 16)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
 
     # The ports are the ones bench init writes into common_site_config.json for the cache and the queue, so the
@@ -214,7 +214,7 @@ jobs:
 
       # The one package taken at the runner's version, on purpose: the Ubuntu archive keeps only the current build of
       # a package, so an exact `mariadb-client=<version>` breaks the job as soon as Ubuntu ships a security update,
-      # and ubuntu-latest moves to the next release on GitHub's schedule. bench uses the client only to reach the
+      # and a pinned version would have to follow each of them by hand. bench uses the client only to reach the
       # pinned server above, and MariaDB keeps its client protocol compatible across these versions.
       - name: Install the MariaDB client
         run: |

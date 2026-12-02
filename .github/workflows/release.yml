@@ -21,7 +21,7 @@ jobs:
     name: Check the tag against the version and main
     # A fork that copies the repository with its tags must not cut releases of its own.
     if: github.repository == 'codeministry-io/stempelwerk'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       # The whole history, so that the tagged commit can be looked for in main.
@@ -74,7 +74,7 @@ jobs:
   build:
     name: Build the source distribution and the wheel
     needs: check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - name: Check out the repository
@@ -120,7 +120,7 @@ jobs:
   release:
     name: Draft the GitHub release
     needs: [linters, app, build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write # create the release and upload its files
