@@ -8,12 +8,40 @@ const WHEN = "Fetched at 2026-12-02 08:00:14";
 const CLEAN = { ...LAST_RUN, status: "success", counts: { ...LAST_RUN.counts, unmapped: 0, export_pending: 0 } };
 
 function line(state = {}) {
-	return fetch_line({ fetch: CLEAN, fetching: false, fetch_error: null, export_mark: true, ...state }, relative);
+	return fetch_line({ fetch: CLEAN, fetching: false, fetch_error: null, export_mark: true, can_read_fetch_log: true, ...state }, relative);
 }
 
 function run(counts, extra = {}) {
 	return { ...CLEAN, ...extra, counts: { ...CLEAN.counts, ...counts } };
 }
+
+describe("the way to the fetch log", () => {
+	const FAILED = { ...CLEAN, status: "failed", error: { code: "network", message: "Kimai did not answer." } };
+	const UNDER_WAY = { ...CLEAN, finished: null };
+
+	test("a user who can read the log gets it for a finished, a failed and a running fetch", () => {
+		for (const fetch of [CLEAN, FAILED, UNDER_WAY]) {
+			expect(line({ fetch }).details).toBe(`${FETCH_LOG_ROUTE}/FETCH-2026-00012`);
+		}
+	});
+
+	test("a user who cannot read the log gets no way to it, whatever the state of the fetch", () => {
+		for (const fetch of [CLEAN, FAILED, UNDER_WAY]) {
+			expect(line({ fetch, can_read_fetch_log: false }).details).toBeNull();
+		}
+	});
+
+	test("without a word about the right there is no way to the log either", () => {
+		expect(fetch_line({ fetch: CLEAN, fetching: false, fetch_error: null, export_mark: true }, relative).details).toBeNull();
+	});
+
+	test("the line says the same with and without the way to the log", () => {
+		const { details, ...without } = line({ can_read_fetch_log: false });
+		const { details: href, ...with_it } = line();
+		expect(without).toEqual(with_it);
+		expect([details, typeof href]).toEqual([null, "string"]);
+	});
+});
 
 describe("the line of the last fetch", () => {
 	test("a finished run with nothing open: when, what was read, green", () => {

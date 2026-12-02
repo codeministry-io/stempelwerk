@@ -26,6 +26,16 @@ describe("FetchStatus", () => {
 		expect(html).not.toContain('aria-live');
 	});
 
+	test.each(LAYOUTS.map((layout) => [layout]))("at the %p width: no way to the log for a user who cannot read it", async (layout) => {
+		const html = await status(layout, { can_read_fetch_log: false });
+		const text = text_of(html);
+		expect(text).toContain("214 read");
+		expect(text).not.toContain("Details");
+		expect(html).not.toContain("kimai-fetch-log");
+		expect(html).not.toContain("<a ");
+		expect(count_of(html, "<button")).toBe(1);
+	});
+
 	test("from 1200 pixels the status is a pill in one line and the action a small primary button", async () => {
 		const html = await status("desktop");
 		expect(html).toContain("indicator-pill orange");
