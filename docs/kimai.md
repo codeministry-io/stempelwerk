@@ -16,7 +16,12 @@ about that API, where the app relies on it and where in Kimai's source it comes 
 > 4. the shape of an entry with `full=true`, field by field, including `duration` of an entry that Kimai rounded;
 > 5. that `PATCH /api/timesheets/{id}/export` toggles, and the 403 for taking back a mark without
 >    `edit_exported_timesheet`;
-> 6. the 404 body for a deleted entry.
+> 6. the 404 body for a deleted entry;
+> 7. that `GET /api/users/me` and `GET /api/users` answer with an integer `id` per user, that `full=false` gives the
+>    `user` of an entry as its id, and that a token without `view_other_timesheet` gets its own entries for
+>    `user=<a colleague's id>` while one with it gets only the colleague's (the basis of "Check Connection");
+> 8. the 403 of each call for its permission: the list without `view_own_timesheet` and `view_other_timesheet`, one
+>    entry of another user without `view_other_timesheet`, and the list for a colleague the token may not access.
 
 The column "Status" says "read in the source" for every row today. A row moves to "confirmed against a running
 Kimai" only with a test run that shows it.
@@ -187,6 +192,25 @@ For an entry of another user the voter also checks team access
 checked: yes). The fake Kimai does not model it: there the API user sees every team. A real API user must be able
 to access every team whose entries are billed.
 
+### What "Check Connection" can tell about these permissions
+
+Kimai 2.74.0 has no API route that reports a permission. What it offers, and what the app builds on it
+(`KimaiClient.access` in `stempelwerk/kimai/client.py`, the sentences in `stempelwerk/kimai/messages.py`):
+
+| Finding | Used for | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `GET /api/users/me` needs nothing beyond `API` and answers the token user with its `id` and its role names. | `KimaiClient.me`, the id the lists are compared with | [src/API/UserController.php:41](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L41), [:148-155](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L148-L155), groups [:45](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L45), `roles` in group `User_Entity` [src/Entity/User.php:242-247](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/User.php#L242-L247) | yes | read in the source |
+| The role names do not tell the permissions: the mapping from role to permission is read from the database and only three permissions are fixed, for `ROLE_SUPER_ADMIN` alone (`view_all_data`, `role_permissions`, `view_user`). No API route exposes the mapping. | why the roles are not used | [src/Security/RolePermissionManager.php:29-33](https://github.com/kimai/kimai/blob/2.74.0/src/Security/RolePermissionManager.php#L29-L33), [:49-71](https://github.com/kimai/kimai/blob/2.74.0/src/Security/RolePermissionManager.php#L49-L71), [src/Voter/RolePermissionVoter.php](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/RolePermissionVoter.php) | yes | read in the source |
+| With `view_other_timesheet`, `user=all` lists everyone and `user=<id>` lists only that user, or 403 when the voter denies `access_user` to them; without it both list the token user's own entries, without an error. An id no user has adds nobody, so the list falls back to the token user's own entries too. | "yes" for an entry of another user in the newest 50 of `user=all`; "no" for the token user's own entries in the answer for a colleague's id; "yes" for an empty answer or a 403 there, as the own entries just listed would otherwise have come back | [TimesheetController.php:141-166](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L141-L166) | yes | read in the source |
+| A list refused outright lacks both `view_own_timesheet` and `view_other_timesheet`. | "no" | [TimesheetController.php:111](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L111) | yes | read in the source |
+| `GET /api/users` needs `view_user`; without it no colleague's id is known. | "cannot be told" when every entry is the token user's own | [UserController.php:83](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L83) | yes | read in the source |
+| `edit_export_*_timesheet` is checked only by the toggle itself, which changes the entry; the timesheet actions of `GET /api/actions/timesheet/{id}/...` list no export action. | "cannot be told" for the export mark, always | [TimesheetController.php:550-556](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L550-L556), [src/API/ActionsController.php:73-82](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActionsController.php#L73-L82), [src/EventSubscriber/Actions/AbstractTimesheetSubscriber.php](https://github.com/kimai/kimai/blob/2.74.0/src/EventSubscriber/Actions/AbstractTimesheetSubscriber.php) | yes | read in the source |
+
+Every request of the check is a GET. A 403 names the permission of the refused call (`Call` and
+`PERMISSION_MESSAGES` in `client.py`): `api_access` for the version and `users/me`, `view_own_timesheet` and
+`view_other_timesheet` for the list and for one entry, `edit_export_own_timesheet` and `edit_export_other_timesheet`
+for setting the export mark, `edit_exported_timesheet` for taking it back. The code stays `permission_missing`.
+
 ## Error answers
 
 Every failure ends as one `KimaiError` with a stable code (`stempelwerk/kimai/client.py`, `ErrorCode`); the Frappe
@@ -196,7 +220,7 @@ layer turns each code into a translated sentence (`stempelwerk/kimai/messages.py
 |---|---|---|---|---|
 | any 3xx (redirects are not followed) | `redirected` | app decision | not applicable | not applicable |
 | 401 | `token_refused` | [config/packages/fos_rest.yaml:24](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L24), firewall `api` | yes | read in the source |
-| 403 | `permission_missing`; on one entry the detail names the refused action and the permission behind it | [fos_rest.yaml:25](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L25), body `{"code": 403, "message": "Forbidden"}` in [APIControllerBaseTestCase.php:158-164](https://github.com/kimai/kimai/blob/2.74.0/tests/API/APIControllerBaseTestCase.php#L158-L164) | yes | read in the source |
+| 403 | `permission_missing`; the sentence names the permission of the refused call (see "Permissions of the token's user"), and on one entry the detail names the refused action as well | [fos_rest.yaml:25](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L25), body `{"code": 403, "message": "Forbidden"}` in [APIControllerBaseTestCase.php:158-164](https://github.com/kimai/kimai/blob/2.74.0/tests/API/APIControllerBaseTestCase.php#L158-L164) | yes | read in the source |
 | 404 on the first page or the version call | `not_found` | [fos_rest.yaml:26-28](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L26-L28) | yes | read in the source |
 | 404 on a page after the first | end of the list, no error | see "Paging" | see above | read in the source |
 | 404 with Kimai's error body on one entry | `entry_gone` | see "Deleted entries" | yes | read in the source |
@@ -206,7 +230,7 @@ layer turns each code into a translated sentence (`stempelwerk/kimai/messages.py
 | paging headers that do not add up, or a total that shrinks | `paging_inconsistent` | see "Paging" | see above | read in the source |
 | more than 200 pages | `too_many_pages` | app decision | not applicable | not applicable |
 | a toggle answered with the wrong state | `export_conflict` | see "The export toggle" | yes | read in the source |
-| no answer: timeout, TLS failure, no connection, plain http to another host | `timeout`, `tls`, `unreachable`, `insecure_address` | app decision | not applicable | not applicable |
+| no answer: timeout, TLS failure, no connection, plain http to another host | `timeout`, `tls`, `unreachable`, `insecure_address`; saving the settings refuses such an address already, by the same rule (`client.is_secure_address`) | app decision | not applicable | not applicable |
 | an address or token the client refuses before any request | `invalid_address`, `invalid_token` | app decision | not applicable | not applicable |
 
 The token never appears in a code, a message or a detail: the client cuts it out of every detail and keeps it out

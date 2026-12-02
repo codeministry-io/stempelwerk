@@ -10,7 +10,7 @@ Frappe's own extraction both see it. The wording is the one `client.MESSAGES` do
 import html
 from collections.abc import Callable
 
-from stempelwerk.kimai.client import ErrorCode, KimaiError
+from stempelwerk.kimai.client import Access, Answer, Call, ErrorCode, KimaiError
 
 type Translate = Callable[[str], str]
 
@@ -88,11 +88,81 @@ def text(code: ErrorCode, _: Translate) -> str:
 	raise LookupError(f"no text for the Kimai error code {code!r}")
 
 
+def permission_text(call: Call, _: Translate) -> str:
+	"""The translated text of a 403 for `call`, naming the Kimai permission that call needs
+	(client.PERMISSION_MESSAGES cites where Kimai checks each); LookupError for a value that is no call."""
+	match call:
+		case Call.VERSION | Call.USER:
+			return _(
+				"Kimai accepted the API token, but its user may not use the API. "
+				"Give the role of this user the permission api_access in Kimai."
+			)
+		case Call.LIST:
+			return _(
+				"Kimai accepted the API token, but its user may not list time entries. "
+				"Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai."
+			)
+		case Call.ENTRY:
+			return _(
+				"Kimai refused to show a time entry to the user of the API token. Give the role of this user the "
+				"permissions view_own_timesheet and view_other_timesheet in Kimai, and access to the teams of the "
+				"people whose entries are billed."
+			)
+		case Call.EXPORT:
+			return _(
+				"Kimai refused to set the export mark of a time entry. Give the role of the user of the API token "
+				"the permissions edit_export_own_timesheet and edit_export_other_timesheet in Kimai."
+			)
+		case Call.UNEXPORT:
+			return _(
+				"Kimai refused to take back the export mark of a time entry, as an exported entry is locked. Give "
+				"the role of the user of the API token the permission edit_exported_timesheet in Kimai."
+			)
+	raise LookupError(f"no text for the Kimai call {call!r}")
+
+
+def all_entries_text(answer: Answer, _: Translate) -> str:
+	"""What "Check Connection" says about reading every user's entries (client.KimaiClient.access)."""
+	match answer:
+		case Answer.YES:
+			return _("The API token may read the time entries of all users (view_other_timesheet).")
+		case Answer.NO:
+			return _(
+				"The API token sees only the time entries of its own user, so the work of everyone else would "
+				"never be fetched and billed. Give the role of this user the permission view_other_timesheet in "
+				"Kimai."
+			)
+		case Answer.UNKNOWN:
+			return _(
+				"Whether the API token may read the time entries of all users cannot be told: Kimai shows no "
+				"entry of another user to this token. Make sure the role of its user has the permission "
+				"view_other_timesheet in Kimai."
+			)
+	raise LookupError(f"no text for the answer {answer!r}")
+
+
+def export_mark_text(_: Translate) -> str:
+	"""What "Check Connection" says about the export mark: Kimai 2.74.0 cannot be asked without toggling it."""
+	return _(
+		"Whether the API token may set the export mark cannot be told without changing a time entry, so it is not "
+		"tried. Make sure the role of its user has the permissions edit_export_own_timesheet, "
+		"edit_export_other_timesheet and edit_exported_timesheet in Kimai."
+	)
+
+
+def access_lines(access: Access, _: Translate) -> list[str]:
+	"""The sentences of "Check Connection" about the permissions of the API token, one per permission."""
+	return [all_entries_text(access.all_entries, _), export_mark_text(_)]
+
+
 def describe(error: KimaiError, _: Translate) -> str:
 	"""The text for `error` as the desk shows it, which is HTML, with the detail that helps a person act on it.
 
 	The client masks the token in every detail, so what is added here is secret-free; the redirect target comes from
-	the answering server all the same, so it is escaped before it reaches the page."""
+	the answering server all the same, so it is escaped before it reaches the page. A refused call is described
+	with the permission that call needs."""
+	if error.code is ErrorCode.PERMISSION_MISSING and error.call is not None:
+		return permission_text(error.call, _)
 	message = text(error.code, _)
 	if error.code is ErrorCode.REDIRECTED and error.detail:
 		target = _("Kimai redirected to this address: {0}").format(html.escape(error.detail))

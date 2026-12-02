@@ -121,16 +121,68 @@ MESSAGES: Mapping[ErrorCode, str] = {
 }
 
 
+class Call(StrEnum):
+	"""Which call of the client Kimai answered with 403. Kimai checks a different permission for each, so the
+	sentence for a person names the one to grant; the code stays PERMISSION_MISSING for every program keying on it."""
+
+	VERSION = "version"
+	USER = "user"
+	LIST = "list"
+	ENTRY = "entry"
+	EXPORT = "export"
+	UNEXPORT = "unexport"
+
+
+# The permission each call checks in Kimai 2.74.0:
+# - version and users/me: only #[IsGranted('API')] on the controller (src/API/StatusController.php:23,
+#   src/API/UserController.php:41 and 148-155), which src/Voter/ApiVoter.php:73 grants with api_access;
+# - the list: view_own_timesheet or view_other_timesheet (src/API/TimesheetController.php:111), and only
+#   view_other_timesheet lets it name other users (lines 141-166);
+# - one entry: `view` on it (TimesheetController.php:289), which src/Voter/TimesheetVoter.php:155-163 turns into
+#   view_own_timesheet for the API user's own entry and view_other_timesheet plus team access for anyone else's;
+# - the export toggle: `edit_export` on the entry (TimesheetController.php:550), the same voter with
+#   edit_export_own_timesheet or edit_export_other_timesheet; taking the mark back additionally needs
+#   edit_exported_timesheet (line 556).
+PERMISSION_MESSAGES: Mapping[Call, str] = {
+	Call.VERSION: MESSAGES[ErrorCode.PERMISSION_MISSING],
+	Call.USER: MESSAGES[ErrorCode.PERMISSION_MISSING],
+	Call.LIST: (
+		"Kimai accepted the API token, but its user may not list time entries. "
+		"Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai."
+	),
+	Call.ENTRY: (
+		"Kimai refused to show a time entry to the user of the API token. Give the role of this user the "
+		"permissions view_own_timesheet and view_other_timesheet in Kimai, and access to the teams of the people "
+		"whose entries are billed."
+	),
+	Call.EXPORT: (
+		"Kimai refused to set the export mark of a time entry. Give the role of the user of the API token the "
+		"permissions edit_export_own_timesheet and edit_export_other_timesheet in Kimai."
+	),
+	Call.UNEXPORT: (
+		"Kimai refused to take back the export mark of a time entry, as an exported entry is locked. Give the role "
+		"of the user of the API token the permission edit_exported_timesheet in Kimai."
+	),
+}
+
+
 class KimaiError(Exception):
 	"""Everything that can go wrong talking to Kimai.
 
 	`code` is for programs, `message` for people, `status` is the HTTP status when Kimai answered at all, and
-	`detail` is a secret-free reason for the log.
+	`detail` is a secret-free reason for the log. `call` names the refused call of a PERMISSION_MISSING, whose
+	message then names the permission that call needs; without it the message names api_access.
 	"""
 
-	def __init__(self, code: ErrorCode, *, status: int | None = None, detail: str = ""):
+	def __init__(
+		self, code: ErrorCode, *, status: int | None = None, detail: str = "", call: Call | None = None
+	):
 		self.code = code
-		self.message = MESSAGES[code]
+		self.call = call
+		if code is ErrorCode.PERMISSION_MISSING and call is not None:
+			self.message = PERMISSION_MESSAGES[call]
+		else:
+			self.message = MESSAGES[code]
 		self.status = status
 		self.detail = detail
 		super().__init__(self.message)
@@ -274,6 +326,33 @@ class ExportResult:
 	changed: bool
 
 
+class Answer(StrEnum):
+	"""What the connection check can say about a permission of the API token."""
+
+	YES = "yes"
+	NO = "no"
+	UNKNOWN = "unknown"
+
+
+@dataclass(frozen=True)
+class Access:
+	"""What `KimaiClient.access` found out about the API token without changing anything in Kimai.
+
+	Kimai 2.74.0 has no endpoint that reports a permission or the permissions of a role: `GET /api/users/me` shows
+	the role names (src/Entity/User.php:242-247, group User_Entity), but what each role may is stored in the
+	database (src/Security/RolePermissionManager.php:49-71) and reachable through no API route. So `all_entries` is
+	read from how the list of entries behaves, and `export_mark` stays UNKNOWN: the only call that checks
+	edit_export_*_timesheet is the toggle itself (TimesheetController.php:550), which changes the entry."""
+
+	all_entries: Answer
+	export_mark: Answer = Answer.UNKNOWN
+
+
+# How many of the newest entries the check reads to look for one of another user; enough to meet a colleague in a
+# team that records daily, small enough to answer at once.
+ACCESS_SAMPLE = 50
+
+
 def _check_time(name: str, value: object, *, aware: bool) -> None:
 	if value is None:
 		return
@@ -309,8 +388,8 @@ class UrllibTransport:
 		self.opener = opener or urllib.request.build_opener(NoRedirectHandler())
 
 	def __call__(self, request: Request) -> Response:
-		parts = urllib.parse.urlsplit(request.url)
-		if not (parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOCAL_HOSTS)):
+		if not is_secure_address(request.url):
+			parts = urllib.parse.urlsplit(request.url)
 			raise TransportError(ErrorCode.INSECURE_ADDRESS, f"refused {parts.scheme}:// to {parts.hostname}")
 		# S310 warns about file: and custom schemes; the check right above lets only https and local http through.
 		outgoing = urllib.request.Request(  # noqa: S310
@@ -342,6 +421,15 @@ def _transport_error(reason: object) -> TransportError:
 	if isinstance(reason, ssl.SSLError):
 		return TransportError(ErrorCode.TLS, str(reason))
 	return TransportError(ErrorCode.UNREACHABLE, str(reason) or type(reason).__name__)
+
+
+def is_secure_address(address: str) -> bool:
+	"""Whether the token may be sent to `address`: https, or plain http to this machine only.
+
+	The one rule for the transport, which refuses before its first request, and for the settings, which refuse on
+	save, so a person learns it where they type the address and not only at "Check Connection"."""
+	parts = urllib.parse.urlsplit(address)
+	return parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOCAL_HOSTS)
 
 
 def normalise_base_url(address: object) -> str:
@@ -417,7 +505,7 @@ class KimaiClient:
 
 	def version(self) -> KimaiVersion:
 		"""The version of Kimai; the connection check of the settings, as it needs a valid token with API access."""
-		response = self._send("GET", "version")
+		response = self._send("GET", "version", call=Call.VERSION)
 		data = self._json(response)
 		if not (
 			isinstance(data, dict)
@@ -432,6 +520,83 @@ class KimaiClient:
 		return KimaiVersion(
 			version=data["version"], version_id=data["versionId"], copyright=data["copyright"]
 		)
+
+	def me(self) -> int:
+		"""The Kimai id of the user the API token belongs to (`GET /api/users/me`, src/API/UserController.php:148-155,
+		which needs nothing beyond api_access)."""
+		response = self._send("GET", "users/me", call=Call.USER)
+		data = self._json(response)
+		if not (isinstance(data, dict) and type(data.get("id")) is int):
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI, status=response.status, detail="unexpected shape of /api/users/me"
+			)
+		return data["id"]
+
+	def access(self) -> Access:
+		"""Whether the API token may read every user's entries, found out with reads only.
+
+		Kimai 2.74.0 answers `user=all` and `user=<id>` without view_other_timesheet with the API user's own entries
+		and no error (src/API/TimesheetController.php:141-166). With it, `user=all` lists everyone and `user=<id>`
+		lists only that user, or 403 when the voter denies access_user to them (lines 153-156). Hence:
+
+		- an entry of another user in the newest entries of `user=all` proves the permission;
+		- a list refused outright lacks view_own_timesheet and view_other_timesheet both (line 111): no;
+		- when every listed entry is the API user's own, a colleague is asked for by id, taken from `GET /api/users`
+		  (which needs view_user, src/API/UserController.php:83): the API user's own entries in that answer prove
+		  the permission missing, an empty answer or a 403 prove it present, as without it the own entries just
+		  listed would have come back;
+		- no entries at all, or no colleague to ask for, cannot be told.
+
+		Every other failure raises its `KimaiError`."""
+		me = self.me()
+		listed = self._entry_users("all", ACCESS_SAMPLE)
+		if listed is None:
+			return Access(all_entries=Answer.NO)
+		if any(user != me for user in listed):
+			return Access(all_entries=Answer.YES)
+		colleague = self._colleague(me) if listed else None
+		if colleague is None:
+			return Access(all_entries=Answer.UNKNOWN)
+		named = self._entry_users(str(colleague), 1)
+		if named is not None and me in named:
+			return Access(all_entries=Answer.NO)
+		return Access(all_entries=Answer.YES)
+
+	def _entry_users(self, user: str, size: int) -> list[int] | None:
+		"""The user ids of the newest entries `GET /api/timesheets?user=<user>` lists, unfiltered otherwise so that
+		both lists of `access` cover the same entries; None for a 403. full=false gives the user as its id
+		(src/Entity/Timesheet.php:46-48)."""
+		query = [("user", user), ("full", "false"), ("orderBy", "id"), ("order", "DESC"), ("size", str(size))]
+		url, response = self._exchange("GET", "timesheets", query=query)
+		if response.status == 403:
+			return None
+		self._checked(url, response, Call.LIST)
+		data = self._json(response)
+		if not (
+			isinstance(data, list) and all(isinstance(e, dict) and type(e.get("user")) is int for e in data)
+		):
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI,
+				status=response.status,
+				detail="a list of /api/timesheets without user ids",
+			)
+		return [entry["user"] for entry in data]
+
+	def _colleague(self, me: int) -> int | None:
+		"""The id of a user other than `me` from `GET /api/users`; None when there is none or the role lacks
+		view_user."""
+		url, response = self._exchange("GET", "users")
+		if response.status == 403:
+			return None
+		self._checked(url, response)
+		data = self._json(response)
+		if not (
+			isinstance(data, list) and all(isinstance(u, dict) and type(u.get("id")) is int for u in data)
+		):
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI, status=response.status, detail="a list of /api/users without ids"
+			)
+		return next((user["id"] for user in data if user["id"] != me), None)
 
 	def timesheet_pages(
 		self, query: TimesheetQuery | None = None, *, max_pages: int = MAX_PAGES
@@ -455,7 +620,7 @@ class KimaiClient:
 		previous_total = None
 		while True:
 			try:
-				response = self._send("GET", "timesheets", query=query.parameters(page))
+				response = self._send("GET", "timesheets", query=query.parameters(page), call=Call.LIST)
 			except KimaiError as error:
 				# On the first page a 404 still means there is no Kimai API at the address.
 				if error.status == 404 and page > 1:
@@ -491,7 +656,7 @@ class KimaiClient:
 		A 404 with Kimai's error body raises ENTRY_GONE, a 403 PERMISSION_MISSING naming the read, and an answer that
 		is not this very entry with a real boolean `exported` raises NOT_KIMAI."""
 		_check_entry_id(entry_id)
-		flag, _ = self._entry_flag("GET", entry_id, f"reading time entry {entry_id}")
+		flag, _ = self._entry_flag("GET", entry_id, f"reading time entry {entry_id}", Call.ENTRY)
 		return flag
 
 	def set_exported(self, entry_id: int, exported: bool) -> ExportResult:
@@ -521,7 +686,9 @@ class KimaiClient:
 				f"taking back the export mark of time entry {entry_id}, which needs the permission "
 				"edit_exported_timesheet besides edit_export_own_timesheet or edit_export_other_timesheet"
 			)
-		answered, status = self._entry_flag("PATCH", entry_id, action)
+		answered, status = self._entry_flag(
+			"PATCH", entry_id, action, Call.EXPORT if exported else Call.UNEXPORT
+		)
 		if answered is not exported:
 			raise KimaiError(
 				ErrorCode.EXPORT_CONFLICT,
@@ -530,9 +697,9 @@ class KimaiClient:
 			)
 		return ExportResult(entry_id=entry_id, exported=exported, changed=True)
 
-	def _entry_flag(self, method: str, entry_id: int, action: str) -> tuple[bool, int]:
+	def _entry_flag(self, method: str, entry_id: int, action: str, call: Call) -> tuple[bool, int]:
 		"""The `exported` flag of the one entry that a GET of it or a PATCH of its export mark answers with, and the
-		status of that answer. `action` names the request in the detail of a 403."""
+		status of that answer. `action` names the request in the detail of a 403, `call` picks its sentence."""
 		path = f"timesheets/{entry_id}" if method == "GET" else f"timesheets/{entry_id}/export"
 		url, response = self._exchange(method, path)
 		if response.status == 404 and _is_kimai_not_found(response):
@@ -540,8 +707,10 @@ class KimaiClient:
 				ErrorCode.ENTRY_GONE, status=404, detail=f"time entry {entry_id} does not exist in Kimai"
 			)
 		if response.status == 403:
-			raise KimaiError(ErrorCode.PERMISSION_MISSING, status=403, detail=f"Kimai refused {action}")
-		self._checked(url, response)
+			raise KimaiError(
+				ErrorCode.PERMISSION_MISSING, status=403, detail=f"Kimai refused {action}", call=call
+			)
+		self._checked(url, response, call)
 		data = self._json(response)
 		# Strict on purpose: the flag of another entry, or a flag Kimai would never send, says nothing about this one.
 		if not (
@@ -564,13 +733,14 @@ class KimaiClient:
 		body: bytes | None = None,
 		*,
 		query: Mapping[str, str] | Sequence[tuple[str, str]] | None = None,
+		call: Call | None = None,
 	) -> Response:
 		"""One request to `<base>/api/<path>?<query>`; returns a 2xx answer, raises `KimaiError` for everything else.
 
 		Every name and value of the query is percent-encoded, a space as %20 and a slash or colon too, so no value
-		can end the query early or add a parameter of its own."""
+		can end the query early or add a parameter of its own. `call` names the call in a PERMISSION_MISSING."""
 		url, response = self._exchange(method, path, body, query=query)
-		return self._checked(url, response)
+		return self._checked(url, response, call)
 
 	def _exchange(
 		self,
@@ -603,12 +773,14 @@ class KimaiClient:
 			raise KimaiError(error.code, detail=self._mask(error.detail)) from None
 		return url, response
 
-	def _checked(self, url: str, response: Response) -> Response:
+	def _checked(self, url: str, response: Response, call: Call | None = None) -> Response:
 		"""The answer when it is a 2xx, otherwise the `KimaiError` its status stands for."""
 		status = response.status
 		if 200 <= status < 300:
 			return response
-		raise KimaiError(_status_code(status), status=status, detail=self._mask(_location(url, response)))
+		raise KimaiError(
+			_status_code(status), status=status, detail=self._mask(_location(url, response)), call=call
+		)
 
 	def _json(self, response: Response) -> object:
 		try:
@@ -633,8 +805,9 @@ def _status_code(status: int) -> ErrorCode:
 	return ErrorCode.UNEXPECTED_STATUS
 
 
-# Kimai 2.74.0: 401 for a token it does not know (Symfony's AccessTokenAuthenticator), 403 when the role lacks
-# api_access (src/Voter/ApiVoter.php), 404 for a path it has no route for (FOS REST exception map).
+# Kimai 2.74.0: 401 for a token it does not know (Symfony's AccessTokenAuthenticator), 403 when the role lacks the
+# permission the call checks (PERMISSION_MESSAGES names each), 404 for a path it has no route for (FOS REST
+# exception map).
 _STATUS_CODES = {
 	401: ErrorCode.TOKEN_REFUSED,
 	403: ErrorCode.PERMISSION_MISSING,

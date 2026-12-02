@@ -3,8 +3,8 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import escape_html
 
-from stempelwerk.kimai import site
-from stempelwerk.kimai.client import KimaiError
+from stempelwerk.kimai import messages, site
+from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
 from stempelwerk.settings_rules import Problem, check
 
 DOCTYPE = "Stempelwerk Settings"
@@ -55,6 +55,9 @@ def _message(problem: Problem) -> str:
 				"The Kimai address is not a complete web address. Enter it the way you open Kimai in the browser, "
 				"for example https://kimai.example.com."
 			)
+		case Problem.ADDRESS_INSECURE:
+			# The very sentence the client's refusal reads as at "Check Connection" (messages.text).
+			return messages.text(ErrorCode.INSECURE_ADDRESS, _)
 		case Problem.TOKEN_MISSING:
 			return _("Enter the API token before you switch fetching on.")
 		case Problem.INTERVAL_UNKNOWN:
@@ -69,24 +72,43 @@ def _message(problem: Problem) -> str:
 
 @frappe.whitelist(methods=["POST"])
 def check_connection() -> dict[str, str]:
-	"""Ask Kimai for its version with the saved settings, for the button "Check Connection" of the form.
+	"""Ask Kimai for its version with the saved settings, for the button "Check Connection" of the form, and find
+	out with reads only whether the token may read every user's entries (client.KimaiClient.access).
 
-	Returns the version and the sentence the form shows; refuses with the translated reason when the settings are
-	incomplete or Kimai cannot be talked to. It only reads: the check saves nothing and writes no log.
+	Returns the version, the answers "yes", "no" or "unknown" for reading all entries and for setting the export
+	mark, and the sentences the form shows; refuses with the translated reason when the settings are incomplete or
+	Kimai cannot be talked to. It only reads: the check changes nothing in Kimai, saves nothing and writes no log.
 	"""
 	# The method is reachable by URL, not only through the form, so it checks the permission itself: whoever may
 	# edit the settings may try the token stored in them, nobody else.
 	frappe.has_permission(DOCTYPE, "write", throw=True)
 	try:
-		version = site.client().version()
+		client = site.client()
+		version = client.version()
 	except KimaiError as error:
 		reason = site.describe(error)
 	else:
+		access = _access(client)
+		lines = [
+			# The version comes from the answering server, and the desk shows the sentence as HTML.
+			_("Connected to Kimai {0}.").format(escape_html(version.version)),
+			*messages.access_lines(access, _),
+		]
 		return {
 			"version": version.version,
-			# The version comes from the answering server, and the desk shows the sentence as HTML.
-			"message": _("Connected to Kimai {0}.").format(escape_html(version.version)),
+			"all_entries": access.all_entries.value,
+			"export_mark": access.export_mark.value,
+			"message": "<br>".join(lines),
 		}
 	# Raised outside the except block, so the KimaiError is not chained to the refusal: an expected answer, not a
 	# fault, and nothing a traceback in a log should carry.
 	frappe.throw(reason, title=_("No connection to Kimai"))
+
+
+def _access(client) -> Access:
+	"""What the token may, or "cannot be told" when one of the reads behind it fails: the version already proved
+	the connection, and a check that only adds knowledge must not turn a working connection into a refusal."""
+	try:
+		return client.access()
+	except KimaiError:
+		return Access(all_entries=Answer.UNKNOWN)

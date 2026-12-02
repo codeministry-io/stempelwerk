@@ -29,9 +29,14 @@ function ask_kimai() {
 		freeze: true,
 		freeze_message: __("Checking the connection to Kimai …"),
 		callback: (r) => {
-			if (r.message) {
-				frappe.show_alert({ message: r.message.message, indicator: "green" }, 7);
-			}
+			if (!r.message) return;
+			// A dialog, not a passing alert: the answer names Kimai permissions to grant, which a person reads and
+			// acts on. Green only when the token is known to read every user's entries.
+			frappe.msgprint({
+				title: __("Connection to Kimai"),
+				message: r.message.message,
+				indicator: r.message.all_entries === "yes" ? "green" : "orange",
+			});
 		},
 	});
 }

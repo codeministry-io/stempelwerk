@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from stempelwerk.kimai.client import KimaiError, normalise_base_url
+from stempelwerk.kimai.client import KimaiError, is_secure_address, normalise_base_url
 
 
 class FetchInterval(StrEnum):
@@ -48,6 +48,7 @@ class Problem(StrEnum):
 
 	ADDRESS_MISSING = "address_missing"
 	ADDRESS_INVALID = "address_invalid"
+	ADDRESS_INSECURE = "address_insecure"
 	TOKEN_MISSING = "token_missing"  # noqa: S105 -- a code, not a token
 	INTERVAL_UNKNOWN = "interval_unknown"
 	START_DATE_MISSING = "start_date_missing"
@@ -85,6 +86,12 @@ def check(
 			address = normalise_base_url(address)
 		except KimaiError:
 			problems.append(Problem.ADDRESS_INVALID)
+		else:
+			# The rule the client applies before its first request; refusing it here tells the person on save
+			# instead of at "Check Connection". A stored address of that kind still opens: a Single is not
+			# validated when it is read, only when it is saved, so the form can be opened to correct it.
+			if not is_secure_address(address):
+				problems.append(Problem.ADDRESS_INSECURE)
 	elif enabled:
 		problems.append(Problem.ADDRESS_MISSING)
 

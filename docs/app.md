@@ -62,10 +62,28 @@ fetch result (`test_the_token_appears_nowhere_in_the_result` in `stempelwerk/tes
 ### Check Connection
 
 The button "Check Connection" on the settings form asks Kimai for its version (`GET /api/version`) with the saved
-address and token. It answers "Connected to Kimai 2.74.0." or similar, or refuses with the reason under the title
-"No connection to Kimai". It saves nothing and writes no log. Whoever may write the settings may use it, nobody
-else (`check_connection` in `stempelwerk_settings.py`). What each failure means is listed in
-[kimai.md](kimai.md#error-answers).
+address and token, and then, with reads only, whether the token may read the time entries of every user
+(`KimaiClient.access`). It answers in a dialog: "Connected to Kimai 2.74.0." or similar, then one sentence each for
+
+- **reading all entries** (`view_other_timesheet`): "yes", "no" or "cannot be told". Kimai lists only the token
+  user's own entries, without an error, when that permission is missing, so the check compares: an entry of another
+  user proves "yes"; when every entry is the token user's own, it asks for a colleague by id (taken from
+  `GET /api/users`, which needs `view_user`) and the token user's own entries in that answer prove "no". Without any
+  entry, or without `view_user`, it cannot be told. The dialog is green only for "yes".
+- **setting the export mark** (`edit_export_own_timesheet`, `edit_export_other_timesheet`,
+  `edit_exported_timesheet`): always "cannot be told", since Kimai checks it only in the toggle itself, which changes
+  the entry, and the check never changes anything in Kimai.
+
+Each sentence names the Kimai permission to grant. The answer also carries `all_entries` and `export_mark` as
+`yes`, `no` or `unknown`. A failure of the permission reads after the version succeeded counts as "cannot be told",
+not as a refusal. Without a connection it refuses with the reason under the title "No connection to Kimai"; a 403
+names the permission the refused call needs. It saves nothing and writes no log. Whoever may write the settings may
+use it, nobody else (`check_connection` in `stempelwerk_settings.py`). What each failure means and where each answer
+comes from is listed in [kimai.md](kimai.md#permissions-of-the-tokens-user).
+
+Saving the settings refuses an address with plain `http://` to anything but `localhost` and `127.0.0.1`, with the
+same sentence the client refuses it with (`client.is_secure_address`, used by the transport and by
+`settings_rules.check`). A stored address of that kind still opens the form, so it can be corrected.
 
 ## The schedule
 
