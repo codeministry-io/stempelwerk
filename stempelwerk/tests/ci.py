@@ -119,6 +119,16 @@ def _registered_names() -> list[str]:
 	return [f"{doctype}-{fieldname}" for doctype, fieldname in install.owned_fields()]
 
 
+def _registered_columns() -> list[str]:
+	"""The registered fields that have a column: a section, column or tab break is layout and stores nothing."""
+	return [
+		f"{doctype}-{field['fieldname']}"
+		for doctype, fields in install.CUSTOM_FIELDS.items()
+		for field in fields
+		if field["fieldtype"] not in frappe.model.no_value_fields
+	]
+
+
 def _prefixed_fields() -> list[str]:
 	return frappe.get_all(
 		"Custom Field", filters={"fieldname": ["like", f"{install.PREFIX}%"]}, pluck="name", order_by="name"
@@ -283,7 +293,7 @@ KINDS = (
 	Kind("fields of the app in the meta of stock DocTypes", _meta_fields, _registered_names, exact=True),
 	# Frappe keeps the column of a deleted custom field, and with it the Kimai ids in the Timesheets; the check after
 	# the removal asserts this, so that a change of that behaviour shows.
-	Kind("columns of the registered fields", _columns, _registered_names, exact=True, kept=True),
+	Kind("columns of the registered fields", _columns, _registered_columns, exact=True, kept=True),
 	Kind(
 		"Property Setters of the fields of the app",
 		_field_property_setters,
