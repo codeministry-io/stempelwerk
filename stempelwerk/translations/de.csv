@@ -183,3 +183,8 @@ The different Kimai users the entries read belong to.,"Die verschiedenen Kimai-B
 "Enter the API token again together with the address: a stored token is only used for the address it was saved with.","Geben Sie das API-Token zusammen mit der Adresse erneut ein: Ein gespeichertes Token wird nur für die Adresse verwendet, mit der es gespeichert wurde."
 The API token contains a character that no Kimai token has. Copy the token from Kimai again.,"Das API-Token enthält ein Zeichen, das kein Kimai-Token hat. Kopieren Sie das Token erneut aus Kimai."
 The Stempelwerk Settings cannot be saved under another name.,Die Stempelwerk-Einstellungen lassen sich nicht unter einem anderen Namen speichern.
+Import overview,Importübersicht
+The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
+You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
+{0} more entries loaded.,{0} weitere Einträge geladen.
+The fetch has finished. The overview was updated.,Der Abruf ist abgeschlossen. Die Übersicht wurde aktualisiert.

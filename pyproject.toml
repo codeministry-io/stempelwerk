@@ -87,6 +87,7 @@ testpaths = [
   "stempelwerk/tests/test_api_contract.py",
   "stempelwerk/tests/test_fetch_rules.py",
   "stempelwerk/tests/test_export_rules.py",
+  "stempelwerk/tests/test_page_harness.py",
 ]
 addopts = "--strict-markers"
 
