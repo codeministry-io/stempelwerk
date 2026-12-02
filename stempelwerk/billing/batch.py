@@ -187,15 +187,20 @@ def _refuse_unknown(run: str) -> None:
 
 
 def _refuse_unreadable(run: str) -> None:
-	"""Refuse a run the user may not read as a document: Billing Run links its Company, so a User Permission on
-	Company keeps another company's runs from them, as the desk does (frappe.has_permission with a doc,
-	frappe/__init__.py:606 at v16.61.0)."""
+	"""Refuse a run the user may not read: they need the right to read billing runs and the right to read the
+	company of this one, so a User Permission on Company keeps another company's runs from them. The run is not
+	checked as a whole document, because Frappe then also applies User Permissions to the customers in its rows,
+	and a user restricted to one customer could open no run that billed anyone else; such a user reads the run and
+	sees the rows of their own customers only (site.readable_customers)."""
 	import frappe
 	from frappe import _
 
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
-	if not frappe.has_permission(records.DOCTYPE, "read", doc=run):
+	company = frappe.db.get_value(records.DOCTYPE, run, "company")
+	if not frappe.has_permission(records.DOCTYPE, "read") or not (
+		company and frappe.has_permission("Company", "read", doc=company)
+	):
 		frappe.throw(
 			_("You may not read the billing run {0}.").format(frappe.bold(run)), frappe.PermissionError
 		)

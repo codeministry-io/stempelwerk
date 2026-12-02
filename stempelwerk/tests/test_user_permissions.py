@@ -97,16 +97,20 @@ class TestUserPermissions(BatchCase):
 	def test_a_user_restricted_to_one_customer_is_refused_the_other_customers_entries_and_preview(self):
 		frappe.set_user(ONE_CUSTOMER)
 		self.assertEqual(len(api.entries(customer=self.customer, **PERIOD)["entries"]), 2)
-		for call in (api.entries, api.preview):
+		# entries takes no grouping, so it is asked with the period and the rule alone.
+		for call, request in (
+			(api.entries, {"customer": self.other_customer, **PERIOD}),
+			(api.preview, self.request(self.other_customer)),
+		):
 			with self.assertRaises(frappe.PermissionError):
-				call(**self.request(self.other_customer))
+				call(**request)
 			frappe.clear_messages()
 
 	def test_a_user_restricted_to_one_company_sees_no_timesheet_of_another(self):
 		self.move_other_customer_to_another_company()
 		frappe.set_user(ONE_COMPANY)
 		self.assertEqual(self.customers(), {self.customer})
-		self.assertEqual(api.entries(**self.request(self.other_customer))["entries"], [])
+		self.assertEqual(api.entries(customer=self.other_customer, **PERIOD)["entries"], [])
 		self.assertEqual(api.preview(**self.request(self.other_customer))["lines"], [])
 
 	def test_the_selection_total_refuses_a_timesheet_the_user_may_not_read(self):
@@ -123,7 +127,7 @@ class TestUserPermissions(BatchCase):
 		frappe.set_user(ONE_CUSTOMER)
 		self.assert_not_permitted(api.exclude, [self.name_of(self.a1), self.name_of(self.b1)], REASON)
 		frappe.set_user("Administrator")
-		self.assertEqual(api.entries(**self.request())["left_out"], [])
+		self.assertEqual(api.entries(customer=self.customer, **PERIOD)["left_out"], [])
 		frappe.set_user(ONE_CUSTOMER)
 		self.assertEqual(len(api.exclude([self.name_of(self.a1)], REASON)["timesheets"]), 1)
 

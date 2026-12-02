@@ -166,7 +166,9 @@ def _begin(value: object) -> datetime.datetime:
 
 def _entry(row: Mapping, zone: ZoneInfo, item: str, company: str | None = None) -> ReadEntry:
 	state = _part(UnreadableReason.STATE, _state, row["state"])
-	stale = _part(UnreadableReason.STATE, _stale, row["stale_reason"])
+	# Only the reader of open entries selects the mark; a row read for the report of an invoice has none, and a
+	# Timesheet on an invoice is not open to go stale.
+	stale = _part(UnreadableReason.STATE, _stale, row.get("stale_reason"))
 	references = _part(UnreadableReason.REFERENCES, load_references, row["references"])
 	if state is EntryState.READY and row["missing_part"]:
 		raise _Unreadable(UnreadableReason.STATE, "a ready entry names a missing mapping")
