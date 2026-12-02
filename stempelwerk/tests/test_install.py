@@ -159,6 +159,16 @@ class InstallTest(IntegrationTestCase):
 		sidebar = frappe.get_doc("Sidebar", install.SIDEBAR)
 		self.assertIn(("Page", install.PAGE), [(item.link_type, item.link_to) for item in sidebar.items])
 
+	def test_the_desk_gets_the_page_with_its_script_and_its_style(self):
+		"""Frappe reads the script and the style from the files beside the document when the desk asks for the page
+		(load_assets in frappe/core/doctype/page/page.py at v16.61.0)."""
+		page = frappe.get_doc("Page", install.PAGE)
+		page.load_assets()
+		self.assertIn('frappe.pages["stempelwerk-import"].on_page_load', page.script)
+		self.assertIn('.require("import.bundle.js")', page.script)
+		self.assertIn("#page-stempelwerk-import", page.style)
+		self.assertIn("--stempelwerk-brand", page.style)
+
 	def test_a_user_opens_the_page_with_a_role_of_the_contract_and_not_without(self):
 		"""The desk asks Page.is_permitted before it sends the page (frappe/desk/desk_page.py at v16.61.0)."""
 		from stempelwerk import api_contract
