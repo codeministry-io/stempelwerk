@@ -76,4 +76,4 @@ a productive ERPNext.
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry/stempelwerk/commits/main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/commits/main

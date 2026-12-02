@@ -9,7 +9,7 @@ data.
 ERPNext must be on the site first; the app declares it as a required app (`required_apps` in `stempelwerk/hooks.py`).
 
 ```sh
-bench get-app https://github.com/codeministry/stempelwerk
+bench get-app https://github.com/codeministry-io/stempelwerk
 bench --site <site> install-app stempelwerk
 ```
 

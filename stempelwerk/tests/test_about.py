@@ -30,7 +30,7 @@ def test_licence_matches_the_package_metadata():
 
 
 def test_repository_matches_the_package_metadata():
-	assert about.REPOSITORY == "https://github.com/codeministry/stempelwerk"
+	assert about.REPOSITORY == "https://github.com/codeministry-io/stempelwerk"
 	assert project()["urls"]["Homepage"] == about.REPOSITORY
 
 
@@ -38,7 +38,7 @@ def test_lines_name_title_with_version_licence_and_repository():
 	assert about.lines("1.2.3") == (
 		"Stempelwerk 1.2.3",
 		"AGPL-3.0-or-later",
-		"https://github.com/codeministry/stempelwerk",
+		"https://github.com/codeministry-io/stempelwerk",
 	)
 
 

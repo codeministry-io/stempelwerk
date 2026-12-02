@@ -103,7 +103,7 @@ The app checks these and refuses with a message that names what is missing:
 Only on a site made for testing, with invented data. See the status above.
 
 ```sh
-bench get-app https://github.com/codeministry/stempelwerk
+bench get-app https://github.com/codeministry-io/stempelwerk
 bench --site <site> install-app stempelwerk
 ```
 

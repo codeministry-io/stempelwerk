@@ -8,7 +8,7 @@ TITLE = "Stempelwerk"
 VERSION = __version__
 # The SPDX identifier of pyproject.toml; a test keeps the two equal.
 LICENCE = "AGPL-3.0-or-later"
-REPOSITORY = "https://github.com/codeministry/stempelwerk"
+REPOSITORY = "https://github.com/codeministry-io/stempelwerk"
 
 
 def lines(version: str | None = VERSION) -> tuple[str, str, str]:

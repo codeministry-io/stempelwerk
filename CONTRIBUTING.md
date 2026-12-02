@@ -7,7 +7,7 @@ This page describes how a contribution works; the rules apply to people and codi
 
 ## Reporting a bug or a wish
 
-Open an [issue](https://github.com/codeministry/stempelwerk/issues). Say what you did, what you expected and what
+Open an [issue](https://github.com/codeministry-io/stempelwerk/issues). Say what you did, what you expected and what
 happened instead, with the versions of Stempelwerk, Frappe, ERPNext and Kimai.
 
 **No real customer or employee names, time entries, project names, amounts, API tokens or host names** in issues,

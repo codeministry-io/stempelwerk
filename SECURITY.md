@@ -9,7 +9,7 @@ older version that is maintained.
 
 Do **not** report a vulnerability in a public issue, discussion or pull request. Report it privately through
 GitHub's private vulnerability reporting: open the tab *Security* of
-[the repository](https://github.com/codeministry/stempelwerk) and choose *Report a vulnerability*. Only you and the
+[the repository](https://github.com/codeministry-io/stempelwerk) and choose *Report a vulnerability*. Only you and the
 maintainers of the repository see the report, and a fix and its publication are agreed there.
 
 ## What a report should contain
