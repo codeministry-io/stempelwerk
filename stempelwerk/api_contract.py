@@ -7,17 +7,39 @@ else with a ContractError, which carries a stable code and the name of the field
 (stempelwerk/api.py) turns the pair into a translated message. Nothing is guessed: a value that could mean two
 things is refused, because a mapping to the wrong record costs more than a request sent again.
 
-A call the server refuses fails as Frappe fails any call: HTTP 417 for a ValidationError, with `exc_type` and the
-translated message in `_server_messages`. Where the refusal has a stable code, the error response also carries it
-at its top level, as REFUSAL_KEYS: `refusal`, the code, and `refused`, each refused Timesheet with its code, when
-there are any (stempelwerk.api.refusal_codes), so the page reacts to the code and shows the message as it is.
+A call the server refuses fails as Frappe fails any call: HTTP 417 for a ValidationError and 403 for a
+PermissionError, with `exc_type` and the translated message in `_server_messages`. Where the refusal has a stable
+code, the error response also carries it at its top level, as REFUSAL_KEYS: `refusal`, the code, and `refused`, each
+refused Timesheet with its code, when there are any (stempelwerk.api.refusal_codes), so the page reacts to the code
+and shows the message as it is. The codes this file knows are Refusal: `bad_<field>` for an argument a reader
+refused, and `not_permitted` for a user without a role of PAGE_ROLES or without the right the call needs. The layers
+below may add codes of their own.
 
 The answers are listed in METHODS as their top-level keys and built by the frozen values at the end, so the server
-cannot answer in a shape the page does not know.
+cannot answer in a shape the page does not know. describe() gives all of it as plain values, for a tool that does
+not read Python.
+
+The overview in short, each point settled by a value or a reader below:
+
+- `period` is required: "YYYY-MM", a calendar month, or "YYYY-MM-DD..YYYY-MM-DD", two days with both included, the
+  first not after the last and at most MAX_PERIOD_DAYS in all. An entry belongs to the day its Timesheet starts.
+- `customer` is the name of an ERPNext Customer, or NO_CUSTOMER for the entries without one, or left out for all.
+- `state` is a StateFilter, left out for all. The marks are filtered by what the Timesheets hold, whether the
+  export mark is switched on or not; `export_mark` of the overview says whether it is, and the page hides the
+  tiles, the column and the texts of the mark when it is not.
+- `page` counts from 1, left out for 1, at most MAX_PAGE; a page holds PAGE_SIZE entries, the latest day and start
+  first. A page after the last is answered empty.
+- The totals and the missing kinds follow the period and the customer, never the state. The customers and the
+  total without a customer follow the period alone, so the list of the filter stays whole while one is chosen.
+- Neither method refuses because the import is switched off or not set up: what was imported stays readable, and
+  setup_status tells the page what to say.
 
 No Frappe import, so it is tested completely without a bench.
 """
 
+import calendar
+import datetime
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
@@ -27,6 +49,27 @@ from stempelwerk.mapping.rules import MappingError, MappingKind, read_kimai_id
 # A Frappe document name is at most 140 characters, the length of the name column; a longer one names nothing.
 MAX_NAME = 140
 
+# The roles of the page: a user needs one of them for every method, and the right the method names besides
+# (stempelwerk.api.NEEDS). The app creates no role of its own.
+PAGE_ROLES = ("Accounts Manager", "Accounts User", "Projects Manager", "Projects User")
+
+# The value of `customer` that asks for the entries without an ERPNext customer. No Customer can have it as its
+# name: Frappe refuses a document name with < or > (frappe/model/naming.py, validate_name, at v16.62.0).
+NO_CUSTOMER = "<none>"
+
+# A period covers at most a year, so a typo in a year cannot make one request read every entry ever kept.
+MAX_PERIOD_DAYS = 366
+PERIOD_FORMS = ("YYYY-MM", "YYYY-MM-DD..YYYY-MM-DD")
+# The entries of one page of the list, and the last page a request may name.
+PAGE_SIZE = 100
+MAX_PAGE = 10_000
+
+# ASCII digits only: \d would take the digits of every script.
+_MONTH = re.compile(r"([1-9][0-9]{3})-(0[1-9]|1[0-2])")
+_DAY = r"[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}"
+_DAYS = re.compile(rf"({_DAY})\.\.({_DAY})")
+_PAGE = re.compile(r"[1-9][0-9]{0,4}")
+
 
 class Field(StrEnum):
 	"""The fields the page sends. Each value is the parameter name of the whitelisted methods."""
@@ -34,6 +77,10 @@ class Field(StrEnum):
 	KIND = "kind"
 	KIMAI_ID = "kimai_id"
 	TARGET = "target"
+	PERIOD = "period"
+	CUSTOMER = "customer"
+	STATE = "state"
+	PAGE = "page"
 
 
 class Code(StrEnum):
@@ -45,15 +92,35 @@ class Code(StrEnum):
 	TOO_LONG = "too_long"
 	UNKNOWN_CHOICE = "unknown_choice"
 	NOT_AN_ID = "not_an_id"
+	NOT_A_PERIOD = "not_a_period"
+	PERIOD_REVERSED = "period_reversed"
+	PERIOD_TOO_LONG = "period_too_long"
+	NOT_A_PAGE = "not_a_page"
+
+
+class Refusal(StrEnum):
+	"""The codes of `refusal` in an error response that the contract itself knows: one per field, for an argument
+	its reader refused, and the one for a user who may not make the call. The values are stable."""
+
+	BAD_KIND = "bad_kind"
+	BAD_KIMAI_ID = "bad_kimai_id"
+	BAD_TARGET = "bad_target"
+	BAD_PERIOD = "bad_period"
+	BAD_CUSTOMER = "bad_customer"
+	BAD_STATE = "bad_state"
+	BAD_PAGE = "bad_page"
+	NOT_PERMITTED = "not_permitted"
 
 
 class ContractError(ValueError):
-	"""A field the page sent that the contract refuses, with the code of the reason."""
+	"""A field the page sent that the contract refuses, with the code of the reason, and as `refusal` the code the
+	error response carries for the field, which refusal_of reads."""
 
 	def __init__(self, code: Code, field: Field):
 		super().__init__(f"{field}: {code}")
 		self.code = code
 		self.field = field
+		self.refusal = Refusal(f"bad_{Field(field).value}").value
 
 
 def _absent(value: object) -> bool:
@@ -100,6 +167,110 @@ def read_mapping(kind: object, kimai_id: object, target: object) -> MappingReque
 	return MappingRequest(mapped_kind, number, _text(Field.TARGET, target))
 
 
+# --- the requests of the overview -------------------------------------------------------------------------------
+
+
+class StateFilter(StrEnum):
+	"""The states the list is filtered by, one at a time; each is also a key of the totals. `mapped` and `unmapped`
+	are the mapping state of an entry, `mark_set` and `mark_pending` its Mark. The values are stable: the page keeps
+	them in its address."""
+
+	ALL = "all"
+	MAPPED = "mapped"
+	UNMAPPED = "unmapped"
+	MARK_SET = "mark_set"
+	MARK_PENDING = "mark_pending"
+
+
+@dataclass(frozen=True, slots=True)
+class Period:
+	"""The days a request covers, both included, and the text that named them."""
+
+	value: str
+	first: datetime.date
+	last: datetime.date
+
+	def as_json(self) -> dict:
+		return {"value": self.value, "first": self.first.isoformat(), "last": self.last.isoformat()}
+
+
+@dataclass(frozen=True, slots=True)
+class OverviewRequest:
+	"""What the overview is asked for: a period and, if any, a customer or NO_CUSTOMER."""
+
+	period: Period
+	customer: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class EntriesRequest:
+	"""What a page of entries is asked for: a period, a customer or NO_CUSTOMER if any, a state and the page."""
+
+	period: Period
+	customer: str | None
+	state: StateFilter
+	page: int
+
+
+def read_period(value: object) -> Period:
+	"""A period: "YYYY-MM", the whole calendar month, or "YYYY-MM-DD..YYYY-MM-DD", both days included, the first
+	not after the last, at most MAX_PERIOD_DAYS days in all. Years from 1000, ASCII digits, nothing left out."""
+	text = _text(Field.PERIOD, value)
+	month = _MONTH.fullmatch(text)
+	if month:
+		year, number = int(month[1]), int(month[2])
+		last_day = calendar.monthrange(year, number)[1]
+		return Period(text, datetime.date(year, number, 1), datetime.date(year, number, last_day))
+	days = _DAYS.fullmatch(text)
+	if not days:
+		raise ContractError(Code.NOT_A_PERIOD, Field.PERIOD)
+	try:
+		first, last = datetime.date.fromisoformat(days[1]), datetime.date.fromisoformat(days[2])
+	except ValueError:
+		raise ContractError(Code.NOT_A_PERIOD, Field.PERIOD) from None
+	if last < first:
+		raise ContractError(Code.PERIOD_REVERSED, Field.PERIOD)
+	if (last - first).days >= MAX_PERIOD_DAYS:
+		raise ContractError(Code.PERIOD_TOO_LONG, Field.PERIOD)
+	return Period(text, first, last)
+
+
+def _customer(value: object) -> str | None:
+	return None if _absent(value) else _text(Field.CUSTOMER, value)
+
+
+def read_overview(period: object, customer: object = None) -> OverviewRequest:
+	"""The request of overview: `period` as read_period reads it; `customer` the name of an ERPNext Customer, or
+	NO_CUSTOMER for the entries without one, or left out for every customer."""
+	return OverviewRequest(read_period(period), _customer(customer))
+
+
+def read_entries(
+	period: object, customer: object = None, state: object = None, page: object = None
+) -> EntriesRequest:
+	"""The request of entries: `period` and `customer` as read_overview reads them; `state` a value of StateFilter,
+	left out for "all"; `page` a whole number from 1 to MAX_PAGE or its ASCII digits without a leading zero, left
+	out for 1."""
+	days, named = read_period(period), _customer(customer)
+	chosen = StateFilter.ALL
+	if not _absent(state):
+		text = _text(Field.STATE, state)
+		if text not in StateFilter:
+			raise ContractError(Code.UNKNOWN_CHOICE, Field.STATE)
+		chosen = StateFilter(text)
+	number = 1
+	if not _absent(page):
+		if type(page) is int:
+			number = page
+		elif isinstance(page, str) and _PAGE.fullmatch(page):
+			number = int(page)
+		else:
+			raise ContractError(Code.NOT_A_PAGE, Field.PAGE)
+		if not 1 <= number <= MAX_PAGE:
+			raise ContractError(Code.NOT_A_PAGE, Field.PAGE)
+	return EntriesRequest(days, named, chosen, number)
+
+
 # --- the answers ------------------------------------------------------------------------------------------------
 
 # The realtime event the server publishes to named users (frappe.publish_realtime with user=): it goes to the user
@@ -133,6 +304,35 @@ METHODS: tuple[Method, ...] = (
 		FETCH_EVENT,
 	),
 	Method("fetch_status", "GET", (), ("last_run",), "The last fetch run with LAST_RUN_KEYS, or None."),
+	Method(
+		"overview",
+		"GET",
+		(Field.PERIOD.value, Field.CUSTOMER.value),
+		("period", "customer", "export_mark", "totals", "missing", "customers", "without_customer"),
+		"The imported entries of a period in numbers, as Overview: the period and the customer as asked; whether "
+		"the export mark is switched on; the entries and hours per state (TOTALS_KEYS) and the unmapped entries per "
+		"missing kind, both for the period and the customer; every customer of the period and the total without one.",
+	),
+	Method(
+		"entries",
+		"GET",
+		(Field.PERIOD.value, Field.CUSTOMER.value, Field.STATE.value, Field.PAGE.value),
+		(
+			"period",
+			"customer",
+			"state",
+			"page",
+			"page_size",
+			"total",
+			"remaining",
+			"more",
+			"entries",
+			"days",
+		),
+		"One page of the imported entries of a period, a customer and a state, as EntriesPage: the request as "
+		"read, how many entries match in all and how many follow this page, the entries with ENTRY_KEYS, latest "
+		"day and start first, and for each day on the page the total of all its matching entries.",
+	),
 	Method(
 		"map",
 		"POST",
@@ -217,3 +417,292 @@ class SetupStatus:
 			"problems": [problem.value for problem in SetupProblem if problem in found],
 			"can_open_settings": bool(self.can_open_settings),
 		}
+
+
+# --- the answers of the overview --------------------------------------------------------------------------------
+
+# The keys of the values below, in the order they are written; describe() hands them to a page harness.
+PERIOD_KEYS = ("value", "first", "last")
+TOTAL_KEYS = ("entries", "hours")
+TOTALS_KEYS = ("all", "mapped", "unmapped", "stale", "mark_set", "mark_pending")
+CUSTOMER_KEYS = ("customer", "label", "entries", "hours", "unmapped")
+# The parts of an entry, each under the kind of its mapping in lower case, in the order of MappingKind.
+PARTS = tuple(kind.value.lower() for kind in MappingKind)
+ENTRY_KEYS = (
+	"timesheet",
+	"kimai_id",
+	"date",
+	"hours",
+	"description",
+	*PARTS,
+	"state",
+	"missing",
+	"stale",
+	"mark",
+	"marked_at",
+)
+PART_KEYS = ("value", "label", "kimai")
+KIMAI_KEYS = ("id", "name")
+DAY_KEYS = ("date", "entries", "hours")
+
+
+class EntryState(StrEnum):
+	"""Whether the mapping gives an entry everything its Timesheet needs."""
+
+	MAPPED = "mapped"
+	UNMAPPED = "unmapped"
+
+
+class StaleReason(StrEnum):
+	"""Why a submitted Timesheet no longer matches Kimai: its entry left the open set of Kimai, or the entry or its
+	mapping changed. It stands beside the state of an entry and is no filter."""
+
+	GONE = "gone"
+	CHANGED = "changed"
+
+
+class Mark(StrEnum):
+	"""The export mark of an entry in Kimai as the Timesheet knows it: `set` once Kimai took the mark of the app,
+	`pending` while the entry is stored and still to be marked, `none` for an entry the app neither marked nor is
+	about to."""
+
+	SET = "set"
+	PENDING = "pending"
+	NONE = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class Total:
+	"""A number of entries and the sum of their hours. The hours are a number; the page writes them with two
+	decimals."""
+
+	entries: int
+	hours: float
+
+	def as_json(self) -> dict:
+		return {"entries": int(self.entries), "hours": float(self.hours)}
+
+
+@dataclass(frozen=True, slots=True)
+class Totals:
+	"""The totals of the overview: `all` for every entry of the period and the customer, the others for those of
+	them in the state of the name. `mapped` and `unmapped` add up to `all`; `stale` counts the entries with a
+	StaleReason, `mark_set` and `mark_pending` those with that Mark, whatever their mapping state."""
+
+	all: Total
+	mapped: Total
+	unmapped: Total
+	stale: Total
+	mark_set: Total
+	mark_pending: Total
+
+	def as_json(self) -> dict:
+		return {key: getattr(self, key).as_json() for key in TOTALS_KEYS}
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerTotal:
+	"""A customer of the period for the filter: the name of the ERPNext Customer, which is the value of the
+	argument `customer`, the name to show, the entries and hours of the customer in the period, and how many of
+	the entries are unmapped."""
+
+	customer: str
+	label: str
+	total: Total
+	unmapped: int
+
+	def as_json(self) -> dict:
+		return {
+			"customer": self.customer,
+			"label": self.label,
+			**self.total.as_json(),
+			"unmapped": int(self.unmapped),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class Overview:
+	"""The answer of overview. `missing` counts, per kind, the unmapped entries of the period and the customer
+	that miss a mapping of the kind; an entry that misses two is counted under both, and a kind left out counts 0.
+	`customers` are in the order the filter lists them; `without_customer` is the total NO_CUSTOMER filters by."""
+
+	request: OverviewRequest
+	export_mark: bool
+	totals: Totals
+	missing: Mapping[MappingKind | str, int]
+	customers: tuple[CustomerTotal, ...]
+	without_customer: Total
+
+	def as_json(self) -> dict:
+		missing = {MappingKind(kind): int(count) for kind, count in self.missing.items()}
+		return {
+			"period": self.request.period.as_json(),
+			"customer": self.request.customer,
+			"export_mark": bool(self.export_mark),
+			"totals": self.totals.as_json(),
+			"missing": {kind.value: missing.get(kind, 0) for kind in MappingKind},
+			"customers": [customer.as_json() for customer in self.customers],
+			"without_customer": self.without_customer.as_json(),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiValue:
+	"""A customer, project, activity or user as Kimai names it: the id a mapping of the kind takes as `kimai_id`,
+	and the name to show."""
+
+	id: int
+	name: str
+
+	def as_json(self) -> dict:
+		return {"id": int(self.id), "name": self.name}
+
+
+@dataclass(frozen=True, slots=True)
+class Part:
+	"""One part of an entry: `value`, the name of the ERPNext document it is mapped to (Customer, Project, Activity
+	Type, Employee), and `label`, the name to show for it, both None while the part is not mapped; and `kimai`, the
+	Kimai value, None only when the references the Timesheet stores cannot be read."""
+
+	value: str | None
+	label: str | None
+	kimai: KimaiValue | None
+
+	def as_json(self) -> dict:
+		return {
+			"value": self.value,
+			"label": self.label,
+			"kimai": None if self.kimai is None else self.kimai.as_json(),
+		}
+
+
+def _moment(value: datetime.datetime | None) -> str | None:
+	# A Datetime field holds the naive wall-clock time of the site's zone; the page shows it as the desk does.
+	return None if value is None else value.isoformat(sep=" ", timespec="seconds")
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+	"""One imported entry, as a row of the list shows it: the name of its Timesheet, the Kimai id, the day it
+	starts as "YYYY-MM-DD", its hours as a number (the page writes them as h:mm), the description as plain text,
+	which the page never renders as markup, the four parts, the state, the kinds without a mapping in the order of
+	MappingKind (each is the `kind` to map, with `kimai.id` of the part of that kind as `kimai_id`), the stale
+	reason or None, the Mark, and when Kimai took the mark as "YYYY-MM-DD HH:MM:SS" in the site's zone, or None."""
+
+	timesheet: str
+	kimai_id: int
+	date: datetime.date
+	hours: float
+	description: str
+	customer: Part
+	project: Part
+	activity: Part
+	user: Part
+	state: EntryState | str
+	missing: tuple[MappingKind | str, ...]
+	stale: StaleReason | str | None
+	mark: Mark | str
+	marked_at: datetime.datetime | None
+
+	def as_json(self) -> dict:
+		missing = {MappingKind(kind) for kind in self.missing}
+		return {
+			"timesheet": self.timesheet,
+			"kimai_id": int(self.kimai_id),
+			"date": self.date.isoformat(),
+			"hours": float(self.hours),
+			"description": self.description,
+			**{part: getattr(self, part).as_json() for part in PARTS},
+			"state": EntryState(self.state).value,
+			"missing": [kind.value for kind in MappingKind if kind in missing],
+			"stale": None if self.stale is None else StaleReason(self.stale).value,
+			"mark": Mark(self.mark).value,
+			"marked_at": _moment(self.marked_at),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class Day:
+	"""A day with entries on the page, and the total of every entry of that day that matches the request, also
+	those on another page."""
+
+	date: datetime.date
+	total: Total
+
+	def as_json(self) -> dict:
+		return {"date": self.date.isoformat(), **self.total.as_json()}
+
+
+@dataclass(frozen=True, slots=True)
+class EntriesPage:
+	"""The answer of entries: the request as read, `total`, the entries that match it on all pages, `remaining`,
+	how many of them follow this page, `more`, whether any do, at most PAGE_SIZE entries, and the days of the page,
+	latest first as the entries are."""
+
+	request: EntriesRequest
+	total: int
+	entries: tuple[Entry, ...]
+	days: tuple[Day, ...]
+
+	def as_json(self) -> dict:
+		if len(self.entries) > PAGE_SIZE:
+			raise ValueError(f"a page holds at most {PAGE_SIZE} entries, got {len(self.entries)}")
+		remaining = max(0, int(self.total) - self.request.page * PAGE_SIZE)
+		return {
+			"period": self.request.period.as_json(),
+			"customer": self.request.customer,
+			"state": StateFilter(self.request.state).value,
+			"page": self.request.page,
+			"page_size": PAGE_SIZE,
+			"total": int(self.total),
+			"remaining": remaining,
+			"more": remaining > 0,
+			"entries": [entry.as_json() for entry in self.entries],
+			"days": [day.as_json() for day in self.days],
+		}
+
+
+def describe() -> dict:
+	"""The contract as plain values that JSON can carry: the roles, the bounds, every closed list of codes, the
+	keys of each value, and the methods of METHODS."""
+	return {
+		"roles": list(PAGE_ROLES),
+		"page_size": PAGE_SIZE,
+		"max_page": MAX_PAGE,
+		"max_period_days": MAX_PERIOD_DAYS,
+		"max_name": MAX_NAME,
+		"no_customer": NO_CUSTOMER,
+		"period_forms": list(PERIOD_FORMS),
+		"fetch_event": FETCH_EVENT,
+		"refusal_keys": list(REFUSAL_KEYS),
+		"state_filters": [state.value for state in StateFilter],
+		"entry_states": [state.value for state in EntryState],
+		"stale_reasons": [reason.value for reason in StaleReason],
+		"marks": [mark.value for mark in Mark],
+		"kinds": [kind.value for kind in MappingKind],
+		"setup_problems": [problem.value for problem in SetupProblem],
+		"codes": [code.value for code in Code],
+		"refusals": [refusal.value for refusal in Refusal],
+		"keys": {
+			"period": list(PERIOD_KEYS),
+			"total": list(TOTAL_KEYS),
+			"totals": list(TOTALS_KEYS),
+			"customer": list(CUSTOMER_KEYS),
+			"entry": list(ENTRY_KEYS),
+			"part": list(PART_KEYS),
+			"kimai": list(KIMAI_KEYS),
+			"day": list(DAY_KEYS),
+			"last_run": list(LAST_RUN_KEYS),
+		},
+		"methods": [
+			{
+				"name": method.name,
+				"verb": method.verb,
+				"arguments": list(method.arguments),
+				"answer": list(method.answer),
+				"realtime": method.realtime,
+				"doc": method.doc,
+			}
+			for method in METHODS
+		],
+	}

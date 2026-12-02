@@ -149,7 +149,13 @@ A fetch log record cannot be changed.,Ein Datensatz des Abrufprotokolls lässt s
 {0} is too long.,{0} ist zu lang.
 {0} is not one of the choices.,{0} gehört nicht zu den möglichen Werten.
 {0} must be a whole number above zero.,{0} muss eine ganze Zahl größer als null sein.
-Stempelwerk is open to the roles Accounts Manager and Accounts User. Ask your administrator for one of them.,Stempelwerk steht den Rollen Accounts Manager und Accounts User offen. Bitten Sie Ihren Administrator um eine dieser Rollen.
+{0} must be a month such as 2026-12 or two days such as 2026-12-01..2026-12-31.,{0} muss ein Monat wie 2026-12 oder zwei Tage wie 2026-12-01..2026-12-31 sein.
+{0} must not end before it starts.,{0} darf nicht vor dem Beginn enden.
+{0} must not cover more than 366 days.,{0} darf höchstens 366 Tage umfassen.
+Period,Zeitraum
+State,Stand
+Page,Seite
+"Stempelwerk is open to the roles Accounts Manager, Accounts User, Projects Manager and Projects User. Ask your administrator for one of them.","Stempelwerk steht den Rollen Accounts Manager, Accounts User, Projects Manager und Projects User offen. Bitten Sie Ihren Administrator um eine dieser Rollen."
 Request not accepted,Anfrage nicht angenommen
 The fetch stopped at an unexpected error; nothing of it was kept.,Der Abruf brach an einem unerwarteten Fehler ab; nichts davon wurde behalten.
 This text was withheld because it contained the API token.,"Dieser Text wurde zurückgehalten, weil er das API-Token enthielt."

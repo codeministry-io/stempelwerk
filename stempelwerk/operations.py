@@ -19,7 +19,7 @@ result into the plain values of the answer, in the shape stempelwerk.api_contrac
 Importing this module loads neither stempelwerk.api nor Frappe, so the functions are there for any code of the
 site; calling one needs a site."""
 
-from stempelwerk.api_contract import MappingRequest
+from stempelwerk.api_contract import EntriesRequest, MappingRequest, OverviewRequest
 from stempelwerk.kimai import fetch
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import site as mapping_site
@@ -39,12 +39,12 @@ def fetch_status() -> dict:
 	return {"last_run": fetch.last_run()}
 
 
-def overview(request) -> dict:
+def overview(request: OverviewRequest) -> dict:
 	"""The totals per state and the customers of a period, for the request the contract read."""
 	raise NotImplementedError(_NO_READ_PATH)
 
 
-def entries(request) -> dict:
+def entries(request: EntriesRequest) -> dict:
 	"""One page of the imported entries of a period, for the request the contract read."""
 	raise NotImplementedError(_NO_READ_PATH)
 

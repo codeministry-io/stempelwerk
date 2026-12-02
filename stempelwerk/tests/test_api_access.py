@@ -57,6 +57,9 @@ class TestApiAccess(IntegrationTestCase):
 	def tearDown(self):
 		frappe.local.request = self.request
 		frappe.local.form_dict = self.form_dict
+		# A refused call leaves its code in the response; no later test starts with it.
+		for key in api_contract.REFUSAL_KEYS:
+			frappe.local.response.pop(key, None)
 		frappe.set_user("Administrator")
 
 	def call_over_http(self, method: api_contract.Method, verb: str):

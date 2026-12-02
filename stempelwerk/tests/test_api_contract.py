@@ -452,7 +452,7 @@ def test_the_entries_refuse_an_unknown_state_and_anything_that_is_no_page():
 
 	assert refused(contract.read_entries, None) == (Code.MISSING, Field.PERIOD)
 	assert refused(contract.read_entries, "2026-12", ["A"]) == (Code.NOT_TEXT, Field.CUSTOMER)
-	for value in ("stale", "Mapped", "ready", "excluded", "mapped,unmapped"):
+	for value in ("stale", "Mapped", "ready", "open", "mapped,unmapped"):
 		assert refused(state, value) == (Code.UNKNOWN_CHOICE, Field.STATE)
 	assert refused(state, 1) == (Code.NOT_TEXT, Field.STATE)
 	for value in ("0", "01", "-1", "1.5", "one", " 2", "\u0661", 0, -1, 1.0, True, [1], "10001", 10_001):
