@@ -233,11 +233,16 @@ class ApiFetchTest(FetchCase):
 			api_contract.FETCH_EVENT, expected, user="Administrator", after_commit=True
 		)
 		# Frappe publishes events of its own (doc_update, list_update) for every document the run saves, so the
-		# app's event is picked by its name; each of its messages carries the status answer and nothing else.
+		# app's event is picked by its name; each of its messages carries the status answer and nothing else, cut for
+		# a user of the page who may not read the fetch log.
+		counts = expected["last_run"]["counts"]
+		line = {key: counts[key] for key in api_contract.LINE_COUNT_KEYS}
+		reduced = {**expected, "last_run": {**expected["last_run"], "counts": line}}
 		events = self.events()
 		self.assertTrue(events)
 		for call in events:
-			self.assertEqual(call.args, (api_contract.FETCH_EVENT, expected))
+			reads = frappe.has_permission(DOCTYPE, "read", user=call.kwargs["user"])
+			self.assertEqual(call.args, (api_contract.FETCH_EVENT, expected if reads else reduced))
 
 	def test_the_event_of_a_run_that_is_not_the_queued_job_says_that_a_queued_fetch_still_waits(self):
 		# A run of the scheduler ends while the job of "Fetch now" waits in the queue. The requester is named only

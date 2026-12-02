@@ -33,8 +33,10 @@ def fetch_now() -> dict:
 
 def fetch_status() -> dict:
 	"""The last fetch run, or None before the first, whether a fetch is running or queued, and whether the export
-	mark is switched on."""
-	return fetch.status().as_json()
+	mark is switched on. The last run is a record of the Kimai Fetch Log: a session user who may not read that
+	DocType gets it without the sentence of its error and with the counters of the page's line only
+	(stempelwerk.kimai.fetch.status_for)."""
+	return fetch.status_for().as_json()
 
 
 def overview(request: OverviewRequest) -> dict:

@@ -160,7 +160,9 @@ def fetch_now() -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def fetch_status() -> dict:
-	"""The last fetch run with its counts and error, or None before the first, and whether a fetch is under way."""
+	"""The last fetch run, or None before the first, and whether a fetch is under way. A user who may read the Kimai
+	Fetch Log gets the run with all its counts and its error; every other user of the page gets the counts the page
+	draws its line from and the code of the error without its sentence."""
 	check_access("read")
 	return operations.fetch_status()
 

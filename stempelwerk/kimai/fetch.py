@@ -115,6 +115,24 @@ def status() -> FetchStatus:
 	)
 
 
+def status_for(user: str | None = None) -> FetchStatus:
+	"""The state of the fetch as `user` may see it, the session's user when none is named: the whole status for a
+	user who may read the Kimai Fetch Log, and for everybody else the status without what only that log holds
+	(FetchStatus.without_log). The last run is a record of the log, which the app grants to the System Manager, the
+	Accounts Manager and the Accounts User and not to the two project roles of the page (kimai_fetch_log.json);
+	a site that changes those permissions changes this answer with them."""
+	return _for_user(status(), user)
+
+
+def _for_user(state: FetchStatus, user: str | None) -> FetchStatus:
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import DOCTYPE
+
+	reads = frappe.has_permission(DOCTYPE, "read", user=user or frappe.session.user)
+	return state if reads else state.without_log()
+
+
 def last_run() -> dict | None:
 	"""The last run of the fetch log with the keys of stempelwerk.api_contract.LAST_RUN_KEYS, or None before the
 	first run. The times are the wall-clock times of the site's zone as the desk shows them, the status is the
@@ -267,7 +285,7 @@ def _stopped(started, exports, code: str, message: str):
 
 
 def _publish(requester: str | None, *, queued: bool = False) -> None:
-	"""Send the fetch_status answer to every user of the page and to the person who asked.
+	"""Send every user of the page, and the person who asked, the fetch_status answer that user would get.
 
 	The message tells of a run that ended, and is sent once its transaction is committed: no fetch is running in it,
 	although the lock is held until that commit. Nor is one queued when the run is the queued job itself, which the
@@ -275,21 +293,24 @@ def _publish(requester: str | None, *, queued: bool = False) -> None:
 	come, and the message says so.
 
 	Every user of the page gets it, not only the one who pressed the button: a scheduled run has no one who asked,
-	and a page open elsewhere would otherwise show a stale last fetch and miss the new entries. The answer holds only
-	what those users may read in the fetch log anyway. after_commit holds the message until the runner has
-	committed, so a page that reloads on it reads the stored record."""
+	and a page open elsewhere would otherwise show a stale last fetch and miss the new entries. The event is sent
+	once per user, to the room of that user alone (publish_realtime with `user`, frappe/realtime/__init__.py:71-73
+	at v16.61.0), so each message is cut to its reader: the whole status for a user who may read the Kimai Fetch
+	Log, the status without the sentence of an error and the counters of the log for everybody else (`_for_user`).
+	The two project roles of the page hold no right on that log. after_commit holds the message until the runner
+	has committed, so a page that reloads on it reads the stored record."""
 	import frappe
 	from frappe.utils.user import get_users_with_role
 
 	from stempelwerk.api_contract import PAGE_ROLES
 
 	state = status()
-	message = dataclasses.replace(state, running=False, queued=state.queued and not queued).as_json()
+	ended = dataclasses.replace(state, running=False, queued=state.queued and not queued)
 	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
 	if requester and requester != "Guest":
 		users.add(requester)
 	for user in sorted(users):
-		frappe.publish_realtime(FETCH_EVENT, message, user=user, after_commit=True)
+		frappe.publish_realtime(FETCH_EVENT, _for_user(ended, user).as_json(), user=user, after_commit=True)
 
 
 def _newest_record(fields: list[str]):

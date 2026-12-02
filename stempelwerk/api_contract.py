@@ -41,7 +41,7 @@ import calendar
 import datetime
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from stempelwerk.mapping.rules import MappingError, MappingKind, read_kimai_id
@@ -275,12 +275,13 @@ def read_entries(
 
 # The realtime event the server publishes to named users (frappe.publish_realtime with user=): it goes to every
 # user of the page and to the user who started the fetch, and carries the fetch_status answer of the run once it
-# ends, as FetchStatus: `running` is false in it, and `queued` says whether another fetch waits behind the run.
+# ends, the one that user would get, as FetchStatus: `running` is false in it, and `queued` says whether another fetch waits behind the run.
 FETCH_EVENT = "stempelwerk_fetch"
 
 # The last run of the fetch log, or None before the first run: the name of its record, when it started and
 # finished as "YYYY-MM-DD HH:MM:SS.ffffff" in the site's zone, `status`, one of RUN_STATES, `counts`, the numbers
 # the log keeps per run under COUNT_KEYS, and `error`, None or the stable code and the message of what ended it.
+# A user who may not read the Kimai Fetch Log gets the counters of LINE_COUNT_KEYS only and None as the message.
 LAST_RUN_KEYS = ("name", "started", "finished", "status", "counts", "error")
 ERROR_KEYS = ("code", "message")
 # How a run ended: `partial` when entries were refused or not saved or an export mark is still pending.
@@ -309,6 +310,11 @@ COUNT_KEYS = (
 # marks still pending after the run. A run with the export mark switched off counts 0 for each; the page shows
 # none of them while `export_mark` of the fetch status is false, as it hides the mark in the overview.
 MARK_COUNT_KEYS = ("marked", "export_caught_up", "export_pending")
+# The counters the page draws its line of the fetch status from (counted in public/js/import/fetch_status.js): what
+# was read, what was refused or not saved, what waits for a mapping, the marks still pending and the warning that
+# only the token's own entries were read. They are all a user gets who may not read the Kimai Fetch Log
+# (FetchStatus.without_log); the others are the bookkeeping of the log record.
+LINE_COUNT_KEYS = ("read", "refused", "not_saved", "unmapped", "export_pending", "own_only")
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,7 +429,7 @@ class FetchQueued:
 @dataclass(frozen=True, slots=True)
 class FetchStatus:
 	"""The answer of fetch_status and the message of FETCH_EVENT: `last_run`, the last run of the fetch log with
-	LAST_RUN_KEYS, or None before the first; `running`, whether a fetch runs at this moment, the scheduler's or one
+	LAST_RUN_KEYS, or None before the first, reduced for a user who may not read that log (`without_log`); `running`, whether a fetch runs at this moment, the scheduler's or one
 	asked for; `queued`, whether a fetch asked for with fetch_now waits in the queue or has just been taken from it;
 	and `export_mark`, whether the export mark is switched on now, as the overview says it. The page shows a fetch
 	as under way while either `running` or `queued` is true."""
@@ -432,6 +438,27 @@ class FetchStatus:
 	running: bool
 	queued: bool
 	export_mark: bool
+
+	def without_log(self) -> FetchStatus:
+		"""The status for a user who may not read the Kimai Fetch Log, the DocType the last run is a record of. The
+		answer keeps its keys, and of the last run what the line of the page draws and nothing more:
+
+		- `name`, `started`, `finished` and `status`: that a run happened, when, and how it ended, which the line
+		  says to everybody who may open the page;
+		- of `counts` the counters of LINE_COUNT_KEYS, each as the run named it;
+		- of `error` the stable `code`, so the page knows that and why the run failed; its `message` is None. The
+		  sentence is the field of the log that may carry more than a count, what Kimai or the settings said, and
+		  the page shows "The last fetch failed." without it."""
+		if self.last_run is None:
+			return self
+		counts = self.last_run["counts"] or {}
+		error = self.last_run["error"]
+		reduced = {
+			**self.last_run,
+			"counts": {key: counts[key] for key in LINE_COUNT_KEYS if key in counts},
+			"error": None if error is None else {"code": error["code"], "message": None},
+		}
+		return replace(self, last_run=reduced)
 
 	def as_json(self) -> dict:
 		last = None if self.last_run is None else {key: self.last_run[key] for key in LAST_RUN_KEYS}
@@ -805,6 +832,8 @@ def describe() -> dict:
 			"affected": list(AFFECTED_KEYS),
 			"counts": list(COUNT_KEYS),
 			"mark_counts": list(MARK_COUNT_KEYS),
+			"line_counts": list(LINE_COUNT_KEYS),
+			"error": list(ERROR_KEYS),
 		},
 		"methods": [
 			{

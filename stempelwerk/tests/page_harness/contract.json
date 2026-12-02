@@ -169,6 +169,18 @@
 			"marked",
 			"export_caught_up",
 			"export_pending"
+		],
+		"line_counts": [
+			"read",
+			"refused",
+			"not_saved",
+			"unmapped",
+			"export_pending",
+			"own_only"
+		],
+		"error": [
+			"code",
+			"message"
 		]
 	},
 	"methods": [
