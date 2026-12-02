@@ -20,6 +20,10 @@ TESTS = APP / "tests"
 # The DocType in every spelling a source can name it by: the name, the name of its table, a field that links to it,
 # its controller.
 INVOICE = re.compile(r"sales[ _-]?invoice", re.IGNORECASE)
+# A statement that reads or writes an invoice names one of its tables, which all begin alike. The column
+# `sales_invoice` of ERPNext's own Timesheet tables is no such table: ERPNext lists it in every statement that
+# stores a Timesheet, whoever stores it.
+INVOICE_TABLE = re.compile(r"`tabSales Invoice", re.IGNORECASE)
 # The DocTypes of ERPNext that make up an invoice: the document and its child tables.
 INVOICE_DOCTYPES = ("Sales Invoice", "Sales Invoice Item", "Sales Invoice Timesheet")
 # What the app is made of, as text. Compiled files and what a harness installs or builds are no source of the app.
@@ -72,7 +76,7 @@ class TestNoInvoicing(FetchCase):
 
 	def assert_no_invoice_touched(self, call):
 		before = self.invoices()
-		named = [statement for statement in self.statements(call) if INVOICE.search(statement)]
+		named = [statement for statement in self.statements(call) if INVOICE_TABLE.search(statement)]
 		self.assertEqual(named, [])
 		self.assertEqual(self.invoices(), before)
 
