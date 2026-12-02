@@ -16,8 +16,10 @@ export function kpi_figures(overview, filter, numbers) {
 	const customers = totals.customers || {};
 	const duration = totals.duration || {};
 	const figures = [
-		{ key: "hours", label: __("Open hours"), value: hours_text(duration.billed_hours_display, numbers), filter: "all" },
-		{ key: "amount", label: __("Net amount"), value: currency_text(totals.amount, numbers), filter: "all" },
+		// The two sums narrow nothing down: they are plain figures, never shown pressed (a filter "all" would make
+		// them look pressed whenever the list shows all customers, which is most of the time).
+		{ key: "hours", label: __("Open hours"), value: hours_text(duration.billed_hours_display, numbers), filter: null },
+		{ key: "amount", label: __("Net amount"), value: currency_text(totals.amount, numbers), filter: null },
 		{ key: "ready", label: __("Ready"), value: count_text(customers.ready, numbers), filter: "ready" },
 		{ key: "blocked", label: __("Blocked"), value: count_text(customers.blocked, numbers), filter: "blocked" },
 		{
@@ -28,10 +30,10 @@ export function kpi_figures(overview, filter, numbers) {
 		},
 		{ key: "unmapped", label: __("Unmapped"), value: count_text(totals.unmapped, numbers), filter: "unassigned" },
 	];
-	return figures.map((figure) => ({ ...figure, active: figure.filter === filter }));
+	return figures.map((figure) => ({ ...figure, active: Boolean(figure.filter) && figure.filter === filter }));
 }
 
-// The filter a figure sets: a status figure toggles its own as the chips of the list do, the two sums show all.
+// The filter a figure sets: a status figure toggles its own as the chips of the list do; a sum sets none.
 export function kpi_filter(current, figure) {
-	return figure.filter === "all" ? "all" : next_filter(current, figure.filter);
+	return figure.filter ? next_filter(current, figure.filter) : current;
 }

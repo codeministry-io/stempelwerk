@@ -45,6 +45,15 @@ DESK_PROPERTIES = frozenset(
 		# the desk's palette colours, which its dark theme redefines, always beside a text that says the same.
 		"--orange-500",
 		"--green-500",
+		# The colours of the desk's own indicator classes (common/indicator.scss at v16.61.0), which design.md names
+		# beside the variables: the page gives the dot of a bare .indicator in dark the colour the desk gives it in
+		# light, because the desk's dark choice (--bg-<colour>, desk/dark.scss) all but vanishes on a dark page.
+		"--text-on-green",
+		"--text-on-orange",
+		"--text-on-red",
+		"--text-on-blue",
+		"--text-on-gray",
+		"--text-on-yellow",
 	}
 )
 

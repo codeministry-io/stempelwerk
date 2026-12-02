@@ -127,6 +127,12 @@ const helpers = {
 		return Boolean(field);
 	},
 	period_label: () => period_label.value,
+	// The entry row holding the focus, for X, U and M without a selection (keyboard.js, acting_on).
+	focused_entry() {
+		const active = document.activeElement;
+		const row = active && active.closest ? active.closest('[role="row"][data-key]') : null;
+		return row && root.value.contains(row) ? row.dataset.key : null;
+	},
 };
 
 function on_key(event) {
@@ -174,23 +180,55 @@ onBeforeUnmount(() => {
 	outline-offset: 2px;
 }
 
-/* Below 768 pixels every control of the page is a 44 px touch target (design.md, "Fokus und Touch"); the desk's
-   btn-xs and btn-sm keep their look, only their hit area grows. Wider layouts keep the desk's sizes. */
-.stempelwerk-billing--mobile .btn,
-.stempelwerk-billing--mobile a[href] {
+/* Below 1200 pixels every control of the page is a 44 px touch target (design.md, "Fokus und Touch"); the desk's
+   btn-xs and btn-sm keep their look, only their hit area grows. The desktop keeps the desk's sizes and the 24 px
+   minimum the components set for it. The root's class is doubled on purpose: those component rules
+   (".stempelwerk-billing__entry-actions .btn", ".stempelwerk-billing__state-actions .btn") have the same
+   specificity as a single class here and come later in the bundle, so they used to win and left the buttons of the
+   entry rows and of the states at 27 to 29 px. */
+.stempelwerk-billing.stempelwerk-billing--mobile :is(.btn, a[href]),
+.stempelwerk-billing.stempelwerk-billing--tablet .btn {
 	display: inline-flex;
 	align-items: center;
 	min-height: 44px;
 }
 
-.stempelwerk-billing--mobile .btn {
+.stempelwerk-billing.stempelwerk-billing--mobile .btn,
+.stempelwerk-billing.stempelwerk-billing--tablet .btn {
 	justify-content: center;
 	min-width: 44px;
 }
 
-.stempelwerk-billing--mobile input.form-control,
-.stempelwerk-billing--mobile select.form-control {
+.stempelwerk-billing.stempelwerk-billing--mobile :is(input.form-control, select.form-control) {
 	min-height: 44px;
+}
+
+/* The desk colours the dot of a bare .indicator in dark with --bg-<colour> (desk/dark.scss at v16.61.0), the dark
+   background of a pill, which all but vanishes on the dark page; its light theme uses --text-on-<colour>
+   (common/indicator.scss). The page keeps the light theme's choice in both, which holds its contrast in dark. The
+   "html" in front outweighs the desk's ".indicator.<colour>::before" without depending on the order of loading. */
+html .stempelwerk-billing .indicator.green::before {
+	background: var(--text-on-green);
+}
+
+html .stempelwerk-billing .indicator.orange::before {
+	background: var(--text-on-orange);
+}
+
+html .stempelwerk-billing .indicator.red::before {
+	background: var(--text-on-red);
+}
+
+html .stempelwerk-billing .indicator.blue::before {
+	background: var(--text-on-blue);
+}
+
+html .stempelwerk-billing .indicator.gray::before {
+	background: var(--text-on-gray);
+}
+
+html .stempelwerk-billing .indicator.yellow::before {
+	background: var(--text-on-yellow);
 }
 
 .stempelwerk-billing__announcer {
@@ -265,12 +303,6 @@ onBeforeUnmount(() => {
 	align-content: start;
 	gap: 12px;
 	min-width: 0;
-}
-
-/* Touch targets of at least 44 pixels below the three columns (design.md, "Fokus und Touch"). */
-.stempelwerk-billing--mobile .btn,
-.stempelwerk-billing--tablet .btn {
-	min-height: 44px;
 }
 
 @keyframes stempelwerk-billing-appear {

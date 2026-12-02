@@ -114,6 +114,20 @@ watch(
 	background: var(--fg-color);
 }
 
+/* Two tight rows instead of a loose wrap: the period with the shortcut help at its right, then the fetch line
+   across the width (design.md, Mobile "Ebene 1"). */
+.stempelwerk-billing__mobile .stempelwerk-billing__toolbar {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px 8px;
+}
+
+.stempelwerk-billing__mobile .stempelwerk-billing__toolbar > .stempelwerk-billing__fetch {
+	grid-column: 1 / -1;
+	order: 1;
+}
+
 .stempelwerk-billing__level {
 	display: grid;
 	align-content: start;

@@ -7,9 +7,13 @@
 // overview stay those of the data; mapping the project "Neubau Halle 3" and creating drafts switch to the states of
 // the example that billing_fixtures.py built for them ("mapped", "drafted", "batched").
 import data from "./fixtures.json" with { type: "json" };
+import { UNASSIGNED } from "../../public/js/billing/route.js";
 
 export const DATA = data;
-export const UNASSIGNED = "+unassigned";
+// The page's own reserved value (" unassigned"), not its spelling in a URL ("+unassigned"): index.html sets it
+// through URLSearchParams, which writes the space as "+" itself, whereas "+unassigned" set there would arrive as a
+// literal plus and open a customer of that name.
+export { UNASSIGNED };
 
 // Each scenario: the setup status, the last fetch, the world of the overview, the billing run's answer, the
 // customer the URL opens, and the methods that fail or never answer.

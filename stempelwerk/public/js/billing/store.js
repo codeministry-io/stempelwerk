@@ -301,9 +301,10 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 			state.change_error = null;
 		},
 
-		// Opens the exclude form for the entries given, by default the selected ones that are not excluded yet.
-		open_exclude(references) {
-			const chosen = references || current_view().rows.filter((row) => state.selection.includes(row.key)).map((row) => row.key);
+		// Opens the exclude form for the entries given, by default those of `pool` (the selection, or what the
+		// keyboard acts on: keyboard.js, acting_on) that are not excluded yet.
+		open_exclude(references, pool = state.selection) {
+			const chosen = references || current_view().rows.filter((row) => pool.includes(row.key)).map((row) => row.key);
 			if (!chosen.length) return false;
 			state.change_error = null;
 			state.form = { kind: "exclude", references: chosen };
@@ -320,9 +321,9 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 			return true;
 		},
 
-		// Takes the entries given back in, by default the selected excluded ones.
-		async include(references) {
-			const chosen = references || current_view().excluded.filter((row) => state.selection.includes(row.key)).map((row) => row.key);
+		// Takes the entries given back in, by default the excluded ones of `pool` (the selection by default).
+		async include(references, pool = state.selection) {
+			const chosen = references || current_view().excluded.filter((row) => pool.includes(row.key)).map((row) => row.key);
 			if (!chosen.length) return false;
 			const value = await change(() => api.include({ timesheets: chosen }));
 			if (!value) return false;
@@ -334,11 +335,12 @@ export function create_store({ reactive, api, settings, write_route = () => {} }
 
 		// Opens the mapping of a missing part of an unmapped entry: the entry given, else the first selected
 		// unmapped one, else the first unmapped one; the part given, else the entry's first missing part.
-		open_mapping(reference, kind) {
+		// `pool` is the selection by default, or what the keyboard acts on (keyboard.js, acting_on).
+		open_mapping(reference, kind, pool = state.selection) {
 			const unmapped = current_view().rows.filter((row) => row.state === "unmapped");
 			const row = reference
 				? unmapped.find((each) => each.key === reference)
-				: unmapped.find((each) => state.selection.includes(each.key)) || unmapped[0];
+				: unmapped.find((each) => pool.includes(each.key)) || unmapped[0];
 			if (!row) return false;
 			const kinds = row.missing.map(part_kind);
 			const part = kind || kinds[0];

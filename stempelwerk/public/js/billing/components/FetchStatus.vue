@@ -11,7 +11,23 @@
 			:aria-describedby="line_id"
 			@click="store.fetch_now()"
 		>
-			<span class="stempelwerk-billing__fetch-icon" :class="{ 'stempelwerk-billing__spinner': state.fetching }" aria-hidden="true"></span>
+			<!-- Idle, an arrow into a tray ("fetch"); only while a fetch runs the turning ring, so the idle button never
+			     looks busy (design.md, Mobile: "Während des Laufs dreht sich das Symbol"). -->
+			<span v-if="state.fetching" class="stempelwerk-billing__fetch-icon stempelwerk-billing__spinner" aria-hidden="true"></span>
+			<svg
+				v-else
+				class="stempelwerk-billing__fetch-glyph"
+				viewBox="0 0 16 16"
+				width="16"
+				height="16"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="1.5"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+				aria-hidden="true"
+				focusable="false"
+			><path d="M8 2.5v7.5M4.75 6.75 8 10l3.25-3.25M3 13.5h10" /></svg>
 			<span class="stempelwerk-billing__fetch-label">{{ __("Fetch now") }}</span>
 		</button>
 	</div>
@@ -68,6 +84,22 @@ onBeforeUnmount(() => clearInterval(timer));
 .stempelwerk-billing__fetch-text {
 	white-space: normal;
 	color: var(--text-color);
+}
+
+.stempelwerk-billing__fetch-glyph {
+	flex-shrink: 0;
+}
+
+/* Mobile (design.md, "Abrufzeile"): one line of dot and text with the 44 px icon button at its right end, "Details"
+   right after the text; no gaps of a wrapping flex row. */
+.stempelwerk-billing--mobile .stempelwerk-billing__fetch {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto auto auto;
+	gap: 0 4px;
+}
+
+.stempelwerk-billing--mobile .stempelwerk-billing__fetch-now {
+	margin-left: 0;
 }
 
 .stempelwerk-billing__fetch-link {

@@ -220,9 +220,29 @@ function toggle_row(key, range) {
 	store.select(toggle(model.value, key, view.value.keys, range));
 }
 
-// After an exclusion the focus moves on to the next entry (design.md, "Fokus").
+// Where the focus stood when the exclusion opened, in the order of that moment. By the time the server confirmed it,
+// the excluded rows have left the list and the focus with them (the watch on `order` already moved `focused` to the
+// first row), so the next entry is only found in the order from before.
+const before_exclude = ref(null);
+watch(
+	() => Boolean(state.form && state.form.kind === "exclude"),
+	(open) => {
+		if (open) before_exclude.value = { order: [...order.value], current: focused.value };
+	}
+);
+
+// After an exclusion the focus moves on to the next entry, else the one before, else the heading of the list
+// (design.md, "Fokus"); never to the body.
 function after_exclude(references) {
-	focus_row(focus_after(order.value, references, focused.value));
+	const before = before_exclude.value || { order: order.value, current: focused.value };
+	before_exclude.value = null;
+	const target = focus_after(before.order, references, before.current);
+	if (target) return focus_row(target);
+	nextTick(() => {
+		const page = root.value && root.value.closest(".stempelwerk-billing");
+		const heading = page && page.querySelector(".stempelwerk-billing__customer");
+		if (heading) heading.focus();
+	});
 }
 
 function on_key(event) {

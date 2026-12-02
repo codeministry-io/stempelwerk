@@ -11,17 +11,19 @@
 		<slot name="states" />
 		<template v-if="ready">
 			<div class="stempelwerk-billing__kpis" role="group" :aria-label="__('Key figures')">
-				<button
+				<!-- A figure that sets a filter is a toggle button; the two sums are plain figures (kpi.js). -->
+				<component
+					:is="figure.filter ? 'button' : 'div'"
 					v-for="figure in figures"
 					:key="figure.key"
-					type="button"
+					:type="figure.filter ? 'button' : undefined"
 					class="stempelwerk-billing__kpi"
-					:aria-pressed="figure.active ? 'true' : 'false'"
-					@click="store.set_filter(kpi_filter(state.route.filter, figure))"
+					:aria-pressed="figure.filter ? (figure.active ? 'true' : 'false') : undefined"
+					@click="figure.filter && store.set_filter(kpi_filter(state.route.filter, figure))"
 				>
 					<span class="stempelwerk-billing__kpi-label">{{ figure.label }}</span>
 					<span class="stempelwerk-billing__kpi-value">{{ figure.value || "–" }}</span>
-				</button>
+				</component>
 			</div>
 
 			<div class="stempelwerk-billing__workspace" :style="{ gridTemplateColumns: grid_template(widths) }">

@@ -557,6 +557,8 @@ Preview shown.,Vorschau angezeigt.
 Entries shown.,Einträge angezeigt.
 Period: {0},Zeitraum: {0}
 Select the entries to exclude first.,"Wählen Sie zuerst die Einträge aus, die ausgeschlossen werden sollen."
+Exclude 1 entry: choose a reason.,1 Eintrag ausschließen: Wählen Sie einen Grund.
+Exclude {0} entries: choose a reason.,{0} Einträge ausschließen: Wählen Sie einen Grund.
 No entry of this customer needs a mapping.,Kein Eintrag dieses Kunden braucht eine Zuordnung.
 Keyboard shortcuts,Tastenkürzel
 Entries without a customer have no invoice. Map them first.,Einträge ohne Kunden haben keine Rechnung. Ordnen Sie sie zuerst zu.

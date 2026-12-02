@@ -27,6 +27,11 @@ const FILES = [
 		to: "assets/frappe/css/fonts/inter/InterVariable.woff2",
 		sha256: "8af7bd5b545567adffb3dfceb5bedb353a522d7bf1b3a2b8af7b6064156babc0",
 	},
+	// The medium weight the desk stylesheet asks for by name; taken on the digest of the image, like the stylesheet.
+	{
+		from: `${BENCH}/css/fonts/inter/Inter-Medium.woff2`,
+		to: "assets/frappe/css/fonts/inter/Inter-Medium.woff2",
+	},
 ];
 
 // The build names the bundle after a hash of its content, and the image of each platform is built on its own, so

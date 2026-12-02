@@ -119,6 +119,14 @@ export function neighbour_customer(overview, route, step) {
 	return order[index + step] || null;
 }
 
+// The entries X, U and M act on (design.md, "X · U · M"): the selection when there is one, else the entry row that
+// holds the focus, else none. A focused, unselected row is what a keyboard user points at; asking them to select it
+// first would make the single-entry case two keys long.
+export function acting_on(selection, focused) {
+	if (selection && selection.length) return [...selection];
+	return focused ? [focused] : [];
+}
+
 // The region F6 moves to among `count`, wrapping at either end; from outside them, the first or the last.
 export function region_index(current, count, step) {
 	if (!count) return null;
@@ -131,8 +139,23 @@ function say(store, text) {
 	return false;
 }
 
-async function include(store) {
-	if (await store.include()) return true;
+// What X, U and M act on, from the store's selection and the row the shell reports as focused.
+function pool(store, helpers) {
+	return acting_on(store.state.selection, helpers.focused_entry ? helpers.focused_entry() : null);
+}
+
+// X opens the exclusion and says for how many entries, as the form holds them (an excluded one is not again).
+function exclude(store, helpers) {
+	const chosen = pool(store, helpers);
+	if (!store.open_exclude(undefined, chosen)) return say(store, __("Select the entries to exclude first."));
+	const form = store.state.form;
+	const count = form && form.references ? form.references.length : chosen.length;
+	store.announce(count === 1 ? __("Exclude 1 entry: choose a reason.") : __("Exclude {0} entries: choose a reason.", [count]));
+	return true;
+}
+
+async function include(store, helpers) {
+	if (await store.include(undefined, pool(store, helpers))) return true;
 	// A refusal was said by the store with the server's reason; only "nothing to take back in" is said here.
 	return store.state.change_error ? false : say(store, __("Select excluded entries to take back in first."));
 }
@@ -166,9 +189,10 @@ async function period(store, helpers, step) {
 }
 
 const RUN = {
-	exclude: (store) => store.open_exclude() || say(store, __("Select the entries to exclude first.")),
+	exclude,
 	include,
-	map: (store) => store.open_mapping() || say(store, __("No entry of this customer needs a mapping.")),
+	map: (store, helpers) =>
+		store.open_mapping(undefined, undefined, pool(store, helpers)) || say(store, __("No entry of this customer needs a mapping.")),
 	create_draft,
 	previous_customer: (store) => neighbour(store, -1),
 	next_customer: (store) => neighbour(store, 1),

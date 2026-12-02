@@ -12,7 +12,7 @@
 				v-for="chip in view.chips"
 				:key="chip.filter"
 				type="button"
-				class="btn btn-xs"
+				class="btn btn-xs stempelwerk-billing__chip"
 				:class="chip.active ? 'btn-primary' : 'btn-default'"
 				:aria-pressed="chip.active ? 'true' : 'false'"
 				@click="store.set_filter(next_filter(state.route.filter, chip.filter))"
@@ -51,12 +51,12 @@
 					:data-key="UNASSIGNED_KEY"
 					@click="activate(UNASSIGNED_KEY)"
 				>
-					<span class="stempelwerk-billing__customer-main">
-						<span class="indicator orange">{{ __("Unmapped") }}</span>
+					<span class="stempelwerk-billing__customer-name"><span class="indicator orange">{{ __("Unmapped") }}</span></span>
+					<span class="stempelwerk-billing__customer-amount">{{ hours_text(view.pinned.hours, numbers) || view.pinned.text }}</span>
+					<span class="stempelwerk-billing__customer-line">
 						<span class="stempelwerk-billing__customer-meta">{{ entries_without_customer(view.pinned.entries) }}</span>
-						<span v-if="view.pinned.reasons" class="stempelwerk-billing__customer-meta">{{ view.pinned.reasons }}</span>
+						<span v-if="view.pinned.reasons" class="stempelwerk-billing__customer-meta stempelwerk-billing__customer-reasons">{{ view.pinned.reasons }}</span>
 					</span>
-					<span class="stempelwerk-billing__customer-figures">{{ hours_text(view.pinned.hours, numbers) || view.pinned.text }}</span>
 				</li>
 				<li
 					v-for="row in view.rows"
@@ -68,12 +68,10 @@
 					:data-key="row.customer"
 					@click="activate(row.customer)"
 				>
-					<span class="stempelwerk-billing__customer-main">
-						<span class="stempelwerk-billing__customer-name">{{ row.customer }}</span>
+					<span class="stempelwerk-billing__customer-name" :title="row.customer">{{ row.customer }}</span>
+					<span class="stempelwerk-billing__customer-amount">{{ currency_text(row.amount, numbers) }}</span>
+					<span class="stempelwerk-billing__customer-line">
 						<span class="stempelwerk-billing__customer-meta">{{ hours_text(row.duration.billed_hours_display, numbers) }} · {{ entry_count(row.counts.entries) }}</span>
-					</span>
-					<span class="stempelwerk-billing__customer-figures">
-						<span>{{ currency_text(row.amount, numbers) }}</span>
 						<span :class="badge_class(row)">{{ status_badge(row).text }}</span>
 					</span>
 				</li>
@@ -104,11 +102,9 @@
 					:data-key="row.customer"
 					@click="activate(row.customer)"
 				>
-					<span class="stempelwerk-billing__customer-main">
-						<span class="stempelwerk-billing__customer-name">{{ row.customer }}</span>
+					<span class="stempelwerk-billing__customer-name" :title="row.customer">{{ row.customer }}</span>
+					<span class="stempelwerk-billing__customer-line">
 						<span class="stempelwerk-billing__customer-meta">{{ entry_count(row.counts.entries) }}</span>
-					</span>
-					<span class="stempelwerk-billing__customer-figures">
 						<span :class="badge_class(row)">{{ status_badge(row).text }}</span>
 					</span>
 				</li>
@@ -240,6 +236,13 @@ function on_key(event) {
 	gap: 4px;
 }
 
+/* A gap, not the space between the two spans: on mobile the button is a flex box, which drops that space. */
+.stempelwerk-billing__chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
 .stempelwerk-billing__chip-count {
 	font-variant-numeric: tabular-nums;
 }
@@ -252,11 +255,14 @@ function on_key(event) {
 	list-style: none;
 }
 
+/* The row as design.md draws it: the name takes the width and wraps to two lines before it is cut, the amount
+   stands right and never breaks, hours and entries follow on the second line, and the status sits beside them while
+   it fits and drops to a line of its own when it does not; nothing in the row ever overlaps. */
 .stempelwerk-billing__customer-row {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: baseline;
+	gap: 2px 12px;
 	min-height: 56px;
 	padding: 8px 12px;
 	border-bottom: 1px solid var(--border-color);
@@ -277,30 +283,60 @@ function on_key(event) {
 	box-shadow: inset 3px 0 0 var(--primary);
 }
 
-.stempelwerk-billing__customer-main,
-.stempelwerk-billing__customer-figures {
-	display: grid;
-	gap: 2px;
+.stempelwerk-billing__customer-name {
+	display: -webkit-box;
+	min-width: 0;
+	overflow: hidden;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+}
+
+.stempelwerk-billing__customer-amount {
+	text-align: right;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+.stempelwerk-billing__customer-line {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 2px 8px;
 	min-width: 0;
 }
 
-.stempelwerk-billing__customer-figures {
-	justify-items: end;
-	text-align: right;
-	font-variant-numeric: tabular-nums;
-}
-
-.stempelwerk-billing__customer-name {
-	overflow: hidden;
-	font-weight: 600;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 .stempelwerk-billing__customer-meta {
+	min-width: 0;
 	font-size: var(--text-sm);
 	color: var(--text-muted);
 	font-variant-numeric: tabular-nums;
+}
+
+.stempelwerk-billing__customer-reasons {
+	flex-basis: 100%;
+}
+
+/* The status keeps its reason as text: beside the figures while it fits, else on a line of its own as wide as the
+   row. The desk gives a pill a fixed height of 20 px for one word; a reason needs it to grow with its lines. */
+.stempelwerk-billing__customer-line > :is(.indicator, .indicator-pill) {
+	min-width: 0;
+	max-width: 100%;
+	margin-left: auto;
+	font-size: var(--text-sm);
+	text-align: left;
+}
+
+.stempelwerk-billing__customer-line > .indicator-pill {
+	height: auto;
+	min-height: 20px;
+	padding-block: 2px;
+	border-radius: var(--border-radius);
+	white-space: normal;
 }
 
 .stempelwerk-billing__quiet-toggle {

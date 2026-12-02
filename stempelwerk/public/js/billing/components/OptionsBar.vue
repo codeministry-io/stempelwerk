@@ -12,7 +12,6 @@
 					:class="option.pressed ? 'btn-primary' : 'btn-default'"
 					:aria-checked="option.pressed ? 'true' : 'false'"
 					:tabindex="option.pressed ? 0 : -1"
-					:disabled="state.loading"
 					@click="store.set_rule(option.value)"
 				>{{ option.label }}</button>
 			</div>
@@ -22,7 +21,6 @@
 			<select
 				class="form-control input-xs stempelwerk-billing__grouping"
 				:value="state.route.grouping"
-				:disabled="state.loading"
 				@change="store.set_grouping($event.target.value)"
 			>
 				<option v-for="option in groupings" :key="option.value" :value="option.value" :selected="option.selected">
