@@ -6,19 +6,25 @@ stempelwerk.billing.grouping.priced_as_erpnext), and every billed entry gets one
 Timesheets with its own hours and amount, as ERPNext's own make_sales_invoice fills that table
 (erpnext/projects/doctype/timesheet/timesheet.py:583-596 at v16.61.0). Nothing is computed a second time here.
 
+It also decides what excluding an entry and taking it back in does to each Timesheet (see the section at the end),
+so stempelwerk.billing.drafts only locks, writes and answers.
+
 Refusals are stable codes; the sentences a person reads belong to the Frappe layer and its translations.
 
 No Frappe import, so it is tested completely without a bench.
 """
 
 import datetime
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
+from stempelwerk.api_contract import MAX_REASON
 from stempelwerk.billing.grouping import InvoiceLine, priced_as_erpnext
 from stempelwerk.billing.preview import CustomerStatus, LeftOutReason, Preview
+from stempelwerk.kimai.fetch_rules import Resolution, resolution_changed
+from stempelwerk.timesheet_fields import State
 
 # Between the label parts of an item row's description.
 SEPARATOR = " · "
@@ -179,3 +185,161 @@ def differences(plan: DraftPlan, stored: Iterable[StoredItem]) -> tuple[int, ...
 		for number in range(1, max(len(planned), len(found)) + 1)
 		if number > len(planned) or number > len(found) or planned[number - 1] != found[number - 1]
 	)
+
+
+# --- excluding entries and taking them back in ------------------------------------------------------------------
+#
+# A person sets an open entry aside with a reason, so it stays off every draft and keeps waiting for a later period,
+# and takes it back in later. Only an open entry from Kimai can be set aside: on no draft or submitted invoice and
+# not cancelled. A Timesheet whose draft invoice was deleted is submitted but open again (see
+# stempelwerk.billing.drafts), so it may be set aside too.
+
+
+class Change(StrEnum):
+	"""What a person asks for."""
+
+	EXCLUDE = "exclude"
+	INCLUDE = "include"
+
+
+class ChangeRefusal(StrEnum):
+	"""Why entries were neither excluded nor included, as a stable code the page translates. The first two concern
+	the reason of the request, the next four what is stored on a Timesheet, the last three taking it back in."""
+
+	NO_REASON = "no_reason"
+	REASON_TOO_LONG = "reason_too_long"
+	NOT_FOUND = "not_found"
+	NOT_FROM_KIMAI = "not_from_kimai"
+	CANCELLED = "cancelled"
+	ON_INVOICE = "on_invoice"
+	UNKNOWN_STATE = "unknown_state"
+	UNREADABLE = "unreadable"
+	TARGETS_FIXED = "targets_fixed"
+	NOT_SAVED = "not_saved"
+
+
+class Step(StrEnum):
+	"""What happens to one Timesheet. EXCLUDE sets it aside with the reason, which also replaces the reason of one
+	already set aside. RESOLVE takes it back in, with the state the mapping gives it now. KEEP leaves an entry that is
+	not set aside as it is: including it is a no-op rather than a refusal, so a selection that mixes both kinds, or a
+	request sent twice, takes back what is set aside and answers the others as they stand."""
+
+	EXCLUDE = "exclude"
+	RESOLVE = "resolve"
+	KEEP = "keep"
+
+
+@dataclass(frozen=True, slots=True)
+class StoredTimesheet:
+	"""What the site holds of one Timesheet: its Kimai id as stored, its docstatus, its billing state as stored, and
+	whether one of its time logs is on a draft or submitted Sales Invoice."""
+
+	name: str
+	kimai_id: str | None
+	docstatus: int
+	state: str | None
+	on_invoice: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+	"""One Timesheet that was refused, and why."""
+
+	timesheet: str
+	refusal: ChangeRefusal
+
+
+class ChangeRefused(ValueError):
+	"""Nothing was changed. `refusal` is the code of the request, or of the first refused Timesheet by name; `refused`
+	names every refused Timesheet with its own code, so the person learns all of them at once."""
+
+	def __init__(self, refusal: ChangeRefusal, refused: tuple[Refused, ...] = ()):
+		text = "; ".join(f"{value.timesheet}: {value.refusal.value}" for value in refused)
+		super().__init__(text or refusal.value)
+		self.refusal = refusal
+		self.refused = refused
+
+	@classmethod
+	def of(cls, refused: Iterable[Refused]) -> ChangeRefused:
+		ordered = tuple(sorted(refused, key=lambda value: (value.timesheet, value.refusal.value)))
+		if not ordered:
+			raise ValueError("a refusal of Timesheets names at least one")
+		return cls(ordered[0].refusal, ordered)
+
+
+def exclusion_reason(value: object) -> str:
+	"""The reason as it is stored: trimmed, not blank and at most MAX_REASON characters, the limit the contract gives
+	the page. It is checked here again because callers without the page call stempelwerk.operations directly."""
+	text = value.strip() if isinstance(value, str) else ""
+	if not text:
+		raise ChangeRefused(ChangeRefusal.NO_REASON)
+	if len(text) > MAX_REASON:
+		raise ChangeRefused(ChangeRefusal.REASON_TOO_LONG)
+	return text
+
+
+def decide(stored: StoredTimesheet, change: Change | str) -> Step | ChangeRefusal:
+	"""What `change` does to one Timesheet, or why it is refused. Cancelled comes before on an invoice, because a
+	cancelled Timesheet is history whatever lists it."""
+	if not isinstance(stored, StoredTimesheet):
+		raise TypeError(f"a decision is made on a StoredTimesheet, not {type(stored).__name__}")
+	if stored.docstatus not in (0, 1, 2):
+		raise ValueError(f"a docstatus is 0, 1 or 2, got {stored.docstatus!r}")
+	change = Change(change)
+	if not (stored.kimai_id or "").strip():
+		return ChangeRefusal.NOT_FROM_KIMAI
+	if stored.docstatus == 2:
+		return ChangeRefusal.CANCELLED
+	if stored.on_invoice:
+		return ChangeRefusal.ON_INVOICE
+	try:
+		state = State(stored.state)
+	except ValueError:
+		return ChangeRefusal.UNKNOWN_STATE
+	if change is Change.EXCLUDE:
+		return Step.EXCLUDE
+	return Step.RESOLVE if state is State.EXCLUDED else Step.KEEP
+
+
+def plan_change(
+	names: Iterable[str], stored: Iterable[StoredTimesheet], change: Change | str
+) -> tuple[tuple[str, Step], ...]:
+	"""The step of each named Timesheet, in the order asked; all or nothing: one refused name raises ChangeRefused
+	naming every refused one, and a name the site does not hold is refused as not found."""
+	found = {}
+	for row in stored:
+		if not isinstance(row, StoredTimesheet):
+			raise TypeError(f"stored rows are StoredTimesheet values, not {type(row).__name__}")
+		found[row.name] = row
+	decided = {
+		name: decide(found[name], change) if name in found else ChangeRefusal.NOT_FOUND for name in names
+	}
+	refused = [Refused(name, step) for name, step in decided.items() if isinstance(step, ChangeRefusal)]
+	if refused:
+		raise ChangeRefused.of(refused)
+	return tuple(decided.items())
+
+
+def targets_changed(resolution: Resolution, stored: Mapping[str, object]) -> bool:
+	"""Whether the resolution names other targets or another company than the stored values, keyed as
+	stempelwerk.kimai.fetch_rules.RESOLVED names them. The state and the missing part are left out: taking an entry
+	back in changes them by design. Compared the way the mapping compares, so empty text equals NULL."""
+	return resolution_changed(
+		resolution, {**stored, "state": resolution.state, "missing_part": resolution.missing_part}
+	)
+
+
+def take_back_refusal(
+	*, submitted: bool, logs: int, resolution: Resolution, stored: Mapping[str, object]
+) -> ChangeRefusal | None:
+	"""Why a Timesheet set aside cannot be taken back in with `resolution`, the mapping's word on it now, or None.
+
+	It needs exactly the one time log the app writes (`logs`); anything else is not what the app wrote. A draft takes
+	the resolution whole. A submitted Timesheet cannot take new targets, as ERPNext allows no change to its time log
+	after submit, so it is taken back only while the mapping still names the targets it holds; billing it with
+	others than the mapping names would be a guess."""
+	if logs != 1:
+		return ChangeRefusal.UNREADABLE
+	if submitted and targets_changed(resolution, stored):
+		return ChangeRefusal.TARGETS_FIXED
+	return None

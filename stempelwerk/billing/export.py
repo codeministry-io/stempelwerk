@@ -1,0 +1,255 @@
+"""The export mark in Kimai: set when a person submits a Sales Invoice that bills Kimai entries, taken back when the
+invoice is cancelled, and caught up by the next fetch when Kimai could not be told at once.
+
+The document events of Sales Invoice in hooks.py call `on_submit` and `on_cancel`. Frappe runs the controller's own
+method first and the hooks of doc_events after it, composed in Document.hook (frappe/model/document.py:1519-1541
+and :1925-1940 at v16.61.0); the new docstatus is written before (Document._save :846, then
+run_post_save_methods :850 and :1723-1740). ERPNext has by then set `sales_invoice` on the billed time logs
+(erpnext/accounts/doctype/sales_invoice/sales_invoice.py:596, on_submit) or cleared it (:697 in before_cancel and
+:751, unlink_sales_invoice_from_timesheets in on_cancel); the Timesheets stay submitted either way. A draft invoice
+never touches Kimai, so deleting one needs no hook here.
+
+When Kimai is told: after the submit or cancel is committed, never inside it. The rule is that Kimai shows as
+exported exactly what is really billed. An exception in any later on_submit hook, a failing GL entry or a lost
+connection rolls the whole submit back (the request is rolled back on any exception, frappe/app.py:155-158, and
+committed only after the response is built, :444-446), and Kimai cannot be rolled back with it: an entry marked from
+inside the hook would stay exported for an invoice that does not exist, would leave Kimai's open set and would never
+be fetched or billed again. So the hook only sets the pending flag on the Timesheets, inside the transaction of the
+submit, and queues `job` with enqueue_after_commit (frappe/utils/background_jobs.py:205-207), which is dropped
+together with the flag when the transaction rolls back (frappe/database/database.py:1249-1256). The job runs in a
+worker, which commits after it returns, so the person's request never waits for Kimai either. Whatever the job
+cannot do keeps its flag, and the next fetch retries it (`catch_up`). In tests, enqueue runs the job at once
+(now=frappe.in_test, :152-154), inside the test's transaction.
+
+The pending flag carries no direction: the job and the fetch derive the state an entry must have from the invoices
+that list its Timesheet when they ask Kimai (export_rules.wanted_exported), so a submit followed by a cancel before
+the job ran simply releases nothing. The rows of the Timesheets are locked while Kimai is asked, so two jobs, or a
+job and the fetch, never decide on the same entry at once.
+
+A failure never raises: the person's submit has gone through already. It leaves the flag set, writes one Error Log
+naming Timesheets and stable codes only, and sends the person one translated notice; neither carries the token or
+a text of Kimai. Frappe is imported inside the functions, so the pure modules stay importable without a bench.
+"""
+
+from stempelwerk.billing import export_rules
+
+# The method enqueue runs after the commit.
+JOB_METHOD = "stempelwerk.billing.export.job"
+# Two requests per entry with the client's timeout of 15 seconds; an unreachable Kimai ends the round early
+# (export_rules.ends_round), so only a slow Kimai with many entries comes near it.
+JOB_TIMEOUT = 30 * 60
+ERROR_TITLE = "Stempelwerk export mark"
+
+
+def on_submit(doc, method=None):
+	"""Sales Invoice on_submit: the listed Kimai entries are to be marked exported."""
+	_flag_and_queue(doc)
+
+
+def on_cancel(doc, method=None):
+	"""Sales Invoice on_cancel: the listed Kimai entries are to be released. ERPNext has cleared their time logs'
+	`sales_invoice` already, so stempelwerk.billing.site reads them as open and they can be drafted again."""
+	_flag_and_queue(doc)
+
+
+def _flag_and_queue(doc):
+	import frappe
+
+	from stempelwerk.timesheet_fields import EXPORT_PENDING
+
+	# A credit note never changes the mark (see export_rules).
+	if doc.get("is_return"):
+		return
+	names = _app_timesheets([row.time_sheet for row in doc.get("timesheets") or []])
+	if not names:
+		return
+	frappe.db.set_value("Timesheet", {"name": ["in", names]}, EXPORT_PENDING, 1, update_modified=False)
+	frappe.enqueue(
+		JOB_METHOD,
+		queue="short",
+		timeout=JOB_TIMEOUT,
+		enqueue_after_commit=True,
+		now=frappe.in_test,
+		timesheets=list(names),
+		requester=frappe.session.user,
+	)
+
+
+def _app_timesheets(listed: list[str | None]) -> tuple[str, ...]:
+	"""The listed Timesheets that carry a Kimai id the app wrote; none for an invoice that is not from the app."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import KIMAI_ID
+
+	listed = sorted({name for name in listed if name})
+	if not listed:
+		return ()
+	rows = frappe.get_all(
+		"Timesheet",
+		filters={"name": ["in", listed], KIMAI_ID: ["is", "set"], "docstatus": ["<", 2]},
+		fields=["name", KIMAI_ID],
+	)
+	return export_rules.app_timesheets((row.name, row.get(KIMAI_ID)) for row in rows)
+
+
+def job(timesheets: list[str], requester: str | None = None) -> None:
+	"""The queued job of one submit or cancel: settle the given Timesheets that are still pending and tell the person
+	who submitted what could not be done."""
+	attempts = settle(timesheets)
+	summary = export_rules.summarise(attempts)
+	if summary.pending:
+		_log(attempts)
+	if summary.needs_notice and requester and requester != "Guest":
+		_notify(summary, requester)
+
+
+def catch_up(client) -> tuple[export_rules.Attempt, ...]:
+	"""The fetch's retry of every pending Timesheet, with the fetch's client."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID
+
+	names = frappe.get_all(
+		"Timesheet",
+		filters={EXPORT_PENDING: 1, KIMAI_ID: ["is", "set"], "docstatus": ["<", 2]},
+		pluck="name",
+		order_by="name asc",
+	)
+	return settle(names, client) if names else ()
+
+
+def settle(names: list[str], client=None) -> tuple[export_rules.Attempt, ...]:
+	"""Ask Kimai for the derived state of each pending Timesheet among `names` and clear the flag of each one that
+	is settled. Without a client, one is built from the settings; settings that allow no request leave every
+	Timesheet pending. Never raises for what Kimai answers."""
+	import frappe
+
+	from stempelwerk.kimai.client import KimaiError
+	from stempelwerk.timesheet_fields import EXPORT_PENDING
+
+	targets = _targets(names)
+	if not targets:
+		return ()
+	stopped = None
+	if client is None:
+		client, stopped = _client()
+	attempts = []
+	for target in targets:
+		if stopped:
+			attempt = export_rules.unattempted(target, stopped)
+		else:
+			try:
+				result = client.set_exported(target.entry_id, target.exported)
+			except KimaiError as error:
+				attempt = export_rules.failed(target, error.code.value)
+			else:
+				attempt = export_rules.succeeded(target, changed=result.changed)
+			if export_rules.ends_round(attempt):
+				stopped = attempt.code
+		if attempt.settled:
+			frappe.db.set_value("Timesheet", target.timesheet, EXPORT_PENDING, 0, update_modified=False)
+		attempts.append(attempt)
+	return tuple(attempts)
+
+
+def _targets(names: list[str]) -> tuple[export_rules.Target, ...]:
+	"""The pending Timesheets among `names`, their rows locked until the transaction ends, each with the state the
+	invoices listing it ask for. The lock comes first, so the invoices are read after a cancel waiting on it."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID
+
+	if not names:
+		return ()
+	timesheet = frappe.qb.DocType("Timesheet")
+	rows = (
+		frappe.qb.from_(timesheet)
+		.select(timesheet.name, timesheet.field(KIMAI_ID))
+		.where(timesheet.name.isin(sorted(set(names))))
+		.where(timesheet.field(EXPORT_PENDING) == 1)
+		.where(timesheet.docstatus < 2)
+		.for_update()
+		.run()
+	)
+	if not rows:
+		return ()
+	line = frappe.qb.DocType("Sales Invoice Timesheet")
+	invoice = frappe.qb.DocType("Sales Invoice")
+	listings = (
+		frappe.qb.from_(line)
+		.join(invoice)
+		.on(line.parent == invoice.name)
+		.select(line.time_sheet, invoice.docstatus, invoice.is_return)
+		.where(line.parenttype == "Sales Invoice")
+		.where(line.time_sheet.isin([name for name, _stored in rows]))
+		.run()
+	)
+	return export_rules.targets(rows, listings)
+
+
+def _client():
+	"""The client, or None and the code that leaves everything pending: settings switched off or incomplete, or an
+	address or token the client refuses. Checked here instead of in site.client, whose refusal would also put a
+	message in front of the person."""
+	import frappe
+
+	from stempelwerk.kimai import site
+	from stempelwerk.kimai.client import KimaiError
+
+	settings = frappe.get_single(site.SETTINGS)
+	if not settings.enabled:
+		return None, export_rules.SETTINGS_DISABLED
+	token = settings.get_password("api_token", raise_exception=False)
+	if not (settings.kimai_url or "").strip() or not (token or "").strip():
+		return None, export_rules.SETTINGS_INCOMPLETE
+	try:
+		return site.client(), None
+	except KimaiError as error:
+		return None, error.code.value
+
+
+def _log(attempts) -> None:
+	"""One Error Log for the round: Timesheet, Kimai id and stable code of each pending entry, nothing of Kimai's."""
+	import frappe
+
+	lines = []
+	for attempt in attempts:
+		if attempt.settled:
+			continue
+		target = attempt.target
+		wanted = "mark" if target.exported else "release"
+		lines.append(f"{target.timesheet}: Kimai entry {target.entry_id}, {wanted} pending ({attempt.code})")
+	frappe.log_error(title=ERROR_TITLE, message="\n".join(lines))
+
+
+def _notify(summary: export_rules.Summary, requester: str) -> None:
+	"""One notice to the person who submitted or cancelled, shown by the desk like frappe.msgprint. The job runs
+	after the response has gone, so frappe.msgprint's message log would reach no one, and msgprint with
+	realtime=True publishes to no user in particular (frappe/utils/messages.py:115-116); the same message is
+	published to the person instead."""
+	import frappe
+	from frappe import _
+
+	lines = []
+	if summary.to_mark:
+		lines.append(
+			_("{0} time entries of the invoice could not be marked as exported in Kimai yet.").format(
+				summary.to_mark
+			)
+		)
+	if summary.to_release:
+		lines.append(
+			_("{0} time entries of the invoice could not be released in Kimai yet.").format(
+				summary.to_release
+			)
+		)
+	if summary.pending:
+		lines.append(_("The next fetch from Kimai tries again."))
+	if summary.gone:
+		lines.append(
+			_("{0} time entries no longer exist in Kimai, so nothing was left to change there.").format(
+				summary.gone
+			)
+		)
+	message = {"message": "<br>".join(lines), "title": _("Kimai not updated"), "indicator": "orange"}
+	frappe.publish_realtime("msgprint", message, user=requester)

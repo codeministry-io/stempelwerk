@@ -33,6 +33,14 @@ ignore_links_on_delete = ["Billing Run", "Billing Run Customer"]
 # (sync_jobs in frappe/core/doctype/scheduled_job_type/scheduled_job_type.py at v16.61.0).
 scheduler_events = {"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled"]}}
 
+# The export mark in Kimai follows the invoice: set on submit, taken back on cancel (stempelwerk.billing.export).
+doc_events = {
+	"Sales Invoice": {
+		"on_submit": "stempelwerk.billing.export.on_submit",
+		"on_cancel": "stempelwerk.billing.export.on_cancel",
+	}
+}
+
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext
 # (_run_before_test_hooks in frappe/testing/environment.py at v16.61.0), and a fresh test site has no Company. The
 # hook makes the records the tests stand on once per run and keeps them; it is a dotted path that only the test

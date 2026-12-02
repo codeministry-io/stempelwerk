@@ -22,7 +22,7 @@
    "fieldname": "reason",
    "fieldtype": "Select",
    "label": "Reason",
-   "options": "Unreadable\nNot saved",
+   "options": "Unreadable\nNot saved\nExport mark",
    "in_list_view": 1,
    "read_only": 1
   },

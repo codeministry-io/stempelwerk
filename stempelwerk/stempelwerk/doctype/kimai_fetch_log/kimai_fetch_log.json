@@ -26,6 +26,7 @@
   "not_saved",
   "unmapped",
   "exports_caught_up",
+  "exports_pending",
   "section_error",
   "error_code",
   "error_message",
@@ -154,6 +155,13 @@
    "fieldname": "exports_caught_up",
    "fieldtype": "Int",
    "label": "Export Marks Caught Up",
+   "non_negative": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "exports_pending",
+   "fieldtype": "Int",
+   "label": "Export Marks Pending",
    "non_negative": 1,
    "read_only": 1
   },

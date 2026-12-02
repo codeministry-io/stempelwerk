@@ -5,6 +5,7 @@
 		:class="layout_class(layout)"
 		:data-layout="layout || undefined"
 		:aria-busy="state.loading ? 'true' : 'false'"
+		:style="motion_properties(reduced)"
 	>
 		<!-- One polite live region for the whole page: the fetch, the sums and the batch announce through it. -->
 		<p class="stempelwerk-billing__announcer" role="status" aria-live="polite" aria-atomic="true">
@@ -12,12 +13,8 @@
 		</p>
 
 		<section class="stempelwerk-billing__toolbar" :aria-label="__('Period and fetch')">
-			<div class="stempelwerk-billing__placeholder" data-component="PeriodPicker">
-				{{ __("The period picker follows in a later step.") }}
-			</div>
-			<div class="stempelwerk-billing__placeholder" data-component="FetchStatus">
-				{{ __("The fetch status follows in a later step.") }}
-			</div>
+			<PeriodPicker :layout="layout" />
+			<FetchStatus :layout="layout" />
 		</section>
 
 		<div
@@ -74,9 +71,7 @@
 					class="stempelwerk-billing__column stempelwerk-billing__customers"
 					:aria-label="__('Customers')"
 				>
-					<div class="stempelwerk-billing__placeholder" data-component="CustomerList">
-						{{ __("The customer list follows in a later step.") }}
-					</div>
+					<CustomerList :layout="layout" />
 				</nav>
 
 				<section
@@ -169,7 +164,11 @@
 // of later steps, each marked with data-component and shown as an honest placeholder until it is built. The
 // layout class on the root follows the width of the page's element (layout.js), not that of the window.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import CustomerList from "./components/CustomerList.vue";
+import FetchStatus from "./components/FetchStatus.vue";
+import PeriodPicker from "./components/PeriodPicker.vue";
 import { layout_class, layout_for, watch_width } from "./layout.js";
+import { motion_properties, watch_reduced_motion } from "./motion.js";
 import { STORE_KEY } from "./store.js";
 
 const store = inject(STORE_KEY);
@@ -177,7 +176,11 @@ const state = store.state;
 const root = ref(null);
 const heading = ref(null);
 const layout = ref(null);
+// Whether the person asked the system for reduced motion; the root then carries zero durations for every
+// component (motion.js).
+const reduced = ref(false);
 let stop_watching = () => {};
+let stop_watching_motion = () => {};
 
 const tabs = [
 	{ name: "entries", label: __("Entries") },
@@ -237,15 +240,19 @@ onMounted(() => {
 		const next = layout_for(width);
 		if (next) layout.value = next;
 	});
+	stop_watching_motion = watch_reduced_motion((value) => (reduced.value = value));
 });
 
-onBeforeUnmount(() => stop_watching());
+onBeforeUnmount(() => {
+	stop_watching();
+	stop_watching_motion();
+});
 </script>
 
 <style>
 /* Only the desk's custom properties and classes: light and dark follow the desk's theme. */
+/* The easing and the durations come from motion.js as custom properties set on this element. */
 .stempelwerk-billing {
-	--stempelwerk-billing-ease: cubic-bezier(0.2, 0, 0, 1);
 	color: var(--text-color);
 	font-size: var(--text-base);
 	font-variant-numeric: tabular-nums;
@@ -353,7 +360,7 @@ onBeforeUnmount(() => stop_watching());
 }
 
 .stempelwerk-billing--mobile .stempelwerk-billing__level {
-	animation: stempelwerk-billing-level 240ms var(--stempelwerk-billing-ease);
+	animation: stempelwerk-billing-level var(--stempelwerk-billing-duration-long) var(--stempelwerk-billing-ease);
 }
 
 .stempelwerk-billing--tablet .stempelwerk-billing__workspace {

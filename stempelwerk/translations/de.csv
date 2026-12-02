@@ -138,9 +138,6 @@ Text,Text
 Only the fetch from Kimai writes a fetch log record.,Nur der Abruf aus Kimai schreibt einen Datensatz des Abrufprotokolls.
 A fetch log record cannot be changed.,Ein Datensatz des Abrufprotokolls lässt sich nicht ändern.
 "Withheld, because the text contained the API token.","Zurückgehalten, weil der Text das API-Token enthielt."
-Not available yet,Noch nicht verfügbar
-Excluding and including entries is not available yet.,Das Ausschließen und Wiederaufnehmen von Einträgen ist noch nicht verfügbar.
-Billing runs are not available yet.,Stapelläufe sind noch nicht verfügbar.
 "You may not read Timesheets, so the billing page has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen die Abrechnungsseite nichts zeigen."
 "You may not create Timesheets, so you cannot fetch time entries from Kimai.","Sie dürfen keine Zeiterfassungen anlegen, daher können Sie keine Zeiteinträge aus Kimai abrufen."
 "You may not change Timesheets, so you cannot exclude or include entries.","Sie dürfen keine Zeiterfassungen ändern, daher können Sie keine Einträge ausschließen oder wieder aufnehmen."
@@ -246,8 +243,6 @@ A fetch from Kimai is already running.,Ein Abruf aus Kimai läuft bereits.
 The fetch from Kimai has finished.,Der Abruf aus Kimai ist beendet.
 The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
 Period and fetch,Zeitraum und Abruf
-The period picker follows in a later step.,Die Zeitraumauswahl folgt in einem späteren Schritt.
-The fetch status follows in a later step.,Der Abrufstatus folgt in einem späteren Schritt.
 Loading the billing page…,Die Abrechnungsseite wird geladen…
 The billing page could not be loaded.,Die Abrechnungsseite konnte nicht geladen werden.
 Try again,Erneut versuchen
@@ -257,7 +252,6 @@ Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
 Fetch now,Jetzt abrufen
 No open hours for {0},Keine offenen Stunden für {0}
 Previous period,Vorheriger Zeitraum
-The customer list follows in a later step.,Die Kundenliste folgt in einem späteren Schritt.
 Back to the customers,Zurück zu den Kunden
 The rounding and grouping options follow in a later step.,Die Optionen für Rundung und Gruppierung folgen in einem späteren Schritt.
 Entries and preview,Einträge und Vorschau
@@ -280,3 +274,79 @@ There is no selling price list. Set one in the Selling Settings or on the custom
 Time billed from {0} to {1}.,Abgerechnete Zeit vom {0} bis {1}.
 ERPNext did not accept the invoice draft: {0},ERPNext hat den Rechnungsentwurf nicht angenommen: {0}
 "ERPNext would store these lines otherwise than the preview shows them, so no draft is created: {0}","ERPNext würde diese Zeilen anders speichern, als die Vorschau sie zeigt, daher wird kein Entwurf erstellt: {0}"
+Nothing was changed.,Es wurde nichts geändert.
+Entries not changed,Einträge nicht geändert
+Give a reason for excluding the entries.,Geben Sie einen Grund für das Ausschließen der Einträge an.
+The reason may have at most {0} characters.,Der Grund darf höchstens {0} Zeichen lang sein.
+These Timesheets do not exist: {0},Diese Zeiterfassungen gibt es nicht: {0}
+These Timesheets do not come from Kimai: {0},Diese Zeiterfassungen stammen nicht aus Kimai: {0}
+These Timesheets are cancelled: {0},Diese Zeiterfassungen sind storniert: {0}
+"These Timesheets are on an invoice, so they can no longer be excluded or included: {0}","Diese Zeiterfassungen stehen auf einer Rechnung, daher lassen sie sich nicht mehr ausschließen oder wieder aufnehmen: {0}"
+These Timesheets have a billing state Stempelwerk does not know: {0},"Diese Zeiterfassungen haben einen Abrechnungsstand, den Stempelwerk nicht kennt: {0}"
+These Timesheets from Kimai cannot be read with certainty: {0},Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen: {0}
+"These Timesheets are submitted and the mapping has changed since, so they cannot be included again: {0}","Diese Zeiterfassungen sind gebucht, und die Zuordnung hat sich seitdem geändert, daher lassen sie sich nicht wieder aufnehmen: {0}"
+ERPNext refused to save these Timesheets: {0},ERPNext hat das Speichern dieser Zeiterfassungen abgelehnt: {0}
+Export Marks Pending,Offene Exportmarkierungen
+Export mark,Exportmarkierung
+{0} time entries of the invoice could not be marked as exported in Kimai yet.,{0} Zeiteinträge der Rechnung konnten in Kimai noch nicht als exportiert markiert werden.
+{0} time entries of the invoice could not be released in Kimai yet.,{0} Zeiteinträge der Rechnung konnten in Kimai noch nicht wieder freigegeben werden.
+The next fetch from Kimai tries again.,Der nächste Abruf aus Kimai versucht es erneut.
+"{0} time entries no longer exist in Kimai, so nothing was left to change there.","{0} Zeiteinträge gibt es in Kimai nicht mehr, dort war also nichts mehr zu ändern."
+Kimai not updated,Kimai nicht aktualisiert
+"You may not create Sales Invoices, so you cannot start a billing run.",Sie dürfen keine Ausgangsrechnungen anlegen und können daher keinen Stapellauf starten.
+"No customer is ready to bill in this period, so no billing run was started.","In diesem Zeitraum ist kein Kunde abrechnungsbereit, daher wurde kein Stapellauf gestartet."
+Billing run not started,Stapellauf nicht gestartet
+"The Stempelwerk Settings name no company, so no billing run can start.","In den Stempelwerk-Einstellungen ist kein Unternehmen eingetragen, daher kann kein Stapellauf starten."
+The billing run {0} covers part of this period and has not ended yet.,Der Stapellauf {0} umfasst einen Teil dieses Zeitraums und ist noch nicht beendet.
+Some entries of this customer are not mapped yet.,Einige Einträge dieses Kunden sind noch nicht zugeordnet.
+Nothing billable is open for this customer in the period.,Für diesen Kunden ist im Zeitraum nichts Abrechenbares offen.
+An entry of this customer has no rate.,Ein Eintrag dieses Kunden hat keinen Stundensatz.
+The Stempelwerk Settings lack what an invoice needs.,"In den Stempelwerk-Einstellungen fehlt, was eine Rechnung braucht."
+Some entries are already on another invoice.,Einige Einträge stehen bereits auf einer anderen Rechnung.
+A Timesheet of this customer cannot be submitted.,Eine Zeiterfassung dieses Kunden kann nicht gebucht werden.
+There is no fiscal year for today.,Für heute gibt es kein Geschäftsjahr.
+No selling price list is set up.,Es ist keine Verkaufspreisliste eingerichtet.
+The selling price list is in another currency than the company.,Die Verkaufspreisliste hat eine andere Währung als das Unternehmen.
+ERPNext did not accept the invoice draft.,ERPNext hat den Rechnungsentwurf nicht angenommen.
+ERPNext would store the draft otherwise than the preview shows it.,"ERPNext würde den Entwurf anders speichern, als die Vorschau ihn zeigt."
+The draft stopped at an unexpected error; the Error Log has the details.,Der Entwurf brach mit einem unerwarteten Fehler ab; die Einzelheiten stehen im Fehlerprotokoll.
+The billing run {0} does not exist.,Den Stapellauf {0} gibt es nicht.
+The billing run {0} has been undone already.,Der Stapellauf {0} wurde bereits zurückgenommen.
+"The billing run {0} has not ended yet, so it cannot be undone.",Der Stapellauf {0} ist noch nicht beendet und kann daher nicht zurückgenommen werden.
+{0} h,{0} h
+Enter the first and the last day.,Geben Sie den ersten und den letzten Tag ein.
+The last day must not be before the first.,Der letzte Tag darf nicht vor dem ersten liegen.
+A custom period has at most {0} days.,Ein eigener Zeitraum umfasst höchstens {0} Tage.
+Previous month,Vormonat
+Next month,Nächster Monat
+Next period,Nächster Zeitraum
+The state of the fetch is not known yet.,Der Stand des Abrufs ist noch nicht bekannt.
+"A fetch from Kimai is running, started {0}.","Ein Abruf aus Kimai läuft, begonnen {0}."
+The last fetch failed: {0},Der letzte Abruf ist fehlgeschlagen: {0}
+The last fetch failed.,Der letzte Abruf ist fehlgeschlagen.
+Fetched {0},Abgerufen {0}
+{0} read,{0} gelesen
+{0} unmapped,{0} nicht zugeordnet
+{0} not saved,{0} nicht gespeichert
+Blocked,Blockiert
+Nothing open,Nichts offen
+Blocked: {0} unmapped,Blockiert: {0} nicht zugeordnet
+Blocked: {0} without a rate,Blockiert: {0} ohne Satz
+All,Alle
+Choose a period,Zeitraum wählen
+Months,Monate
+Custom range,Eigener Zeitraum
+From,Von
+To,Bis
+Close,Schließen
+Apply,Übernehmen
+Retry,Erneut
+Filter customers,Kunden filtern
+Filter by status,Nach Status filtern
+No customer matches the filter.,Kein Kunde entspricht dem Filter.
+Show all,Alle anzeigen
+Nothing open ({0}),Nichts offen ({0})
+1 entry,1 Eintrag
+{0} entries,{0} Einträge
+1 entry without a customer,1 Eintrag ohne Kunden
+{0} entries without a customer,{0} Einträge ohne Kunden

@@ -270,6 +270,7 @@ def _run(settings, token, started):
 	from frappe import _
 	from frappe.utils import getdate
 
+	from stempelwerk.billing import export, export_rules
 	from stempelwerk.kimai import fetch_rules, site
 	from stempelwerk.kimai.client import KimaiError
 	from stempelwerk.kimai.fetch_result import Counters, FetchResult
@@ -308,8 +309,13 @@ def _run(settings, token, started):
 		)
 
 	start_date = getdate(settings.start_date)
+	exports = ()
 	try:
 		client = site.client()
+		# The export marks a submit or cancel could not set are caught up before the read, so the open set read
+		# below already reflects them: an entry marked now has left it, an entry released now is back in it. Read
+		# first, a marked entry would be listed once more and a released one missed until the run after.
+		exports = export.catch_up(client)
 		collected = fetch_rules.collect(
 			parse_page(page.entries) for page in client.timesheet_pages(fetch_rules.query(start_date))
 		)
@@ -318,14 +324,24 @@ def _run(settings, token, started):
 		running = first.total_count if first is not None else 0
 	except KimaiError as error:
 		# A read that did not get through writes nothing: half a set cannot tell which drafts to remove, and the
-		# next run reads the whole set again anyway.
-		return _failed(started, error.code.value, site.describe(error))
+		# next run reads the whole set again anyway. What the catch-up settled before it stays settled and counted.
+		caught = export_rules.summarise(exports)
+		return FetchResult(
+			started=started,
+			finished=datetime.now(UTC),
+			counters=Counters(export_caught_up=caught.settled, export_pending=caught.pending),
+			error_code=error.code.value,
+			error_message=site.describe(error),
+			details=export_rules.details(exports),
+		)
 
 	tally = dict.fromkeys(
 		("created", "updated", "unchanged", "removed", "not_saved", "unmapped"),
 		0,
 	)
 	details = [fetch_rules.unreadable(error) for error in collected.refused]
+	details += export_rules.details(exports)
+	caught = export_rules.summarise(exports)
 	writer = _Writer(settings, table, tally, details)
 	for entry in collected.entries:
 		writer.keep(entry)
@@ -335,6 +351,8 @@ def _run(settings, token, started):
 		read=len(collected.entries),
 		skipped_running=max(running, collected.running),
 		refused=len(collected.refused),
+		export_caught_up=caught.settled,
+		export_pending=caught.pending,
 		**tally,
 	)
 	return FetchResult(started=started, finished=datetime.now(UTC), counters=counters, details=details)

@@ -44,6 +44,8 @@ class Reason(StrEnum):
 
 	UNREADABLE = "unreadable"
 	NOT_SAVED = "not_saved"
+	# An export mark in Kimai that is still pending after the run, or that was settled because the entry is gone.
+	EXPORT = "export"
 
 
 def _whole(value: object) -> bool:
@@ -70,7 +72,10 @@ class Counters:
 	not_saved: int = 0
 	# Entries still waiting for a mapping after this run.
 	unmapped: int = 0
+	# Export marks in Kimai a former submit or cancel could not set and this run settled (stempelwerk.billing.export).
 	export_caught_up: int = 0
+	# Export marks still pending after this run.
+	export_pending: int = 0
 
 	def __post_init__(self):
 		for counter in dataclasses.fields(self):
@@ -104,7 +109,8 @@ def outcome_of(counters: Counters, error_code: str | None) -> Outcome:
 	"""The outcome the counters and the error allow, and no other."""
 	if error_code:
 		return Outcome.FAILED
-	if counters.refused or counters.not_saved:
+	# A pending export mark is work the run left undone: Kimai does not yet show what ERPNext billed.
+	if counters.refused or counters.not_saved or counters.export_pending:
 		return Outcome.PARTIAL
 	return Outcome.SUCCESS
 
@@ -165,6 +171,7 @@ class FetchResult:
 		for reason, counted in (
 			(Reason.UNREADABLE, self.counters.refused),
 			(Reason.NOT_SAVED, self.counters.not_saved),
+			(Reason.EXPORT, self.counters.export_pending + self.counters.export_caught_up),
 		):
 			if sum(detail.reason is reason for detail in details) > counted:
 				raise FetchResultError(f"more {reason} details than the counter says")

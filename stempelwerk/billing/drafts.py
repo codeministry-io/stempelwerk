@@ -1,8 +1,8 @@
 """Sales Invoice drafts for a customer and a period, and excluding entries from billing and taking them back in.
 
-The app creates drafts and never submits one. Excluding and including are not built yet; until they are, each
-refuses with a translated message instead of answering something made up. Frappe is imported inside each function,
-so the pure modules of the package stay importable without a bench.
+The app creates drafts and never submits one. Whether an entry may be excluded or included is decided in the pure
+stempelwerk.billing.draft_plan; this module locks, writes and answers. Frappe is imported inside each function, so
+the pure modules of the package stay importable without a bench.
 
 What ERPNext does with the Timesheets of an invoice, from its source at v16.61.0:
 
@@ -30,13 +30,7 @@ from stempelwerk.billing.preview import Period
 from stempelwerk.billing.rounding import RoundingRule
 
 SAVEPOINT = "stempelwerk_create_draft"
-
-
-def _exclusion_not_available():
-	import frappe
-	from frappe import _
-
-	frappe.throw(_("Excluding and including entries is not available yet."), title=_("Not available yet"))
+CHANGE_SAVEPOINT = "stempelwerk_exclude_include"
 
 
 def create_draft(customer: str, period: Period, rule: RoundingRule, grouping: Grouping) -> Draft:
@@ -363,10 +357,288 @@ def _verify(invoice, plan):
 
 
 def exclude(timesheets: tuple[str, ...], reason: str) -> tuple[TimesheetState, ...]:
-	"""Exclude the open entries of these Timesheets with the reason, all or none, and answer their new state."""
-	_exclusion_not_available()
+	"""Exclude the open entries of these Timesheets with the reason, all or none, and answer their new state.
+
+	Excluding an excluded entry gives it the new reason; an Unmapped entry may be excluded too, so an entry that will
+	never be mapped can be set aside. Refusals carry a stable code (ChangeRefusal, in the attribute `refusal` of the
+	raised error, every refused Timesheet with its code in `refused`) and change nothing."""
+	import frappe
+
+	from stempelwerk.billing.draft_plan import Change, ChangeRefused, exclusion_reason
+	from stempelwerk.billing.preview import EntryState
+	from stempelwerk.timesheet_fields import EXCLUSION_REASON, STATE, State
+
+	# The user's own right to change Timesheets, also for callers without the page; the writes below touch only the
+	# app's own fields and need no further right on each document.
+	frappe.has_permission("Timesheet", "write", throw=True)
+	try:
+		why = exclusion_reason(reason)
+	except ChangeRefused as error:
+		_refuse_change(error)
+	frappe.db.savepoint(CHANGE_SAVEPOINT)
+	try:
+		steps = _planned_change(timesheets, Change.EXCLUDE)
+		for name, _step in steps:
+			_write_own_fields(
+				frappe.get_doc("Timesheet", name), {STATE: State.EXCLUDED.value, EXCLUSION_REASON: why}
+			)
+	except Exception:
+		frappe.db.rollback(save_point=CHANGE_SAVEPOINT)
+		raise
+	frappe.db.release_savepoint(CHANGE_SAVEPOINT)
+	return tuple(TimesheetState(name, EntryState.EXCLUDED, why) for name, _step in steps)
 
 
 def include(timesheets: tuple[str, ...]) -> tuple[TimesheetState, ...]:
-	"""Take the excluded entries of these Timesheets back in, all or none, and answer their new state."""
-	_exclusion_not_available()
+	"""Take the excluded entries of these Timesheets back in, all or none, and answer their new state.
+
+	The state is what the mapping says now, Ready or Unmapped: the entry is resolved again from its stored Kimai
+	references by the functions a saved mapping row uses (stempelwerk.mapping.site.apply_mapping), never set to Ready
+	blindly. An entry that is not excluded is left as it is and answered as it stands."""
+	import frappe
+
+	from stempelwerk.billing.draft_plan import Change, ChangeRefusal, ChangeRefused, Refused, Step
+	from stempelwerk.billing.preview import EntryState
+	from stempelwerk.kimai import fetch
+	from stempelwerk.timesheet_fields import EXCLUSION_REASON, MISSING_PART, STATE
+
+	frappe.has_permission("Timesheet", "write", throw=True)
+	frappe.db.savepoint(CHANGE_SAVEPOINT)
+	try:
+		steps = _planned_change(timesheets, Change.INCLUDE)
+		resolved = _resolved([name for name, step in steps if step is Step.RESOLVE])
+		answers = []
+		for name, step in steps:
+			doc = frappe.get_doc("Timesheet", name)
+			if step is Step.KEEP:
+				answers.append(TimesheetState(name, EntryState(doc.get(STATE)), None))
+				continue
+			resolution = resolved[name]
+			if doc.docstatus == 0:
+				# A draft takes the resolution whole, written as the mapping writes it; ERPNext then fills the rates
+				# anew. The fields are the app's, the user's right to change Timesheets was checked above.
+				fetch.write_resolution(doc, resolution)
+				doc.set(EXCLUSION_REASON, None)
+				try:
+					doc.save(ignore_permissions=True)
+				except frappe.ValidationError:
+					# The message may name people; the refusal names the Timesheet instead.
+					frappe.clear_messages()
+					raise ChangeRefused.of([Refused(name, ChangeRefusal.NOT_SAVED)]) from None
+			else:
+				# Submitted and open again: its targets are those of the mapping (take_back_refusal checked it), so
+				# only the app's own fields change.
+				_write_own_fields(
+					doc,
+					{
+						STATE: resolution.state.value,
+						MISSING_PART: resolution.missing_part,
+						EXCLUSION_REASON: None,
+					},
+				)
+			answers.append(TimesheetState(name, EntryState(resolution.state.value), None))
+	except ChangeRefused as error:
+		frappe.db.rollback(save_point=CHANGE_SAVEPOINT)
+		_refuse_change(error)
+	except Exception:
+		frappe.db.rollback(save_point=CHANGE_SAVEPOINT)
+		raise
+	frappe.db.release_savepoint(CHANGE_SAVEPOINT)
+	return tuple(answers)
+
+
+def _planned_change(timesheets, change):
+	"""Lock the named Timesheets and decide what `change` does to each, all or nothing (draft_plan.plan_change).
+
+	The locks are taken in the order create_draft takes them, Timesheets by name first, then the invoices' rows, so a
+	draft being created at the same time and this change never wait on each other crosswise, and neither sees the
+	other half done."""
+	import frappe
+
+	from stempelwerk.billing.draft_plan import ChangeRefused, StoredTimesheet, plan_change
+	from stempelwerk.timesheet_fields import KIMAI_ID, STATE
+
+	names = sorted(set(timesheets))
+	timesheet = frappe.qb.DocType("Timesheet")
+	rows = (
+		frappe.qb.from_(timesheet)
+		.select(
+			timesheet.name,
+			timesheet.docstatus,
+			timesheet[KIMAI_ID].as_("kimai_id"),
+			timesheet[STATE].as_("state"),
+		)
+		.where(timesheet.name.isin(names))
+		.orderby(timesheet.name)
+		.for_update()
+		.run(as_dict=True)
+	)
+	on_invoice = _on_invoice(names)
+	stored = [
+		StoredTimesheet(
+			name=row.name,
+			kimai_id=row.kimai_id,
+			docstatus=row.docstatus,
+			state=row.state,
+			on_invoice=row.name in on_invoice,
+		)
+		for row in rows
+	]
+	try:
+		return plan_change(timesheets, stored, change)
+	except ChangeRefused as error:
+		_refuse_change(error)
+
+
+def _on_invoice(names: list[str]) -> set[str]:
+	"""The Timesheets among `names` with a time log on a submitted invoice, or listed by a draft or submitted one: the
+	same test as _lock and the reader in stempelwerk.billing.site, read with locks."""
+	import frappe
+
+	log = frappe.qb.DocType("Timesheet Detail")
+	billed = {
+		row["parent"]
+		for row in (
+			frappe.qb.from_(log)
+			.select(log.parent)
+			.where(log.parenttype == "Timesheet")
+			.where(log.parent.isin(names))
+			.where(log.sales_invoice.isnotnull())
+			.where(log.sales_invoice != "")
+			.for_update()
+			.run(as_dict=True)
+		)
+	}
+	line = frappe.qb.DocType("Sales Invoice Timesheet")
+	invoice = frappe.qb.DocType("Sales Invoice")
+	listed = {
+		row["time_sheet"]
+		for row in (
+			frappe.qb.from_(line)
+			.join(invoice)
+			.on(invoice.name == line.parent)
+			.select(line.time_sheet)
+			.where(line.parenttype == "Sales Invoice")
+			.where(invoice.docstatus < 2)
+			.where(line.time_sheet.isin(names))
+			.for_update()
+			.run(as_dict=True)
+		)
+	}
+	return billed | listed
+
+
+def _resolved(names: list[str]) -> dict:
+	"""The resolution of each excluded Timesheet as the mapping decides it now, without the kept exclusion; refuses
+	all of them, naming each, when one cannot be taken back in (draft_plan.take_back_refusal)."""
+	import frappe
+
+	from stempelwerk.billing.draft_plan import ChangeRefusal, ChangeRefused, Refused, take_back_refusal
+	from stempelwerk.kimai import fetch, fetch_rules
+	from stempelwerk.kimai.site import SETTINGS
+	from stempelwerk.mapping.site import mapping_table
+	from stempelwerk.timesheet_fields import KIMAI_ID, REFERENCES, load_references, parse_kimai_id
+
+	if not names:
+		return {}
+	settings = frappe.get_single(SETTINGS)
+	employee_required = bool(settings.require_employee_mapping)
+	table = mapping_table()
+	resolved = {}
+	refused = []
+	for name in names:
+		doc = frappe.get_doc("Timesheet", name)
+		try:
+			entry_id = parse_kimai_id(doc.get(KIMAI_ID))
+			references = load_references(doc.get(REFERENCES))
+		except ValueError:
+			refused.append(Refused(name, ChangeRefusal.UNREADABLE))
+			continue
+		# The same three steps as stempelwerk.mapping.site.apply_mapping, with no kept state: the exclusion is what
+		# is being lifted.
+		result = fetch_rules.resolve_stored(entry_id, references, table, employee_required=employee_required)
+		project_customer, project_company = fetch.project_values(result.project)
+		resolution = fetch_rules.resolution_for(
+			result,
+			settings_company=settings.company,
+			project_company=project_company,
+			project_customer=project_customer,
+			kept_state=None,
+		)
+		code = take_back_refusal(
+			submitted=doc.docstatus == 1,
+			logs=len(doc.time_logs),
+			resolution=resolution,
+			stored=fetch.stored_values(doc),
+		)
+		if code is not None:
+			refused.append(Refused(name, code))
+			continue
+		resolved[name] = resolution
+	if refused:
+		raise ChangeRefused.of(refused)
+	return resolved
+
+
+def _write_own_fields(doc, values: dict) -> None:
+	"""Write the app's own fields of a Timesheet, draft or submitted. They are no allow_on_submit fields
+	(stempelwerk.timesheet_fields: only the last seen time, the export mark and the references are), so a save
+	would refuse them on a submitted Timesheet (Document.validate_update_after_submit, frappe/model/document.py at
+	v16.61.0); db_set writes them without that check and without validating the rest of the document, as befits
+	fields no person edits, and still sets modified and modified_by and runs the document's on_change hooks."""
+	doc.db_set(values)
+
+
+def _refuse_change(error):
+	"""Raise the refusal of a change: a translated message naming every refused Timesheet with its reason, the stable
+	code of the first in `refusal` and every refused Timesheet with its code in `refused`."""
+	import frappe
+	from frappe import _
+
+	sentences = [_("Nothing was changed.")]
+	if not error.refused:
+		sentences.append(_change_sentence(error.refusal))
+	else:
+		groups: dict = {}
+		for value in error.refused:
+			groups.setdefault(value.refusal, []).append(value.timesheet)
+		sentences.extend(_change_sentence(code).format(_named(names)) for code, names in groups.items())
+	message = " ".join(sentences)
+	frappe.msgprint(message, title=_("Entries not changed"), indicator="red")
+	raised = frappe.ValidationError(message)
+	raised.refusal = error.refusal.value
+	raised.refused = {value.timesheet: value.refusal.value for value in error.refused}
+	raise raised
+
+
+def _change_sentence(code) -> str:
+	"""The translated sentence of a refusal code, with {0} for the Timesheets it names; LookupError for no code."""
+	from frappe import _
+
+	from stempelwerk.api_contract import MAX_REASON
+	from stempelwerk.billing.draft_plan import ChangeRefusal
+
+	match code:
+		case ChangeRefusal.NO_REASON:
+			return _("Give a reason for excluding the entries.")
+		case ChangeRefusal.REASON_TOO_LONG:
+			return _("The reason may have at most {0} characters.").format(MAX_REASON)
+		case ChangeRefusal.NOT_FOUND:
+			return _("These Timesheets do not exist: {0}")
+		case ChangeRefusal.NOT_FROM_KIMAI:
+			return _("These Timesheets do not come from Kimai: {0}")
+		case ChangeRefusal.CANCELLED:
+			return _("These Timesheets are cancelled: {0}")
+		case ChangeRefusal.ON_INVOICE:
+			return _("These Timesheets are on an invoice, so they can no longer be excluded or included: {0}")
+		case ChangeRefusal.UNKNOWN_STATE:
+			return _("These Timesheets have a billing state Stempelwerk does not know: {0}")
+		case ChangeRefusal.UNREADABLE:
+			return _("These Timesheets from Kimai cannot be read with certainty: {0}")
+		case ChangeRefusal.TARGETS_FIXED:
+			return _(
+				"These Timesheets are submitted and the mapping has changed since, so they cannot be included again: {0}"
+			)
+		case ChangeRefusal.NOT_SAVED:
+			return _("ERPNext refused to save these Timesheets: {0}")
+	raise LookupError(f"no message for the refusal {code!r}")

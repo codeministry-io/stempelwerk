@@ -16,7 +16,7 @@ class KimaiFetchLogDetail(Document):
 		parent: DF.Data
 		parentfield: DF.Data
 		parenttype: DF.Data
-		reason: DF.Literal["Unreadable", "Not saved"]
+		reason: DF.Literal["Unreadable", "Not saved", "Export mark"]
 		text: DF.Data | None
 	# end: auto-generated types
 
