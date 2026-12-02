@@ -117,7 +117,13 @@ class ApiFetchTest(FetchCase):
 		self.publish.assert_any_call(
 			api_contract.FETCH_EVENT, api.fetch_status(), user="Administrator", after_commit=True
 		)
-		for call in self.publish.call_args_list:
+		# Frappe publishes events of its own (doc_update, list_update) for every document the run saves, so the
+		# app's event is picked by its name; each of its messages carries the status answer and nothing else.
+		events = [
+			call for call in self.publish.call_args_list if call.args[:1] == (api_contract.FETCH_EVENT,)
+		]
+		self.assertTrue(events)
+		for call in events:
 			self.assertEqual(call.args, (api_contract.FETCH_EVENT, api.fetch_status()))
 
 	# --- access ---------------------------------------------------------------------------------------------------

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import frappe
 
-from stempelwerk import hooks
+from stempelwerk import api_contract, hooks, install
 from stempelwerk.kimai import fetch
 from stempelwerk.kimai.client import ErrorCode
 from stempelwerk.kimai.fetch_result import FetchResult
@@ -48,6 +48,12 @@ class FetchScheduleTest(FetchCase):
 	def records(self) -> list[dict]:
 		return frappe.get_all(DOCTYPE, fields=LOG_FIELDS, order_by="creation asc")
 
+	def fetch_events(self) -> list:
+		"""The calls that published the app's realtime event. Frappe publishes events of its own (doc_update,
+		list_update) whenever a document is saved, the settings and earlier records of a test's set-up among them, so
+		the app's event is picked by its name."""
+		return [call for call in self.publish.call_args_list if call.args[:1] == (api_contract.FETCH_EVENT,)]
+
 	def earlier_run(self, ago: timedelta) -> str:
 		started = datetime.now(UTC) - ago
 		return store(FetchResult(started=started, finished=started + timedelta(seconds=5)))
@@ -62,7 +68,7 @@ class FetchScheduleTest(FetchCase):
 
 		self.assertEqual(self.records(), [])
 		self.assertEqual(self.kimai_timesheets(), 0)
-		self.publish.assert_not_called()
+		self.assertEqual(self.fetch_events(), [])
 
 	def test_nothing_happens_while_no_run_is_due(self):
 		earlier = self.earlier_run(timedelta(minutes=20))
@@ -72,7 +78,7 @@ class FetchScheduleTest(FetchCase):
 
 		self.assertEqual([record.name for record in self.records()], [earlier])
 		self.assertEqual(self.kimai_timesheets(), 0)
-		self.publish.assert_not_called()
+		self.assertEqual(self.fetch_events(), [])
 
 	# --- when a run is due ----------------------------------------------------------------------------------------
 
@@ -90,7 +96,7 @@ class FetchScheduleTest(FetchCase):
 		)
 		self.assertIsNone(record.error_code)
 		self.assertTrue(self.has_timesheet(finished))
-		self.publish.assert_called()
+		self.assertTrue(self.fetch_events())
 
 	def test_a_run_is_made_once_the_interval_has_passed(self):
 		earlier = self.earlier_run(timedelta(hours=1, minutes=1))
@@ -165,8 +171,19 @@ class FetchScheduleTest(FetchCase):
 	def test_the_hook_calls_the_scheduled_fetch_every_15_minutes(self):
 		self.assertEqual(hooks.scheduler_events, {"cron": {CRON: [fetch.SCHEDULED]}})
 		self.assertEqual(fetch.SCHEDULED, "stempelwerk.kimai.fetch.scheduled")
-		self.assertTrue(
-			frappe.db.exists(
-				"Scheduled Job Type", {"method": fetch.SCHEDULED, "frequency": "Cron", "cron_format": CRON}
-			)
-		)
+		# The record comes from sync_jobs, which migrate runs, but whether it is on the site when this test runs
+		# depends on the order of the tests: test_install calls after_uninstall, which deletes it through
+		# remove_scheduled_jobs and commits, as bench uninstall-app needs. So the test runs Frappe's own sync from
+		# the hooks of the site, in its transaction, and looks for the record with the values insert_single_event
+		# stores for a cron entry; it skips an entry whose method cannot be imported (scheduled_job_type.py at
+		# v16.61.0).
+		from frappe.core.doctype.scheduled_job_type.scheduled_job_type import sync_jobs
+
+		sync_jobs()
+
+		job = {"method": fetch.SCHEDULED, "frequency": "Cron", "cron_format": CRON}
+		self.assertTrue(frappe.db.exists("Scheduled Job Type", job))
+		# bench uninstall-app leaves the record, so the app removes it itself.
+		install.remove_scheduled_jobs()
+		self.assertFalse(frappe.db.exists("Scheduled Job Type", job))
+		self.assertFalse(frappe.db.exists("Scheduled Job Type", {"method": fetch.SCHEDULED}))

@@ -115,13 +115,15 @@ def scheduled() -> None:
 	from stempelwerk import settings_rules
 	from stempelwerk.kimai import site
 
-	settings = frappe.db.get_value(site.SETTINGS, site.SETTINGS, ["enabled", "fetch_interval"], as_dict=True)
-	if not settings or not settings.enabled:
+	# get_single_value casts each value by its field type, which get_value does not do for a single DocType; a
+	# site that never saved the settings answers 0, so it stays switched off.
+	if not frappe.db.get_single_value(site.SETTINGS, "enabled"):
 		return
+	interval = frappe.db.get_single_value(site.SETTINGS, "fetch_interval")
 	newest = _newest_record(["started"])
 	# The log keeps the wall-clock time of the site's zone, which now_datetime reads too.
 	last_started = get_datetime(newest.started) if newest else None
-	if settings_rules.is_due(settings.fetch_interval, last_started, now_datetime()):
+	if settings_rules.is_due(interval, last_started, now_datetime()):
 		fetch_and_log()
 
 
