@@ -144,7 +144,6 @@ Reading open entries from the site is not available yet.,Das Lesen offener Eintr
 Creating invoice drafts is not available yet.,Das Erstellen von Rechnungsentwürfen ist noch nicht verfügbar.
 Excluding and including entries is not available yet.,Das Ausschließen und Wiederaufnehmen von Einträgen ist noch nicht verfügbar.
 Billing runs are not available yet.,Stapelläufe sind noch nicht verfügbar.
-Saving a mapping from the billing page is not available yet.,Das Speichern einer Zuordnung auf der Abrechnungsseite ist noch nicht verfügbar.
 "You may not read Timesheets, so the billing page has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen die Abrechnungsseite nichts zeigen."
 "You may not create Timesheets, so you cannot fetch time entries from Kimai.","Sie dürfen keine Zeiterfassungen anlegen, daher können Sie keine Zeiteinträge aus Kimai abrufen."
 "You may not change Timesheets, so you cannot exclude or include entries.","Sie dürfen keine Zeiterfassungen ändern, daher können Sie keine Einträge ausschließen oder wieder aufnehmen."

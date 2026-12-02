@@ -1,13 +1,15 @@
 """One row of the mapping: which ERPNext document a customer, project, activity or user of Kimai stands for.
 
 Every decision that needs no site lives in stempelwerk.mapping.rules; this controller only feeds it the values of
-the record and checks what only the site can tell, whether the target exists and may still be used."""
+the record and checks what only the site can tell, whether the target exists and may still be used. Once a row is
+saved with a new target or deleted, it applies the change to the open drafts (stempelwerk.mapping.site), so a row
+edited in the desk acts as one saved from the billing page."""
 
 import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from stempelwerk.mapping import rules
+from stempelwerk.mapping import rules, site
 
 
 class KimaiMapping(Document):
@@ -57,6 +59,19 @@ class KimaiMapping(Document):
 			)
 		self.check_unique()
 		self.check_target()
+
+	def on_update(self):
+		# Frappe runs on_update after an insert as well as after every save (run_post_save_methods, called by
+		# insert and _save), and has_value_changed is True for a row without a version before it
+		# (frappe/model/document.py at v16.61.0). A save that leaves the target as it was changes no draft.
+		if self.has_value_changed("target"):
+			self.flags[site.APPLIED_FLAG] = site.apply_mapping(self.kind, self.kimai_id)
+
+	def after_delete(self):
+		# Not on_trash: frappe.delete_doc runs on_trash while the row is still in the table and after_delete once it
+		# is gone (frappe/model/delete_doc.py:178 and 197-198 at v16.61.0), and the drafts must be resolved against
+		# the table without it.
+		site.apply_mapping(self.kind, self.kimai_id)
 
 	def set_target_doctype(self):
 		try:

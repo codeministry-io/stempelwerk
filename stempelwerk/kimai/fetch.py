@@ -176,13 +176,8 @@ class _Writer:
 
 	def _project(self, project: str | None) -> tuple[str | None, str | None]:
 		"""The customer and the company of a mapped project, read once per run."""
-		import frappe
-
-		if not project:
-			return None, None
 		if project not in self.projects:
-			values = frappe.db.get_value("Project", project, ["customer", "company"])
-			self.projects[project] = tuple(values) if values else (None, None)
+			self.projects[project] = project_values(project)
 		return self.projects[project]
 
 	def keep(self, entry):
@@ -226,7 +221,7 @@ class _Writer:
 		if row.docstatus == 2:
 			self._refuse(entry_id, fetch_rules.Problem.CANCELLED)
 			return
-		if fetch_rules.changed(draft, _stored(frappe.get_doc("Timesheet", row.name))):
+		if fetch_rules.changed(draft, stored_values(frappe.get_doc("Timesheet", row.name))):
 			self._refuse(entry_id, fetch_rules.Problem.BILLED_CHANGED)
 		else:
 			self.tally["unchanged"] += 1
@@ -247,7 +242,7 @@ class _Writer:
 				outcome = "created"
 			else:
 				doc = frappe.get_doc("Timesheet", row.name)
-				if fetch_rules.changed(draft, _stored(doc)):
+				if fetch_rules.changed(draft, stored_values(doc)):
 					_fill(doc, draft, self.now)
 					doc.save(ignore_permissions=True)
 					outcome = "updated"
@@ -311,7 +306,7 @@ def _problem(error: Exception):
 	return Problem.ERROR
 
 
-def _stored(doc) -> dict:
+def stored_values(doc) -> dict:
 	"""The compared values of a stored Timesheet, keyed as fetch_rules.COMPARED names them."""
 	from frappe.utils import get_datetime
 
@@ -336,37 +331,59 @@ def _stored(doc) -> dict:
 	}
 
 
+def project_values(project: str | None) -> tuple[str | None, str | None]:
+	"""The customer and the company of a mapped project, (None, None) without one or when it is gone."""
+	import frappe
+
+	if not project:
+		return None, None
+	values = frappe.db.get_value("Project", project, ["customer", "company"])
+	return tuple(values) if values else (None, None)
+
+
 def _fill(doc, draft, now):
 	"""Write the draft into the Timesheet and its one row. The exclusion reason is never written here: it is a
-	person's. The rates are cleared so that ERPNext fills them anew from Activity Cost or Activity Type
-	(timesheet_detail.py:74-89, update_cost, keeps a rate that is already set), as the spec decides."""
-	from stempelwerk.timesheet_fields import KIMAI_ID, LAST_SEEN, MISSING_PART, REFERENCES, STATE
+	person's."""
+	from stempelwerk.timesheet_fields import KIMAI_ID, LAST_SEEN, REFERENCES
 
-	doc.update(
-		{
-			KIMAI_ID: draft.kimai_id,
-			"employee": draft.employee,
-			"customer": draft.customer,
-			"company": draft.company,
-			STATE: draft.state.value,
-			MISSING_PART: draft.missing_part,
-			REFERENCES: draft.references,
-			LAST_SEEN: now,
-		}
-	)
+	doc.update({KIMAI_ID: draft.kimai_id, REFERENCES: draft.references, LAST_SEEN: now})
 	values = {
 		"from_time": draft.from_time,
 		"to_time": draft.to_time,
 		"hours": draft.hours,
 		"billing_hours": draft.hours,
-		"activity_type": draft.activity_type,
-		"project": draft.project,
 		"description": draft.description,
 		"is_billable": draft.is_billable,
-		"billing_rate": 0,
-		"costing_rate": 0,
 	}
 	if len(doc.time_logs) == 1:
 		doc.time_logs[0].update(values)
 	else:
 		doc.set("time_logs", [values])
+	write_resolution(doc, draft)
+
+
+def write_resolution(doc, resolution) -> None:
+	"""Write what the mapping decides onto a Timesheet with exactly one row: the fetch passes its Draft, a saved
+	mapping row a fetch_rules.Resolution, which share these names, so both put a resolution on a Timesheet the same
+	way. Only the app's fields; the exclusion reason is a person's and stays. The rates are cleared so that ERPNext
+	fills them anew from Activity Cost or Activity Type (timesheet_detail.py:74-89, update_cost, keeps a rate that
+	is already set), as the spec decides; a new activity type or employee therefore brings its own rate."""
+	from stempelwerk.timesheet_fields import MISSING_PART, STATE
+
+	doc.update(
+		{
+			"employee": resolution.employee,
+			"customer": resolution.customer,
+			"company": resolution.company,
+			STATE: resolution.state.value,
+			MISSING_PART: resolution.missing_part,
+		}
+	)
+	doc.time_logs[0].update(
+		{
+			"activity_type": resolution.activity_type,
+			"project": resolution.project,
+			"billing_rate": 0,
+			"costing_rate": 0,
+		}
+	)

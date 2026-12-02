@@ -180,24 +180,44 @@ def resolve(entry: KimaiEntry, table: MappingTable, *, employee_required: bool) 
 
 	`employee_required` is the site's setting and has no default: a company without Employee records must still be
 	able to bill, and this module must not assume which kind of company it serves."""
-	user = entry.user
 	# The user is named as Kimai shows it (alias, else username), so the page names the person one recognises.
-	parts = (
-		(MappingKind.CUSTOMER, entry.project.customer.id, entry.project.customer.name),
-		(MappingKind.PROJECT, entry.project.id, entry.project.name),
-		(MappingKind.ACTIVITY, entry.activity.id, entry.activity.name),
-		(MappingKind.USER, user.id, user.display_name),
-	)
+	parts = {
+		MappingKind.CUSTOMER: (entry.project.customer.id, entry.project.customer.name),
+		MappingKind.PROJECT: (entry.project.id, entry.project.name),
+		MappingKind.ACTIVITY: (entry.activity.id, entry.activity.name),
+		MappingKind.USER: (entry.user.id, entry.user.display_name),
+	}
+	return resolve_parts(entry.id, parts, table, employee_required=employee_required)
+
+
+def resolve_parts(
+	entry_id: int,
+	parts: Mapping[MappingKind, tuple[int, str]],
+	table: MappingTable,
+	*,
+	employee_required: bool,
+) -> MappingResult:
+	"""Where an entry belongs, from the Kimai id and name of each of its parts by kind rather than from the entry.
+
+	A Timesheet keeps these parts as its Kimai references, so a mapping saved later is applied to it without asking
+	Kimai again, by exactly the decision the fetch makes. Every kind must be given once: a part left out would read
+	as unmapped and could not be told apart from one that is."""
+	if set(parts) != set(MappingKind):
+		raise MappingError(
+			f"the parts of entry {entry_id} must name every kind once: {', '.join(MappingKind)}"
+		)
 	targets: dict[MappingKind, str | None] = {}
 	missing: list[MissingPart] = []
-	for kind, kimai_id, kimai_name in parts:
+	# In the fixed order of the kinds, whatever order the caller built the parts in.
+	for kind in MappingKind:
+		kimai_id, kimai_name = parts[kind]
 		target = table.target_of(kind, kimai_id)
 		targets[kind] = target
 		required = kind is not MappingKind.USER or employee_required
 		if target is None and required:
 			missing.append(MissingPart(kind, kimai_id, kimai_name))
 	return MappingResult(
-		entry_id=entry.id,
+		entry_id=entry_id,
 		customer=targets[MappingKind.CUSTOMER],
 		project=targets[MappingKind.PROJECT],
 		activity_type=targets[MappingKind.ACTIVITY],

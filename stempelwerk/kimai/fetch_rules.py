@@ -28,8 +28,22 @@ from stempelwerk import settings_rules
 from stempelwerk.kimai.client import TimesheetQuery
 from stempelwerk.kimai.fetch_result import Detail, Reason
 from stempelwerk.kimai.records import KimaiEntry, KimaiPage, KimaiRecordError
-from stempelwerk.mapping.rules import PROJECT_OF_OTHER_CUSTOMER, MappingResult, project_conflicts
-from stempelwerk.timesheet_fields import State, dump_references, kimai_id_value, parse_kimai_id, references_of
+from stempelwerk.mapping.rules import (
+	PROJECT_OF_OTHER_CUSTOMER,
+	MappingKind,
+	MappingResult,
+	MappingTable,
+	project_conflicts,
+	resolve_parts,
+)
+from stempelwerk.timesheet_fields import (
+	KimaiReferences,
+	State,
+	dump_references,
+	kimai_id_value,
+	parse_kimai_id,
+	references_of,
+)
 
 SECONDS_PER_HOUR = 3600
 
@@ -183,6 +197,55 @@ COMPARED = (
 )
 
 
+@dataclass(frozen=True, slots=True)
+class Resolution:
+	"""What the mapping decides for one Timesheet: its targets, its company and its state. The fetch writes it with
+	the rest of the entry; a saved, changed or deleted mapping row writes it alone onto the open drafts it concerns,
+	from their stored references. The names are those of Draft, so one function writes either onto a Timesheet."""
+
+	employee: str | None
+	customer: str | None
+	company: str | None
+	state: State
+	missing_part: str
+	activity_type: str | None
+	project: str | None
+
+
+# The values of a stored Timesheet that a Resolution decides, keyed as COMPARED names them.
+RESOLVED = ("employee", "customer", "company", "state", "missing_part", "activity_type", "project")
+
+
+def resolution_for(
+	result: MappingResult,
+	*,
+	settings_company: str | None,
+	project_company: str | None,
+	project_customer: str | None,
+	kept_state: str | None,
+) -> Resolution:
+	"""The resolution of a mapping result. `kept_state` is the state stored on the Timesheet, if it has one: a
+	person's exclusion stays, every other state is decided anew; the targets and the missing part of an excluded
+	Timesheet still follow the mapping, so taking it back in later finds it current. The company is the project's,
+	else the settings' (plan, open point "company of the invoice")."""
+	conflict = result.mapped and project_conflicts(result, project_customer)
+	if kept_state == State.EXCLUDED:
+		state = State.EXCLUDED
+	elif conflict or not result.mapped:
+		state = State.UNMAPPED
+	else:
+		state = State.READY
+	return Resolution(
+		employee=result.employee,
+		customer=result.customer,
+		company=project_company or settings_company,
+		state=state,
+		missing_part=PROJECT_OF_OTHER_CUSTOMER if conflict else result.reason,
+		activity_type=result.activity_type,
+		project=result.project,
+	)
+
+
 def draft_for(
 	entry: KimaiEntry,
 	result: MappingResult,
@@ -193,37 +256,47 @@ def draft_for(
 	project_customer: str | None,
 	kept_state: str | None,
 ) -> Draft:
-	"""The Timesheet of a finished entry. `kept_state` is the state stored on its Timesheet, if it has one: a
-	person's exclusion stays, every other state is decided anew. The company is the project's, else the settings'
-	(plan, open point "company of the invoice")."""
+	"""The Timesheet of a finished entry: its resolution (see resolution_for) and what Kimai says of the entry."""
 	references = references_of(entry)
-	if kept_state == State.EXCLUDED:
-		state = State.EXCLUDED
-	elif not result.mapped or project_conflicts(result, project_customer):
-		state = State.UNMAPPED
-	else:
-		state = State.READY
-	if result.mapped and project_conflicts(result, project_customer):
-		missing_part = PROJECT_OF_OTHER_CUSTOMER
-	else:
-		missing_part = result.reason
+	resolved = resolution_for(
+		result,
+		settings_company=settings_company,
+		project_company=project_company,
+		project_customer=project_customer,
+		kept_state=kept_state,
+	)
 	from_time = local_naive(entry.begin, zone)
 	return Draft(
 		kimai_id=kimai_id_value(entry.id),
-		employee=result.employee,
-		customer=result.customer,
-		company=project_company or settings_company,
-		state=state,
-		missing_part=missing_part,
+		employee=resolved.employee,
+		customer=resolved.customer,
+		company=resolved.company,
+		state=resolved.state,
+		missing_part=resolved.missing_part,
 		references=dump_references(references),
 		from_time=from_time,
 		to_time=from_time + timedelta(seconds=references.seconds),
 		hours=hours_of(references.seconds),
-		activity_type=result.activity_type,
-		project=result.project,
+		activity_type=resolved.activity_type,
+		project=resolved.project,
 		description=entry.description,
 		is_billable=1,
 	)
+
+
+def resolve_stored(
+	entry_id: int, references: KimaiReferences, table: MappingTable, *, employee_required: bool
+) -> MappingResult:
+	"""Where a kept entry belongs, from the references stored on its Timesheet instead of a fresh read of Kimai; the
+	same decision as mapping.rules.resolve on the entry the references were taken from."""
+	parts = {kind: (references.of(kind).id, references.of(kind).name) for kind in MappingKind}
+	return resolve_parts(entry_id, parts, table, employee_required=employee_required)
+
+
+def concerns(references: KimaiReferences, kind: MappingKind | str, kimai_id: int) -> bool:
+	"""Whether a mapping row of this kind and Kimai id decides part of the entry the references belong to. Only
+	those Timesheets are resolved again when the row is saved, changed or deleted."""
+	return references.of(kind).id == kimai_id
 
 
 def _plain(value: object) -> object:
@@ -238,6 +311,12 @@ def _plain(value: object) -> object:
 def changed(draft: Draft, stored: Mapping[str, object]) -> bool:
 	"""Whether the stored values, keyed by the names of COMPARED, differ from the draft."""
 	return any(_plain(getattr(draft, name)) != _plain(stored.get(name)) for name in COMPARED)
+
+
+def resolution_changed(resolution: Resolution, stored: Mapping[str, object]) -> bool:
+	"""Whether the stored values, keyed by the names of RESOLVED, differ from the resolution. A Timesheet that
+	already holds it is not saved again, so it keeps its modified time and gets no new version."""
+	return any(_plain(getattr(resolution, name)) != _plain(stored.get(name)) for name in RESOLVED)
 
 
 def vanished(stored: Iterable[str], fetched: Iterable[int], *, clean: bool) -> tuple[str, ...]:
