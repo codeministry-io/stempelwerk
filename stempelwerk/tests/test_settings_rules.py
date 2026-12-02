@@ -422,9 +422,26 @@ def test_a_new_path_on_the_same_server_keeps_the_token():
 	assert result == Checked(address="https://kimai.example.com/kimai", problems=())
 
 
-def test_the_first_address_needs_no_new_token():
-	assert checked(token="****", stored_address=None).problems == ()
-	assert checked(token="****", stored_address="").problems == ()
+def test_a_first_address_with_a_typed_token_is_accepted():
+	assert checked(token="invented-token", stored_address=None).problems == ()
+	assert checked(token="invented-token", stored_address="").problems == ()
+
+
+def test_a_kept_token_never_follows_to_an_address_after_an_empty_one():
+	# Emptying the address first and naming another server in a second save must not carry the stored token
+	# along: the token was stored for a server, and an empty address is none.
+	for stored in (None, ""):
+		assert checked(token="****", stored_address=stored).problems == (Problem.NEW_ADDRESS_NEEDS_TOKEN,)
+
+
+def test_a_token_that_is_no_text_counts_as_the_kept_one():
+	# Frappe keeps the stored token for any value that is made of asterisks only when iterated, a JSON object
+	# with the key "*" included, so only a typed text may go to a new server.
+	for token in ({"*": 1}, ["*"], 1):
+		result = checked(
+			token=token, stored_address="https://kimai.example.com", address="https://other.example.com"
+		)
+		assert Problem.NEW_ADDRESS_NEEDS_TOKEN in result.problems
 
 
 def test_an_invalid_new_address_is_named_once_and_not_as_a_new_server():

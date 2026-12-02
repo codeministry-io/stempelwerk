@@ -112,6 +112,17 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 				self.assertEqual(self.saved_address(), BASE_URL)
 				self.assertEqual(frappe.get_doc(DOCTYPE).get_password("api_token"), TOKEN)
 
+	def test_an_address_emptied_first_and_then_set_to_another_server_still_needs_a_new_token(self):
+		doc = self.stored()
+		doc.enabled = 0
+		doc.kimai_url = ""
+		doc.save()
+		doc = frappe.get_doc(DOCTYPE)
+		doc.kimai_url = "https://attacker.example.com"
+		self.assert_refused(doc, NEW_SERVER)
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		self.assertFalse(self.saved_address())
+
 	def test_another_port_or_scheme_is_another_server(self):
 		for address in ("https://kimai.example.com:8443", "http://localhost:8001"):
 			with self.subTest(address=address):
