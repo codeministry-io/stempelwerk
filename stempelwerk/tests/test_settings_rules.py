@@ -194,6 +194,7 @@ def test_the_problems_are_stable_strings_for_the_controller_and_the_log():
 		"token_missing",
 		"new_address_needs_token",
 		"stored_token_needs_address",
+		"token_invalid",
 		"interval_unknown",
 		"start_date_missing",
 		"default_item_missing",
@@ -450,6 +451,40 @@ def test_a_stored_server_with_the_kept_token_is_still_named_as_another_server():
 		token="****", address="https://other.example.com", stored_address="https://kimai.example.com"
 	)
 	assert result.problems == (Problem.NEW_ADDRESS_NEEDS_TOKEN,)
+
+
+@pytest.mark.parametrize(
+	"token",
+	[
+		"***<x>",
+		"*<script>a</script>",
+		"<b>*</b>",
+		"****>",
+		"invented*token",
+		"invented token",
+		"invented\u00a0token",
+		'invented"token',
+	],
+)
+def test_a_token_with_a_character_no_kimai_token_has_is_refused(token):
+	# Frappe cleans markup out of a text before it stores it, so asterisks followed by a tag would arrive in its
+	# store as asterisks alone, which keeps the stored token: such a value must never pass as a typed token.
+	for stored in ("https://kimai.example.com", None, ""):
+		result = checked(token=token, address="https://other.example.com", stored_address=stored)
+		assert Problem.TOKEN_INVALID in result.problems
+	assert Problem.TOKEN_INVALID in checked(token=token).problems
+	assert Problem.TOKEN_INVALID in checked(enabled=False, token=token).problems
+
+
+@pytest.mark.parametrize("token", ["invented-token-1234", "abc.DEF_ghi~jkl+mno/pqr=", " padded-token "])
+def test_a_token_of_plain_characters_is_accepted(token):
+	assert checked(token=token).problems == ()
+
+
+def test_the_mask_and_an_empty_token_are_no_invalid_token():
+	assert Problem.TOKEN_INVALID not in checked(token="****").problems
+	assert Problem.TOKEN_INVALID not in checked(enabled=False, token="").problems
+	assert Problem.TOKEN_INVALID not in checked(enabled=False, token=None).problems
 
 
 def test_a_token_that_is_no_text_counts_as_the_kept_one():
