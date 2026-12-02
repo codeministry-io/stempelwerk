@@ -1111,6 +1111,57 @@ describe("the entry that held the focus", () => {
 		expect(api.calls).toEqual([]);
 	});
 
+	test("a page shown again at the same address reads the totals, every page shown and the state of the fetch again", async () => {
+		const { api, store, state, start } = make(
+			{ entries: ({ page: number }) => ok(page(number, [entry(number)], { total: 250 })) },
+			{ search: "?period=2026-12&state=mapped" }
+		);
+		await start();
+		await store.load_more();
+		store.set_active("TS-2");
+		const shown = state.list;
+		api.calls.length = 0;
+		// What changed elsewhere meanwhile: a Timesheet was deleted, and a fetch ran.
+		api.answers.entries = ({ page: number }) => ok(page(number, [entry(number + 20)], { total: 250 }));
+		api.answers.overview = () => ok(overview({ customers: [] }));
+		api.answers.fetch_status = () => ok({ last_run: { name: "FETCH-2", status: "success" }, running: false, queued: false, export_mark: false });
+		const hold = deferred();
+		const answer = api.answers.overview;
+		api.answers.overview = async () => {
+			await hold.promise;
+			return answer();
+		};
+		const resumed = store.resume("?period=2026-12&state=mapped");
+		// The rows stay until the new ones are there, and the entry that held the focus takes it back at once.
+		expect(state.list).toBe(shown);
+		expect(state.focus_request).toEqual({ key: "TS-2" });
+		hold.resolve();
+		await resumed;
+		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: null }]);
+		expect(sent(api, "entries").map((values) => values.page)).toEqual([1, 2]);
+		expect(sent(api, "entries")[0]).toEqual({ period: TODAY, customer: null, state: "mapped", page: 1 });
+		expect(sent(api, "fetch_status")).toHaveLength(1);
+		expect(sent(api, "setup_status")).toEqual([]);
+		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-21", "TS-22"]);
+		expect(state.list.page).toBe(2);
+		expect(state.overview.customers).toEqual([]);
+		expect(state.fetch).toEqual({ name: "FETCH-2", status: "success" });
+		expect(state.fetch_mark).toBe(false);
+		expect(state.active_entry).toBe("TS-2");
+	});
+
+	test("a page shown again before its first list arrived reads the first page", async () => {
+		const { api, store, state, start } = make({}, { search: "?period=2026-12" });
+		const hold = deferred();
+		api.answers.entries = () => hold.promise;
+		const started = start();
+		const resumed = store.resume("?period=2026-12");
+		hold.resolve(ok(page(1, [entry(4)])));
+		await Promise.all([started, resumed]);
+		expect(state.list.entries).toEqual([entry(4)]);
+		expect(state.list_loading).toBe(false);
+	});
+
 	test("a page shown again at another address loads it; without an entry no focus is asked for", async () => {
 		const { api, store, state, start } = make({}, { search: "?period=2026-12" });
 		await start();
