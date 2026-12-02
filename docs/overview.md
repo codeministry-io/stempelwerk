@@ -204,7 +204,9 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
 - **A fetch status that could not be read** is told apart from a failed fetch: the line says that the state of the
   fetch could not be read, and its "Retry" reads `fetch_status` again. Only the "Retry" of a fetch that failed, or
   that the server refused to start, fetches again; a read that failed never starts a fetch, which would mark
-  entries in Kimai.
+  entries in Kimai. When the page had been following a fetch until its reads failed and that fetch is over by the
+  time of the "Retry", the totals and the list are read again as on its event, so they belong to the run the line
+  names.
 
 ### State totals
 

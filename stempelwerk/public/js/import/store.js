@@ -150,6 +150,9 @@ export function create_store({
 	let poll = null;
 	let polling = false;
 	let poll_failures = 0;
+	// The reading of a fetch under way gave up (check_fetch): how that fetch ended is not known yet, and its result,
+	// the new totals and entries, is still to be taken. Any state of the fetch that is taken ends it (take_fetch).
+	let lost_fetch = false;
 
 	// Counts the reads of the list, so an overtaken one knows whether a newer one is under way.
 	let list_reads = 0;
@@ -258,6 +261,7 @@ export function create_store({
 		state.fetching = Boolean(status.running || status.queued);
 		state.fetch_error = null;
 		state.fetch_read_error = null;
+		lost_fetch = false;
 		follow_fetch();
 	}
 
@@ -304,6 +308,7 @@ export function create_store({
 			if (poll_failures < FETCH_POLL_FAILURES) return;
 			state.fetching = false;
 			state.fetch_read_error = answer.error.message;
+			lost_fetch = true;
 			follow_fetch();
 			announce(answer.error.message);
 			return;
@@ -313,14 +318,20 @@ export function create_store({
 		await take_result({ last_run: null, ...answer.value });
 	}
 
-	async function load_fetch() {
+	// Reads the state of the fetch. With `result`, the retry of a person, a fetch whose reading gave up and that is
+	// over by now is taken as check_fetch would have taken it, so the totals and the list follow the run the line
+	// then names. Without it the caller reads those itself, or nothing was followed.
+	async function load_fetch({ result = false } = {}) {
 		const answer = await api.fetch_status();
 		if (answer.stale) return;
-		if (answer.ok) {
-			take_fetch({ last_run: null, ...answer.value });
+		if (!answer.ok) {
+			state.fetch_read_error = answer.error.message;
 			return;
 		}
-		state.fetch_read_error = answer.error.message;
+		const status = { last_run: null, ...answer.value };
+		// An event that arrived meanwhile has taken the result already (lost_fetch is false again).
+		if (result && lost_fetch && !(status.running || status.queued)) await take_result(status);
+		else take_fetch(status);
 	}
 
 	function request_focus(key) {
@@ -450,8 +461,9 @@ export function create_store({
 		},
 
 		// Reads the state of the fetch again, the retry of a read that failed. It asks Kimai nothing and starts no
-		// fetch; a fetch it finds running or waiting is followed like any other.
-		read_fetch: () => load_fetch(),
+		// fetch; a fetch it finds running or waiting is followed like any other, and one that was followed until its
+		// reading gave up and has ended since is taken with its result: the totals and the list are read again.
+		read_fetch: () => load_fetch({ result: true }),
 
 		// The realtime event of a finished fetch, which carries the fetch_status answer of the run (take_result).
 		// `queued` in the event says that another fetch still waits.
