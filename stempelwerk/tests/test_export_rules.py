@@ -107,6 +107,57 @@ class TestAttempt:
 		assert not export_rules.ends_round(export_rules.succeeded(MARK, changed=True))
 
 
+class TestRecheck:
+	"""The decision taken just before the pending flag is cleared: Kimai was asked without a lock, so the invoices
+	may have changed since the state it was set to was derived."""
+
+	@pytest.mark.parametrize("wanted", [True, False])
+	def test_the_flag_is_cleared_when_the_wanted_state_is_still_the_one_kimai_was_set_to(self, wanted):
+		assert export_rules.clears_flag(wanted, wanted, wanted) is True
+
+	@pytest.mark.parametrize(("before", "now"), [(True, False), (False, True)])
+	def test_the_flag_stays_when_an_invoice_was_submitted_or_cancelled_in_between(self, before, now):
+		assert export_rules.clears_flag(before, now, before) is False
+
+	@pytest.mark.parametrize(("before", "now"), [(True, True), (False, False), (True, False), (False, True)])
+	def test_the_flag_stays_when_kimai_was_set_to_another_state_than_the_one_derived(self, before, now):
+		# Cannot happen while the target carries the derived state; should it ever, it is not settled.
+		assert export_rules.clears_flag(before, now, not before) is False
+
+	@pytest.mark.parametrize(("before", "now"), [(True, True), (True, False), (False, True)])
+	def test_an_entry_gone_in_kimai_is_settled_whatever_the_invoices_ask_for_now(self, before, now):
+		assert export_rules.clears_flag(before, now, None) is True
+
+	@pytest.mark.parametrize("changed", [True, False])
+	def test_an_unchanged_wanted_state_keeps_the_attempt(self, changed):
+		attempt = export_rules.succeeded(MARK, changed=changed)
+		assert export_rules.rechecked(attempt, wanted_now=True) is attempt
+
+	def test_a_changed_wanted_state_turns_the_attempt_pending_with_the_state_now_wanted(self):
+		attempt = export_rules.rechecked(export_rules.succeeded(MARK, changed=True), wanted_now=False)
+		assert attempt == Attempt(Target("TS-0001", 11, False), Outcome.PENDING, export_rules.STATE_CHANGED)
+		assert not attempt.settled
+		assert export_rules.summarise([attempt]).to_release == 1
+		(detail,) = export_rules.details([attempt])
+		assert detail.text.startswith("state_changed: not yet released")
+
+	def test_an_entry_gone_in_kimai_stays_settled(self):
+		attempt = export_rules.failed(RELEASE, "entry_gone")
+		assert export_rules.rechecked(attempt, wanted_now=True) is attempt
+
+	def test_a_pending_attempt_is_left_as_it_is(self):
+		attempt = export_rules.failed(MARK, "export_conflict")
+		assert export_rules.rechecked(attempt, wanted_now=False) is attempt
+
+	def test_an_entry_another_round_is_settling_stays_pending_without_a_request(self):
+		attempt = export_rules.unattempted(MARK, export_rules.BUSY)
+		assert (attempt.outcome, attempt.code, export_rules.ends_round(attempt)) == (
+			Outcome.PENDING,
+			"busy",
+			False,
+		)
+
+
 def attempts() -> list[Attempt]:
 	return [
 		export_rules.succeeded(MARK, changed=True),

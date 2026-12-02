@@ -594,6 +594,7 @@ def test_the_projection_of_the_example():
 		"zero_duration": 1,
 		"no_rate": 1,
 		"other_company": 0,
+		"stale": 0,
 	}
 	assert alpha["duration"]["billed"] == 9000
 	assert alpha["duration"]["billed_hours"] == "2.5"
@@ -611,6 +612,7 @@ def test_the_projection_of_the_example():
 	assert result["totals"]["duration"]["billed_hours"] == "4.5"
 	assert result["totals"]["customers"] == {"ready": 1, "blocked": 1, "nothing_open": 2}
 	assert result["totals"]["unmapped"] == 3
+	assert result["totals"]["stale"] == 0
 
 
 def test_the_projection_of_nothing():

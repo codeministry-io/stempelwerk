@@ -35,6 +35,7 @@ from stempelwerk.billing.preview import (
 	EntryState,
 	OpenEntry,
 	Period,
+	StaleReason,
 	UnreadableTimesheet,
 	build_overview,
 	build_preview,
@@ -95,6 +96,7 @@ def entry(
 	state: EntryState = EntryState.READY,
 	missing: tuple[MissingPart, ...] = (),
 	reason: str = "",
+	stale: StaleReason | None = None,
 ) -> OpenEntry:
 	hour, minute = (int(part) for part in start.split(":"))
 	return OpenEntry(
@@ -111,6 +113,7 @@ def entry(
 		missing=tuple(part.kind for part in missing),
 		missing_parts=missing,
 		exclusion_reason=reason,
+		stale=stale,
 	)
 
 
@@ -313,6 +316,31 @@ def customers(world: str) -> dict[str, list[OpenEntry]]:
 			"Beratung",
 			"Auswertung Pilotwoche",
 			"110.00",
+		),
+		# Two freed Timesheets the fetch found no longer matching Kimai: left out, never billed, not blocking.
+		entry(
+			426,
+			26,
+			"09:00",
+			60,
+			"Max Mustermann",
+			"Tourenplanung",
+			"Beratung",
+			"Abstimmung Fahrerplan",
+			"110.00",
+			stale=StaleReason.GONE,
+		),
+		entry(
+			427,
+			27,
+			"14:00",
+			45,
+			"Erika Musterfrau",
+			"Lagerverwaltung",
+			"Beratung",
+			"Nachbereitung Inventur",
+			"110.00",
+			stale=StaleReason.CHANGED,
 		),
 	]
 	media = [

@@ -21,6 +21,7 @@ from stempelwerk.billing.preview import (
 	OpenEntry,
 	Preview,
 	PreviewEntry,
+	StaleReason,
 	billed_entries,
 	build_preview,
 	preview_as_json,
@@ -52,6 +53,7 @@ def open_entry(
 	missing: tuple[MappingKind, ...] = (),
 	exclusion_reason: str = "",
 	other_company: bool = False,
+	stale: StaleReason | None = None,
 ) -> OpenEntry:
 	return OpenEntry(
 		reference=reference,
@@ -67,6 +69,7 @@ def open_entry(
 		missing=missing,
 		exclusion_reason=exclusion_reason,
 		other_company=other_company,
+		stale=stale,
 	)
 
 
@@ -103,7 +106,9 @@ def test_reasons_and_statuses_are_stable_codes_not_sentences():
 		"zero_duration",
 		"no_rate",
 		"other_company",
+		"stale",
 	]
+	assert [stale.value for stale in StaleReason] == ["gone", "changed"]
 	assert [status.value for status in CustomerStatus] == ["ready", "blocked", "nothing_open"]
 
 
@@ -321,6 +326,7 @@ def test_the_example_reports_what_was_left_out_and_why():
 		LeftOutReason.ZERO_DURATION: 1,
 		LeftOutReason.NO_RATE: 1,
 		LeftOutReason.OTHER_COMPANY: 0,
+		LeftOutReason.STALE: 0,
 	}
 
 
@@ -639,6 +645,7 @@ def test_the_projection_of_the_example():
 		"zero_duration": 1,
 		"no_rate": 1,
 		"other_company": 0,
+		"stale": 0,
 	}
 
 
@@ -655,6 +662,8 @@ def test_the_projection_of_what_was_left_out():
 	assert left_out[3]["rate"] is None
 	assert left_out[0]["duration"]["billed"] == 7200
 	assert left_out[0]["date"] == "2026-03-05"
+	# Only a stale entry names how it went stale.
+	assert {value["stale"] for value in left_out} == {None}
 
 
 def test_the_projection_writes_decimals_without_an_exponent():
@@ -825,3 +834,103 @@ def test_the_overview_blocks_and_counts_a_customer_with_entries_of_another_compa
 	assert (row.status, row.other_company, row.billed, row.entries) == (CustomerStatus.BLOCKED, 1, 1, 2)
 	counts = overview_as_json(overview)["customers"][0]["counts"]
 	assert (counts["other_company"], counts["entries"], counts["left_out"]) == (1, 2, 1)
+
+
+# --- stale entries ----------------------------------------------------------------------------------------------
+
+
+def test_a_stale_entry_is_never_billed_and_does_not_block_the_rest_of_the_customer():
+	result = preview(
+		[
+			open_entry("TS-A"),
+			open_entry("TS-G", stale=StaleReason.GONE, begin=MONDAY + datetime.timedelta(days=1)),
+			open_entry("TS-C", stale=StaleReason.CHANGED, begin=MONDAY + datetime.timedelta(days=2)),
+		]
+	)
+	assert [value.entry.reference for value in result.entries] == ["TS-A"]
+	assert [(value.entry.reference, value.reason) for value in result.left_out] == [
+		("TS-G", LeftOutReason.STALE),
+		("TS-C", LeftOutReason.STALE),
+	]
+	# The stored hours of a stale entry are not Kimai's: the rest of the customer is billed, the stale ones counted.
+	assert result.status is CustomerStatus.READY
+	assert result.counts[LeftOutReason.STALE] == 2
+	assert result.totals.duration.billed == HOUR
+
+
+def test_a_customer_with_only_stale_entries_has_nothing_open_to_bill():
+	result = preview([open_entry("TS-G", stale=StaleReason.GONE)])
+	assert (result.status, result.entries, result.report) == (CustomerStatus.NOTHING_OPEN, (), None)
+
+
+def test_a_persons_exclusion_is_named_before_the_stale_mark():
+	result = preview([excluded("TS-X", stale=StaleReason.CHANGED)])
+	assert [value.reason for value in result.left_out] == [LeftOutReason.EXCLUDED]
+
+
+@pytest.mark.parametrize(
+	"entry",
+	[
+		unmapped("TS-U", stale=StaleReason.CHANGED),
+		open_entry("TS-O", other_company=True, stale=StaleReason.GONE),
+		open_entry("TS-Z", seconds=0, stale=StaleReason.GONE),
+		open_entry("TS-R", rate=None, stale=StaleReason.CHANGED),
+	],
+)
+def test_the_stale_mark_comes_before_every_reason_read_from_the_stored_record(entry):
+	# What the record says about mapping, company, duration and rate is what Kimai no longer vouches for, so none of
+	# it decides; and a stale entry never blocks its customer.
+	result = preview([entry])
+	assert [value.reason for value in result.left_out] == [LeftOutReason.STALE]
+	assert result.status is CustomerStatus.NOTHING_OPEN
+
+
+@pytest.mark.parametrize("value", ["gone", "Gone from Kimai", 1, True])
+def test_the_stale_mark_of_an_entry_is_a_stale_reason_or_none(value):
+	with pytest.raises(TypeError):
+		open_entry("TS-A", stale=value)
+
+
+def test_the_projection_names_how_a_left_out_entry_went_stale():
+	result = preview_as_json(
+		preview(
+			[
+				open_entry("TS-G", stale=StaleReason.GONE),
+				open_entry("TS-C", stale=StaleReason.CHANGED, begin=MONDAY + datetime.timedelta(days=1)),
+			]
+		)
+	)
+	assert [(value["reference"], value["reason"], value["stale"]) for value in result["left_out"]] == [
+		("TS-G", "stale", "gone"),
+		("TS-C", "stale", "changed"),
+	]
+	assert (result["counts"]["stale"], result["counts"]["left_out"], result["status"]) == (
+		2,
+		2,
+		"nothing_open",
+	)
+
+
+def test_the_overview_counts_stale_entries_per_customer_and_in_the_totals_without_blocking():
+	from stempelwerk.billing.preview import build_overview, overview_as_json
+
+	overview = build_overview(
+		{
+			"Example Customer": [open_entry("TS-A"), open_entry("TS-G", stale=StaleReason.GONE)],
+			"Other Customer": [open_entry("TS-C", stale=StaleReason.CHANGED)],
+		},
+		[],
+		rule=RoundingRule("none"),
+		grouping=Grouping("entry"),
+		unit=CENT,
+		zone=BERLIN,
+	)
+	rows = {row.customer: row for row in overview.rows}
+	row = rows["Example Customer"]
+	assert (row.status, row.stale, row.billed, row.entries) == (CustomerStatus.READY, 1, 1, 2)
+	assert (rows["Other Customer"].status, rows["Other Customer"].stale) == (CustomerStatus.NOTHING_OPEN, 1)
+	assert overview.totals.stale == 2
+	result = overview_as_json(overview)
+	counts = {value["customer"]: value["counts"] for value in result["customers"]}
+	assert (counts["Example Customer"]["stale"], counts["Example Customer"]["left_out"]) == (1, 1)
+	assert result["totals"]["stale"] == 2

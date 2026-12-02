@@ -26,7 +26,7 @@ from stempelwerk.billing.open_entries import (
 	unit_of,
 	without_customer,
 )
-from stempelwerk.billing.preview import EntryState, UnreadableTimesheet, calendar_month
+from stempelwerk.billing.preview import EntryState, StaleReason, UnreadableTimesheet, calendar_month
 from stempelwerk.mapping.rules import MappingKind, MissingPart
 from stempelwerk.timesheet_fields import KimaiReference, KimaiReferences, dump_references
 
@@ -64,6 +64,7 @@ def row(**changes) -> dict:
 		"activity_type": "Consulting",
 		"description": "Invented work",
 		"sales_invoice": None,
+		"stale_reason": None,
 		**changes,
 	}
 
@@ -522,3 +523,46 @@ def test_without_a_company_to_compare_no_entry_is_marked():
 		read_entries([row()], [], period=NOVEMBER, zone=ZONE, item=ITEM).entries[0].entry.other_company
 		is False
 	)
+
+
+# --- the stale mark of a freed Timesheet --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+	("stored", "expected"),
+	[(None, None), ("", None), ("Gone from Kimai", StaleReason.GONE), ("Changed", StaleReason.CHANGED)],
+)
+def test_the_stale_mark_is_read_into_its_stable_code(stored, expected):
+	assert read(stale_reason=stored).entry.stale is expected
+
+
+@pytest.mark.parametrize("stored", ["Gone", "changed", 1])
+def test_a_stale_mark_the_fetch_never_writes_makes_the_row_unreadable(stored):
+	with pytest.raises(UnreadableEntry) as caught:
+		read(stale_reason=stored)
+	assert caught.value.reason is UnreadableReason.STATE
+
+
+def test_a_stale_entry_stays_filed_under_its_customer_and_is_read_like_any_other():
+	reading = read_entries(
+		[row(stale_reason="Gone from Kimai"), row(name="TS-0002", log="log-0002")],
+		[],
+		period=NOVEMBER,
+		zone=ZONE,
+		item=ITEM,
+	)
+	assert [(value.customer, value.entry.reference, value.entry.stale) for value in reading.entries] == [
+		("Example Customer", "TS-0001", StaleReason.GONE),
+		("Example Customer", "TS-0002", None),
+	]
+	assert reading.unreadable == ()
+
+
+def test_a_selection_refuses_a_stale_entry_since_its_stored_hours_are_not_kimais():
+	rows = [row(stale_reason="Changed"), row(name="TS-0002", log="log-0002")]
+	with pytest.raises(NotOpen) as caught:
+		read_selection(rows, [], ["TS-0002", "TS-0001"], zone=ZONE, item=ITEM)
+	assert caught.value.names == ("TS-0001",)
+	assert [value.reference for value in read_selection(rows, [], ["TS-0002"], zone=ZONE, item=ITEM)] == [
+		"TS-0002"
+	]

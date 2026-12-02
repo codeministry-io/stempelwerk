@@ -363,6 +363,24 @@ def test_an_unknown_document_status_stops_the_decision(status):
 		may_undo(RunState.FINISHED, [drafted(invoice="SINV-1")], {"SINV-1": status})
 
 
+def test_the_blocking_invoice_is_named_only_to_a_reader_of_its_customer():
+	rows = [drafted("A Example", invoice="SINV-1"), drafted("B Example", invoice="SINV-2")]
+	decision = may_undo(RunState.FINISHED, rows, {"SINV-1": 0, "SINV-2": 1})
+	assert run_rules.undo_for_reader(decision, rows, {"A Example", "B Example"}) == decision
+	# The refusal and its reason stay; only the name of an invoice of a customer the reader may not see goes.
+	assert run_rules.undo_for_reader(decision, rows, {"A Example"}) == UndoDecision(
+		False, UndoRefusal.INVOICE_SUBMITTED, None, (), ()
+	)
+
+
+def test_a_decision_without_a_blocking_invoice_is_kept_for_every_reader():
+	rows = [drafted("A Example", invoice="SINV-1")]
+	allowed = may_undo(RunState.FINISHED, rows, {"SINV-1": 0})
+	undone = may_undo(RunState.UNDONE, rows, {"SINV-1": 0})
+	assert run_rules.undo_for_reader(allowed, rows, set()) == allowed
+	assert run_rules.undo_for_reader(undone, rows, set()) == undone
+
+
 def test_a_retry_attempts_the_failed_customers_in_the_order_of_the_run():
 	rows = [failed("Failing B"), drafted(), blocked(), failed("Failing A")]
 	assert run_rules.failed_customers(rows) == ("Failing B", "Failing A")
