@@ -440,6 +440,34 @@ def stale_reason(problem: Problem) -> Stale | None:
 	return _STALE.get(problem)
 
 
+@dataclass(frozen=True)
+class Look:
+	"""What one read of the site says about a submitted Timesheet: whether a draft or submitted invoice lists it and
+	whether its export flag is pending."""
+
+	invoiced: bool
+	pending: bool
+
+
+def marks_stale(problem: Problem, *, before: Look, after: Look) -> bool:
+	"""Whether a submitted Timesheet takes the stale mark of `problem`: only when it was free before Kimai's open set
+	was read and is still free after it.
+
+	The look before the read keeps a Timesheet freed by a cancel during the read on its invoice for this run, as its
+	entry may have been exported still when Kimai answered; the look after keeps one that a person put on an invoice
+	during the read off the mark, as its entry may have been exported by that submit. Free means on no invoice; for
+	"gone" its export flag must not be pending either, as a pending release alone keeps an entry out of the open set.
+	A changed Timesheet is marked whatever the flag: left unmarked, it would stay billable with values Kimai no longer
+	has."""
+	if problem not in _STALE:
+		raise ValueError(f"{problem.value} leaves no stale mark")
+	if before.invoiced or after.invoiced:
+		return False
+	if problem is Problem.STALE_GONE:
+		return not (before.pending or after.pending)
+	return True
+
+
 def not_saved(entry_id: int, problem: Problem) -> Detail:
 	return Detail(entry_id, Reason.NOT_SAVED, f"{problem.value}: {PROBLEM_TEXTS[problem]}")
 

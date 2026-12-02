@@ -192,7 +192,10 @@ The reverse does not hold: an entry missing from the list is not always gone. An
 leaves the open set, and when its invoice is cancelled it comes back only once the app has taken the mark back,
 which needs `edit_exported_timesheet` (TimesheetController.php:556) and a reachable Kimai. Until then the Timesheet
 carries "Kimai Export Pending", and the fetch never marks such a freed Timesheet "Gone from Kimai"
-(`remove_vanished` in `stempelwerk/kimai/fetch.py`); see [billing.md](billing.md#freed-timesheets).
+(`remove_vanished` in `stempelwerk/kimai/fetch.py`). The same holds the other way round: a freed Timesheet that a
+person puts on an invoice and submits while the fetch reads the list has its entry exported by that submit, so the
+entry is missing from the list although it is billed; the fetch looks at the invoices again after the read and
+leaves such a Timesheet alone. See [billing.md](billing.md#freed-timesheets).
 
 ## Permissions of the token's user
 

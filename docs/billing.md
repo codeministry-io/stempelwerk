@@ -301,10 +301,22 @@ it be billed with data Kimai no longer has (`stempelwerk/kimai/fetch.py`, `_chec
   Kimai was unreachable, or another round was busy with it), so the entry is still exported in Kimai and missing
   from the open set for that reason alone. The fetch log counts it under "Export Marks Pending", and once the
   release goes through, the next fetch reads the entry open again and the Timesheet is billable.
-- The fetch reads in a fixed order: it catches up the pending export marks, then reads the stored Timesheets and
-  the invoices that list them, and only then Kimai's open set. A Timesheet freed by a cancel that lands after the
-  read of the invoices counts as invoiced for the rest of that run, so an entry that was still exported when Kimai
-  answered is not taken for gone; the next run decides on it.
+- The fetch reads in a fixed order: it catches up the pending export marks, reads the stored Timesheets, their
+  pending flags and the invoices that list them, reads Kimai's open set, ends its transaction, looks at the
+  invoices and pending flags of the freed Timesheets once more, and only then writes. A freed Timesheet is marked
+  only when it was free before the read of Kimai and is still free after it (`fetch_rules.marks_stale`): for "Gone
+  from Kimai" on no draft or submitted invoice and without a pending flag, for "Changed" on no such invoice (a
+  changed one is marked whatever its flag, as it would otherwise stay billable with old values).
+  - A Timesheet freed by a cancel that lands after the first look counts as invoiced for the rest of that run, so
+    an entry that was still exported when Kimai answered is not taken for gone; the next run decides on it.
+  - A freed Timesheet that a person puts on an invoice during the read of Kimai is on that invoice in the second
+    look. A submit exports its entry, which is then missing from the open set although it is billed; it is not
+    marked gone, and a change to its entry is reported as `billed_changed`, as for every Timesheet an invoice lists.
+  - The second look sees that invoice only in a fresh read view. Frappe sets no isolation level, so MariaDB runs at
+    REPEATABLE READ and every read of a transaction sees the view of its first read
+    (`frappe/database/database.py:1190-1193`, `begin`, at v16.61.0). The fetch therefore ends its transaction after
+    the read of Kimai (`_end_read`); it has written nothing since the catch-up, so the commit commits nothing, and
+    it fires none of the fetch's callbacks, since the release of the run lock is registered only after the run.
 - A Timesheet with a Stale Reason is left out of billing and never billed. Each fetch reports it again
   (`stale_gone` or `stale_changed`, counted as not saved) and clears the reason once Kimai matches it again, for
   example when an export mark of a cancelled invoice is taken back late or the entry is restored.

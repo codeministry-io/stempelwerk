@@ -9,9 +9,11 @@ switched on and the interval they name has passed (settings_rules.is_due). `enqu
 Frappe is imported inside each function, as in stempelwerk.mapping.site, so the pure modules of the package stay
 importable without a bench.
 
-Transactions: nothing here commits, with one exception: the catch-up of pending export marks, which is the first
+Transactions: nothing here commits, with two exceptions. The catch-up of pending export marks, which is the first
 write of a run, commits the flag of each entry on its own, so that no row lock is held while Kimai is asked
-(stempelwerk.billing.export). Both runners of Frappe commit after the method returns and roll back when it
+(stempelwerk.billing.export). And after Kimai's open set is read, the run ends its transaction once more, which has
+read but written nothing since the catch-up, so it commits nothing: the second look at the invoices that follows
+then reads in a fresh read view (`_end_read`). Both runners of Frappe commit after the method returns and roll back when it
 raises (frappe/utils/background_jobs.py:296-305, execute_job, and
 frappe/core/doctype/scheduled_job_type/scheduled_job_type.py:159-163, execute, at v16.61.0), and a test keeps its
 transaction. `run` rolls back what it wrote when something unforeseen stops it, and a refused read writes nothing,
@@ -314,16 +316,21 @@ def _run(settings, token, started):
 	exports = ()
 	try:
 		client = site.client()
-		# The order of the reads is what makes "gone from Kimai" safe to decide:
+		# The order of the reads is what makes a stale mark of a freed Timesheet safe to decide:
 		# 1. The export marks a submit or cancel could not set are caught up, so the open set read below already
 		#    reflects them: an entry marked now has left it, an entry released now is back in it. Read first, a
 		#    marked entry would be listed once more and a released one missed until the run after.
 		# 2. The stored Timesheets, their pending flags and the invoices that list them are read (`_Stored`).
 		# 3. Kimai's open set is read.
-		# A Timesheet freed by a cancel that lands after step 2 still counts as invoiced in this run, so the run
-		# never takes the absence of an entry from a set read while it was still exported for "gone": the next run
-		# decides on it. Read the other way round, a cancel and its release landing between the read of Kimai and
-		# the read of the invoices would mark the freed Timesheet gone although its entry is back in Kimai.
+		# 4. The transaction, which has only read since step 1, is ended (`_end_read`).
+		# 5. The invoices and pending flags of the Timesheets free in step 2 are read again (`_SecondLook`).
+		# 6. Only then is anything written.
+		# A freed Timesheet is marked only when it was free in step 2 and is still free in step 5
+		# (fetch_rules.marks_stale). A cancel that lands after step 2 leaves it invoiced for this run, so the absence
+		# of an entry from a set read while it was still exported is never taken for "gone": the next run decides.
+		# A submit that lands after step 2 exports the entry, so it is missing from the set for that reason alone;
+		# step 5 finds it on its invoice. Step 5 sees that submit only in a read view opened after it: MariaDB keeps
+		# the view of a transaction's first read until the transaction ends, hence step 4.
 		exports = export.catch_up(client)
 		stored = _Stored()
 		collected = fetch_rules.collect(
@@ -343,6 +350,8 @@ def _run(settings, token, started):
 			error_message=site.describe(error),
 			details=export_rules.details(exports),
 		)
+	_end_read()
+	after = _SecondLook(stored)
 
 	tally = dict.fromkeys(
 		("created", "updated", "unchanged", "removed", "not_saved", "unmapped"),
@@ -354,7 +363,7 @@ def _run(settings, token, started):
 	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
-	writer = _Writer(settings, table, stored, tally, details)
+	writer = _Writer(settings, table, stored, after, tally, details)
 	for entry in collected.entries:
 		writer.keep(entry)
 	writer.remove_vanished(collected)
@@ -411,11 +420,63 @@ class _Stored:
 		# invoice was deleted (by hand or by undoing a run) or cancelled, and the billing page offers it again.
 		self.invoiced = on_invoice([row.name for row in self.existing.values() if row.docstatus == 1])
 
+	def free(self) -> list[str]:
+		"""The submitted Timesheets no draft or submitted invoice listed: the only ones a stale mark can concern."""
+		return [
+			row.name for row in self.existing.values() if row.docstatus == 1 and row.name not in self.invoiced
+		]
+
+
+def _end_read() -> None:
+	"""End the transaction of the run after Kimai's open set was read, so that the next read opens a fresh read view.
+
+	Frappe sets no isolation level (frappe/database/mariadb/database.py at v16.61.0 names none) and begins each
+	transaction with a bare START TRANSACTION (frappe/database/database.py:1190-1193, begin), so MariaDB runs it at
+	InnoDB's default, REPEATABLE READ: every plain read sees the read view of the transaction's first read, here the
+	snapshot taken before Kimai was asked. A submit committed during the read of Kimai would stay invisible to a
+	second look in the same transaction. Frappe's commit issues COMMIT and begins the next transaction
+	(database.py:1240-1244), whose first read opens a new view.
+
+	It commits nothing: since the catch-up, whose flags `_end_entry` commits one by one, the run has only read. A
+	commit runs the before and after commit callbacks and drops the rollback ones (database.py:1235-1247); a rollback
+	would run the rollback ones and drop the commit ones (database.py:1254-1268). The run registers neither kind
+	before this point: `fetch_and_log` adds the release of its lock only after `run` returns, and `_publish` its
+	message after that. So either way fires nothing of the fetch; the commit is chosen because it loses nothing that
+	something outside the run may have queued before it, as the catch-up's commits at the same point of the run
+	already do, where a rollback would drop it unseen. In a test the fetch runs inside the test's transaction, which
+	the test case rolls back afterwards (frappe/tests/classes/integration_test_case.py:72); a commit there would keep
+	the test's data, and the one connection sees the test's own writes anyway."""
+	import frappe
+
+	if frappe.in_test:
+		return
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- commits nothing, opens a fresh read view for the second look, see the docstring
+
+
+class _SecondLook:
+	"""Which of the Timesheets free before Kimai's open set was read a draft or submitted invoice lists now, and which
+	have their export flag pending now, read after `_end_read` in a fresh read view: one batch for all of them, not a
+	read per Timesheet."""
+
+	def __init__(self, stored: _Stored):
+		import frappe
+
+		from stempelwerk.mapping.site import on_invoice
+		from stempelwerk.timesheet_fields import EXPORT_PENDING
+
+		names = stored.free()
+		self.invoiced = on_invoice(names)
+		self.pending = (
+			set(frappe.get_all("Timesheet", filters={"name": ["in", names], EXPORT_PENDING: 1}, pluck="name"))
+			if names
+			else set()
+		)
+
 
 class _Writer:
 	"""Writes the Timesheets of one run, entry by entry, and counts what it did."""
 
-	def __init__(self, settings, table, stored: _Stored, tally: dict, details: list):
+	def __init__(self, settings, table, stored: _Stored, after: _SecondLook, tally: dict, details: list):
 		from frappe.utils import get_system_timezone, now_datetime
 
 		self.table = table
@@ -429,6 +490,7 @@ class _Writer:
 		self.projects: dict[str, tuple[str | None, str | None]] = {}
 		self.existing = stored.existing
 		self.invoiced = stored.invoiced
+		self.after = after
 
 	def _project(self, project: str | None) -> tuple[str | None, str | None]:
 		"""The customer and the company of a mapped project, read once per run."""
@@ -474,9 +536,23 @@ class _Writer:
 			if draft.state is State.UNMAPPED:
 				self.tally["unmapped"] += 1
 
-	def _freed(self, row) -> bool:
-		"""Whether a stored Timesheet is submitted but no draft or submitted invoice lists it."""
-		return bool(row) and row.docstatus == 1 and row.name not in self.invoiced
+	def _freed(self, row, problem=None) -> bool:
+		"""Whether a stored Timesheet is submitted and free to take the stale mark of `problem` ("changed" unless
+		named): no draft or submitted invoice listed it before Kimai's open set was read or lists it now, and for
+		"gone" its export flag was not pending then and is not now (fetch_rules.marks_stale). One that a person put on
+		an invoice during the read is treated as every Timesheet an invoice lists."""
+		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.timesheet_fields import EXPORT_PENDING
+
+		if not row or row.docstatus != 1:
+			return False
+		before = fetch_rules.Look(invoiced=row.name in self.invoiced, pending=bool(row.get(EXPORT_PENDING)))
+		after = fetch_rules.Look(
+			invoiced=row.name in self.after.invoiced, pending=row.name in self.after.pending
+		)
+		return fetch_rules.marks_stale(
+			problem or fetch_rules.Problem.STALE_CHANGED, before=before, after=after
+		)
 
 	def _check_freed(self, entry_id: int, row, draft):
 		"""A freed Timesheet is billable again, but ERPNext lets no one edit or delete a submitted Timesheet
@@ -571,17 +647,18 @@ class _Writer:
 		round busy with it), so the entry is still exported and missing from the open set for that reason alone.
 		Marking it gone would tell the person to cancel a Timesheet whose entry is still in Kimai, and doing so would
 		leave the entry unbillable for good. The fetch log counts it as a pending export already, and the run after
-		the release reads it open again."""
+		the release reads it open again. Nor is one marked that a person put on an invoice while Kimai was read: the
+		submit exported its entry, which is missing from the open set for that reason alone (`_SecondLook`)."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
-		from stempelwerk.timesheet_fields import EXPORT_PENDING, parse_kimai_id
+		from stempelwerk.timesheet_fields import parse_kimai_id
 
 		fetched = {entry.id for entry in collected.entries}
 		freed = {
 			kimai_id: row
 			for kimai_id, row in self.existing.items()
-			if self._freed(row) and not row.get(EXPORT_PENDING)
+			if self._freed(row, fetch_rules.Problem.STALE_GONE)
 		}
 		for kimai_id in fetch_rules.vanished(freed, fetched, clean=collected.clean):
 			self._mark_stale(parse_kimai_id(kimai_id), freed[kimai_id], fetch_rules.Problem.STALE_GONE)
