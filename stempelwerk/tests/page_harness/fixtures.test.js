@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import contract from "./contract.json";
-import { ENTRIES, LAST_RUN, LIST, MAP_RESULT, OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK, PAGE, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
+import { ENTRIES, FETCH_STATUS, LAST_RUN, LIST, MAP_RESULT, OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK, PAGE, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
 
 const keys = contract.keys;
 const answer = Object.fromEntries(contract.methods.map((method) => [method.name, method.answer]));
@@ -61,4 +61,12 @@ test("the answer of a mapping has the keys and the codes of the contract", () =>
 		expect(ENTRIES.map((entry) => entry.timesheet)).toContain(row.timesheet);
 	}
 	expect(MAP_RESULT.affected_total).toBe(MAP_RESULT.affected.length);
+});
+
+test("the state of the fetch and the counts of its last run are those of the contract", () => {
+	expect(Object.keys(FETCH_STATUS)).toEqual(answer.fetch_status);
+	expect(Object.keys(FETCH_STATUS.last_run.counts)).toEqual(keys.counts);
+	expect(contract.run_states).toContain(FETCH_STATUS.last_run.status);
+	expect(FETCH_STATUS.last_run.status).toBe("partial");
+	expect(FETCH_STATUS.last_run.counts.export_pending).toBeGreaterThan(0);
 });

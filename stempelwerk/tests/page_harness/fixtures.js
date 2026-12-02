@@ -156,10 +156,28 @@ export const LAST_RUN = {
 	name: "FETCH-2026-00012",
 	started: "2026-12-02 08:00:00",
 	finished: "2026-12-02 08:00:14",
-	status: "Success",
-	counts: {},
+	status: "partial",
+	counts: {
+		read: 214,
+		created: 48,
+		updated: 3,
+		unchanged: 163,
+		removed: 0,
+		skipped_running: 1,
+		refused: 0,
+		not_saved: 0,
+		unmapped: 3,
+		marked: 46,
+		export_caught_up: 1,
+		export_pending: 2,
+		users: 4,
+		own_only: 0,
+	},
 	error: null,
 };
+
+// The answer of fetch_status, which is also what the realtime event of a finished run carries.
+export const FETCH_STATUS = { last_run: LAST_RUN, running: false, queued: false, export_mark: true };
 
 // The answer of a mapping of the Kimai project 21: the draft that waited for it and the submitted Timesheet of
 // the same project, which is outdated now.
