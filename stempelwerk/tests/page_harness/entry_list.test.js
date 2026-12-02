@@ -4,6 +4,7 @@ import {
 	day_groups,
 	empty_list,
 	entry_row,
+	grid_template,
 	list_summary,
 	more_label,
 	part_view,
@@ -266,5 +267,15 @@ describe("an empty list", () => {
 
 	test("without a filter there is nothing to lift", () => {
 		expect(empty_list(ROUTE)).toEqual({ text: "No entries in this period.", positive: false, reset: false });
+	});
+});
+
+describe("the grid", () => {
+	test("the head and every row share the widths of the design", () => {
+		expect(grid_template(columns("desktop", true))).toBe(
+			"80px 136px 168px minmax(200px, 1fr) 136px 64px 160px 112px 128px 88px"
+		);
+		expect(grid_template(columns("desktop", false))).toBe("80px 136px 168px minmax(200px, 1fr) 136px 64px 160px 128px 88px");
+		expect(grid_template(columns("tablet", true))).toBe("64px minmax(0, 1fr) 56px 160px 44px");
 	});
 });

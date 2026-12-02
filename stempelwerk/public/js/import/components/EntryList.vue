@@ -1,0 +1,311 @@
+<template>
+	<section
+		ref="root"
+		class="stempelwerk-import__list"
+		:aria-label="__('Imported entries')"
+		:aria-busy="state.list_loading ? 'true' : 'false'"
+	>
+		<header class="stempelwerk-import__list-head">
+			<p class="stempelwerk-import__list-summary">{{ summary }}</p>
+			<!-- From 768 to 1200 pixels the toolbar lifts the filters (layouts/TabletLayout.vue). -->
+			<button v-if="filtered && layout !== 'tablet'" type="button" class="btn btn-default btn-xs" @click="store.reset_filters()">{{ __("Reset filters") }}</button>
+		</header>
+
+		<div v-if="notice" class="stempelwerk-import__list-notice">
+			<span class="indicator orange" aria-hidden="true"></span>
+			<span class="stempelwerk-import__list-notice-text">{{ notice.text }}</span>
+			<template v-if="layout === 'desktop'">
+				<button type="button" class="btn btn-default btn-xs" @click="focus_first_unmapped">{{ __("Go to the first") }}</button>
+				<button type="button" class="btn btn-default btn-xs" @click="store.set_state('unmapped')">{{ __("Show only these") }}</button>
+			</template>
+			<button v-else type="button" class="btn btn-default btn-sm" @click="store.set_state('unmapped')">{{ __("Show") }}</button>
+		</div>
+		<p v-if="note" class="stempelwerk-import__list-note">{{ note }}</p>
+		<p v-if="state.list_error" class="stempelwerk-import__list-error" role="alert">{{ state.list_error }}</p>
+
+		<!-- Before the first page: rows in the height of real ones, shown only after 300 ms. -->
+		<div v-if="!state.list" class="stempelwerk-import__skeleton" role="status" :aria-label="__('Loading the entries…')">
+			<div v-for="index in 6" :key="index" class="stempelwerk-import__skeleton-row" aria-hidden="true"></div>
+		</div>
+
+		<div v-else-if="!state.list.entries.length" class="stempelwerk-import__list-empty" :class="{ 'stempelwerk-import__list-empty--positive': empty.positive }">
+			<p>{{ empty.text }}</p>
+			<button v-if="empty.reset" type="button" class="btn btn-default btn-sm" @click="store.reset_filters()">{{ __("Reset filters") }}</button>
+		</div>
+
+		<!-- Below 768 pixels: the entries under their days, latest first; the head of a day sticks below the toolbar. -->
+		<template v-else-if="layout === 'mobile'">
+			<section v-for="group in groups" :key="group.date" class="stempelwerk-import__day" :aria-labelledby="`stempelwerk-import-day-${group.date}`">
+				<h3 :id="`stempelwerk-import-day-${group.date}`" class="stempelwerk-import__day-head">
+					<span>{{ group.label }}</span>
+					<span>{{ group.total }}</span>
+				</h3>
+				<ul class="stempelwerk-import__day-entries">
+					<EntryRow v-for="row in group.rows" :key="row.key" :row="row" layout="mobile" :export_mark="export_mark" @map="store.open_mapping" />
+				</ul>
+			</section>
+			<!-- The mapping form is a bottom sheet here; it stands once, outside the days. -->
+			<slot v-if="open_entry" name="mapping" :entry="open_entry" :kind="state.form.kind" />
+		</template>
+
+		<!-- From 768 pixels: one grid. Its rows are in the order of the server; there is no sorting. -->
+		<div
+			v-else
+			role="grid"
+			class="stempelwerk-import__grid"
+			:aria-label="__('Imported entries')"
+			:aria-rowcount="state.list.total + 1"
+			:style="{ '--stempelwerk-import-columns': grid_template(shown_columns) }"
+		>
+			<div role="row" class="stempelwerk-import__row stempelwerk-import__columns">
+				<span
+					v-for="column in shown_columns"
+					:key="column.key"
+					role="columnheader"
+					class="stempelwerk-import__cell"
+					:class="{ 'stempelwerk-import__cell--numeric': column.numeric }"
+				>{{ column.label }}</span>
+			</div>
+			<template v-for="row in rows" :key="row.key">
+				<EntryRow :row="row" :layout="layout" :export_mark="export_mark" @map="store.open_mapping" />
+				<!-- The mapping form unfolds as a row of its own below the entry it maps. -->
+				<div v-if="open_entry && open_entry.timesheet === row.key" role="row" class="stempelwerk-import__form-row">
+					<div role="gridcell" :aria-colspan="shown_columns.length">
+						<slot name="mapping" :entry="open_entry" :kind="state.form.kind" />
+					</div>
+				</div>
+			</template>
+		</div>
+
+		<footer v-if="state.list && state.list.more" class="stempelwerk-import__list-more">
+			<button type="button" class="btn btn-default btn-sm" :disabled="state.loading_more || undefined" @click="store.load_more()">{{ more_label(state.list) }}</button>
+		</footer>
+	</section>
+</template>
+
+<script setup>
+// The list of the imported entries of the period, the customer and the state: under their days below 768
+// pixels, as one grid from there, with five columns up to 1200 pixels and ten from there. Above it the head of the
+// view and the notices, below it the next page. What each part says is decided in entry_list.js; the entries, their
+// order and every total are the server's. There is no checkbox, no selection, no menu and no sorting.
+//
+// The slot `mapping` is the place of the mapping form of the open entry ({ entry, kind }, the entry as the server
+// sent it): a row below the entry from 768 pixels, once outside the days below, where the form is a bottom sheet.
+// Each entry is found by data-key (the name of its Timesheet) and data-state on its row.
+import { computed, inject, ref } from "vue";
+import {
+	columns,
+	day_groups,
+	empty_list,
+	entry_row,
+	grid_template,
+	list_summary,
+	more_label,
+	pending_note,
+	unmapped_notice,
+} from "../entry_list.js";
+import { desk_locale, desk_numbers } from "../format.js";
+import { has_filters } from "../route.js";
+import { STORE_KEY } from "../store.js";
+import EntryRow from "./EntryRow.vue";
+
+const props = defineProps({ layout: { type: String, default: null } });
+
+const store = inject(STORE_KEY);
+const state = store.state;
+const root = ref(null);
+
+// Before the first overview the mark counts as switched on, as the totals do; the rows come after it anyway.
+const export_mark = computed(() => !state.overview || Boolean(state.overview.export_mark));
+const options = computed(() => ({ export_mark: export_mark.value, locale: desk_locale(), numbers: desk_numbers() }));
+const summary = computed(() => list_summary(state.overview, state.list, state.route, options.value.numbers));
+const filtered = computed(() => has_filters(state.route));
+const notice = computed(() => unmapped_notice(state.overview, state.route));
+const note = computed(() => pending_note(state.overview, state.route));
+const empty = computed(() => empty_list(state.route));
+const groups = computed(() => day_groups(state.list, options.value));
+const rows = computed(() => state.list.entries.map((entry) => entry_row(entry, options.value)));
+const shown_columns = computed(() => columns(props.layout, export_mark.value));
+const open_entry = computed(() => {
+	const form = state.form;
+	return (form && state.list && state.list.entries.find((entry) => entry.timesheet === form.timesheet)) || null;
+});
+
+// Moves the focus to the first unmapped entry of the pages shown, on the link to its Timesheet.
+function focus_first_unmapped() {
+	const target = root.value.querySelector('[data-state="unmapped"] a[href]');
+	if (target) target.focus();
+}
+</script>
+
+<style>
+.stempelwerk-import__list {
+	display: grid;
+	align-content: start;
+	min-width: 0;
+	background: var(--card-bg);
+	border: 1px solid var(--border-color);
+	border-radius: var(--border-radius-lg);
+}
+
+.stempelwerk-import__list-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 44px;
+	padding: 4px 12px;
+	border-bottom: 1px solid var(--border-color);
+}
+
+.stempelwerk-import__list-summary {
+	margin: 0;
+	min-width: 0;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.stempelwerk-import__list-notice {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 8px 12px;
+	background: var(--subtle-fg);
+	border-bottom: 1px solid var(--border-color);
+}
+
+.stempelwerk-import__list-notice-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.stempelwerk-import__list-note,
+.stempelwerk-import__list-error {
+	margin: 0;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--border-color);
+	font-size: var(--text-sm);
+}
+
+.stempelwerk-import__list-note {
+	color: var(--text-muted);
+}
+
+.stempelwerk-import__list-empty {
+	display: grid;
+	justify-items: start;
+	gap: 8px;
+	padding: 24px 12px;
+	color: var(--text-muted);
+}
+
+.stempelwerk-import__list-empty--positive {
+	color: var(--text-color);
+}
+
+.stempelwerk-import__list-empty p {
+	margin: 0;
+}
+
+.stempelwerk-import__day-head {
+	position: sticky;
+	top: var(--stempelwerk-import-sticky, 0);
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	height: 32px;
+	margin: 0;
+	padding: 0 12px 0 16px;
+	background: var(--subtle-fg);
+	border-bottom: 1px solid var(--border-color);
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+	font-weight: 600;
+	text-transform: uppercase;
+}
+
+.stempelwerk-import__day-entries {
+	margin: 0;
+	padding: 0;
+}
+
+/* A row focused by script or reached by a link scrolls clear of what sticks above it. */
+.stempelwerk-import__entry {
+	scroll-margin-top: calc(var(--stempelwerk-import-sticky, 0px) + 40px);
+}
+
+.stempelwerk-import__grid {
+	min-width: 0;
+}
+
+.stempelwerk-import__columns {
+	min-height: 40px;
+	border-bottom: 1px solid var(--border-color);
+	color: var(--text-muted);
+	font-size: var(--text-sm);
+}
+
+/* From 768 to 1200 pixels the cells say what they are; the head of columns is kept for a screen reader only. */
+.stempelwerk-import--tablet .stempelwerk-import__columns {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	min-height: 0;
+	margin: -1px;
+	padding: 0;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+}
+
+/* From 1200 pixels the card scrolls for itself and the head of columns sticks to its top. */
+.stempelwerk-import--desktop .stempelwerk-import__list {
+	grid-template-rows: auto;
+	min-height: 560px;
+	overflow-y: auto;
+}
+
+.stempelwerk-import--desktop .stempelwerk-import__columns {
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	background: var(--card-bg);
+}
+
+.stempelwerk-import__form-row {
+	background: var(--subtle-fg);
+	border-bottom: 1px solid var(--border-color);
+}
+
+.stempelwerk-import__list-more {
+	display: flex;
+	justify-content: center;
+	padding: 12px;
+}
+
+.stempelwerk-import__skeleton {
+	display: grid;
+	gap: 8px;
+	padding: 12px;
+}
+
+/* Rows in the height of a real row, shown only after 300 ms so a quick answer never flashes them; no shimmer. */
+.stempelwerk-import__skeleton-row {
+	height: 52px;
+	border-radius: var(--border-radius);
+	background: var(--subtle-fg);
+	opacity: 0;
+	animation: stempelwerk-import-appear 1ms linear 300ms forwards;
+}
+
+.stempelwerk-import--mobile .stempelwerk-import__skeleton-row {
+	height: 72px;
+}
+
+@keyframes stempelwerk-import-appear {
+	to {
+		opacity: 1;
+	}
+}
+</style>

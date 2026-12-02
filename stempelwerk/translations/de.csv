@@ -204,3 +204,35 @@ Filter by customer,Nach Kunde filtern
 Search customers,Kunden suchen
 Customers,Kunden
 No customer matches.,Kein Kunde passt zur Suche.
+Customer missing,Kunde fehlt
+Project missing,Projekt fehlt
+Activity missing,Tätigkeit fehlt
+Person missing,Person fehlt
+Unknown,Unbekannt
+Set,Gesetzt
+Pending,Offen
+with the next fetch,beim nächsten Abruf
+Open Timesheet {0},Timesheet {0} öffnen
+Kimai: “{0}”,Kimai: „{0}“
+Outdated,Veraltet
+Date,Datum
+Entry,Eintrag
+Duration,Dauer
+Timesheet,Timesheet
+Person,Person
+Mapping,Zuordnung
+Action,Aktion
+Load more ({0} left),Weitere laden ({0} übrig)
+1 entry is not mapped: {0},1 Eintrag nicht zugeordnet: {0}
+{0} entries are not mapped: {1},{0} Einträge nicht zugeordnet: {1}
+Saved as a Timesheet; the mark in Kimai is retried with the next fetch.,Als Timesheet gespeichert; die Marke in Kimai wird beim nächsten Abruf nachgeholt.
+Everything here is mapped.,Hier ist alles zugeordnet.
+No entry matches the filters.,Kein Eintrag passt zu den Filtern.
+No entries in this period.,Keine Einträge in diesem Zeitraum.
+Map,Zuordnen
+Reset filters,Filter zurücksetzen
+Go to the first,Zum ersten
+Show only these,Nur diese zeigen
+Show,Anzeigen
+Imported entries,Importierte Einträge
+Loading the entries…,Einträge werden geladen …
