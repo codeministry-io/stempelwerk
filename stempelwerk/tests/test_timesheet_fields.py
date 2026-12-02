@@ -26,11 +26,14 @@ from stempelwerk.timesheet_fields import (
 	NAMES,
 	REFERENCES,
 	SECTION,
+	STALE,
 	STATE,
 	KimaiReference,
 	KimaiReferences,
 	ReferencesError,
+	Stale,
 	State,
+	description_digest,
 	dump_references,
 	kimai_id_value,
 	load_references,
@@ -47,6 +50,7 @@ EXPECTED = [
 	("stempelwerk_state", "Select", "\nUnmapped\nReady\nExcluded"),
 	("stempelwerk_missing_part", "Data", None),
 	("stempelwerk_exclusion_reason", "Small Text", None),
+	("stempelwerk_stale_reason", "Select", "\nGone from Kimai\nChanged"),
 	("stempelwerk_last_seen", "Datetime", None),
 	("stempelwerk_export_pending", "Check", None),
 	("stempelwerk_kimai_references", "Long Text", None),
@@ -69,6 +73,7 @@ def test_names_types_and_options_of_the_contract():
 		STATE,
 		MISSING_PART,
 		EXCLUSION_REASON,
+		STALE,
 		LAST_SEEN,
 		EXPORT_PENDING,
 		REFERENCES,
@@ -126,6 +131,7 @@ def test_the_states_are_a_closed_set_with_stable_values_and_an_empty_first_optio
 
 def test_only_the_fields_that_change_after_the_invoice_is_submitted_may_change_on_a_submitted_timesheet():
 	assert [f["fieldname"] for f in FIELDS if f.get("allow_on_submit")] == [
+		STALE,
 		LAST_SEEN,
 		EXPORT_PENDING,
 		REFERENCES,
@@ -222,7 +228,66 @@ STORED = (
 
 
 def test_the_references_of_an_entry_are_its_ids_names_and_both_durations():
-	assert references_of(entry()) == REFERENCES_OF_ENTRY
+	assert references_of(entry()) == dataclasses.replace(
+		REFERENCES_OF_ENTRY, description_digest=description_digest("Abstimmung")
+	)
+
+
+def test_the_stale_reasons_are_a_closed_set_with_stable_values_and_an_empty_first_option():
+	assert [reason.value for reason in Stale] == ["Gone from Kimai", "Changed"]
+	# Empty on every Timesheet that matches Kimai, which is the normal case.
+	assert by_name(STALE)["options"] == "\n" + "\n".join(Stale)
+
+
+# The digest of the description: what Kimai sent, not what Frappe stored after sanitising it.
+
+
+def test_the_digest_is_the_sha256_of_the_text_kimai_sent():
+	assert description_digest("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	assert description_digest("<b>Tom & Jerry</b>") != description_digest("<b>Tom &amp; Jerry</b>")
+	assert len(description_digest("Abstimmung")) == 64
+
+
+def test_references_with_a_digest_are_stored_as_version_2_and_read_back():
+	references = references_of(entry())
+	text = dump_references(references)
+	data = json.loads(text)
+	assert data["version"] == 2
+	assert data["description_sha256"] == description_digest("Abstimmung")
+	assert load_references(text) == references
+
+
+def test_references_of_version_1_have_no_digest():
+	# Written before the digest existed: the description Kimai sent last time is unknown.
+	assert load_references(STORED).description_digest is None
+	assert "version" not in json.loads(dump_references(REFERENCES_OF_ENTRY))
+
+
+_DIGEST = "0" * 64
+
+
+@pytest.mark.parametrize(
+	"changes",
+	[
+		{"version": 2},
+		{"description_sha256": _DIGEST},
+		{"version": 1, "description_sha256": _DIGEST},
+		{"version": 3, "description_sha256": _DIGEST},
+		{"version": True, "description_sha256": _DIGEST},
+		{"version": 2, "description_sha256": None},
+		{"version": 2, "description_sha256": "0" * 63},
+		{"version": 2, "description_sha256": "A" * 64},
+		{"version": 2, "description_sha256": 7},
+	],
+)
+def test_a_version_or_digest_that_dump_references_would_not_write_is_refused(changes):
+	with pytest.raises(ReferencesError):
+		load_references(stored(**changes))
+
+
+def test_a_digest_that_is_no_digest_is_never_written():
+	with pytest.raises(ReferencesError):
+		dump_references(dataclasses.replace(REFERENCES_OF_ENTRY, description_digest="not a digest"))
 
 
 def test_the_user_is_named_as_kimai_shows_the_user():

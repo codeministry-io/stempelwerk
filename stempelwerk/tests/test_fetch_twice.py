@@ -1,7 +1,9 @@
 """A second fetch creates nothing new: it finds the Timesheet of each entry by its Kimai id, takes over what changed in
 Kimai while the entry is unbilled, leaves an excluded entry excluded, never touches a submitted Timesheet but reports
-the change, and removes the draft of an entry that left Kimai's open set, but only after a clean read."""
+the change, and removes the draft of an entry that left Kimai's open set, but only after a clean read. A submitted
+Timesheet on no invoice is never edited either; it is marked stale instead (test_fetch_freed covers it in full)."""
 
+import json
 from datetime import timedelta
 
 import frappe
@@ -10,7 +12,19 @@ from stempelwerk.kimai.client import ErrorCode
 from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fetch_case import FetchCase
-from stempelwerk.timesheet_fields import EXCLUSION_REASON, REFERENCES, STATE, State, load_references
+from stempelwerk.timesheet_fields import (
+	EXCLUSION_REASON,
+	REFERENCES,
+	STALE,
+	STATE,
+	Stale,
+	State,
+	description_digest,
+	load_references,
+)
+
+# Markup and an ampersand: Frappe stores the text sanitised, Kimai keeps sending it raw.
+MARKUP = "<b>Invented & checked</b> <script>alert(1)</script> fish & chips"
 
 
 class FetchTwiceTest(FetchCase):
@@ -89,6 +103,42 @@ class FetchTwiceTest(FetchCase):
 		self.assertEqual(doc.get(EXCLUSION_REASON), "Invented goodwill")
 		self.assertEqual(doc.time_logs[0].description, "Invented second text")
 
+	def test_a_description_with_markup_is_unchanged_on_the_second_fetch(self):
+		entry_id = self.entry(description=MARKUP)
+		self.run_fetch()
+		doc = self.timesheet(entry_id)
+		modified = frappe.utils.get_datetime(doc.modified)
+		self.assertEqual(load_references(doc.get(REFERENCES)).description_digest, description_digest(MARKUP))
+
+		result = self.run_fetch()
+
+		self.assertEqual((result.counters.unchanged, result.counters.updated), (1, 0))
+		self.assertEqual(frappe.utils.get_datetime(self.timesheet(entry_id).modified), modified)
+
+	def test_a_submitted_timesheet_with_markup_is_unchanged_on_the_second_fetch(self):
+		entry_id = self.entry(description=MARKUP)
+		self.run_fetch()
+		self.timesheet(entry_id).submit()
+
+		result = self.run_fetch()
+
+		self.assertEqual((result.counters.unchanged, result.counters.not_saved), (1, 0))
+		self.assertEqual(result.outcome, Outcome.SUCCESS)
+		self.assertFalse(self.timesheet(entry_id).get(STALE))
+
+	def test_references_without_a_digest_are_compared_once_and_then_carry_it(self):
+		entry_id = self.entry()
+		self.run_fetch()
+		name = self.timesheet(entry_id).name
+		data = json.loads(self.timesheet(entry_id).get(REFERENCES))
+		del data["version"], data["description_sha256"]
+		frappe.db.set_value("Timesheet", name, REFERENCES, json.dumps(data), update_modified=False)
+
+		result = self.run_fetch()
+
+		self.assertEqual(result.counters.unchanged, 1)
+		self.assertIsNotNone(load_references(self.timesheet(entry_id).get(REFERENCES)).description_digest)
+
 	def test_a_submitted_timesheet_is_untouched_and_its_change_reported(self):
 		entry_id = self.entry(description="Invented billed text")
 		self.run_fetch()
@@ -104,10 +154,12 @@ class FetchTwiceTest(FetchCase):
 		self.assertEqual(doc.docstatus, 1)
 		self.assertEqual(frappe.utils.get_datetime(doc.modified), modified)
 		self.assertEqual(doc.time_logs[0].description, "Invented billed text")
+		# On no invoice: it must not stay billable with the old text, so it is marked.
+		self.assertEqual(doc.get(STALE), Stale.CHANGED)
 		self.assertEqual(result.counters.not_saved, 1)
 		[detail] = result.details
 		self.assertEqual((detail.entry_id, detail.reason), (entry_id, Reason.NOT_SAVED))
-		self.assertTrue(detail.text.startswith("billed_changed: "))
+		self.assertTrue(detail.text.startswith("stale_changed: "))
 
 	def test_an_unchanged_submitted_timesheet_is_counted_unchanged(self):
 		entry_id = self.entry()
@@ -143,6 +195,32 @@ class FetchTwiceTest(FetchCase):
 
 		self.assertTrue(self.has_timesheet(entry_id))
 		self.assertEqual(result.counters.removed, 0)
+		self.assertEqual(self.timesheet(entry_id).get(STALE), Stale.GONE)
+
+	def test_nothing_is_removed_when_a_promised_page_answers_404(self):
+		# The set shrinks between page 1 and page 2: Kimai answers the promised page 2 with 404. The drafts of the
+		# entries on page 2 were never read and must stay, with a person's exclusion.
+		fillers = [self.entry(billable=False) for _ in range(499)]
+		unread = self.entry()
+		excluded = self.entry()
+		self.run_fetch()
+		frappe.db.set_value(
+			"Timesheet",
+			self.timesheet(excluded).name,
+			{STATE: State.EXCLUDED, EXCLUSION_REASON: "Invented reason"},
+		)
+		for filler in fillers:
+			self.kimai.update_entry(filler, billable=True)
+		self.kimai.before_page(2, lambda fake: fake.entries.pop(fillers[0]))
+
+		result = self.run_fetch()
+
+		self.assertEqual(result.outcome, Outcome.FAILED)
+		self.assertEqual(result.error_code, ErrorCode.PAGING_INCONSISTENT.value)
+		self.assertEqual(result.counters.removed, 0)
+		self.assertTrue(self.has_timesheet(unread))
+		self.assertEqual(self.timesheet(excluded).get(EXCLUSION_REASON), "Invented reason")
+		self.assertEqual(self.kimai_timesheets(), 2)
 
 	def test_nothing_is_removed_when_kimai_fails(self):
 		gone = self.entry()

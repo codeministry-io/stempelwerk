@@ -29,6 +29,19 @@ class FetchRunningTest(FetchCase):
 		self.assertAlmostEqual(self.timesheet(running).time_logs[0].hours, 0.75, places=6)
 		self.assertEqual((result.counters.created, result.counters.skipped_running), (1, 0))
 
+	def test_more_running_entries_than_pages_are_counted_from_one_request(self):
+		# One page per running entry would pass the client's page limit; the count reads one header instead.
+		for _ in range(250):
+			self.entry(running=True)
+		self.entry()
+
+		result = self.run_fetch()
+
+		self.assertIsNone(result.error_code)
+		self.assertEqual((result.counters.created, result.counters.skipped_running), (1, 250))
+		counted = [r for r in self.kimai.requests if r.params.get("active") in {"1", "true"}]
+		self.assertEqual(len(counted), 1)
+
 	def test_no_running_entry_counts_none(self):
 		self.entry()
 

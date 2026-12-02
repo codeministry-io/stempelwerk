@@ -10,10 +10,8 @@ from unittest.mock import patch
 
 import frappe
 from frappe.utils import now_datetime
-from frappe.utils.user import get_users_with_role
 
 from stempelwerk import api, api_contract, hooks
-from stempelwerk.api import PAGE_ROLES
 from stempelwerk.billing import batch, batch_rules, drafts
 from stempelwerk.billing.draft_plan import DraftRefusal
 from stempelwerk.billing.grouping import Grouping
@@ -114,7 +112,7 @@ class TestBatch(BatchCase):
 		self.assertEqual(tuple(answer), method.answer)
 		self.assertTrue(frappe.db.exists(DOCTYPE, answer["run"]))
 
-	def test_progress_is_published_per_customer_to_the_users_of_the_page(self):
+	def test_progress_is_published_per_customer_to_the_person_who_started_the_run(self):
 		run = self.start()
 		self.work(run)
 		self.assertEqual(
@@ -130,8 +128,9 @@ class TestBatch(BatchCase):
 		)
 		calls = [call for call in self.publish.call_args_list if call.args[:1] == (api_contract.BATCH_EVENT,)]
 		self.assertTrue(all(call.kwargs.get("after_commit") is True for call in calls))
-		expected = {user for role in PAGE_ROLES for user in get_users_with_role(role)} | {"Administrator"}
-		self.assertEqual({call.kwargs["user"] for call in calls}, expected)
+		# The messages name customers, so they go to the person who started the run alone, not to every user of the
+		# page, who may not be allowed to read those customers (test_user_permissions).
+		self.assertEqual({call.kwargs["user"] for call in calls}, {"Administrator"})
 
 	def test_a_second_start_while_a_run_is_queued_or_running_is_refused(self):
 		first = self.start()

@@ -320,13 +320,39 @@ def test_entries_added_at_the_end_while_paging_are_read_too():
 	assert read == entries(1, 7)
 
 
-def test_a_page_past_the_end_after_the_first_ends_the_reading():
+def test_a_promised_page_that_answers_404_is_refused():
+	# Page 2 is asked for only because the headers of page 1 promised it; a 404 means the set shrank while paging,
+	# so the read is not complete and must not count as clean.
 	answers = ScriptedKimai(
 		json_response(entries(1, 3), headers=page_headers(1, 4, size=3)),
 		json_response({"code": 404, "message": "Not Found"}, status=404),
 	)
-	pages = read_all(answers, TimesheetQuery(size=3))
-	assert [page.number for page in pages] == [1]
+	error = refusal(answers, TimesheetQuery(size=3))
+	assert error.code is ErrorCode.PAGING_INCONSISTENT
+	assert error.status == 404
+	assert "page 2" in error.detail
+	assert len(answers.requests) == 2
+
+
+def test_a_set_that_shrinks_below_the_promised_last_page_is_refused():
+	records = entries(1, 7)
+	kimai = PagingKimai(records)
+	pages = KimaiClient(BASE, TOKEN, transport=kimai).timesheet_pages(TimesheetQuery(size=3))
+	next(pages)
+	next(pages)
+	# Two entries leave the set after page 2: page 3 no longer exists and Kimai answers it with 404.
+	del records[5:]
+	with pytest.raises(KimaiError) as caught:
+		next(pages)
+	assert caught.value.code is ErrorCode.PAGING_INCONSISTENT
+	assert [query["page"] for query in kimai.queries] == ["1", "2", "3"]
+
+
+def test_no_page_past_the_last_promised_one_is_ever_asked_for():
+	# The legitimate end of the list is the last page the headers name, never a 404.
+	kimai = PagingKimai(entries(1, 7))
+	read_all(kimai, TimesheetQuery(size=3))
+	assert [query["page"] for query in kimai.queries] == ["1", "2", "3"]
 
 
 def test_a_404_on_the_first_page_is_no_kimai_api():
@@ -458,3 +484,47 @@ def test_the_new_codes_have_their_own_messages():
 	assert ErrorCode.TOO_MANY_PAGES.value == "too_many_pages"
 	assert "period" in KimaiError(ErrorCode.TOO_MANY_PAGES).message
 	assert "Nothing" in KimaiError(ErrorCode.PAGING_INCONSISTENT).message
+
+
+# --- counting without paging --------------------------------------------------------------------------------------
+
+
+def count(transport, query: TimesheetQuery | None = None) -> int:
+	kimai = KimaiClient(BASE, TOKEN, transport=transport)
+	return kimai.timesheet_count() if query is None else kimai.timesheet_count(query)
+
+
+def test_the_count_is_the_total_header_of_one_request():
+	# More matching entries than MAX_PAGES pages of one: paging would refuse them, the count reads one page only.
+	kimai = PagingKimai(entries(1, MAX_PAGES + 50))
+	assert count(kimai, TimesheetQuery(size=1)) == MAX_PAGES + 50
+	assert len(kimai.requests) == 1
+	assert kimai.queries[0]["page"] == "1"
+	assert kimai.queries[0]["size"] == "1"
+
+
+def test_the_count_of_an_empty_result_is_zero():
+	kimai = PagingKimai([])
+	assert count(kimai) == 0
+	assert kimai.queries[0]["size"] == str(PAGE_SIZE)
+
+
+def test_the_count_refuses_headers_that_do_not_add_up():
+	answers = ScriptedKimai(json_response(entries(1, 2), headers=page_headers(1, 5, size=1)))
+	with pytest.raises(KimaiError) as caught:
+		count(answers, TimesheetQuery(size=1))
+	assert caught.value.code is ErrorCode.PAGING_INCONSISTENT
+	assert TOKEN not in str(caught.value)
+
+
+@pytest.mark.parametrize("body", [{}, None])
+def test_the_count_refuses_an_answer_that_is_no_list(body):
+	with pytest.raises(KimaiError) as caught:
+		count(ScriptedKimai(json_response(body, headers=page_headers(1, 1))))
+	assert caught.value.code is ErrorCode.NOT_KIMAI
+
+
+def test_a_404_on_the_count_is_no_kimai_api():
+	with pytest.raises(KimaiError) as caught:
+		count(ScriptedKimai(json_response({"code": 404, "message": "Not Found"}, status=404)))
+	assert caught.value.code is ErrorCode.NOT_FOUND

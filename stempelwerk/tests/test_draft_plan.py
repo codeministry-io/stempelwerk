@@ -28,11 +28,14 @@ from stempelwerk.billing.draft_plan import (
 	exclusion_reason,
 	no_rate_references,
 	other_company_references,
+	permitted_rows,
 	plan_change,
 	plan_draft,
 	refusal,
+	refuse_unpermitted,
 	take_back_refusal,
 	targets_changed,
+	unpermitted,
 )
 from stempelwerk.billing.grouping import Grouping, InvoiceLine, priced_as_erpnext
 from stempelwerk.billing.preview import EntryState, OpenEntry, Preview, build_preview
@@ -106,6 +109,7 @@ def test_the_refusal_codes_are_stable():
 		"report_differs",
 		"no_report",
 		"other_company",
+		"not_permitted",
 	]
 
 
@@ -517,3 +521,60 @@ def test_a_preview_with_an_entry_of_another_company_is_refused_with_its_own_code
 	assert refusal(result) is DraftRefusal.OTHER_COMPANY
 	assert DraftRefusal.OTHER_COMPANY.value == "other_company"
 	assert other_company_references(result) == ("TS-B",)
+
+
+# --- what the calling user may read and write ------------------------------------------------------------------
+
+PERMISSION_ROWS = [
+	{"name": "TS-0001", "customer": "Invented Customer A"},
+	{"name": "TS-0002", "customer": "Invented Customer B"},
+	{"name": "TS-0001", "customer": "Invented Customer A"},
+	{"name": "TS-0003", "customer": None},
+]
+
+
+def test_only_the_rows_of_permitted_names_are_kept_in_their_order():
+	assert permitted_rows(PERMISSION_ROWS, ["TS-0003", "TS-0001"]) == [
+		PERMISSION_ROWS[0],
+		PERMISSION_ROWS[2],
+		PERMISSION_ROWS[3],
+	]
+
+
+def test_every_row_is_kept_when_every_name_is_permitted():
+	assert permitted_rows(PERMISSION_ROWS, ("TS-0001", "TS-0002", "TS-0003")) == PERMISSION_ROWS
+
+
+def test_no_row_is_kept_when_nothing_is_permitted():
+	assert permitted_rows(PERMISSION_ROWS, []) == []
+
+
+def test_the_rows_may_be_keyed_by_another_column():
+	rows = [{"customer": "Invented Customer A"}, {"customer": "Invented Customer B"}]
+	assert permitted_rows(rows, {"Invented Customer B"}, key="customer") == [rows[1]]
+
+
+def test_the_unpermitted_names_are_sorted_and_named_once():
+	assert unpermitted(["TS-0003", "TS-0001", "TS-0003", "TS-0002"], ["TS-0002"]) == ("TS-0001", "TS-0003")
+
+
+def test_nothing_is_unpermitted_when_every_name_is_permitted():
+	assert unpermitted(["TS-0001"], ["TS-0001", "TS-0009"]) == ()
+
+
+def test_the_refusal_names_every_unpermitted_timesheet_with_the_one_code():
+	with pytest.raises(ChangeRefused) as caught:
+		refuse_unpermitted(["TS-0002", "TS-0001", "TS-0003"], ["TS-0003"])
+	assert caught.value.refusal is ChangeRefusal.NOT_PERMITTED
+	assert caught.value.refused == (
+		Refused("TS-0001", ChangeRefusal.NOT_PERMITTED),
+		Refused("TS-0002", ChangeRefusal.NOT_PERMITTED),
+	)
+
+
+def test_no_refusal_when_every_timesheet_is_permitted():
+	assert refuse_unpermitted(["TS-0001"], ["TS-0001"]) is None
+
+
+def test_the_draft_and_the_change_refuse_with_the_same_stable_code():
+	assert ChangeRefusal.NOT_PERMITTED.value == DraftRefusal.NOT_PERMITTED.value == "not_permitted"

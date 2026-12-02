@@ -52,7 +52,7 @@ from stempelwerk.mapping.rules import (
 	MissingPart,
 	resolve,
 )
-from stempelwerk.timesheet_fields import State, load_references, references_of
+from stempelwerk.timesheet_fields import Stale, State, load_references, references_of
 
 PLUS_ONE = timezone(timedelta(hours=1))
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -332,7 +332,6 @@ class TestChanged:
 	@pytest.mark.parametrize(
 		"change",
 		[
-			{"description": "Another text"},
 			{"project": "PROJ-0099"},
 			{"activity_type": "Design"},
 			{"employee": None},
@@ -351,6 +350,32 @@ class TestChanged:
 
 	def test_the_derived_values_are_not_compared(self):
 		assert {"hours", "to_time", "kimai_id"}.isdisjoint(COMPARED)
+
+	def test_a_description_frappe_sanitised_is_unchanged_while_kimai_sends_the_same_text(self):
+		# Frappe stores markup sanitised; the digest in the references holds what Kimai sent.
+		made = draft(entry=entry(description="<b>Tom & Jerry</b><script>x</script>"))
+		assert not changed(made, self.stored(made, description="<b>Tom &amp; Jerry</b>"))
+
+	def test_a_description_changed_in_kimai_counts_by_its_digest(self):
+		before = draft(entry=entry(description="Old text"))
+		after = draft(entry=entry(description="New text"))
+		assert changed(after, self.stored(before))
+
+	def test_without_a_digest_the_description_is_compared_as_stored_once(self):
+		made = draft()
+		legacy = _legacy(made.references)
+		assert not changed(made, self.stored(made, references=legacy))
+		assert changed(made, self.stored(made, references=legacy, description="Another text"))
+
+	def test_without_a_digest_other_references_still_count(self):
+		made = draft()
+		other = draft(entry=entry(minutes=30))
+		assert changed(made, self.stored(made, references=_legacy(other.references)))
+
+	@pytest.mark.parametrize("references", [None, "", "{}", "not json"])
+	def test_references_that_cannot_be_read_count_as_changed(self, references):
+		made = draft()
+		assert changed(made, self.stored(made, references=references))
 
 
 class TestVanished:
@@ -390,6 +415,8 @@ class TestDetails:
 			"billed_changed",
 			"timesheet_cancelled",
 			"not_removed",
+			"stale_gone",
+			"stale_changed",
 		]
 
 	def test_every_text_is_written_down_once(self):
@@ -575,3 +602,28 @@ class TestOwnEntriesOnly:
 		assert fetch_rules.own_only("all entries are the token's own") == Detail(
 			None, Reason.OWN_ONLY, "all entries are the token's own"
 		)
+
+
+def _legacy(references: str) -> str:
+	"""Stored references as written before the digest existed (version 1)."""
+	import json
+
+	data = json.loads(references)
+	del data["version"], data["description_sha256"]
+	return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+class TestStale:
+	def test_the_stale_problems_name_the_reason_and_that_the_entry_is_not_billed(self):
+		gone = not_saved(4711, Problem.STALE_GONE)
+		assert (gone.entry_id, gone.reason) == (4711, Reason.NOT_SAVED)
+		assert gone.text.startswith("stale_gone: ")
+		assert "never billed" in gone.text
+		changed_detail = not_saved(4711, Problem.STALE_CHANGED)
+		assert changed_detail.text.startswith("stale_changed: ")
+		assert "never billed" in changed_detail.text
+
+	def test_the_stale_reason_of_a_problem(self):
+		assert fetch_rules.stale_reason(Problem.STALE_GONE) is Stale.GONE
+		assert fetch_rules.stale_reason(Problem.STALE_CHANGED) is Stale.CHANGED
+		assert fetch_rules.stale_reason(Problem.BILLED_CHANGED) is None
