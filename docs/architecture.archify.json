@@ -2,14 +2,14 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Stempelwerk: from an hour tracked in Kimai to an invoice draft in ERPNext",
+    "title": "Stempelwerk: from an hour tracked in Kimai to a Timesheet in ERPNext",
     "locale": "en",
     "output": "docs/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "5947093279e6278fa520f74226a32245053b3dd1"
+      "revision": "ae56b94ffec9d189f752ffb2cfabdebd2ec8c575"
     }
   },
   "components": [
@@ -56,12 +56,14 @@
         {
           "path": "stempelwerk/kimai/client.py",
           "line": 601,
-          "end_line": 612
+          "end_line": 652,
+          "label": "timesheet_pages"
         },
         {
           "path": "stempelwerk/kimai/client.py",
           "line": 679,
-          "end_line": 700
+          "end_line": 715,
+          "label": "set_exported"
         }
       ]
     },
@@ -81,8 +83,15 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 241,
-          "end_line": 273
+          "line": 242,
+          "end_line": 265,
+          "label": "run"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 274,
+          "end_line": 373,
+          "label": "_run"
         }
       ]
     },
@@ -102,16 +111,23 @@
       "sources": [
         {
           "path": "stempelwerk/install.py",
-          "line": 65,
-          "end_line": 80
+          "line": 57,
+          "end_line": 59,
+          "label": "CUSTOM_FIELDS"
+        },
+        {
+          "path": "stempelwerk/timesheet_fields.py",
+          "line": 51,
+          "end_line": 66,
+          "label": "State and Stale"
         }
       ]
     },
     {
-      "id": "billing",
+      "id": "overview",
       "type": "backend",
-      "label": "Billing",
-      "sublabel": "preview, draft, run",
+      "label": "Overview",
+      "sublabel": "totals and entries",
       "pos": [
         1120,
         220
@@ -122,30 +138,33 @@
       ],
       "sources": [
         {
-          "path": "stempelwerk/billing/site.py",
-          "line": 65,
-          "end_line": 90
+          "path": "stempelwerk/overview/site.py",
+          "line": 50,
+          "end_line": 82,
+          "label": "overview and entries"
         },
         {
-          "path": "stempelwerk/billing/drafts.py",
-          "line": 36,
-          "end_line": 60
+          "path": "stempelwerk/overview/site.py",
+          "line": 85,
+          "end_line": 101,
+          "label": "_permitted"
         },
         {
-          "path": "stempelwerk/billing/batch.py",
-          "line": 63,
-          "end_line": 80
+          "path": "stempelwerk/overview/rules.py",
+          "line": 153,
+          "end_line": 183,
+          "label": "states of an entry"
         }
       ]
     },
     {
-      "id": "invoice",
-      "type": "database",
-      "label": "Sales Invoice",
-      "sublabel": "draft with report",
+      "id": "page",
+      "type": "frontend",
+      "label": "Import overview",
+      "sublabel": "page in the desk",
       "pos": [
-        1390,
-        220
+        1120,
+        50
       ],
       "size": [
         140,
@@ -153,9 +172,38 @@
       ],
       "sources": [
         {
-          "path": "stempelwerk/billing/report_site.py",
-          "line": 186,
-          "end_line": 210
+          "path": "stempelwerk/api.py",
+          "line": 102,
+          "end_line": 116,
+          "label": "check_access"
+        },
+        {
+          "path": "stempelwerk/api_contract.py",
+          "line": 297,
+          "end_line": 345,
+          "label": "METHODS"
+        }
+      ]
+    },
+    {
+      "id": "user",
+      "type": "external",
+      "label": "Person",
+      "sublabel": "reads, maps, bills",
+      "pos": [
+        1390,
+        50
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/api_contract.py",
+          "line": 54,
+          "end_line": 54,
+          "label": "PAGE_ROLES"
         }
       ]
     },
@@ -163,7 +211,7 @@
       "id": "settings",
       "type": "security",
       "label": "Settings",
-      "sublabel": "address and token",
+      "sublabel": "token and switches",
       "pos": [
         310,
         50
@@ -175,14 +223,16 @@
       "tag": "Password field",
       "sources": [
         {
-          "path": "stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.py",
-          "line": 32,
-          "end_line": 50
+          "path": "stempelwerk/settings_rules.py",
+          "line": 74,
+          "end_line": 155,
+          "label": "check"
         },
         {
-          "path": "stempelwerk/settings_rules.py",
-          "line": 75,
-          "end_line": 95
+          "path": "stempelwerk/kimai/site.py",
+          "line": 23,
+          "end_line": 57,
+          "label": "client and switch"
         }
       ]
     },
@@ -202,8 +252,15 @@
       "sources": [
         {
           "path": "stempelwerk/hooks.py",
-          "line": 36,
-          "end_line": 40
+          "line": 26,
+          "end_line": 26,
+          "label": "scheduler_events"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 114,
+          "end_line": 132,
+          "label": "scheduled"
         }
       ]
     },
@@ -223,55 +280,15 @@
       "sources": [
         {
           "path": "stempelwerk/mapping/site.py",
-          "line": 49,
-          "end_line": 62
-        }
-      ]
-    },
-    {
-      "id": "page",
-      "type": "frontend",
-      "label": "Billing page",
-      "sublabel": "Vue 3 in the desk",
-      "pos": [
-        1120,
-        50
-      ],
-      "size": [
-        140,
-        64
-      ],
-      "sources": [
-        {
-          "path": "stempelwerk/public/js/billing/store.js",
-          "line": 80,
-          "end_line": 90
+          "line": 48,
+          "end_line": 125,
+          "label": "apply_mapping"
         },
         {
-          "path": "stempelwerk/api.py",
-          "line": 130,
-          "end_line": 142
-        }
-      ]
-    },
-    {
-      "id": "user",
-      "type": "external",
-      "label": "Bookkeeper",
-      "sublabel": "checks and submits",
-      "pos": [
-        1605,
-        50
-      ],
-      "size": [
-        140,
-        64
-      ],
-      "sources": [
-        {
-          "path": "docs/billing.md",
-          "line": 1,
-          "end_line": 10
+          "path": "stempelwerk/mapping/rules.py",
+          "line": 112,
+          "end_line": 145,
+          "label": "MappingTable"
         }
       ]
     },
@@ -279,9 +296,9 @@
       "id": "export",
       "type": "backend",
       "label": "Export mark",
-      "sublabel": "after the submit",
+      "sublabel": "after the commit",
       "pos": [
-        310,
+        580,
         400
       ],
       "size": [
@@ -290,14 +307,72 @@
       ],
       "sources": [
         {
-          "path": "stempelwerk/billing/export.py",
-          "line": 61,
-          "end_line": 70
+          "path": "stempelwerk/kimai/export.py",
+          "line": 62,
+          "end_line": 81,
+          "label": "settle"
         },
         {
+          "path": "stempelwerk/kimai/export.py",
+          "line": 104,
+          "end_line": 153,
+          "label": "release_for_delete"
+        },
+        {
+          "path": "stempelwerk/kimai/export.py",
+          "line": 253,
+          "end_line": 287,
+          "label": "_settle_one"
+        }
+      ]
+    },
+    {
+      "id": "trash",
+      "type": "backend",
+      "label": "Delete hook",
+      "sublabel": "Timesheet on_trash",
+      "pos": [
+        850,
+        400
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
           "path": "stempelwerk/hooks.py",
-          "line": 45,
-          "end_line": 52
+          "line": 30,
+          "end_line": 30,
+          "label": "doc_events"
+        },
+        {
+          "path": "stempelwerk/timesheet_events.py",
+          "line": 24,
+          "end_line": 30,
+          "label": "on_trash"
+        }
+      ]
+    },
+    {
+      "id": "invoice",
+      "type": "external",
+      "label": "Sales Invoice",
+      "sublabel": "ERPNext's own means",
+      "pos": [
+        1390,
+        400
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "sources": [
+        {
+          "path": "stempelwerk/tests/test_erpnext_billing.py",
+          "line": 1,
+          "end_line": 13,
+          "label": "ERPNext bills an imported Timesheet"
         }
       ]
     }
@@ -310,13 +385,13 @@
         "client",
         "fetch",
         "timesheets",
-        "billing",
-        "invoice",
+        "overview",
+        "page",
         "settings",
         "scheduler",
         "mapping",
-        "page",
-        "export"
+        "export",
+        "trash"
       ]
     }
   ],
@@ -349,17 +424,24 @@
       "variant": "emphasis"
     },
     {
-      "id": "billing-to-timesheets",
-      "from": "billing",
+      "id": "overview-to-timesheets",
+      "from": "overview",
       "to": "timesheets",
-      "label": "reads open ones"
+      "label": "reads permitted"
     },
     {
-      "id": "billing-to-invoice",
-      "from": "billing",
-      "to": "invoice",
-      "label": "draft + PDF",
-      "variant": "emphasis"
+      "id": "page-to-overview",
+      "from": "page",
+      "to": "overview",
+      "label": "frappe.call",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "user-to-page",
+      "from": "user",
+      "to": "page",
+      "label": "reads, maps"
     },
     {
       "id": "settings-to-client",
@@ -388,43 +470,51 @@
       "toSide": "top"
     },
     {
-      "id": "page-to-billing",
+      "id": "page-to-mapping",
       "from": "page",
-      "to": "billing",
-      "label": "frappe.call",
+      "to": "mapping",
+      "label": "map in place"
+    },
+    {
+      "id": "fetch-to-export",
+      "from": "fetch",
+      "to": "export",
+      "label": "stored, committed",
+      "variant": "emphasis",
       "fromSide": "bottom",
       "toSide": "top"
     },
     {
-      "id": "user-to-page",
-      "from": "user",
-      "to": "page",
-      "label": "checks, excludes"
-    },
-    {
-      "id": "user-to-invoice",
-      "from": "user",
-      "to": "invoice",
-      "label": "submits",
-      "fromSide": "bottom",
-      "toSide": "right"
-    },
-    {
-      "id": "invoice-to-export",
-      "from": "invoice",
-      "to": "export",
-      "label": "on_submit / on_cancel",
+      "id": "timesheets-to-trash",
+      "from": "timesheets",
+      "to": "trash",
+      "label": "deleted",
       "variant": "dashed",
       "fromSide": "bottom",
-      "toSide": "right"
+      "toSide": "top"
+    },
+    {
+      "id": "trash-to-export",
+      "from": "trash",
+      "to": "export",
+      "label": "release first"
     },
     {
       "id": "export-to-client",
       "from": "export",
       "to": "client",
       "label": "sets or releases",
-      "fromSide": "top",
+      "fromSide": "left",
       "toSide": "bottom"
+    },
+    {
+      "id": "user-to-invoice",
+      "from": "user",
+      "to": "invoice",
+      "label": "bills a Timesheet",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top"
     }
   ],
   "cards": [
@@ -434,34 +524,35 @@
       "items": [
         "Reads only finished, billable entries that are not exported",
         "One draft Timesheet per Kimai entry, found again by its Kimai id",
-        "What cannot be read or mapped with certainty is counted and never billed"
-      ]
-    },
-    {
-      "dot": "violet",
-      "title": "Billing",
-      "items": [
-        "Preview and draft come from the same reader, so lines and totals agree",
-        "The app creates drafts only and never submits an invoice",
-        "The billing run works in a background job and can be undone"
-      ]
-    },
-    {
-      "dot": "rose",
-      "title": "Security",
-      "items": [
-        "The token lives in a Password field and appears in no log",
-        "A stored token is used only for the address it was saved with",
-        "The page shows and changes only what the user may read and write in ERPNext"
+        "An unmapped entry is stored with its reason; an unreadable one is counted and reported"
       ]
     },
     {
       "dot": "amber",
-      "title": "After the submit",
+      "title": "Export mark",
       "items": [
-        "Only the submit marks the entries as exported in Kimai: the one thing the app writes to Kimai",
-        "A cancel releases them again",
-        "If Kimai fails, the mark stays pending and the next fetch catches up"
+        "Set only after the Timesheets of a run are committed: the one thing the app writes to Kimai",
+        "If Kimai fails, the mark stays pending and the next fetch catches up",
+        "Deleting a Timesheet takes the mark back first, or the delete is refused",
+        "Both can be switched off in the settings"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Import overview",
+      "items": [
+        "Totals per state and a list in pages, counted by the database",
+        "Shows only Timesheets the user may read in ERPNext",
+        "Mapping in place resolves every draft of the same Kimai value"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Security and limits",
+      "items": [
+        "The token lives in a Password field and appears in no log",
+        "A stored token is used only for the address it was saved with",
+        "The app creates no invoice: a person bills a Timesheet with ERPNext"
       ]
     }
   ]

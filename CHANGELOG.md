@@ -7,6 +7,57 @@ notes.
 
 ## [Unreleased]
 
+Stempelwerk no longer creates invoices. It imports time entries from Kimai as Timesheets, marks them as exported in
+Kimai and shows what it imported; billing a Timesheet is done with ERPNext's own "Create Sales Invoice".
+
+**If you tried 0.1.0 on a site:** the first `bench migrate` with this version removes the page "Billing", the
+DocTypes Billing Run and Billing Run Customer (their tables stay in the database, unseen), the Print Format
+"Activity Report", the fields of the app on Sales Invoice and Sales Invoice Item, the field "Exclusion Reason" on
+Timesheet and the setting "Default invoice item". The columns of the removed fields stay in the database, unseen.
+Timesheets and Sales Invoices stay, drafts included. No patch converts the rest: a Timesheet keeps the state 0.1.0
+wrote until a fetch or a mapping writes it again, an exclusion is not kept, and the first fetch marks every open
+entry it has a Timesheet for as exported in Kimai unless "Mark entries as exported after import" is unticked before.
+The details are in `docs/app.md` under "Coming from version 0.1.0".
+
+### Added
+
+- The export mark after the import: once the Timesheets of a fetch are stored and committed, their entries are
+  marked as exported in Kimai, so the next fetch does not read them again. A mark Kimai did not take at once stays
+  pending on the Timesheet, is named in the fetch log and is caught up by the next fetch.
+- The release on delete: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, so
+  the next fetch imports the entry again. While Kimai cannot do that, the delete is refused with the reason.
+- Two switches in the Stempelwerk Settings under "Actions in Kimai": "Mark entries as exported after import" and
+  "Release the mark when a Timesheet is deleted". Both are ticked as shipped and on a site whose settings were saved
+  before they existed. With the mark unticked the app sends Kimai no request that changes a time entry.
+- The import overview: the imported entries of a period and a customer in numbers per state (mapped, unmapped, mark
+  set, mark pending) and as a list in pages, with the missing part and the Kimai value of every unmapped entry, read
+  with the rights of the user who asks. It is open to the Projects Manager and the Projects User as well as to the
+  Accounts Manager and the Accounts User.
+- On Timesheet, the field "Exported to Kimai" with the time Kimai took the mark; the fetch log counts the entries
+  marked as exported.
+- Documentation of the import overview and of the way from a Timesheet to an invoice with ERPNext
+  (`docs/overview.md`).
+
+### Changed
+
+- An entry that cannot be mapped is imported, marked and kept like any other, as unmapped with the missing part as
+  its reason, and is listed on the import overview until a mapping resolves it.
+- The state of a Timesheet is "Mapping State" with Unmapped and Mapped, instead of "Billing State" with Unmapped,
+  Ready and Excluded.
+- The export mark no longer follows an invoice: submitting or cancelling a Sales Invoice changes nothing in Kimai.
+- A Timesheet whose entry the app marked is no longer expected in Kimai's open set, so it is neither removed nor
+  reported as gone when a later fetch does not read it.
+- A fetch needs the Kimai address, the token, the start date and the company; the default invoice item is gone.
+
+### Removed
+
+- The invoicing flow: rounding, grouping, the invoice preview, Sales Invoice drafts, the activity report with its
+  Print Format, billing runs with the DocTypes Billing Run and Billing Run Customer, excluding and including entries,
+  and the billing page.
+- Everything the app added to Sales Invoice and Sales Invoice Item: its fields and its hooks on submit and cancel.
+- The setting "Default invoice item" and the field "Exclusion Reason" on Timesheet.
+- The documentation of billing (`docs/billing.md`) and the diagram of the invoice submit.
+
 ## [0.1.0] - 2026-12-02
 
 The first version. It is tested on a Frappe 16 site with ERPNext 16 and against a rebuilt Kimai that follows Kimai's

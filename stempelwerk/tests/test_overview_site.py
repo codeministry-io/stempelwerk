@@ -582,6 +582,88 @@ class OverviewTest(OverviewCase):
 			operations.entries(api_contract.read_entries(NOVEMBER))
 
 
+class OverviewUnmappedTest(OverviewCase):
+	"""An entry whose Kimai activity has no mapping, beside one that is mapped."""
+
+	def setUp(self):
+		super().setUp()
+		self.unknown_activity = self.kimai.add_activity("Invented Unknown Activity")
+		self.mapped = self.entry(begin=self.at(2), minutes=60)
+		self.no_activity = self.entry(begin=self.at(3), minutes=30, activity=self.unknown_activity)
+		result = self.run_fetch()
+		self.assertIsNone(result.error_code)
+
+	def by_id(self, **arguments) -> dict[int, dict]:
+		return {entry["kimai_id"]: entry for entry in self.entries(**arguments)["entries"]}
+
+	def test_an_entry_without_an_activity_or_a_user_names_that_kind_and_its_kimai_value(self):
+		unknown_user = self.kimai.add_user("grace.example", alias="Grace Example")
+		no_user = self.entry(begin=self.at(4), minutes=15, user=unknown_user)
+		self.run_fetch()
+
+		listed = self.by_id(state="unmapped")
+		overview = self.overview()
+
+		self.assertEqual(set(listed), {self.no_activity, no_user})
+		self.assertEqual(listed[self.no_activity]["missing"], ["Activity"])
+		self.assertEqual(
+			listed[self.no_activity]["activity"],
+			{
+				"value": None,
+				"label": None,
+				"kimai": {"id": self.unknown_activity, "name": "Invented Unknown Activity"},
+			},
+		)
+		self.assertEqual(listed[self.no_activity]["user"]["value"], self.employee)
+		self.assertEqual(listed[no_user]["missing"], ["User"])
+		self.assertEqual(
+			listed[no_user]["user"],
+			{"value": None, "label": None, "kimai": {"id": unknown_user, "name": "Grace Example"}},
+		)
+		self.assertEqual(listed[no_user]["customer"]["value"], self.customer)
+		self.assertEqual(listed[no_user]["activity"]["value"], self.activity_type)
+		self.assertEqual(overview["totals"]["unmapped"], {"entries": 2, "hours": 0.75})
+		self.assertEqual(overview["totals"]["mapped"], {"entries": 1, "hours": 1.0})
+		self.assertEqual(overview["missing"], {"Customer": 0, "Project": 0, "Activity": 1, "User": 1})
+
+	def test_a_project_of_another_customer_reads_as_customer_and_project_to_map(self):
+		other = site_data.customer(name="Overview Test Other Customer")
+		foreign = site_data.project(name="Overview Test Foreign Project", customer=other)
+		kimai_project = self.kimai.add_project("Invented Foreign", customer=self.kimai_customer)
+		self.map("Project", kimai_project, foreign)
+		conflict = self.entry(begin=self.at(5), minutes=30, project=kimai_project)
+		self.run_fetch()
+
+		entry = self.by_id(state="unmapped")[conflict]
+
+		self.assertEqual((entry["state"], entry["missing"]), ("unmapped", ["Customer", "Project"]))
+		self.assertEqual(entry["project"]["kimai"], {"id": kimai_project, "name": "Invented Foreign"})
+		self.assertEqual(entry["customer"]["kimai"]["id"], self.kimai_customer)
+		self.assertEqual(self.overview()["missing"], {"Customer": 1, "Project": 1, "Activity": 1, "User": 0})
+
+	def test_an_unmapped_entry_is_counted_and_listed_under_its_customer_and_its_day(self):
+		answer = self.entries(customer=self.customer, state="unmapped")
+		overview = self.overview(customer=self.customer)
+
+		self.assertEqual(self.ids(answer), [self.no_activity])
+		self.assertEqual(answer["days"], [{"date": "2026-11-03", "entries": 1, "hours": 0.5}])
+		self.assertEqual(overview["totals"]["unmapped"], {"entries": 1, "hours": 0.5})
+		self.assertEqual(
+			[(customer["customer"], customer["unmapped"]) for customer in overview["customers"]],
+			[(self.customer, 1)],
+		)
+		self.assertEqual(self.ids(self.entries(state="mapped")), [self.mapped])
+
+	def test_the_unmapped_entry_stays_listed_with_its_reason_after_the_next_fetch(self):
+		before = self.by_id(state="unmapped")[self.no_activity]
+
+		result = self.run_fetch()
+
+		self.assertIsNone(result.error_code)
+		self.assertEqual(self.by_id(state="unmapped"), {self.no_activity: before})
+		self.assertEqual((before["mark"], before["missing"]), ("set", ["Activity"]))
+
+
 class OverviewPagesTest(OverviewCase):
 	"""205 entries of ten minutes, twenty a day from the second of November on, so the list has three pages and a
 	day that lies on two of them."""

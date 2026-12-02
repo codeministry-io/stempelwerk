@@ -1,31 +1,36 @@
 # <img src="stempelwerk/public/images/stempelwerk-logo.svg" alt="Stempelwerk" height="32">
 
-Stempelwerk ist eine Frappe-App, die in [Kimai](https://www.kimai.org) erfasste Zeit aus ERPNext 16 heraus abrechnet.
-Sie ruft abgeschlossene Zeiteinträge über die REST-API von Kimai ab, legt jeden als Zeiterfassung in ERPNext an und
-macht daraus Rechnungsentwürfe, die ein Mensch prüft und bucht.
+Stempelwerk ist eine Frappe-App, die in [Kimai](https://www.kimai.org) erfasste Zeit nach ERPNext 16 holt. Sie ruft
+abgeschlossene Zeiteinträge über die REST-API von Kimai ab, legt jeden als Zeiterfassung (Timesheet) in ERPNext an,
+markiert ihn in Kimai als exportiert und zeigt auf einer eigenen Seite, was importiert wurde. Abgerechnet wird mit
+den Bordmitteln von ERPNext.
 
-> **Status: im Aufbau, noch nicht einsatzfähig.** Abruf, Zuordnung, Rechnungsentwürfe mit dem Leistungsnachweis als
-> angehängtem PDF, Abrechnungsläufe und die Exportmarkierung sind gebaut und getestet, gegen ein nachgebautes Kimai
-> nach dem Quellcode von Kimai 2.74.0 und in der CI auf einer Instanz mit Frappe und ERPNext v16.61.0 und erfundenen
-> Daten. Die Abrechnungsseite hat Einträge, Formulare zum Ausschließen und Zuordnen, Rechnungsvorschau, Summenleiste
-> mit „Entwurf erstellen“, drei Layouts und ihre Zustände. **Gegen ein echtes Kimai und ein produktives ERPNext ist
-> Stempelwerk noch nie gelaufen,** und die Abrechnungsseite ist in den drei Breiten noch nicht im Browser geprüft. Es
-> ist noch keine Version erschienen. Bitte nicht auf einer Instanz mit echten Daten installieren.
+> **Status: im Aufbau, noch nicht einsatzfähig.** Abruf, Zuordnung, die Exportmarke nach dem Import samt Rücknahme
+> beim Löschen einer Zeiterfassung und die Serverseite der Importübersicht sind gebaut und getestet, gegen ein
+> nachgebautes Kimai nach dem Quellcode von Kimai 2.74.0 und in der CI auf einer Instanz mit Frappe und ERPNext
+> v16.61.0 und erfundenen Daten. **Gegen ein echtes Kimai und ein produktives ERPNext ist Stempelwerk noch nie
+> gelaufen,** und die Seite „Importübersicht“ ist noch nicht im Browser geprüft. Es ist noch keine Version
+> erschienen. Bitte nicht auf einer Instanz mit echten Daten installieren.
 
 ## Das Wichtigste
 
 - **Von Kimai nach ERPNext, in eine Richtung.** Jeder beendete, abrechenbare, noch nicht exportierte Zeiteintrag ab
-  dem Startdatum der Einstellungen wird genau eine Zeiterfassung im Entwurf, mit einer Zeile.
-- **Nach Kimai schreibt die App nur die Exportmarkierung zurück:** gesetzt, wenn ein Mensch die Ausgangsrechnung
-  bucht, zurückgenommen, wenn sie storniert wird. Sonst ändert sie in Kimai nichts.
+  dem Startdatum der Einstellungen wird genau eine Zeiterfassung im Entwurf, mit einer Zeile. Über die Kimai-ID
+  findet der nächste Abruf sie wieder, kein Eintrag wird doppelt angelegt.
+- **Nach Kimai schreibt die App nur die Exportmarke zurück:** gesetzt, sobald die Zeiterfassung eines Eintrags
+  gespeichert ist, zurückgenommen, wenn diese Zeiterfassung gelöscht wird. Beides lässt sich in den Einstellungen
+  abschalten; ist die Marke abgeschaltet, ändert die App in Kimai gar nichts.
 - **Stammdaten und Preise gehören ERPNext.** Kunden, Projekte, Tätigkeiten und Benutzer aus Kimai werden über die
   Kimai-Zuordnung Kunden, Projekten, Tätigkeitsarten und Mitarbeitern in ERPNext zugeordnet. Die Sätze aus Kimai
   werden nicht verwendet; den Stundensatz trägt ERPNext in die Zeiterfassung ein.
-- **Nur Entwürfe.** Die App erstellt Rechnungsentwürfe und bucht nie eine Ausgangsrechnung. Sie bucht nur die
-  Zeiterfassungen, die auf einen Entwurf kommen, weil ERPNext nur gebuchte Zeiterfassungen abrechnet.
-- **Im Zweifel nicht abrechnen.** Was sich nicht sicher lesen oder zuordnen lässt, wird nie abgerechnet, sondern
-  gezählt und gemeldet. Ein Kunde mit einem nicht zugeordneten Eintrag oder einem Eintrag ohne Satz bekommt keinen
-  Entwurf.
+- **Die App erstellt keine Rechnung.** Sie legt keine Ausgangsrechnung an, ändert, bucht und liest keine. Ein Mensch
+  bucht die Zeiterfassung und rechnet sie mit „Ausgangsrechnung erstellen“ von ERPNext ab.
+- **Nichts wird geraten, nichts geht verloren.** Ein Eintrag, dem eine Zuordnung fehlt, wird trotzdem importiert:
+  als „nicht zugeordnet“, mit dem fehlenden Teil als Grund, bis die Zuordnung da ist. Ein Eintrag, der sich nicht
+  sicher lesen lässt, wird nicht importiert, sondern gezählt und im Abrufprotokoll genannt.
+- **Die Importübersicht** zeigt für einen Zeitraum und auf Wunsch einen Kunden die importierten Einträge, gezählt je
+  Stand (zugeordnet, nicht zugeordnet, Marke gesetzt, Marke offen) und als Liste, und lässt fehlende Zuordnungen an
+  Ort und Stelle nachtragen.
 - **Das API-Token bleibt geheim.** Es liegt verschlüsselt in einem Passwortfeld, geht nur im Authorization-Header an
   Kimai und erscheint in keinem Protokoll und keiner Meldung.
 
@@ -35,12 +40,13 @@ Die ausführliche Dokumentation ist englisch und steht in der [README.md](README
 Kimai und ERPNext, Installation auf einer Testinstanz, erste Schritte und was das Entfernen der App löscht und was es
 stehen lässt. Im Ordner `docs/`, ebenfalls englisch:
 
-- [docs/app.md](docs/app.md): Installation, Einstellungen, Token, Zeitplan, Abrufprotokoll, Zuordnung, Rollen und
-  Entfernen der App.
+- [docs/app.md](docs/app.md): Installation, Einstellungen mit den beiden Schaltern für Kimai, Token, Zeitplan,
+  Exportmarke, Löschen einer Zeiterfassung, Abrufprotokoll, Zuordnung, Rollen, Entfernen der App und was sich für
+  eine Instanz mit Version 0.1.0 ändert.
+- [docs/overview.md](docs/overview.md): die Importübersicht, ihre Stände und Filter, welche Rolle lesen, abrufen
+  und zuordnen darf, und der Weg von der Zeiterfassung zur Rechnung mit den Bordmitteln von ERPNext.
 - [docs/kimai.md](docs/kimai.md): jede Annahme über die Kimai-API mit ihrer Quelle in Kimai 2.74.0; noch keine ist
   gegen ein laufendes Kimai bestätigt.
-- [docs/billing.md](docs/billing.md): Abrechnungsseite, Rundung und Gruppierung mit Beispielen, Entwürfe,
-  Leistungsnachweis, Abrechnungsläufe, Exportmarkierung und alle Ablehnungscodes.
 - [docs/development.md](docs/development.md): Schichten, Prüfungen und das nachgebaute Kimai der Tests.
 
 Änderungen stehen im [CHANGELOG.md](CHANGELOG.md).

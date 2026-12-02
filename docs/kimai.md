@@ -80,7 +80,7 @@ sends now; and a stale Timesheet a person cancels is not fetched again, the fetc
 |---|---|---|---|---|
 | `user=all` | Entries of every user, not only the API user's. Needs `view_other_timesheet`; without it Kimai ignores the parameter and silently returns the API user's own entries. | [src/API/TimesheetController.php:114](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L114) (requirement `\d+\|all`), [:141-166](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L141-L166) | yes | read in the source |
 | `active=0` | Stopped entries only: a running entry has no end and no final duration. `0` means stopped, `1` running. | [:130](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L130), [:234-242](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L234-L242), repository [:691-695](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L691-L695) | yes | read in the source |
-| `exported=0` | Entries not yet marked as exported, the work not yet billed. | [:129](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L129), [:254-262](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L254-L262), repository [:702-706](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L702-L706) | yes | read in the source |
+| `exported=0` | Entries not yet marked as exported: the app sets that mark once an entry is imported, so the open set is what is not in ERPNext yet. | [:129](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L129), [:254-262](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L254-L262), repository [:702-706](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L702-L706) | yes | read in the source |
 | `billable=1` | Only entries Kimai flags as billable. | [:131](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L131), [:244-252](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L244-L252), repository [:708-712](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L708-L712) | yes | read in the source |
 | `full=true` | User, project with its customer, and activity as objects instead of ids, which `records.py` reads. | [:132](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L132), [:278-281](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L278-L281) | yes | read in the source |
 | `begin=<start date>T00:00:00` | Nothing that began before the start date of the settings. `begin` bounds the start of an entry (`t.begin >= :begin`). | [:127](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L127), repository [:686-689](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L686-L689) | yes | read in the source |
@@ -133,7 +133,7 @@ The begin of an entry becomes the start of its Timesheet row as the wall-clock t
 
 | Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
 |---|---|---|---|---|
-| `exported` is a boolean on the entry. An exported entry is locked: editing it, the export mark included, needs `edit_exported_timesheet`. The app reads "not exported" as "not billed yet". | `stempelwerk/kimai/records.py`, `stempelwerk/kimai/fetch_rules.py`, `stempelwerk/kimai/client.py` | [TimesheetController.php:551-558](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L551-L558) | yes | read in the source |
+| `exported` is a boolean on the entry. An exported entry is locked: editing it, the export mark included, needs `edit_exported_timesheet`. The app reads "not exported" as "not imported yet", and sets the mark itself after the import. | `stempelwerk/kimai/records.py`, `stempelwerk/kimai/fetch_rules.py`, `stempelwerk/kimai/client.py` | [TimesheetController.php:551-558](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L551-L558) | yes | read in the source |
 | `billable` is a boolean on the entry, filterable with `billable=1`. | as above | [TimesheetController.php:131](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L131), repository [:708-712](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L708-L712) | yes | read in the source |
 
 ## The export toggle
@@ -185,7 +185,7 @@ rather than missing because of
 | `exported`, `billable` | boolean | not a boolean |
 | `tags` | array of texts | not an array, or an element that is no text |
 
-Kimai's rates are not read; the app prices hours from ERPNext. An entry that is refused is never completed by a
+Kimai's rates are not read; ERPNext prices the hours when it bills a Timesheet. An entry that is refused is never completed by a
 guess: it is counted and named in the fetch log with its id and the path of the field, never with the value
 (`stempelwerk/kimai/fetch_rules.py`, `unreadable`).
 
@@ -218,10 +218,26 @@ gets the stale reason "Gone from Kimai" (`marked` in `stempelwerk/kimai/fetch_ru
 | `edit_export_own_timesheet`, `edit_export_other_timesheet` | setting the export mark (voter attribute `edit_export`) | [TimesheetVoter.php:146](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L146), [:155-163](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L155-L163), [TimesheetController.php:550](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L550) | yes | read in the source |
 | `edit_exported_timesheet` | taking the export mark back, since an exported entry is locked | [TimesheetController.php:556](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L556) | yes | read in the source |
 
+What follows for the role of the API token's user, by what the app is set to do:
+
+| The app does | Switch in the settings | Permissions it needs |
+|---|---|---|
+| fetch the open entries of every user | always | `api_access`, `view_own_timesheet`, `view_other_timesheet` |
+| mark an entry as exported after its import | "Mark entries as exported after import", ticked as shipped | the above, and `edit_export_own_timesheet` and `edit_export_other_timesheet`: the toggle is guarded by the voter attribute `edit_export`, which the voter turns into the permission of the entry's owner ([TimesheetVoter.php:155-163](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L155-L163)) |
+| take the mark back when a Timesheet is deleted | "Release the mark when a Timesheet is deleted", ticked as shipped | the above, and `edit_exported_timesheet`: the controller refuses the toggle on an exported entry without it ([TimesheetController.php:556-558](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L556-L558)) |
+
+With "Mark entries as exported after import" unticked the app sends no request that changes an entry, so a token
+that may only read is enough: the first row. A token without the permission of the second row leaves every mark
+pending: the Timesheets are stored all the same, and each fetch reports the marks it could not set. A token without
+the permission of the third row can import and mark, but every delete of a marked Timesheet is refused with a
+sentence that names `edit_exported_timesheet`, until the permission is granted or the release is switched off
+(`test_a_token_that_may_not_take_the_mark_back_refuses_the_delete_naming_the_permission` in
+`stempelwerk/tests/test_timesheet_delete.py`).
+
 For an entry of another user the voter also checks team access
 ([TimesheetVoter.php:159](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L159); line
 checked: yes). The fake Kimai does not model it: there the API user sees every team. A real API user must be able
-to access every team whose entries are billed.
+to access every team whose entries are imported.
 
 ### What "Check Connection" can tell about these permissions
 
@@ -256,8 +272,8 @@ and the sentence of `messages.own_entries_text`, which names `view_other_timeshe
 
 It is a warning only, on the source above (TimesheetController.php:141-166): the same answer comes from a team of one
 whose only Kimai user is the token's. It changes neither which entries are saved nor the outcome, which stays Success
-when nothing else went wrong, and a failed `users/me` leaves the guard silent and the run as it was. A team of one sees
-the orange note on the page on every run; that is the price of not having a setting for it.
+when nothing else went wrong, and a failed `users/me` leaves the guard silent and the run as it was. A team of one gets
+the warning on every run; that is the price of not having a setting for it.
 
 ## Error answers
 

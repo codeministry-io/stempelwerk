@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1392 752" data-reader-fit="intrinsic-height" data-reader-fit-cards="" data-lifecycle-layout="main-path-v3" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="walk" style="--flow-cycle: 10.357s; width: 1392px; height: 752px; min-width: 0px;" width="1392" height="752" xmlns="http://www.w3.org/2000/svg"><style>
+<svg viewBox="0 0 1015 618" data-reader-fit="intrinsic-height" data-reader-fit-cards="" data-lifecycle-layout="main-path-v3" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-motion-choreography="walk" style="--flow-cycle: 6.353s; width: 1015px; height: 618px; min-width: 0px;" width="1015" height="618" xmlns="http://www.w3.org/2000/svg"><style>
 /*
 JetBrains Mono variable WOFF2 subsets from Google Fonts service revision v24.
 These fixed bytes are shared by the viewer and its SVG/raster exports.
@@ -443,156 +443,88 @@ svg[data-preset="editorial"] { --flow-halo-peak: 0.07; --flow-glow-peak: 0.28; -
 }
 @keyframes archify-relay-ripple {
   0% { r: 2px; opacity: var(--flow-peak, 0.6); }
-  7.241%, 100% { r: 20px; opacity: 0; }
+  11.806%, 100% { r: 20px; opacity: 0; }
 }
 @keyframes archify-relay-comet-0 {
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.811% { opacity: var(--flow-peak, 0.9); }
-  4.055% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  5.6%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  1.322% { opacity: var(--flow-peak, 0.9); }
+  6.611% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  9.13%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-0 {
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  4.055% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  12.745%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  6.611% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  20.778%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-1 {
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.811% { opacity: var(--flow-peak, 0.9); }
-  4.055% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  5.6%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  1.322% { opacity: var(--flow-peak, 0.9); }
+  6.611% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  9.13%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-1 {
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  4.055% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  12.745%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  6.611% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  20.778%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-comet-2 {
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.811% { opacity: var(--flow-peak, 0.9); }
-  4.055% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  5.6%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  1.322% { opacity: var(--flow-peak, 0.9); }
+  6.611% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  9.13%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
 @keyframes archify-relay-wake-2 {
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  4.055% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  12.745%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  6.611% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  20.778%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
-@keyframes archify-relay-comet-3 {
+@keyframes archify-relay-comet-12 {
   0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.811% { opacity: var(--flow-peak, 0.9); }
-  4.055% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  5.6%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
+  1.866% { opacity: var(--flow-peak, 0.9); }
+  9.332% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
+  11.851%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
 }
-@keyframes archify-relay-wake-3 {
+@keyframes archify-relay-wake-12 {
   0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  4.055% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  12.745%, 100% { stroke-dashoffset: 0px; opacity: 0; }
-}
-@keyframes archify-relay-comet-15 {
-  0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.897% { opacity: var(--flow-peak, 0.9); }
-  4.483% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  6.028%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
-}
-@keyframes archify-relay-wake-15 {
-  0%, 1.345% { opacity: 0; }
-  4.483% { opacity: var(--flow-peak, 0.3); }
-  13.172%, 100% { stroke-dashoffset: 0px; opacity: 0; }
-}
-@keyframes archify-relay-comet-16 {
-  0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.09% { opacity: var(--flow-peak, 0.9); }
-  5.448% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  6.993%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
-}
-@keyframes archify-relay-wake-16 {
-  0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  5.448% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  14.138%, 100% { stroke-dashoffset: 0px; opacity: 0; }
-}
-@keyframes archify-relay-comet-18 {
-  0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  1.021% { opacity: var(--flow-peak, 0.9); }
-  5.103% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  6.648%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
-}
-@keyframes archify-relay-wake-18 {
-  0%, 1.531% { opacity: 0; }
-  5.103% { opacity: var(--flow-peak, 0.3); }
-  13.793%, 100% { stroke-dashoffset: 0px; opacity: 0; }
-}
-@keyframes archify-relay-comet-22 {
-  0% { stroke-dashoffset: calc(var(--flow-len, 0px) + var(--flow-shift, 0px)); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  0.811% { opacity: var(--flow-peak, 0.9); }
-  4.055% { stroke-dashoffset: var(--flow-shift, 0px); opacity: var(--flow-peak, 0.9); }
-  5.6%, 100% { stroke-dashoffset: var(--flow-shift, 0px); opacity: 0; }
-}
-@keyframes archify-relay-wake-22 {
-  0% { stroke-dashoffset: var(--flow-len, 0px); opacity: var(--flow-peak, 0.3); animation-timing-function: cubic-bezier(0.45, 0.05, 0.35, 1); }
-  4.055% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
-  12.745%, 100% { stroke-dashoffset: 0px; opacity: 0; }
+  9.332% { stroke-dashoffset: 0px; opacity: var(--flow-peak, 0.3); }
+  23.499%, 100% { stroke-dashoffset: 0px; opacity: 0; }
 }
 @keyframes archify-relay-node-0 {
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
   0% { filter: var(--ambient-node-base-filter, none); }
-  1.159%, 5.31% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  12.841% { filter: var(--ambient-node-base-filter, none); }
+  1.889%, 8.658% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
+  20.935% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-1 {
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  9.366% { filter: var(--ambient-node-base-filter, none); }
-  10.524%, 14.676% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  22.207% { filter: var(--ambient-node-base-filter, none); }
+  15.269% { filter: var(--ambient-node-base-filter, none); }
+  17.158%, 23.926% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
+  36.204% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-2 {
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  18.731% { filter: var(--ambient-node-base-filter, none); }
-  19.89%, 24.041% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  31.572% { filter: var(--ambient-node-base-filter, none); }
+  30.537% { filter: var(--ambient-node-base-filter, none); }
+  32.426%, 39.195% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
+  51.473% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-3 {
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  28.097% { filter: var(--ambient-node-base-filter, none); }
-  29.255%, 33.407% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  40.938% { filter: var(--ambient-node-base-filter, none); }
+  45.806% { filter: var(--ambient-node-base-filter, none); }
+  47.695%, 54.464% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
+  66.742% { filter: var(--ambient-node-base-filter, none); }
 }
 @keyframes archify-relay-node-4 {
   0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  37.462% { filter: var(--ambient-node-base-filter, none); }
-  38.621%, 42.772% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  50.303% { filter: var(--ambient-node-base-filter, none); }
-}
-@keyframes archify-relay-node-5 {
-  0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  47.255% { filter: var(--ambient-node-base-filter, none); }
-  48.414%, 52.566% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  60.097% { filter: var(--ambient-node-base-filter, none); }
-}
-@keyframes archify-relay-node-6 {
-  0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  58.014% { filter: var(--ambient-node-base-filter, none); }
-  59.172%, 63.324% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  70.855% { filter: var(--ambient-node-base-filter, none); }
-}
-@keyframes archify-relay-node-7 {
-  0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  68.428% { filter: var(--ambient-node-base-filter, none); }
-  69.586%, 73.738% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  81.269% { filter: var(--ambient-node-base-filter, none); }
-}
-@keyframes archify-relay-node-8 {
-  0%, 100% { filter: var(--ambient-node-base-filter, none); }
-  77.793% { filter: var(--ambient-node-base-filter, none); }
-  78.952%, 89.379% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
-  96.91% { filter: var(--ambient-node-base-filter, none); }
+  63.796% { filter: var(--ambient-node-base-filter, none); }
+  65.685%, 82.685% { filter: var(--ambient-node-base-filter,) drop-shadow(0 0 14px var(--arrow-emphasis)); }
+  94.963% { filter: var(--ambient-node-base-filter, none); }
 }
 :root, svg { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 @media (prefers-color-scheme: light) { :root, svg { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; } }
 svg[data-theme="light"] { --bg: #f4f5f7; --grid: #e9edf2; --canvas-dot: #e2e7ec; --text: #111827; --text-muted: #5b6474; --text-dim: #9aa3b2; --text-faint: #6b7280; --panel: #ffffff; --panel-border: #e5e7eb; --lane-fill: rgba(248, 250, 252, 0.65); --lane-stroke: #cbd5e1; --arrow: #64748b; --arrow-emphasis: #059669; --arrow-security: #b43b57; --arrow-dashed: #6d4fc2; --edge-label: #5b6474; --mask: #ffffff; --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2; --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669; --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed; --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48; --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c; --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b; --toolbar-bg: rgba(255, 255, 255, 0.92); --toolbar-border: #cbd5e1; --toolbar-text: #334155; --toolbar-hover: #ffffff; --toolbar-menu-bg: #ffffff; --reader-accent: #077f9c; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 svg[data-theme="dark"] { --bg: #020617; --grid: #1e293b; --canvas-dot: rgba(148, 163, 184, 0.16); --text: #ffffff; --text-muted: #94a3b8; --text-dim: #475569; --text-faint: #7d8da1; --panel: rgba(15, 23, 42, 0.5); --panel-border: #1e293b; --lane-fill: rgba(15, 23, 42, 0.22); --lane-stroke: #334155; --arrow: #94a3b8; --arrow-emphasis: #34d399; --arrow-security: #e28295; --arrow-dashed: #9d8df1; --edge-label: #94a3b8; --mask: #0f172a; --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee; --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399; --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa; --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185; --messagebus-fill: rgba(251, 146, 60, 0.3); --messagebus-stroke: #fb923c; --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8; --toolbar-bg: rgba(15, 23, 42, 0.8); --toolbar-border: #334155; --toolbar-text: #e2e8f0; --toolbar-hover: rgba(15, 23, 42, 0.95); --toolbar-menu-bg: #0f172a; --reader-accent: ; --flow-cycle: ; --flow-halo-peak: ; --flow-glow-peak: ; --flow-tail-peak: ; --flow-head-peak: ; --flow-wake-peak: ; --flow-ripple-peak: ; --flow-peak: ; }
 rect.c-bg-rect { fill: var(--bg); }
-</style><rect x="0" y="0" width="1392" height="752" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
+</style><rect x="0" y="0" width="1015" height="618" class="c-bg-rect"/><metadata id="archify-software-notices">NOTICE
 Archify
 Copyright (c) 2026 tt-a1i (Archify)
 Copyright (c) 2025 Cocoon AI
@@ -987,370 +919,254 @@ opened. The complete license is preserved in
 
         <!-- Transition paths -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 276.79999999999995 60 L 376.79999999999995 60" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="fetched" data-edge-to="ready" data-edge-label="mapped" data-edge-key="0" data-edge-id="fetched-ready" data-composition-points="276.79999999999995,60;376.79999999999995,60" data-composition-crossover="halo" data-composition-independent="true" d="M 276.79999999999995 60 L 376.79999999999995 60" class="a-emphasis" data-animate="edge" style="--step: 0;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 196 102 L 312 102" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="open" data-edge-to="mapped" data-edge-label="fetch: mapped" data-edge-key="0" data-edge-id="open-mapped" data-composition-points="196,102;312,102" data-composition-crossover="halo" data-composition-independent="true" d="M 196 102 L 312 102" class="a-emphasis" data-animate="edge" style="--step: 0;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
-          <path data-graph-role="automatic-crossover-underlay" d="M 516.8 60 L 616.8 60" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ready" data-edge-to="on_draft" data-edge-label="drafted" data-edge-key="1" data-edge-id="ready-on-draft" data-composition-points="516.8,60;616.8,60" data-composition-crossover="halo" data-composition-independent="true" d="M 516.8 60 L 616.8 60" class="a-emphasis" data-animate="edge" style="--step: 1;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 452 102 L 552 102" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="mapped" data-edge-to="marked" data-edge-label="marked" data-edge-key="1" data-edge-id="mapped-marked" data-composition-points="452,102;552,102" data-composition-crossover="halo" data-composition-independent="true" d="M 452 102 L 552 102" class="a-emphasis" data-animate="edge" style="--step: 1;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 770.8 60 L 870.8 60" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="on_draft" data-edge-to="export_pending" data-edge-label="submitted" data-edge-key="2" data-edge-id="on-draft-export-pending" data-composition-points="770.8,60;870.8,60" data-composition-crossover="halo" data-composition-independent="true" d="M 770.8 60 L 870.8 60" class="a-emphasis" data-animate="edge" style="--step: 2;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 692 102 L 792 102" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="marked" data-edge-to="submitted" data-edge-label="submitted" data-edge-key="2" data-edge-id="marked-submitted" data-composition-points="692,102;792,102" data-composition-crossover="halo" data-composition-independent="true" d="M 692 102 L 792 102" class="a-emphasis" data-animate="edge" style="--step: 2;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1053.8 60 L 1153.8 60" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="export_pending" data-edge-to="billed" data-edge-label="job marks" data-edge-key="3" data-edge-id="export-pending-billed" data-composition-points="1053.8,60;1153.8,60" data-composition-crossover="halo" data-composition-independent="true" d="M 1053.8 60 L 1153.8 60" class="a-emphasis" data-animate="edge" style="--step: 3;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 139 134 L 139 216 Q 139 228 151 228 L 408.2 228 Q 420.2 228 420.2 240 L 420.2 300" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="open" data-edge-to="unmapped" data-edge-label="fetch: part missing" data-edge-key="3" data-edge-id="open-unmapped" data-composition-points="139,134;139,228;420.2,228;420.2,300" data-composition-crossover="halo" data-composition-independent="true" d="M 139 134 L 139 216 Q 139 228 151 228 L 408.2 228 Q 420.2 228 420.2 240 L 420.2 300" class="a-default" data-animate="edge" style="--step: 3;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 158.8 92 L 158.8 120 Q 158.8 132 146.8 132 L 134 132 Q 122 132 122 144 L 122 222" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="fetched" data-edge-to="unmapped" data-edge-label="fetch: unmapped" data-edge-key="4" data-edge-id="fetched-unmapped" data-composition-points="158.8,92;158.8,132;122,132;122,222" data-composition-crossover="halo" data-composition-independent="true" d="M 158.8 92 L 158.8 120 Q 158.8 132 146.8 132 L 134 132 Q 122 132 122 144 L 122 222" class="a-default" data-animate="edge" style="--step: 4;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 446.2 300 L 446.2 204 Q 446.2 192 434.2 192 L 381 192 Q 369 192 369 180 L 369 134" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="unmapped" data-edge-to="mapped" data-edge-label="mapping saved" data-edge-key="4" data-edge-id="unmapped-mapped" data-composition-points="446.2,300;446.2,192;369,192;369,134" data-composition-crossover="halo" data-composition-independent="true" d="M 446.2 300 L 446.2 204 Q 446.2 192 434.2 192 L 381 192 Q 369 192 369 180 L 369 134" class="a-default" data-animate="edge" style="--step: 4;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 148 222 L 148 162 Q 148 150 160 150 L 386.8 150 Q 398.8 150 398.8 138 L 398.8 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="unmapped" data-edge-to="ready" data-edge-label="mapped" data-edge-key="5" data-edge-id="unmapped-ready" data-composition-points="148,222;148,150;398.8,150;398.8,92" data-composition-crossover="halo" data-composition-independent="true" d="M 148 222 L 148 162 Q 148 150 160 150 L 386.8 150 Q 398.8 150 398.8 138 L 398.8 92" class="a-default" data-animate="edge" style="--step: 5;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 472.2 300 L 472.2 204 Q 472.2 192 484.2 192 L 610 192 Q 622 192 622 180 L 622 134" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="unmapped" data-edge-to="marked" data-edge-label="marked" data-edge-key="5" data-edge-id="unmapped-marked" data-composition-points="472.2,300;472.2,192;622,192;622,134" data-composition-crossover="halo" data-composition-independent="true" d="M 472.2 300 L 472.2 204 Q 472.2 192 484.2 192 L 610 192 Q 622 192 622 180 L 622 134" class="a-default" data-animate="edge" style="--step: 5;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 422.8 92 L 422.8 120 Q 422.8 132 410.8 132 L 186 132 Q 174 132 174 144 L 174 222" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ready" data-edge-to="unmapped" data-edge-label="mapping changed" data-edge-key="6" data-edge-id="ready-unmapped" data-composition-points="422.8,92;422.8,132;174,132;174,222" data-composition-crossover="halo" data-composition-independent="true" d="M 422.8 92 L 422.8 120 Q 422.8 132 410.8 132 L 186 132 Q 174 132 174 144 L 174 222" class="a-default" data-animate="edge" style="--step: 6;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 395 134 L 395 198 Q 395 210 407 210 L 642.2 210 Q 654.2 210 654.2 222 L 654.2 300" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="mapped" data-edge-to="pending" data-edge-label="Kimai fails" data-edge-key="6" data-edge-id="mapped-pending" data-composition-points="395,134;395,210;654.2,210;654.2,300" data-composition-crossover="halo" data-composition-independent="true" d="M 395 134 L 395 198 Q 395 210 407 210 L 642.2 210 Q 654.2 210 654.2 222 L 654.2 300" class="a-default" data-animate="edge" style="--step: 6;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 446.8 92 L 446.8 222" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ready" data-edge-to="excluded" data-edge-label="person excludes" data-edge-key="7" data-edge-id="ready-excluded" data-composition-points="446.8,92;446.8,222" data-composition-crossover="halo" data-composition-independent="true" d="M 446.8 92 L 446.8 222" class="a-default" data-animate="edge" style="--step: 7;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 680.2 300 L 680.2 186 Q 680.2 174 668.2 174 L 660 174 Q 648 174 648 162 L 648 134" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="pending" data-edge-to="marked" data-edge-label="caught up" data-edge-key="7" data-edge-id="pending-marked" data-composition-points="680.2,300;680.2,174;648,174;648,134" data-composition-crossover="halo" data-composition-independent="true" d="M 680.2 300 L 680.2 186 Q 680.2 174 668.2 174 L 660 174 Q 648 174 648 162 L 648 134" class="a-default" data-animate="edge" style="--step: 7;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 196 244 L 348 244" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="unmapped" data-edge-to="excluded" data-edge-label="person excludes" data-edge-key="8" data-edge-id="unmapped-excluded" data-composition-points="196,244;348,244" data-composition-crossover="halo" data-composition-independent="true" d="M 196 244 L 348 244" class="a-default" data-animate="edge" style="--step: 8;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 113 134 L 113 162 Q 113 174 125 174 L 199.7 174 Q 211.7 174 211.7 186 L 211.7 300" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="open" data-edge-to="followed" data-edge-label="fetch: mark off" data-edge-key="8" data-edge-id="open-followed" data-composition-points="113,134;113,174;211.7,174;211.7,300" data-composition-crossover="halo" data-composition-independent="true" d="M 113 134 L 113 162 Q 113 174 125 174 L 199.7 174 Q 211.7 174 211.7 186 L 211.7 300" class="a-default" data-animate="edge" style="--step: 8;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 470.8 222 L 470.8 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="excluded" data-edge-to="ready" data-edge-label="person includes" data-edge-key="9" data-edge-id="excluded-ready" data-composition-points="470.8,222;470.8,92" data-composition-crossover="halo" data-composition-independent="true" d="M 470.8 222 L 470.8 92" class="a-default" data-animate="edge" style="--step: 9;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 237.7 300 L 237.7 186 Q 237.7 174 249.7 174 L 584 174 Q 596 174 596 162 L 596 134" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="followed" data-edge-to="marked" data-edge-label="mark switched on" data-edge-key="9" data-edge-id="followed-marked" data-composition-points="237.7,300;237.7,174;596,174;596,134" data-composition-crossover="halo" data-composition-independent="true" d="M 237.7 300 L 237.7 186 Q 237.7 174 249.7 174 L 584 174 Q 596 174 596 162 L 596 134" class="a-default" data-animate="edge" style="--step: 9;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 348 264 L 196 264" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="excluded" data-edge-to="unmapped" data-edge-label="included, unmapped" data-edge-key="10" data-edge-id="excluded-unmapped" data-composition-points="348,264;196,264" data-composition-crossover="halo" data-composition-independent="true" d="M 348 264 L 196 264" class="a-default" data-animate="edge" style="--step: 10;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 224.7 364 L 224.7 476" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="followed" data-edge-to="removed" data-edge-label="left Kimai" data-edge-key="10" data-edge-id="followed-removed" data-composition-points="224.7,364;224.7,476" data-composition-crossover="halo" data-composition-independent="true" d="M 224.7 364 L 224.7 476" class="a-default" data-animate="edge" style="--step: 10;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
-          <path data-graph-role="automatic-crossover-underlay" d="M 494.8 92 L 494.8 120 Q 494.8 132 506.8 132 L 644 132 Q 656 132 656 144 L 656 222" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ready" data-edge-to="removed" data-edge-label="fetch: left Kimai" data-edge-key="11" data-edge-id="ready-removed" data-composition-points="494.8,92;494.8,132;656,132;656,222" data-composition-crossover="halo" data-composition-independent="true" d="M 494.8 92 L 494.8 120 Q 494.8 132 506.8 132 L 644 132 Q 656 132 656 144 L 656 222" class="a-dashed" data-animate="edge" style="--step: 11;" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 622 70 L 622 52 Q 622 40 610 40 L 138 40 Q 126 40 126 52 L 126 70" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="marked" data-edge-to="open" data-edge-label="deleted: released" data-edge-key="11" data-edge-id="marked-open" data-composition-points="622,70;622,40;126,40;126,70" data-composition-crossover="halo" data-composition-independent="true" d="M 622 70 L 622 52 Q 622 40 610 40 L 138 40 Q 126 40 126 52 L 126 70" class="a-default" data-animate="edge" style="--step: 11;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
-          <path data-graph-role="automatic-crossover-underlay" d="M 174 286 L 174 350 Q 174 362 186 362 L 644 362 Q 656 362 656 350 L 656 286" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="unmapped" data-edge-to="removed" data-edge-label="fetch: left Kimai" data-edge-key="12" data-edge-id="unmapped-removed" data-composition-points="174,286;174,362;656,362;656,286" data-composition-crossover="halo" data-composition-independent="true" d="M 174 286 L 174 350 Q 174 362 186 362 L 644 362 Q 656 362 656 350 L 656 286" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:13">
-          <path data-graph-role="automatic-crossover-underlay" d="M 488 254 L 634 254" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="excluded" data-edge-to="removed" data-edge-label="fetch: left Kimai" data-edge-key="13" data-edge-id="excluded-removed" data-composition-points="488,254;634,254" data-composition-crossover="halo" data-composition-independent="true" d="M 488 254 L 634 254" class="a-dashed" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead-dashed)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:14">
-          <path data-graph-role="automatic-crossover-underlay" d="M 722.8 92 L 722.8 138 Q 722.8 150 734.8 150 L 875 150 Q 887 150 887 162 L 887 222" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="on_draft" data-edge-to="freed" data-edge-label="draft deleted or undone" data-edge-key="14" data-edge-id="on-draft-freed" data-composition-points="722.8,92;722.8,150;887,150;887,222" data-composition-crossover="halo" data-composition-independent="true" d="M 722.8 92 L 722.8 138 Q 722.8 150 734.8 150 L 875 150 Q 887 150 887 162 L 887 222" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:15">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1249.5 92 L 1249.5 222" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="billed" data-edge-to="release_pending" data-edge-label="person cancels invoice" data-edge-key="15" data-edge-id="billed-release-pending" data-composition-points="1249.5,92;1249.5,222" data-composition-crossover="halo" data-composition-independent="true" d="M 1249.5 92 L 1249.5 222" class="a-security" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:16">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1163 254 L 1005 254" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="release_pending" data-edge-to="freed" data-edge-label="export job releases" data-edge-key="16" data-edge-id="release-pending-freed" data-composition-points="1163,254;1005,254" data-composition-crossover="halo" data-composition-independent="true" d="M 1163 254 L 1005 254" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:17">
-          <path data-graph-role="automatic-crossover-underlay" d="M 913 222 L 913 144 Q 913 132 901 132 L 760.8 132 Q 748.8 132 748.8 120 L 748.8 92" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="freed" data-edge-to="on_draft" data-edge-label="draft created again" data-edge-key="17" data-edge-id="freed-on-draft" data-composition-points="913,222;913,132;748.8,132;748.8,92" data-composition-crossover="halo" data-composition-independent="true" d="M 913 222 L 913 144 Q 913 132 901 132 L 760.8 132 Q 748.8 132 748.8 120 L 748.8 92" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:18">
-          <path data-graph-role="automatic-crossover-underlay" d="M 939 286 L 939 434" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="freed" data-edge-to="stale" data-edge-label="fetch: gone or changed" data-edge-key="18" data-edge-id="freed-stale" data-composition-points="939,286;939,434" data-composition-crossover="halo" data-composition-independent="true" d="M 939 286 L 939 434" class="a-security" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead-security)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:19">
-          <path data-graph-role="automatic-crossover-underlay" d="M 965 434 L 965 286" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="stale" data-edge-to="freed" data-edge-label="fetch: matches again" data-edge-key="19" data-edge-id="stale-freed" data-composition-points="965,434;965,286" data-composition-crossover="halo" data-composition-independent="true" d="M 965 434 L 965 286" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:20">
-          <path data-graph-role="automatic-crossover-underlay" d="M 887 286 L 887 332 Q 887 344 875 344 L 452 344 Q 440 344 440 332 L 440 286" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="freed" data-edge-to="excluded" data-edge-label="person excludes" data-edge-key="20" data-edge-id="freed-excluded" data-composition-points="887,286;887,344;440,344;440,286" data-composition-crossover="halo" data-composition-independent="true" d="M 887 286 L 887 332 Q 887 344 875 344 L 452 344 Q 440 344 440 332 L 440 286" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:21">
-          <path data-graph-role="automatic-crossover-underlay" d="M 466 286 L 466 314 Q 466 326 478 326 L 901 326 Q 913 326 913 314 L 913 286" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="excluded" data-edge-to="freed" data-edge-label="person includes" data-edge-key="21" data-edge-id="excluded-freed" data-composition-points="466,286;466,326;913,326;913,286" data-composition-crossover="halo" data-composition-independent="true" d="M 466 286 L 466 314 Q 466 326 478 326 L 901 326 Q 913 326 913 314 L 913 286" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-        </g>
-        <g data-graph-role="automatic-crossover" style="--step:22">
-          <path data-graph-role="automatic-crossover-underlay" d="M 935 498 L 935 610" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="stale" data-edge-to="cancelled" data-edge-label="person cancels it" data-edge-key="22" data-edge-id="stale-cancelled" data-composition-points="935,498;935,610" data-composition-crossover="halo" data-composition-independent="true" d="M 935 498 L 935 610" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 865.5 134 L 865.5 300" fill="none" stroke="var(--mask)" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="submitted" data-edge-to="stale" data-edge-label="gone or changed" data-edge-key="12" data-edge-id="submitted-stale" data-composition-points="865.5,134;865.5,300" data-composition-crossover="halo" data-composition-independent="true" d="M 865.5 134 L 865.5 300" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.2" marker-end="url(#arrowhead)"/>
         </g>
 
 
         <!-- States -->
-        <g id="node-fetched" data-node-id="fetched" data-node-label="Fetched" tabindex="0" role="button" aria-label="Focus Fetched, Kimai open set, Lifecycle state" aria-pressed="false" data-node-kind="start" data-node-sublabel="Kimai open set" data-node-tag="fetch" data-node-context="Lifecycle state">
-          <title>Fetched · Kimai open set · Lifecycle state · fetch</title>
-          <rect x="136.79999999999995" y="28" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="136.79999999999995" y="28" width="140" height="64" rx="8" class="c-frontend" data-animate="node" style="--step: 0; --flow-node-name: archify-relay-node-0;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-lifecycle-initial-marker=""><circle cx="110.79999999999995" cy="60" r="4.5" style="fill: var(--arrow-emphasis)"/><path d="M 115.29999999999995 60 L 129.79999999999995 60" class="a-emphasis" stroke-width="1.4"/><path d="M 128.79999999999995 56.5 L 135.79999999999995 60 L 128.79999999999995 63.5 Z" style="fill: var(--arrow-emphasis)"/></g>
+        <g id="node-open" data-node-id="open" data-node-label="Open" tabindex="0" role="button" aria-label="Focus Open, in Kimai, Lifecycle state" aria-pressed="false" data-node-kind="start" data-node-sublabel="in Kimai" data-node-tag="fetch" data-node-context="Lifecycle state">
+          <title>Open · in Kimai · Lifecycle state · fetch</title>
+          <rect x="56" y="70" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="56" y="70" width="140" height="64" rx="8" class="c-frontend" data-animate="node" style="--step: 0; --flow-node-name: archify-relay-node-0;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-lifecycle-initial-marker=""><circle cx="30" cy="102" r="4.5" style="fill: var(--arrow-emphasis)"/><path d="M 34.5 102 L 49 102" class="a-emphasis" stroke-width="1.4"/><path d="M 48 98.5 L 55 102 L 48 105.5 Z" style="fill: var(--arrow-emphasis)"/></g>
 
-          <text x="159.79999999999995" y="42" class="t-frontend" font-size="8" font-weight="700">01</text>
-          <text data-node-label="" x="206.79999999999995" y="51" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Fetched</text>
-          <text x="206.79999999999995" y="68" class="t-muted" font-size="9" text-anchor="middle">Kimai open set</text>
-          <text x="206.79999999999995" y="83" class="t-frontend" font-size="8" text-anchor="middle">fetch</text>
+          <text x="79" y="84" class="t-frontend" font-size="8" font-weight="700">01</text>
+          <text data-node-label="" x="126" y="93" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Open</text>
+          <text x="126" y="110" class="t-muted" font-size="9" text-anchor="middle">in Kimai</text>
+          <text x="126" y="125" class="t-frontend" font-size="8" text-anchor="middle">fetch</text>
         </g>
 
-        <g id="node-ready" data-node-id="ready" data-node-label="Ready" tabindex="0" role="button" aria-label="Focus Ready, draft Timesheet, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="draft Timesheet" data-node-tag="billable" data-node-context="Lifecycle state">
-          <title>Ready · draft Timesheet · Lifecycle state · billable</title>
-          <rect x="376.79999999999995" y="28" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="376.79999999999995" y="28" width="140" height="64" rx="8" class="c-frontend" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-1;" stroke-width="1.5"/>
+        <g id="node-mapped" data-node-id="mapped" data-node-label="Mapped" tabindex="0" role="button" aria-label="Focus Mapped, draft Timesheet, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="draft Timesheet" data-node-tag="stored" data-node-context="Lifecycle state">
+          <title>Mapped · draft Timesheet · Lifecycle state · stored</title>
+          <rect x="312" y="70" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="312" y="70" width="140" height="64" rx="8" class="c-frontend" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-1;" stroke-width="1.5"/>
 
-          <text x="399.79999999999995" y="42" class="t-frontend" font-size="8" font-weight="700">02</text>
-          <text data-node-label="" x="446.79999999999995" y="51" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Ready</text>
-          <text x="446.79999999999995" y="68" class="t-muted" font-size="9" text-anchor="middle">draft Timesheet</text>
-          <text x="446.79999999999995" y="83" class="t-frontend" font-size="8" text-anchor="middle">billable</text>
+          <text x="335" y="84" class="t-frontend" font-size="8" font-weight="700">02</text>
+          <text data-node-label="" x="382" y="93" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Mapped</text>
+          <text x="382" y="110" class="t-muted" font-size="9" text-anchor="middle">draft Timesheet</text>
+          <text x="382" y="125" class="t-frontend" font-size="8" text-anchor="middle">stored</text>
         </g>
 
-        <g id="node-on_draft" data-node-id="on_draft" data-node-label="On a draft" tabindex="0" role="button" aria-label="Focus On a draft, invoice draft, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="invoice draft" data-node-tag="derived" data-node-context="Lifecycle state">
-          <title>On a draft · invoice draft · Lifecycle state · derived</title>
-          <rect x="616.8" y="28" width="154" height="64" rx="8" class="c-mask"/>
-          <rect x="616.8" y="28" width="154" height="64" rx="8" class="c-cloud" data-animate="node" style="--step: 2; --flow-node-name: archify-relay-node-2;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(622.8 34) scale(0.6875)">
-            <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
-          </g>
-          <text x="639.8" y="42" class="t-cloud" font-size="8" font-weight="700">03</text>
-          <text data-node-label="" x="692.8" y="51" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">On a draft</text>
-          <text x="693.8" y="68" class="t-muted" font-size="9" text-anchor="middle">invoice draft</text>
-          <text x="693.8" y="83" class="t-cloud" font-size="8" text-anchor="middle">derived</text>
-        </g>
-
-        <g id="node-export_pending" data-node-id="export_pending" data-node-label="Export pending" tabindex="0" role="button" aria-label="Focus Export pending, invoice submitted, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="invoice submitted" data-node-tag="flag set" data-node-context="Lifecycle state">
-          <title>Export pending · invoice submitted · Lifecycle state · flag set</title>
-          <rect x="870.8" y="28" width="183" height="64" rx="8" class="c-mask"/>
-          <rect x="870.8" y="28" width="183" height="64" rx="8" class="c-frontend" data-animate="node" style="--step: 3; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
-
-          <text x="893.8" y="42" class="t-frontend" font-size="8" font-weight="700">04</text>
-          <text data-node-label="" x="961.4" y="51" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Export pending</text>
-          <text x="962.3" y="68" class="t-muted" font-size="9" text-anchor="middle">invoice submitted</text>
-          <text x="962.3" y="83" class="t-frontend" font-size="8" text-anchor="middle">flag set</text>
-        </g>
-
-        <g id="node-billed" data-node-id="billed" data-node-label="Billed" tabindex="0" role="button" aria-label="Focus Billed, exported in Kimai, Lifecycle state" aria-pressed="false" data-node-kind="success" data-node-sublabel="exported in Kimai" data-node-tag="derived" data-node-context="Lifecycle state">
-          <title>Billed · exported in Kimai · Lifecycle state · derived</title>
-          <rect x="1153.8" y="28" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="1153.8" y="28" width="140" height="64" rx="8" class="c-backend" data-animate="node" style="--step: 4; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="success" class="semantic-sigil s-backend" transform="translate(1159.8 34) scale(0.6875)">
+        <g id="node-marked" data-node-id="marked" data-node-label="Marked" tabindex="0" role="button" aria-label="Focus Marked, exported in Kimai, Lifecycle state" aria-pressed="false" data-node-kind="success" data-node-sublabel="exported in Kimai" data-node-tag="mark set" data-node-context="Lifecycle state">
+          <title>Marked · exported in Kimai · Lifecycle state · mark set</title>
+          <rect x="552" y="70" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="552" y="70" width="140" height="64" rx="8" class="c-backend" data-animate="node" style="--step: 2; --flow-node-name: archify-relay-node-2;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="success" class="semantic-sigil s-backend" transform="translate(558 76) scale(0.6875)">
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.2 8 1.8 1.8 3.8-4"/>
           </g>
-          <text x="1176.8" y="42" class="t-backend" font-size="8" font-weight="700">05</text>
-          <text data-node-label="" x="1223.8" y="51" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Billed</text>
-          <text x="1223.8" y="68" class="t-muted" font-size="9" text-anchor="middle">exported in Kimai</text>
-          <text x="1223.8" y="83" class="t-backend" font-size="8" text-anchor="middle">derived</text>
+          <text x="575" y="84" class="t-backend" font-size="8" font-weight="700">03</text>
+          <text data-node-label="" x="622" y="93" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Marked</text>
+          <text x="622" y="110" class="t-muted" font-size="9" text-anchor="middle">exported in Kimai</text>
+          <text x="622" y="125" class="t-backend" font-size="8" text-anchor="middle">mark set</text>
         </g>
 
-        <g id="node-unmapped" data-node-id="unmapped" data-node-label="Unmapped" tabindex="0" role="button" aria-label="Focus Unmapped, a part is missing, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="a part is missing" data-node-tag="blocks" data-node-context="Lifecycle state">
-          <title>Unmapped · a part is missing · Lifecycle state · blocks</title>
-          <rect x="56" y="222" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="56" y="222" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step: 5;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(62 228) scale(0.6875)">
+        <g id="node-submitted" data-node-id="submitted" data-node-label="Submitted" tabindex="0" role="button" aria-label="Focus Submitted, billed by ERPNext, Lifecycle state" aria-pressed="false" data-node-kind="neutral" data-node-sublabel="billed by ERPNext" data-node-tag="ERPNext" data-node-context="Lifecycle state">
+          <title>Submitted · billed by ERPNext · Lifecycle state · ERPNext</title>
+          <rect x="792" y="70" width="147" height="64" rx="8" class="c-mask"/>
+          <rect x="792" y="70" width="147" height="64" rx="8" class="c-external" data-animate="node" style="--step: 3; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
+
+          <text x="815" y="84" class="t-muted" font-size="8" font-weight="700">04</text>
+          <text data-node-label="" x="864.6" y="93" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Submitted</text>
+          <text x="865.5" y="110" class="t-muted" font-size="9" text-anchor="middle">billed by ERPNext</text>
+          <text x="865.5" y="125" class="t-muted" font-size="8" text-anchor="middle">ERPNext</text>
+        </g>
+
+        <g id="node-unmapped" data-node-id="unmapped" data-node-label="Unmapped" tabindex="0" role="button" aria-label="Focus Unmapped, a part is missing, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="a part is missing" data-node-tag="reason kept" data-node-context="Lifecycle state">
+          <title>Unmapped · a part is missing · Lifecycle state · reason kept</title>
+          <rect x="376.16666666666674" y="300" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="376.16666666666674" y="300" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step: 4;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(382.16666666666674 306) scale(0.6875)">
             <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
           </g>
-          <text data-node-label="" x="125.2" y="245" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Unmapped</text>
-          <text x="126" y="262" class="t-muted" font-size="9" text-anchor="middle">a part is missing</text>
-          <text x="126" y="277" class="t-cloud" font-size="8" text-anchor="middle">blocks</text>
+          <text data-node-label="" x="445.36666666666673" y="323" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Unmapped</text>
+          <text x="446.16666666666674" y="340" class="t-muted" font-size="9" text-anchor="middle">a part is missing</text>
+          <text x="446.16666666666674" y="355" class="t-cloud" font-size="8" text-anchor="middle">reason kept</text>
         </g>
 
-        <g id="node-excluded" data-node-id="excluded" data-node-label="Excluded" tabindex="0" role="button" aria-label="Focus Excluded, with a reason, Lifecycle state" aria-pressed="false" data-node-kind="neutral" data-node-sublabel="with a reason" data-node-tag="left out" data-node-context="Lifecycle state">
-          <title>Excluded · with a reason · Lifecycle state · left out</title>
-          <rect x="348" y="222" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="348" y="222" width="140" height="64" rx="8" class="c-external" data-animate="node" style="--step: 8;" stroke-width="1.5"/>
+        <g id="node-pending" data-node-id="pending" data-node-label="Mark pending" tabindex="0" role="button" aria-label="Focus Mark pending, Kimai did not take it, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="Kimai did not take it" data-node-tag="flag set" data-node-context="Lifecycle state">
+          <title>Mark pending · Kimai did not take it · Lifecycle state · flag set</title>
+          <rect x="588.1666666666667" y="300" width="158" height="64" rx="8" class="c-mask"/>
+          <rect x="588.1666666666667" y="300" width="158" height="64" rx="8" class="c-cloud" data-animate="node" style="--step: 7;" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(594.1666666666667 306) scale(0.6875)">
+            <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
+          </g>
+          <text data-node-label="" x="660.9666666666667" y="323" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Mark pending</text>
+          <text x="667.1666666666667" y="340" class="t-muted" font-size="9" text-anchor="middle">Kimai did not take it</text>
+          <text x="667.1666666666667" y="355" class="t-cloud" font-size="8" text-anchor="middle">flag set</text>
+        </g>
 
-          <text data-node-label="" x="417.2" y="245" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Excluded</text>
-          <text x="418" y="262" class="t-muted" font-size="9" text-anchor="middle">with a reason</text>
-          <text x="418" y="277" class="t-muted" font-size="8" text-anchor="middle">left out</text>
+        <g id="node-followed" data-node-id="followed" data-node-label="Followed open" tabindex="0" role="button" aria-label="Focus Followed open, mark switched off, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="mark switched off" data-node-tag="no write" data-node-context="Lifecycle state">
+          <title>Followed open · mark switched off · Lifecycle state · no write</title>
+          <rect x="145.16666666666674" y="300" width="159" height="64" rx="8" class="c-mask"/>
+          <rect x="145.16666666666674" y="300" width="159" height="64" rx="8" class="c-frontend" data-animate="node" style="--step: 9;" stroke-width="1.5"/>
+
+          <text data-node-label="" x="215.36666666666673" y="323" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Followed open</text>
+          <text x="224.66666666666674" y="340" class="t-muted" font-size="9" text-anchor="middle">mark switched off</text>
+          <text x="224.66666666666674" y="355" class="t-frontend" font-size="8" text-anchor="middle">no write</text>
         </g>
 
         <g id="node-removed" data-node-id="removed" data-node-label="Draft removed" tabindex="0" role="button" aria-label="Focus Draft removed, left Kimai, Lifecycle state" aria-pressed="false" data-node-kind="neutral" data-node-sublabel="left Kimai" data-node-tag="end" data-node-context="Lifecycle state">
           <title>Draft removed · left Kimai · Lifecycle state · end</title>
-          <rect x="634" y="222" width="159" height="64" rx="8" class="c-mask"/>
-          <rect x="634" y="222" width="159" height="64" rx="8" class="c-external" data-animate="node" style="--step: 12;" stroke-width="1.5"/>
-          <rect x="637" y="225" width="153" height="58" rx="5" class="c-external" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-external" transform="translate(640 228) scale(0.6875)">
+          <rect x="145.16666666666674" y="476" width="159" height="64" rx="8" class="c-mask"/>
+          <rect x="145.16666666666674" y="476" width="159" height="64" rx="8" class="c-external" data-animate="node" style="--step: 11;" stroke-width="1.5"/>
+          <rect x="148.16666666666674" y="479" width="153" height="58" rx="5" class="c-external" style="fill: none" stroke-width="1"/>
+          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-external" transform="translate(151.16666666666674 482) scale(0.6875)">
             <circle cx="8" cy="8" r="5.3"/>
             <rect x="6.1" y="6.1" width="3.8" height="3.8" rx=".5" class="sigil-fill"/>
           </g>
-          <text data-node-label="" x="704.2" y="245" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Draft removed</text>
-          <text x="713.5" y="262" class="t-muted" font-size="9" text-anchor="middle">left Kimai</text>
-          <text x="713.5" y="277" class="t-muted" font-size="8" text-anchor="middle">end</text>
+          <text data-node-label="" x="215.36666666666673" y="499" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Draft removed</text>
+          <text x="224.66666666666674" y="516" class="t-muted" font-size="9" text-anchor="middle">left Kimai</text>
+          <text x="224.66666666666674" y="531" class="t-muted" font-size="8" text-anchor="middle">end</text>
         </g>
 
-        <g id="node-release_pending" data-node-id="release_pending" data-node-label="Release pending" tabindex="0" role="button" aria-label="Focus Release pending, invoice cancelled, Lifecycle state" aria-pressed="false" data-node-kind="active" data-node-sublabel="invoice cancelled" data-node-tag="flag set" data-node-context="Lifecycle state">
-          <title>Release pending · invoice cancelled · Lifecycle state · flag set</title>
-          <rect x="1163" y="222" width="173" height="64" rx="8" class="c-mask"/>
-          <rect x="1163" y="222" width="173" height="64" rx="8" class="c-frontend" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-5;" stroke-width="1.5"/>
-
-          <text data-node-label="" x="1240" y="245" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Release pending</text>
-          <text x="1249.5" y="262" class="t-muted" font-size="9" text-anchor="middle">invoice cancelled</text>
-          <text x="1249.5" y="277" class="t-frontend" font-size="8" text-anchor="middle">flag set</text>
-        </g>
-
-        <g id="node-freed" data-node-id="freed" data-node-label="Freed" tabindex="0" role="button" aria-label="Focus Freed, on no invoice, Lifecycle state" aria-pressed="false" data-node-kind="waiting" data-node-sublabel="on no invoice" data-node-tag="billable" data-node-context="Lifecycle state">
-          <title>Freed · on no invoice · Lifecycle state · billable</title>
-          <rect x="865" y="222" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="865" y="222" width="140" height="64" rx="8" class="c-cloud" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-6;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="waiting" class="semantic-sigil s-cloud" transform="translate(871 228) scale(0.6875)">
-            <path d="M4 2.5h8M4 13.5h8M5 3c0 2.8 2 3.2 3 5-1 1.8-3 2.2-3 5M11 3c0 2.8-2 3.2-3 5 1 1.8 3 2.2 3 5"/>
-          </g>
-          <text data-node-label="" x="935" y="245" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Freed</text>
-          <text x="935" y="262" class="t-muted" font-size="9" text-anchor="middle">on no invoice</text>
-          <text x="935" y="277" class="t-cloud" font-size="8" text-anchor="middle">billable</text>
-        </g>
-
-        <g id="node-stale" data-node-id="stale" data-node-label="Stale" tabindex="0" role="button" aria-label="Focus Stale, gone or changed, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="gone or changed" data-node-tag="left out" data-node-context="Lifecycle state">
-          <title>Stale · gone or changed · Lifecycle state · left out</title>
-          <rect x="865" y="434" width="140" height="64" rx="8" class="c-mask"/>
-          <rect x="865" y="434" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-7;" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(871 440) scale(0.6875)">
+        <g id="node-stale" data-node-id="stale" data-node-label="Stale" tabindex="0" role="button" aria-label="Focus Stale, gone or changed, Lifecycle state" aria-pressed="false" data-node-kind="failure" data-node-sublabel="gone or changed" data-node-tag="reported" data-node-context="Lifecycle state">
+          <title>Stale · gone or changed · Lifecycle state · reported</title>
+          <rect x="818.1666666666667" y="300" width="140" height="64" rx="8" class="c-mask"/>
+          <rect x="818.1666666666667" y="300" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-4;" stroke-width="1.5"/>
+          <rect x="821.1666666666667" y="303" width="134" height="58" rx="5" class="c-security" style="fill: none" stroke-width="1"/>
+          <g aria-hidden="true" data-semantic-sigil="failure" class="semantic-sigil s-security" transform="translate(824.1666666666667 306) scale(0.6875)">
             <circle cx="8" cy="8" r="5.3"/>
             <path d="m5.7 5.7 4.6 4.6m0-4.6-4.6 4.6"/>
           </g>
-          <text data-node-label="" x="935" y="457" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Stale</text>
-          <text x="935" y="474" class="t-muted" font-size="9" text-anchor="middle">gone or changed</text>
-          <text x="935" y="489" class="t-security" font-size="8" text-anchor="middle">left out</text>
-        </g>
-
-        <g id="node-cancelled" data-node-id="cancelled" data-node-label="Timesheet cancelled" tabindex="0" role="button" aria-label="Focus Timesheet cancelled, by a person, Lifecycle state" aria-pressed="false" data-node-kind="neutral" data-node-sublabel="by a person" data-node-tag="end" data-node-context="Lifecycle state">
-          <title>Timesheet cancelled · by a person · Lifecycle state · end</title>
-          <rect x="834" y="610" width="202" height="64" rx="8" class="c-mask"/>
-          <rect x="834" y="610" width="202" height="64" rx="8" class="c-external" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-8;" stroke-width="1.5"/>
-          <rect x="837" y="613" width="196" height="58" rx="5" class="c-external" style="fill: none" stroke-width="1"/>
-          <g aria-hidden="true" data-semantic-sigil="stop" class="semantic-sigil s-external" transform="translate(840 616) scale(0.6875)">
-            <circle cx="8" cy="8" r="5.3"/>
-            <rect x="6.1" y="6.1" width="3.8" height="3.8" rx=".5" class="sigil-fill"/>
-          </g>
-          <text data-node-label="" x="925.6" y="633" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Timesheet cancelled</text>
-          <text x="935" y="650" class="t-muted" font-size="9" text-anchor="middle">by a person</text>
-          <text x="935" y="665" class="t-muted" font-size="8" text-anchor="middle">end</text>
+          <text data-node-label="" x="888.1666666666667" y="323" class="t-primary" font-size="12" font-weight="600" text-anchor="middle">Stale</text>
+          <text x="888.1666666666667" y="340" class="t-muted" font-size="9" text-anchor="middle">gone or changed</text>
+          <text x="888.1666666666667" y="355" class="t-security" font-size="8" text-anchor="middle">reported</text>
         </g>
 
         <!-- Transition labels -->
-        <g data-edge-from="fetched" data-edge-to="ready" data-edge-label="mapped" data-edge-key="0" data-edge-id="fetched-ready">
-          <rect x="302.79999999999995" y="38" width="48" height="16" rx="4" class="c-mask"/>
-          <text x="326.79999999999995" y="49.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">mapped</text>
+        <g data-edge-from="open" data-edge-to="mapped" data-edge-label="fetch: mapped" data-edge-key="0" data-edge-id="open-mapped">
+          <rect x="209" y="80" width="90" height="16" rx="4" class="c-mask"/>
+          <text x="254" y="91.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">fetch: mapped</text>
         </g>
-        <g data-edge-from="ready" data-edge-to="on_draft" data-edge-label="drafted" data-edge-key="1" data-edge-id="ready-on-draft">
-          <rect x="539.8" y="38" width="54" height="16" rx="4" class="c-mask"/>
-          <text x="566.8" y="49.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">drafted</text>
+        <g data-edge-from="mapped" data-edge-to="marked" data-edge-label="marked" data-edge-key="1" data-edge-id="mapped-marked">
+          <rect x="478" y="80" width="48" height="16" rx="4" class="c-mask"/>
+          <text x="502" y="91.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">marked</text>
         </g>
-        <g data-edge-from="on_draft" data-edge-to="export_pending" data-edge-label="submitted" data-edge-key="2" data-edge-id="on-draft-export-pending">
-          <rect x="787.8" y="38" width="66" height="16" rx="4" class="c-mask"/>
-          <text x="820.8" y="49.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">submitted</text>
+        <g data-edge-from="marked" data-edge-to="submitted" data-edge-label="submitted" data-edge-key="2" data-edge-id="marked-submitted">
+          <rect x="709" y="80" width="66" height="16" rx="4" class="c-mask"/>
+          <text x="742" y="91.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">submitted</text>
         </g>
-        <g data-edge-from="export_pending" data-edge-to="billed" data-edge-label="job marks" data-edge-key="3" data-edge-id="export-pending-billed">
-          <rect x="1070.8" y="38" width="66" height="16" rx="4" class="c-mask"/>
-          <text x="1103.8" y="49.5" class="t-edge-emphasis" font-size="10" text-anchor="middle">job marks</text>
+        <g data-edge-from="open" data-edge-to="unmapped" data-edge-label="fetch: part missing" data-edge-key="3" data-edge-id="open-unmapped">
+          <rect x="288.2" y="256" width="126" height="16" rx="4" class="c-mask"/>
+          <text x="351.2" y="267.5" class="t-muted" font-size="10" text-anchor="middle">fetch: part missing</text>
         </g>
-        <g data-edge-from="fetched" data-edge-to="unmapped" data-edge-label="fetch: unmapped" data-edge-key="4" data-edge-id="fetched-unmapped">
-          <rect x="14" y="169" width="102" height="16" rx="4" class="c-mask"/>
-          <text x="65" y="180.5" class="t-muted" font-size="10" text-anchor="middle">fetch: unmapped</text>
+        <g data-edge-from="unmapped" data-edge-to="mapped" data-edge-label="mapping saved" data-edge-key="4" data-edge-id="unmapped-mapped">
+          <rect x="273" y="145" width="90" height="16" rx="4" class="c-mask"/>
+          <text x="318" y="156.5" class="t-muted" font-size="10" text-anchor="middle">mapping saved</text>
         </g>
-        <g data-edge-from="unmapped" data-edge-to="ready" data-edge-label="mapped" data-edge-key="5" data-edge-id="unmapped-ready">
-          <rect x="344.8" y="103" width="48" height="16" rx="4" class="c-mask"/>
-          <text x="368.8" y="114.5" class="t-muted" font-size="10" text-anchor="middle">mapped</text>
+        <g data-edge-from="unmapped" data-edge-to="marked" data-edge-label="marked" data-edge-key="5" data-edge-id="unmapped-marked">
+          <rect x="478.2" y="238" width="48" height="16" rx="4" class="c-mask"/>
+          <text x="502.2" y="249.5" class="t-muted" font-size="10" text-anchor="middle">marked</text>
         </g>
-        <g data-edge-from="ready" data-edge-to="unmapped" data-edge-label="mapping changed" data-edge-key="6" data-edge-id="ready-unmapped">
-          <rect x="180" y="169" width="102" height="16" rx="4" class="c-mask"/>
-          <text x="231" y="180.5" class="t-muted" font-size="10" text-anchor="middle">mapping changed</text>
+        <g data-edge-from="mapped" data-edge-to="pending" data-edge-label="Kimai fails" data-edge-key="6" data-edge-id="mapped-pending">
+          <rect x="570.2" y="247" width="78" height="16" rx="4" class="c-mask"/>
+          <text x="609.2" y="258.5" class="t-muted" font-size="10" text-anchor="middle">Kimai fails</text>
         </g>
-        <g data-edge-from="ready" data-edge-to="excluded" data-edge-label="person excludes" data-edge-key="7" data-edge-id="ready-excluded">
-          <rect x="338.8" y="159" width="102" height="16" rx="4" class="c-mask"/>
-          <text x="389.8" y="170.5" class="t-muted" font-size="10" text-anchor="middle">person excludes</text>
+        <g data-edge-from="pending" data-edge-to="marked" data-edge-label="caught up" data-edge-key="7" data-edge-id="pending-marked">
+          <rect x="686.2" y="229" width="66" height="16" rx="4" class="c-mask"/>
+          <text x="719.2" y="240.5" class="t-muted" font-size="10" text-anchor="middle">caught up</text>
         </g>
-        <g data-edge-from="unmapped" data-edge-to="excluded" data-edge-label="person excludes" data-edge-key="8" data-edge-id="unmapped-excluded">
-          <rect x="221" y="222" width="102" height="16" rx="4" class="c-mask"/>
-          <text x="272" y="233.5" class="t-muted" font-size="10" text-anchor="middle">person excludes</text>
+        <g data-edge-from="open" data-edge-to="followed" data-edge-label="fetch: mark off" data-edge-key="8" data-edge-id="open-followed">
+          <rect x="103.69999999999999" y="239" width="102" height="16" rx="4" class="c-mask"/>
+          <text x="154.7" y="250.5" class="t-muted" font-size="10" text-anchor="middle">fetch: mark off</text>
         </g>
-        <g data-edge-from="excluded" data-edge-to="ready" data-edge-label="person includes" data-edge-key="9" data-edge-id="excluded-ready">
-          <rect x="476.79999999999995" y="149" width="102" height="16" rx="4" class="c-mask"/>
-          <text x="527.8" y="160.5" class="t-muted" font-size="10" text-anchor="middle">person includes</text>
+        <g data-edge-from="followed" data-edge-to="marked" data-edge-label="mark switched on" data-edge-key="9" data-edge-id="followed-marked">
+          <rect x="482" y="146" width="108" height="16" rx="4" class="c-mask"/>
+          <text x="536" y="157.5" class="t-muted" font-size="10" text-anchor="middle">mark switched on</text>
         </g>
-        <g data-edge-from="excluded" data-edge-to="unmapped" data-edge-label="included, unmapped" data-edge-key="10" data-edge-id="excluded-unmapped">
-          <rect x="212" y="270" width="120" height="16" rx="4" class="c-mask"/>
-          <text x="272" y="281.5" class="t-muted" font-size="10" text-anchor="middle">included, unmapped</text>
+        <g data-edge-from="followed" data-edge-to="removed" data-edge-label="left Kimai" data-edge-key="10" data-edge-id="followed-removed">
+          <rect x="230.7" y="412" width="72" height="16" rx="4" class="c-mask"/>
+          <text x="266.7" y="423.5" class="t-muted" font-size="10" text-anchor="middle">left Kimai</text>
         </g>
-        <g data-edge-from="ready" data-edge-to="removed" data-edge-label="fetch: left Kimai" data-edge-key="11" data-edge-id="ready-removed">
-          <rect x="536" y="169" width="114" height="16" rx="4" class="c-mask"/>
-          <text x="593" y="180.5" class="t-edge-dashed" font-size="10" text-anchor="middle">fetch: left Kimai</text>
+        <g data-edge-from="marked" data-edge-to="open" data-edge-label="deleted: released" data-edge-key="11" data-edge-id="marked-open">
+          <rect x="317" y="32" width="114" height="16" rx="4" class="c-mask"/>
+          <text x="374" y="43.5" class="t-muted" font-size="10" text-anchor="middle">deleted: released</text>
         </g>
-        <g data-edge-from="unmapped" data-edge-to="removed" data-edge-label="fetch: left Kimai" data-edge-key="12" data-edge-id="unmapped-removed">
-          <rect x="358" y="354" width="114" height="16" rx="4" class="c-mask"/>
-          <text x="415" y="365.5" class="t-edge-dashed" font-size="10" text-anchor="middle">fetch: left Kimai</text>
-        </g>
-        <g data-edge-from="excluded" data-edge-to="removed" data-edge-label="fetch: left Kimai" data-edge-key="13" data-edge-id="excluded-removed">
-          <rect x="504" y="232" width="114" height="16" rx="4" class="c-mask"/>
-          <text x="561" y="243.5" class="t-edge-dashed" font-size="10" text-anchor="middle">fetch: left Kimai</text>
-        </g>
-        <g data-edge-from="on_draft" data-edge-to="freed" data-edge-label="draft deleted or undone" data-edge-key="14" data-edge-id="on-draft-freed">
-          <rect x="731" y="178" width="150" height="16" rx="4" class="c-mask"/>
-          <text x="806" y="189.5" class="t-muted" font-size="10" text-anchor="middle">draft deleted or undone</text>
-        </g>
-        <g data-edge-from="billed" data-edge-to="release_pending" data-edge-label="person cancels invoice" data-edge-key="15" data-edge-id="billed-release-pending">
-          <rect x="1099.5" y="149" width="144" height="16" rx="4" class="c-mask"/>
-          <text x="1171.5" y="160.5" class="t-edge-security" font-size="10" text-anchor="middle">person cancels invoice</text>
-        </g>
-        <g data-edge-from="release_pending" data-edge-to="freed" data-edge-label="export job releases" data-edge-key="16" data-edge-id="release-pending-freed">
-          <rect x="1021" y="232" width="126" height="16" rx="4" class="c-mask"/>
-          <text x="1084" y="243.5" class="t-muted" font-size="10" text-anchor="middle">export job releases</text>
-        </g>
-        <g data-edge-from="freed" data-edge-to="on_draft" data-edge-label="draft created again" data-edge-key="17" data-edge-id="freed-on-draft">
-          <rect x="919" y="169" width="126" height="16" rx="4" class="c-mask"/>
-          <text x="982" y="180.5" class="t-muted" font-size="10" text-anchor="middle">draft created again</text>
-        </g>
-        <g data-edge-from="freed" data-edge-to="stale" data-edge-label="fetch: gone or changed" data-edge-key="18" data-edge-id="freed-stale">
-          <rect x="789" y="352" width="144" height="16" rx="4" class="c-mask"/>
-          <text x="861" y="363.5" class="t-edge-security" font-size="10" text-anchor="middle">fetch: gone or changed</text>
-        </g>
-        <g data-edge-from="stale" data-edge-to="freed" data-edge-label="fetch: matches again" data-edge-key="19" data-edge-id="stale-freed">
-          <rect x="971" y="352" width="132" height="16" rx="4" class="c-mask"/>
-          <text x="1037" y="363.5" class="t-muted" font-size="10" text-anchor="middle">fetch: matches again</text>
-        </g>
-        <g data-edge-from="freed" data-edge-to="excluded" data-edge-label="person excludes" data-edge-key="20" data-edge-id="freed-excluded">
-          <rect x="679.55" y="336" width="102" height="16" rx="4" class="c-mask"/>
-          <text x="730.55" y="347.5" class="t-muted" font-size="10" text-anchor="middle">person excludes</text>
-        </g>
-        <g data-edge-from="excluded" data-edge-to="freed" data-edge-label="person includes" data-edge-key="21" data-edge-id="excluded-freed">
-          <rect x="504.4" y="318" width="102" height="16" rx="4" class="c-mask"/>
-          <text x="555.4" y="329.5" class="t-muted" font-size="10" text-anchor="middle">person includes</text>
-        </g>
-        <g data-edge-from="stale" data-edge-to="cancelled" data-edge-label="person cancels it" data-edge-key="22" data-edge-id="stale-cancelled">
-          <rect x="815" y="546" width="114" height="16" rx="4" class="c-mask"/>
-          <text x="872" y="557.5" class="t-muted" font-size="10" text-anchor="middle">person cancels it</text>
+        <g data-edge-from="submitted" data-edge-to="stale" data-edge-label="gone or changed" data-edge-key="12" data-edge-id="submitted-stale">
+          <rect x="757.5" y="209" width="102" height="16" rx="4" class="c-mask"/>
+          <text x="808.5" y="220.5" class="t-muted" font-size="10" text-anchor="middle">gone or changed</text>
         </g>
 
         <!-- Legend -->
         <g data-legend="">
-          <text x="40" y="700" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="start" data-legend-x="40" data-legend-baseline="720" data-legend-width="136">
-            <circle cx="44.5" cy="716.5" r="4.5" style="fill: var(--arrow-emphasis)"/><path d="M 49 716.5 L 58 716.5" class="a-emphasis" stroke-width="1.4"/><path d="M 57 713 L 64 716.5 L 57 720 Z" style="fill: var(--arrow-emphasis)"/>
-            <text x="74" y="720" class="t-muted" font-size="10" font-weight="500">initial state</text>
+          <text x="40" y="566" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="start" data-legend-x="40" data-legend-baseline="586" data-legend-width="136">
+            <circle cx="44.5" cy="582.5" r="4.5" style="fill: var(--arrow-emphasis)"/><path d="M 49 582.5 L 58 582.5" class="a-emphasis" stroke-width="1.4"/><path d="M 57 579 L 64 582.5 L 57 586 Z" style="fill: var(--arrow-emphasis)"/>
+            <text x="74" y="586" class="t-muted" font-size="10" font-weight="500">initial state</text>
           </g>
-          <g data-legend-semantic-kind="active" data-legend-x="198" data-legend-baseline="720" data-legend-width="81">
-            <rect x="198" y="712" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
-            <text x="220" y="720" class="t-muted" font-size="10" font-weight="500">active</text>
+          <g data-legend-semantic-kind="active" data-legend-x="198" data-legend-baseline="586" data-legend-width="81">
+            <rect x="198" y="578" width="14" height="9" rx="2" class="c-frontend" stroke-width="1"/>
+            <text x="220" y="586" class="t-muted" font-size="10" font-weight="500">active</text>
           </g>
-          <g data-legend-semantic-kind="waiting" data-legend-x="301" data-legend-baseline="720" data-legend-width="87">
-            <rect x="301" y="712" width="14" height="9" rx="2" class="c-cloud" stroke-width="1"/>
-            <text x="323" y="720" class="t-muted" font-size="10" font-weight="500">waiting</text>
+          <g data-legend-semantic-kind="waiting" data-legend-x="301" data-legend-baseline="586" data-legend-width="87">
+            <rect x="301" y="578" width="14" height="9" rx="2" class="c-cloud" stroke-width="1"/>
+            <text x="323" y="586" class="t-muted" font-size="10" font-weight="500">waiting</text>
           </g>
-          <g data-legend-semantic-kind="success" data-legend-x="410" data-legend-baseline="720" data-legend-width="87">
-            <rect x="410" y="712" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
-            <text x="432" y="720" class="t-muted" font-size="10" font-weight="500">success</text>
+          <g data-legend-semantic-kind="success" data-legend-x="410" data-legend-baseline="586" data-legend-width="87">
+            <rect x="410" y="578" width="14" height="9" rx="2" class="c-backend" stroke-width="1"/>
+            <text x="432" y="586" class="t-muted" font-size="10" font-weight="500">success</text>
           </g>
-          <g data-legend-semantic-kind="failure" data-legend-x="519" data-legend-baseline="720" data-legend-width="130">
-            <rect x="519" y="712" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
-            <text x="541" y="720" class="t-muted" font-size="10" font-weight="500">failure / exit</text>
+          <g data-legend-semantic-kind="failure" data-legend-x="519" data-legend-baseline="586" data-legend-width="130">
+            <rect x="519" y="578" width="14" height="9" rx="2" class="c-security" stroke-width="1"/>
+            <text x="541" y="586" class="t-muted" font-size="10" font-weight="500">failure / exit</text>
           </g>
-          <g data-legend-semantic-kind="neutral" data-legend-x="671" data-legend-baseline="720" data-legend-width="87">
-            <rect x="671" y="712" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
-            <text x="693" y="720" class="t-muted" font-size="10" font-weight="500">neutral</text>
+          <g data-legend-semantic-kind="neutral" data-legend-x="671" data-legend-baseline="586" data-legend-width="87">
+            <rect x="671" y="578" width="14" height="9" rx="2" class="c-external" stroke-width="1"/>
+            <text x="693" y="586" class="t-muted" font-size="10" font-weight="500">neutral</text>
           </g>
-          <g data-legend-semantic-kind="final" data-legend-x="780" data-legend-baseline="720" data-legend-width="93">
-            <rect x="780" y="712" width="14" height="9" rx="2" class="c-external" stroke-width="1"/><rect x="782.5" y="714.5" width="9" height="4" rx="1" class="c-external" style="fill: none" stroke-width="0.8"/>
-            <text x="804" y="720" class="t-muted" font-size="10" font-weight="500">final state</text>
+          <g data-legend-semantic-kind="final" data-legend-x="780" data-legend-baseline="586" data-legend-width="93">
+            <rect x="780" y="578" width="14" height="9" rx="2" class="c-external" stroke-width="1"/><rect x="782.5" y="580.5" width="9" height="4" rx="1" class="c-external" style="fill: none" stroke-width="0.8"/>
+            <text x="804" y="586" class="t-muted" font-size="10" font-weight="500">final state</text>
           </g>
         </g>
       </svg>

@@ -1,7 +1,8 @@
 # Contributing to Stempelwerk
 
 Issues and pull requests are welcome. Stempelwerk is a Frappe app that fetches finished time entries from Kimai into
-ERPNext 16 as Timesheets and turns them into Sales Invoice drafts. It is under construction and not ready for use.
+ERPNext 16 as Timesheets, marks them as exported in Kimai and shows what it imported. It is under construction and
+not ready for use.
 This page describes how a contribution works; the rules apply to people and coding agents alike, see
 [AGENTS.md](AGENTS.md).
 
@@ -16,7 +17,7 @@ post. A security vulnerability is not reported in public; [SECURITY.md](SECURITY
 
 ## A pull request, step by step
 
-1. **Fork and branch.** Name the branch after the topic, such as `rounding-step-of-ten-minutes`.
+1. **Fork and branch.** Name the branch after the topic, such as `fetch-interval-of-two-hours`.
 2. **Test first.** Commit the test that fails without your change on its own, before the code that makes it pass.
    No existing test is weakened, skipped or deleted to get green. The modules without a Frappe import stay at
    100 % line and branch coverage.
@@ -29,7 +30,7 @@ post. A security vulnerability is not reported in public; [SECURITY.md](SECURITY
    CI must be green: the workflow `Linters` runs pre-commit and a workflow audit with `zizmor`, the workflow `App`
    runs the tests without a bench, semgrep and a real Frappe 16 site with ERPNext 16.
 7. **Review.** A maintainer reviews and merges. Changes to the handling of the API token, to permissions, to the
-   mapping or to what ends up on an invoice get a close look.
+   mapping or to what the app writes to Kimai get a close look.
 
 ## Local checks
 
@@ -61,9 +62,11 @@ Use a site made for testing, never one with real data: the tests create and dele
 
 ## Rules in the code
 
-- **Exact arithmetic.** Durations are whole seconds as integers; hours and amounts are `Decimal`, never `float`.
-- **Fail closed.** What cannot be read or mapped with certainty is never billed, only counted and reported. The app
-  creates Sales Invoice drafts and never submits one.
+- **Exact arithmetic.** Durations are whole seconds as integers and are added as integers; hours become a number
+  only where ERPNext or an answer of the page needs one.
+- **Fail closed.** Nothing is guessed. What cannot be read with certainty is not imported, only counted and
+  reported; what cannot be mapped with certainty is imported as unmapped with its reason. The app never creates,
+  changes or submits an invoice.
 - **No secrets in logs or messages.** The Kimai API token is stored encrypted and appears only in the Authorization
   header of a request, never in a log, a message or a `repr`.
 - **The import boundary.** Modules listed under `[tool.coverage.run] source` in `pyproject.toml` import neither
@@ -85,8 +88,8 @@ complete the sentence "If applied, this commit will …". Two examples from this
 then the code that makes it pass:
 
 ```text
-test the rounding of an entry to 6 or 15 minutes
-round the duration of an entry up to the next step, exactly
+test the reading of a kimai time entry into fixed values
+read a kimai time entry into fixed values and refuse what is unclear
 ```
 
 A message names no AI tool, coding agent or assistant.
