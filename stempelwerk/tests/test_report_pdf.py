@@ -107,7 +107,9 @@ class TestReportPdf(DraftCase):
 		html = self.html_of(self.create())
 		self.assertNotIn("<script>alert", html)
 		self.assertNotIn("<b>bold</b>", html)
-		self.assertIn("&lt;script&gt;", html)
+		# Frappe cleans a text field that holds markup when the Timesheet is saved and drops the script element
+		# there, so the report never sees it; what is left of the markup is escaped by the format itself.
+		self.assertNotIn("alert(", html)
 		self.assertIn("&lt;b&gt;bold&lt;/b&gt;", html)
 		self.assertIn("second line", html)
 
