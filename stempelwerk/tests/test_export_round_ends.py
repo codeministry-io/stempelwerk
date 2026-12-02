@@ -49,6 +49,14 @@ class ExportRoundEndsTest(MarkCase):
 		who the token's user is (fetch_rules.sole_user), which is no request of the marks and is not counted."""
 		return [request for request in self.kimai.requests if request.path.startswith("/api/timesheets/")]
 
+	def other_requests(self) -> list[str]:
+		"""The paths of the requests that are neither a list read of the fetch nor about one entry."""
+		return [
+			request.path
+			for request in self.entry_requests()
+			if not request.path.startswith("/api/timesheets/")
+		]
+
 	# --- an answer that repeats for every entry ---------------------------------------------------------------------
 
 	def test_a_missing_permission_ends_the_round_after_three_entries_and_the_rest_is_reported_once(self):
@@ -60,6 +68,7 @@ class ExportRoundEndsTest(MarkCase):
 		# One read and one refused toggle for each of three entries, instead of two requests per pending entry on
 		# every run.
 		self.assertEqual(len(self.mark_requests()), 6)
+		self.assertEqual(self.other_requests(), ["/api/users/me"])
 		self.assertEqual(self.asked(), ids[:3])
 		for entry_id in ids:
 			self.assertFalse(self.exported(entry_id))
@@ -161,6 +170,7 @@ class ExportRoundEndsTest(MarkCase):
 		asked = ids[: export_rules.PERMISSION_REFUSALS]
 		# One read and one refused toggle per entry asked about, and none for the rest.
 		self.assertEqual(len(self.mark_requests()), 2 * len(asked))
+		self.assertEqual(self.other_requests(), ["/api/users/me"])
 		self.assertEqual(self.asked(), asked)
 		for entry_id in ids:
 			self.assertFalse(self.exported(entry_id))
