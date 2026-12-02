@@ -301,6 +301,39 @@ class TestRoundEnds:
 		assert not export_rules.ends_round(export_rules.failed(FIRST, code))
 		assert not export_rules.ends_round(export_rules.failed(FIRST, "entry_gone"))
 
+	def test_a_missing_permission_ends_the_round_only_after_a_fixed_number_in_a_row(self):
+		# Kimai decides the permission per entry, by its owner, so one refusal says nothing about the next entry.
+		refused = export_rules.failed(FIRST, "permission_missing")
+		assert export_rules.PERMISSION_REFUSALS == 3
+		count = 0
+		for _ in range(export_rules.PERMISSION_REFUSALS - 1):
+			count = export_rules.refusals_in_a_row(count, refused)
+			assert not export_rules.ends_round(refused, count)
+		count = export_rules.refusals_in_a_row(count, refused)
+		assert count == export_rules.PERMISSION_REFUSALS
+		assert export_rules.ends_round(refused, count)
+
+	@pytest.mark.parametrize(
+		"attempt",
+		[
+			export_rules.succeeded(FIRST, changed=True),
+			export_rules.succeeded(FIRST, changed=False),
+			export_rules.failed(FIRST, "entry_gone"),
+			export_rules.changed_in_kimai(FIRST),
+			export_rules.failed(FIRST, "server_error"),
+			export_rules.unattempted(FIRST, export_rules.BUSY),
+		],
+	)
+	def test_any_other_attempt_ends_the_row_of_refusals(self, attempt):
+		assert export_rules.refusals_in_a_row(export_rules.PERMISSION_REFUSALS - 1, attempt) == 0
+		assert not export_rules.ends_round(attempt, 0)
+
+	def test_a_refused_token_ends_the_round_at_once_and_counts_as_no_refused_permission(self):
+		# A 401 is the same answer for every entry: Kimai does not know the token.
+		refused = export_rules.failed(FIRST, "token_refused")
+		assert export_rules.refusals_in_a_row(0, refused) == 0
+		assert export_rules.ends_round(refused, 0)
+
 	def test_an_entry_the_round_did_not_get_to_stays_pending_with_the_code_that_stopped_it(self):
 		left = export_rules.left_pending(SECOND, export_rules.TIME_BUDGET)
 		assert export_rules.TIME_BUDGET == "time_budget"

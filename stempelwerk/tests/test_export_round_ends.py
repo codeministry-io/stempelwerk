@@ -11,7 +11,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils.background_jobs import JobTimeoutException
 
-from stempelwerk.kimai import export, fetch
+from stempelwerk.kimai import export, export_rules, fetch
 from stempelwerk.kimai.client import KimaiClient
 from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.tests.mark_case import MarkCase
@@ -132,6 +132,112 @@ class ExportRoundEndsTest(MarkCase):
 
 		self.assertEqual(self.asked(), [ids[1], ids[2], ids[0]])
 		self.assertIsNone(frappe.cache.get_value(export.RESUME_KEY))
+
+	# --- a permission Kimai decides per entry -----------------------------------------------------------------------
+
+	def stored_while_only_own_entries_may_be_marked(self, owners: str) -> list[int]:
+		"""One stored Timesheet with a pending mark per letter, in the order of the names: "o" an entry of the
+		token's own user, which the token may mark from now on, "x" one of another user, which Kimai refuses to it
+		(src/Voter/TimesheetVoter.php:155-163 at 2.74.0). The requests so far and the place of the last stop are
+		forgotten."""
+		self.map("User", self.kimai.api_user, self.employee)
+		ids = [self.entry(user=self.kimai.api_user) if owner == "o" else self.entry() for owner in owners]
+		for permission in ("edit_export_other_timesheet", "edit_export_own_timesheet"):
+			self.kimai.revoke(permission)
+		stored = self.run_fetch()
+		self.assertEqual((stored.counters.created, stored.counters.export_pending), (len(ids), len(ids)))
+		self.kimai.grant("edit_export_own_timesheet")
+		frappe.cache.delete_value(export.RESUME_KEY)
+		self.kimai.requests.clear()
+		return ids
+
+	def test_the_refusals_in_a_row_that_end_a_round_are_a_small_fixed_number(self):
+		self.assertEqual(export_rules.PERMISSION_REFUSALS, 3)
+
+	def test_as_many_refusals_in_a_row_end_the_round_and_the_rest_is_reported_once(self):
+		ids = self.stored_pending(export_rules.PERMISSION_REFUSALS + 2)
+		self.kimai.revoke("edit_export_other_timesheet")
+
+		result = self.run_fetch()
+
+		asked = ids[: export_rules.PERMISSION_REFUSALS]
+		# One read and one refused toggle per entry asked about, and none for the rest.
+		self.assertEqual(len(self.entry_requests()), 2 * len(asked))
+		self.assertEqual(self.asked(), asked)
+		for entry_id in ids:
+			self.assertFalse(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 1)
+		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (0, len(ids)))
+		self.assertEqual(result.outcome, Outcome.PARTIAL)
+		self.assertEqual(
+			self.export_details(result),
+			[*((entry_id, "permission_missing") for entry_id in asked), (None, "permission_missing")],
+		)
+		self.assertIn("2 more", result.details[-1].text)
+
+	def test_a_refusal_followed_by_a_success_does_not_end_the_round(self):
+		ids = self.stored_while_only_own_entries_may_be_marked("xxoxx")
+		own = ids[2]
+
+		result = self.run_fetch()
+
+		# Two refusals, a mark Kimai took, two refusals: never as many in a row as end a round.
+		self.assertEqual(self.asked(), ids)
+		self.assertTrue(self.exported(own))
+		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (1, 4))
+		self.assertEqual(
+			self.export_details(result),
+			[(entry_id, "permission_missing") for entry_id in ids if entry_id != own],
+		)
+
+	def test_an_entry_of_another_user_does_not_keep_the_own_entries_behind_it_pending(self):
+		other, second, third = self.stored_while_only_own_entries_may_be_marked("xoo")
+		new = self.entry(user=self.kimai.api_user)
+
+		first = self.run_fetch()
+		self.run_fetch()
+
+		for entry_id in (second, third, new):
+			self.assertTrue(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 0)
+		self.assertEqual(self.pending(other), 1)
+		self.assertEqual((first.counters.created, first.counters.marked), (1, 1))
+
+	def test_the_marks_of_a_run_leave_the_place_the_catch_up_stopped_at(self):
+		ids = self.stored_while_only_own_entries_may_be_marked("x" * export_rules.PERMISSION_REFUSALS + "oo")
+		others, own = ids[:-2], ids[-2:]
+		# An entry the first run imports and marks: its round of marks got through.
+		new = self.entry(user=self.kimai.api_user)
+
+		first = self.run_fetch()
+
+		# The catch-up stopped after the refusals in a row; the mark of the new entry is a round of its own.
+		self.assertEqual(self.asked(), [*others, new])
+		self.assertEqual(frappe.cache.get_value(export.RESUME_KEY), self.name_of(others[-1]))
+		self.assertEqual((first.counters.marked, first.counters.export_pending), (1, len(ids)))
+
+		self.kimai.requests.clear()
+		second = self.run_fetch()
+
+		# The catch-up went on behind the entry it had stopped at, so the token's own entries got their turn.
+		self.assertEqual(self.asked(), [*own, *others])
+		for entry_id in own:
+			self.assertTrue(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 0)
+		self.assertEqual((second.counters.export_caught_up, second.counters.export_pending), (2, len(others)))
+
+	def test_a_round_of_marks_after_an_import_notes_no_place_and_keeps_to_the_order_of_its_names(self):
+		ids = self.stored_pending(3)
+		names = [self.name_of(entry_id) for entry_id in ids]
+		frappe.cache.set_value(export.RESUME_KEY, names[0])
+		self.kimai.fail_next()
+
+		attempts = export.settle(names, self.kimai.client())
+
+		# Not behind the place the catch-up noted, and the stop of this round is not noted in its stead.
+		self.assertEqual(self.asked(), ids[:1])
+		self.assertEqual([attempt.skipped for attempt in attempts], [False, True, True])
+		self.assertEqual(frappe.cache.get_value(export.RESUME_KEY), names[0])
 
 	# --- the time budget ----------------------------------------------------------------------------------------------
 
