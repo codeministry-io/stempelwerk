@@ -1,5 +1,5 @@
 <template>
-	<div class="stempelwerk-billing__options" role="group" :aria-label="__('Invoice options')">
+	<div v-if="!unassigned" class="stempelwerk-billing__options" role="group" :aria-label="__('Invoice options')">
 		<div class="stempelwerk-billing__option">
 			<span :id="`${id}-rule`" class="stempelwerk-billing__option-label">{{ __("Rounding") }}</span>
 			<div ref="segments" class="stempelwerk-billing__segments" role="radiogroup" :aria-labelledby="`${id}-rule`" @keydown="on_key">
@@ -38,12 +38,15 @@
 // whole page; the store saves the choice in the user's settings and asks the server again (options_bar.js).
 import { computed, inject, nextTick, ref } from "vue";
 import { grouping_options, rule_options, segment_target } from "../options_bar.js";
+import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
 
 defineProps({ layout: { type: String, default: null } });
 
 const store = inject(STORE_KEY);
 const state = store.state;
+// Rounding and grouping price an invoice; the entries without a customer are never priced.
+const unassigned = computed(() => is_unassigned(state.route));
 const id = "stempelwerk-billing-options";
 const segments = ref(null);
 const rules = computed(() => rule_options(state.route.rule));

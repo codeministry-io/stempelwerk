@@ -30,6 +30,7 @@ No Frappe import, so it is tested completely without a bench.
 import calendar
 import datetime
 import decimal
+from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
@@ -57,7 +58,7 @@ from stempelwerk.billing.rounding import (
 	signed_clock,
 	total,
 )
-from stempelwerk.mapping.rules import MappingKind
+from stempelwerk.mapping.rules import MappingKind, MissingPart
 
 
 class EntryState(StrEnum):
@@ -109,7 +110,9 @@ class OpenEntry:
 	`seconds` is the recorded duration; the rule decides what is billed. `begin` must be timezone-aware, for the
 	same reason as in the report: a naive datetime is no instant and its calendar date would depend on the reader.
 	`missing` is what the stored "missing part" names, parsed with `parse_missing_reason`; it is non-empty exactly
-	for an unmapped entry. `exclusion_reason` is the text a person gave and is non-blank exactly for an excluded one.
+	for an unmapped entry. `missing_parts` names the Kimai value of each of those kinds, as the stored references hold
+	it, so the page can offer exactly the mapping that is missing; a kind whose value could not be read has none here,
+	since a value is never guessed. `exclusion_reason` is the text a person gave and is non-blank exactly for an excluded one.
 	An unmapped or excluded entry may lack project, activity, item, person or rate: that is often why it is not ready.
 	"""
 
@@ -125,6 +128,7 @@ class OpenEntry:
 	state: EntryState
 	missing: tuple[MappingKind, ...] = ()
 	exclusion_reason: str = ""
+	missing_parts: tuple[MissingPart, ...] = ()
 
 	def __post_init__(self) -> None:
 		_name("reference", self.reference)
@@ -155,6 +159,17 @@ class OpenEntry:
 			isinstance(kind, MappingKind) for kind in self.missing
 		):
 			raise TypeError("the missing parts of an entry are a tuple of MappingKind")
+		if not isinstance(self.missing_parts, tuple) or not all(
+			isinstance(part, MissingPart) for part in self.missing_parts
+		):
+			raise TypeError(
+				"the missing parts of an entry with their Kimai values are a tuple of MissingPart"
+			)
+		# A value of a kind the entry does not miss, or two values of one kind, were not read from what the fetch
+		# stored for this entry, and offering a mapping for them would map the wrong Kimai value.
+		kinds = [part.kind for part in self.missing_parts]
+		if len(set(kinds)) != len(kinds) or not set(kinds) <= set(self.missing):
+			raise ValueError(f"entry {self.reference} names a missing part it does not miss, or one twice")
 		# The state and its detail must agree; a record where they do not was written wrong and is not guessed at.
 		if (self.state is EntryState.UNMAPPED) != bool(self.missing):
 			raise ValueError(f"entry {self.reference} has missing parts exactly when it is unmapped")
@@ -407,12 +422,39 @@ def _line_json(line: InvoiceLine) -> dict:
 	}
 
 
+# The position of each kind, so the Kimai values of the answer come in the fixed order of the kinds.
+_KIND_ORDER = {kind: position for position, kind in enumerate(MappingKind)}
+
+
+def _part_json(part: MissingPart) -> dict:
+	return {"kind": MappingKind(part.kind).value, "kimai_id": part.kimai_id, "kimai_name": part.kimai_name}
+
+
+def _missing_values(left_out: Iterable[LeftOutEntry]) -> list[dict]:
+	"""Each Kimai value that is missing a mapping, once, with the number of left-out entries that miss it, so the
+	mapping form can say how many entries a mapping takes in. The entries come in chronological order, so a value
+	Kimai renamed meanwhile is named as its newest entry names it."""
+	names: dict[tuple[MappingKind, int], str] = {}
+	counts: Counter[tuple[MappingKind, int]] = Counter()
+	for value in left_out:
+		for part in value.entry.missing_parts:
+			key = (part.kind, part.kimai_id)
+			names[key] = part.kimai_name
+			counts[key] += 1
+	ordered = sorted(names, key=lambda key: (_KIND_ORDER[key[0]], key[1]))
+	return [{**_part_json(MissingPart(*key, names[key])), "entries": counts[key]} for key in ordered]
+
+
 def preview_as_json(preview: Preview) -> dict:
 	"""The preview as plain values for the page: dicts, lists, strings, ints and None; Decimals as fixed-point text
 	and datetimes as ISO text.
 
 	The activity report is not part of it: it is attached to the draft on the server, from the typed result, and the
 	page already shows the same entries under "entries". Everything a line, an amount or a reference holds is kept.
+
+	Each left-out entry names its missing kinds under "missing" and the Kimai value of each under "missing_parts"
+	({kind, kimai_id, kimai_name}, the shape of mapping.rules.MissingPart, a kind whose value could not be read left
+	out); "missing_values" lists each of those values once with the number of entries that miss it ("entries").
 	"""
 	totals = _duration_json(preview.totals.duration)
 	return {
@@ -437,11 +479,13 @@ def preview_as_json(preview: Preview) -> dict:
 				"state": value.entry.state.value,
 				"reason": value.reason.value,
 				"missing": [kind.value for kind in value.entry.missing],
+				"missing_parts": [_part_json(part) for part in value.entry.missing_parts],
 				"exclusion_reason": value.entry.exclusion_reason,
 				"duration": _duration_json(value.duration),
 			}
 			for value in preview.left_out
 		],
+		"missing_values": _missing_values(preview.left_out),
 		"counts": {
 			"billed": len(preview.entries),
 			"left_out": len(preview.left_out),

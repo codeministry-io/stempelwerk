@@ -114,7 +114,7 @@ _FIELDS = (
 		"fieldname": EXPORT_PENDING,
 		"fieldtype": "Check",
 		"label": "Kimai Export Pending",
-		"description": "The invoice is submitted, but Kimai could not be told yet. The next fetch tries again.",
+		"description": "Kimai still has to be told about the invoice: that it was submitted, or that it was cancelled and its entries are open again. The next fetch tries again.",
 		**_COMMON,
 		**_AFTER_SUBMIT,
 	},

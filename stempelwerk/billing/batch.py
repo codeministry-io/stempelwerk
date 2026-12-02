@@ -346,6 +346,10 @@ def _reason(code: str) -> str:
 			return _("ERPNext did not accept the invoice draft.")
 		case "draft_differs":
 			return _("ERPNext would store the draft otherwise than the preview shows it.")
+		case "report_differs":
+			return _("The activity report read back from the draft does not match the preview.")
+		case "no_report":
+			return _("The activity report could not be made, so the draft was not kept.")
 		case _:
 			return _("The draft stopped at an unexpected error; the Error Log has the details.")
 

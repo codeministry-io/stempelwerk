@@ -11,7 +11,6 @@
 import { createApp, reactive } from "vue";
 import Billing from "./Billing.vue";
 import { create_api } from "./api.js";
-import { site_today } from "./route.js";
 import { create_settings } from "./settings.js";
 import { STORE_KEY, create_store } from "./store.js";
 
@@ -26,7 +25,6 @@ class BillingPage {
 			reactive,
 			api: this.api,
 			settings: create_settings(frappe),
-			today: site_today(frappe),
 			write_route: (query, mode) => this.write_route(query, mode),
 		});
 

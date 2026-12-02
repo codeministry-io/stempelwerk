@@ -5,7 +5,9 @@
 // - period: { month: "YYYY-MM" } or { first: "YYYY-MM-DD", last: "YYYY-MM-DD" }, the two forms the server's
 //   contract takes (stempelwerk/api_contract.py, read_period), written to the URL as "2026-11" or
 //   "2026-11-03..2026-11-20";
-// - customer: the name of an ERPNext Customer, or null while the list of customers is shown;
+// - period: null while the URL names none and the server has not said yet which period it chose;
+// - customer: the name of an ERPNext Customer, UNASSIGNED for the entries without a customer, or null while the
+//   list of customers is shown;
 // - tab: "entries" or "preview", meaningful only with a customer;
 // - filter: which customers the list shows;
 // - rule and grouping: the rounding rule and the grouping of the invoice, or null while the URL does not name
@@ -28,6 +30,10 @@ export const QUERY_KEYS = ["period", "customer", "tab", "filter", "rule", "group
 // The limits of the contract: a document name has at most 140 characters, a custom period at most 366 days.
 export const MAX_NAME = 140;
 export const MAX_PERIOD_DAYS = 366;
+// The value of `customer` that opens the entries whose Kimai customer has no ERPNext customer yet. It cannot collide
+// with a customer: parse_customer trims every name it reads, so no name the page takes has a leading space. In the
+// URL it is the same text ("customer=+unassigned"), compared before trimming.
+export const UNASSIGNED = " unassigned";
 
 const MONTH = /^[1-9][0-9]{3}-(0[1-9]|1[0-2])$/;
 const DAY = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/;
@@ -69,6 +75,7 @@ export function parse_period(text) {
 }
 
 export function period_text(period) {
+	if (!period) return "";
 	return period.month !== undefined ? period.month : `${period.first}${RANGE}${period.last}`;
 }
 
@@ -77,18 +84,14 @@ export function period_args(period) {
 	return period.month !== undefined ? { month: period.month } : { first: period.first, last: period.last };
 }
 
-// The month before `today` ("YYYY-MM-DD", the site's date). Throws without a valid today: the page never
-// guesses the period from the browser's clock, which may stand in another time zone or simply be wrong.
-export function previous_month(today) {
-	if (day_number(today) === null) throw new Error(`no valid today: ${today}`);
-	const [year, month] = today.split("-").map(Number);
-	return month === 1 ? month_text(year - 1, 12) : month_text(year, month - 1);
-}
-
-// The period the page opens with when the URL names none. Kept in this one function so that a default the
-// server delivers later replaces it in one place.
-export function default_period(today) {
-	return { month: previous_month(today) };
+// The period of a server answer (stempelwerk.billing.preview.period_as_json: { first, last, month: { year, number }
+// or null }) as a route period, or null when it is none the contract takes: the page then shows an error rather
+// than guess a period.
+export function period_of_answer(answer) {
+	if (!answer) return null;
+	const month = answer.month;
+	const period = month ? { month: month_text(month.year, month.number) } : { first: answer.first, last: answer.last };
+	return is_period(period) ? period : null;
 }
 
 // Today on the site, "YYYY-MM-DD", or null when the desk does not tell. frappe.datetime.system_datetime() is
@@ -108,6 +111,7 @@ export function site_today(frappe) {
 // The period `step` periods later (or earlier, for a negative step): a month by months, a range by its own
 // length. A step beyond the years the contract takes keeps the period as it is.
 export function shift_period(period, step) {
+	if (!period) return period;
 	let shifted;
 	if (period.month !== undefined) {
 		const [year, month] = period.month.split("-").map(Number);
@@ -121,6 +125,11 @@ export function shift_period(period, step) {
 	return is_period(shifted) ? shifted : period;
 }
 
+// Whether the route shows the entries without a customer.
+export function is_unassigned(route) {
+	return route.customer === UNASSIGNED;
+}
+
 // A customer name as the contract takes it: text, trimmed, not blank, at most MAX_NAME characters.
 export function parse_customer(text) {
 	if (typeof text !== "string") return null;
@@ -132,20 +141,23 @@ function choice(value, choices) {
 	return choices.includes(value) ? value : null;
 }
 
-// The route of a query string ("?period=…&…" or without the question mark). `today` is the site's date, for
-// the default period; without it and without a valid period in the URL the period is null.
-export function parse_query(search, today) {
+// The route of a query string ("?period=…&…" or without the question mark). Without a valid period in the URL the
+// period is null: the page then asks the server without one and takes the period of its answer, so it never
+// derives a default from the browser's clock.
+export function parse_query(search) {
 	const params = new URLSearchParams(typeof search === "string" ? search : "");
 	// A key given twice is ambiguous; it is treated as missing rather than one of its values chosen.
 	const one = (key) => {
 		const values = params.getAll(key);
 		return values.length === 1 ? values[0] : null;
 	};
-	const customer = parse_customer(one("customer"));
+	const raw = one("customer");
+	const customer = raw === UNASSIGNED ? UNASSIGNED : parse_customer(raw);
 	return {
-		period: parse_period(one("period")) || (today ? default_period(today) : null),
+		period: parse_period(one("period")),
 		customer,
-		tab: (customer && choice(one("tab"), TABS)) || "entries",
+		// The entries without a customer have no preview: nothing without a customer is ever priced.
+		tab: (customer && customer !== UNASSIGNED && choice(one("tab"), TABS)) || "entries",
 		filter: choice(one("filter"), FILTERS) || "all",
 		rule: choice(one("rule"), RULES),
 		grouping: choice(one("grouping"), GROUPINGS),
@@ -186,6 +198,7 @@ export function history_mode(before, after) {
 // to the list and to the entries tab. An invalid name changes nothing.
 export function select_customer(route, name) {
 	if (name === null) return { ...route, customer: null, tab: "entries" };
+	if (name === UNASSIGNED) return { ...route, customer: UNASSIGNED, tab: "entries" };
 	const customer = parse_customer(name);
 	return customer ? { ...route, customer } : route;
 }
@@ -198,7 +211,7 @@ export function change_period(route, period) {
 }
 
 export function switch_tab(route, tab) {
-	return route.customer && TABS.includes(tab) ? { ...route, tab } : route;
+	return route.customer && !is_unassigned(route) && TABS.includes(tab) ? { ...route, tab } : route;
 }
 
 export function toggle_tab(route) {

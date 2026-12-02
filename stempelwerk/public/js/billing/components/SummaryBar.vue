@@ -1,5 +1,5 @@
 <template>
-	<section class="stempelwerk-billing__summary-bar" :class="`stempelwerk-billing__summary-bar--${summary.state}`" :aria-label="__('Summary')">
+	<section v-if="!unassigned" class="stempelwerk-billing__summary-bar" :class="`stempelwerk-billing__summary-bar--${summary.state}`" :aria-label="__('Summary')">
 		<div v-if="summary.state === 'done'" class="stempelwerk-billing__success">
 			<h3 ref="success" class="stempelwerk-billing__success-title" tabindex="-1">✓ {{ summary.reason }}</h3>
 			<div class="stempelwerk-billing__actions">
@@ -43,7 +43,8 @@
 // where the focus goes (summary_bar.js). Creating goes through the store, which the shortcut Ctrl/Cmd+Enter calls too.
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
 import { entry_source, entry_view } from "../entry_list.js";
-import { desk_numbers } from "../format.js";
+import { currency_numbers } from "../format.js";
+import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
 import { button_label, summary_state } from "../summary_bar.js";
 
@@ -51,14 +52,16 @@ const props = defineProps({ layout: { type: String, default: null } });
 
 const store = inject(STORE_KEY);
 const state = store.state;
-const numbers = desk_numbers();
+// The amounts in the currency the preview names; the entries without a customer have no sums and no draft.
+const numbers = computed(() => currency_numbers(state.preview && state.preview.currency));
+const unassigned = computed(() => is_unassigned(state.route));
 const success = ref(null);
 const reason_id = "stempelwerk-billing-summary-reason";
 
 const summary = computed(() =>
 	summary_state(
 		{ customer: state.route.customer, preview: state.preview, customer_error: state.customer_error, draft: state.draft },
-		numbers
+		numbers.value
 	)
 );
 const can_create = computed(() => summary.value.state === "ready" || summary.value.state === "error");

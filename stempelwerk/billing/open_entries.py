@@ -22,7 +22,12 @@ from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 from stempelwerk.billing.preview import EntryState, OpenEntry, Period, UnreadableTimesheet
-from stempelwerk.mapping.rules import PROJECT_OF_OTHER_CUSTOMER, MappingKind, parse_missing_reason
+from stempelwerk.mapping.rules import (
+	PROJECT_OF_OTHER_CUSTOMER,
+	MappingKind,
+	MissingPart,
+	parse_missing_reason,
+)
 from stempelwerk.timesheet_fields import load_references
 
 # A Currency field of Frappe is a decimal(21,9) column, so no currency can be written finer than nine places.
@@ -157,6 +162,13 @@ def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
 		if state is EntryState.UNMAPPED
 		else ()
 	)
+	# The Kimai value of each missing kind, from the references the fetch stored with the entry, so the page offers
+	# the mapping of exactly that value. They were read in full above, so every kind has its value here.
+	missing_parts = tuple(
+		MissingPart(kind, reference.id, reference.name)
+		for kind in missing
+		for reference in (references.of(kind),)
+	)
 	begin = _part(UnreadableReason.BEGIN, _begin, row["from_time"])
 	rate = _part(UnreadableReason.RATE, rate_of, row["billing_rate"])
 	employee_name = row["employee_name"] or ""
@@ -178,6 +190,7 @@ def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
 		state=state,
 		missing=missing,
 		exclusion_reason=(row["exclusion_reason"] or "") if state is EntryState.EXCLUDED else "",
+		missing_parts=missing_parts,
 	)
 	# An entry missing its customer mapping belongs to no customer, also when its project names another customer
 	# than the mapping: then the Timesheet's customer is exactly what is in doubt. That customer is kept apart as
@@ -230,12 +243,27 @@ def read_entries(
 	one entry the app wrote, and splitting them over two logs would be a guess."""
 	if not isinstance(period, Period):
 		raise TypeError(f"a period is a Period, not {type(period).__name__}")
+	_check_choices(zone, item)
+	found, problems = _open(rows, invoiced, zone, item)
+	entries = [value for value in found if period.contains(value.entry.begin, zone)]
+	names = tuple(sorted(problems))
+	return Reading(entries=tuple(entries), unreadable=names, problems=tuple(problems[name] for name in names))
+
+
+def _check_choices(zone: object, item: object) -> None:
 	if not isinstance(zone, ZoneInfo):
 		raise TypeError(f"zone must be a zoneinfo.ZoneInfo, not {type(zone).__name__}")
 	if not isinstance(item, str):
 		raise TypeError(f"the item is a string, not {type(item).__name__}")
 	if not item.strip():
 		raise ValueError("the item of the settings cannot be blank")
+
+
+def _open(
+	rows: Iterable[Mapping], invoiced: Iterable[Mapping], zone: ZoneInfo, item: str
+) -> tuple[list[ReadEntry], dict[str, UnreadableTimesheet]]:
+	"""The open entries of the rows that read with certainty, whatever their period, and the Timesheets that do not,
+	by name: the one reading behind read_entries and read_selection."""
 	pairs = frozenset((value["time_sheet"], value["timesheet_detail"] or "") for value in invoiced)
 	open_rows = [value for value in rows if not is_invoiced(value, pairs)]
 	logs = Counter(value["name"] for value in open_rows)
@@ -260,10 +288,40 @@ def read_entries(
 			)
 			problems.setdefault(value["name"], UnreadableTimesheet(value["name"], customer, reason.value))
 			continue
-		if period.contains(found.entry.begin, zone):
-			entries.append(found)
-	names = tuple(sorted(problems))
-	return Reading(entries=tuple(entries), unreadable=names, problems=tuple(problems[name] for name in names))
+		entries.append(found)
+	return entries, problems
+
+
+class NotOpen(ValueError):
+	"""Names of a selection that are no open entry read with certainty, sorted, so a message names them in a fixed
+	order."""
+
+	def __init__(self, names: Iterable[str]):
+		self.names = tuple(sorted(names))
+		super().__init__(", ".join(self.names))
+
+
+def read_selection(
+	rows: Iterable[Mapping],
+	invoiced: Iterable[Mapping],
+	names: Iterable[str],
+	*,
+	zone: ZoneInfo,
+	item: str,
+) -> tuple[OpenEntry, ...]:
+	"""The open entries of the Timesheets `names`, in that order and whatever period they fall into: what the page
+	adds up for a selection. `rows` are the rows of those Timesheets as the site selects them, without a period, and
+	`invoiced` as for read_entries. Every name that is no open entry read with certainty raises NotOpen naming all of
+	them: a Timesheet the site does not hold, one cancelled or not from Kimai (no row), one whose time log is on an
+	invoice, one that cannot be read. A sum over part of a selection would show a figure the person did not ask for."""
+	_check_choices(zone, item)
+	found, _problems = _open(rows, invoiced, zone, item)
+	by_name = {value.entry.reference: value.entry for value in found}
+	wanted = tuple(names)
+	not_open = [name for name in wanted if name not in by_name]
+	if not_open:
+		raise NotOpen(not_open)
+	return tuple(by_name[name] for name in wanted)
 
 
 @dataclass(frozen=True, slots=True)

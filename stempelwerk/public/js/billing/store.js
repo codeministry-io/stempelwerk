@@ -10,7 +10,9 @@ import {
 	change_period,
 	fill_options,
 	history_mode,
+	is_unassigned,
 	parse_query,
+	period_of_answer,
 	period_text,
 	select_customer,
 	serialise,
@@ -26,19 +28,17 @@ import { draft_block } from "./refusals.js";
 
 export const STORE_KEY = "stempelwerk.billing.store";
 
-// The state of the whole page (design.md, "Zustände"): loading before the first overview, ready with
-// customers, empty when the period has nothing open, not_set_up when nothing was ever fetched, error when the
-// first overview failed. A failure after data was shown keeps the data and the status and sets `error`.
-export const STATUSES = ["loading", "ready", "empty", "not_set_up", "error"];
+// The status of the overview: loading before the first one, ready with customers, empty when the period has
+// nothing open, error when the first overview failed. A failure after data was shown keeps the data and the status
+// and sets `error`. Whether billing is set up is the server's setup_status (`setup`), and which state the page
+// shows from all of them is decided in states.js (design.md, "Zustände").
+export const STATUSES = ["loading", "ready", "empty", "error"];
 
-// The status an overview gives. `last_run` is the last fetch run (null before the first one, undefined when the
-// fetch status could not be read). The server has no flag for an incomplete setup yet; a site that never
-// fetched and has nothing open is the closest sign of one, and the hint it gets leads to the settings.
-export function page_status(overview, last_run) {
+// The status an overview gives.
+export function page_status(overview) {
 	const customers = (overview && overview.customers) || [];
 	const unassigned = (overview && overview.unassigned && overview.unassigned.entries) || 0;
-	if (customers.length || unassigned) return "ready";
-	return last_run === null ? "not_set_up" : "empty";
+	return customers.length || unassigned ? "ready" : "empty";
 }
 
 // What a change of the route needs from the server: everything for another period, rounding or grouping, the
@@ -58,9 +58,9 @@ function bare(search) {
 	return typeof search === "string" ? search.replace(/^\?/, "") : "";
 }
 
-export function create_store({ reactive, api, settings, today, write_route = () => {} }) {
+export function create_store({ reactive, api, settings, write_route = () => {} }) {
 	const state = reactive({
-		route: parse_query("", today),
+		route: parse_query(""),
 		status: "loading",
 		error: null,
 		loading: false,
@@ -84,6 +84,14 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		change_error: null,
 		draft: null,
 		focus_request: null,
+
+		// --- the extended server contract -----------------------------------------------------------------------
+		// The kind of the overview's failure (the server's exc_type, "PermissionError" for no access), and the
+		// setup_status answer ({ enabled, complete, ready, problems, can_open_settings }) read once at the start, or
+		// the failure ({ message, type }) that kept it from being read.
+		error_type: null,
+		setup: null,
+		setup_error: null,
 	});
 
 	function options() {
@@ -111,26 +119,57 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		state.loading = false;
 		if (!overview.ok) {
 			state.error = overview.error.message;
+			state.error_type = overview.error.type || null;
 			if (!state.overview) state.status = "error";
 			return;
 		}
+		// --- a route without a period takes the period the server chose (the site's previous month) ----------
+		if (!state.route.period) {
+			const period = period_of_answer(overview.value.period);
+			if (!period) {
+				state.error = __("The server did not say which period it chose. Try again.");
+				state.error_type = null;
+				state.status = "error";
+				return;
+			}
+			state.route = { ...state.route, period };
+			write_route(serialise(state.route), "replace");
+		}
 		state.overview = overview.value;
 		state.error = null;
-		state.status = page_status(overview.value, fetch.ok ? state.fetch : undefined);
+		state.error_type = null;
+		state.status = page_status(overview.value);
+	}
+
+	// --- the setup status, read once when the page starts ------------------------------------------------------
+	async function load_setup() {
+		const answer = await api.setup_status();
+		if (answer.stale) return;
+		if (answer.ok) {
+			state.setup = answer.value;
+			state.setup_error = null;
+			return;
+		}
+		state.setup = null;
+		state.setup_error = { message: answer.error.message, type: answer.error.type };
 	}
 
 	async function load_customer() {
-		const { customer, tab } = state.route;
+		const { customer, tab, period, rule } = state.route;
 		if (!customer) {
 			state.entries = null;
 			state.preview = null;
 			state.customer_error = null;
 			return;
 		}
+		// The entries need a period; without one the overview is still to say which.
+		if (!period) return;
+		// The entries without a customer are asked without one; they have no preview (route.js keeps their tab).
+		const unassigned = is_unassigned(state.route);
 		const answer =
 			tab === "preview"
 				? await api.preview({ customer, ...options() })
-				: await api.entries({ customer, period: state.route.period, rule: state.route.rule });
+				: await api.entries(unassigned ? { period, rule } : { customer, period, rule });
 		if (answer.stale) return;
 		if (!answer.ok) {
 			state.customer_error = answer.error.message;
@@ -144,7 +183,7 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 	// needs its sums on both tabs.
 	async function load_preview() {
 		const { customer } = state.route;
-		if (!customer) return;
+		if (!customer || !state.route.period || is_unassigned(state.route)) return;
 		const answer = await api.preview({ customer, ...options() });
 		if (answer.stale || state.route.customer !== customer) return;
 		if (!answer.ok) {
@@ -159,7 +198,12 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		return state.route.tab !== "preview" && state.preview ? load_preview() : null;
 	}
 
-	function refresh() {
+	// Without a period the overview goes first, since its answer names the period the customer is then asked for.
+	async function refresh() {
+		if (!state.route.period) {
+			await load();
+			return Promise.all([load_customer(), preview_beside()]);
+		}
 		return Promise.all([load(), load_customer(), preview_beside()]);
 	}
 
@@ -307,7 +351,7 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		// Creates the draft of the open customer, unless the preview already shows why the server would refuse it.
 		async create_draft() {
 			const { customer } = state.route;
-			if (!customer || (state.draft && state.draft.state === "busy")) return false;
+			if (!customer || is_unassigned(state.route) || (state.draft && state.draft.state === "busy")) return false;
 			const block = draft_block(state.preview);
 			if (block) {
 				announce(block.text);
@@ -329,29 +373,23 @@ export function create_store({ reactive, api, settings, today, write_route = () 
 		},
 
 		// Reads the URL the page was opened with, fills rounding and grouping from the user's settings, puts the
-		// complete route back into the URL without a new history entry, and loads.
+		// complete route back into the URL without a new history entry, loads, and reads the setup status once.
+		// A URL without a period is written back by load, once the server has said which period it chose.
 		async start(search) {
-			const parsed = parse_query(search, today);
-			state.route = parsed;
-			if (!parsed.period) {
-				state.status = "error";
-				state.error = __("The date of the site is unknown, so the page cannot choose a period. Reload the page.");
-				return;
-			}
-			state.route = fill_options(parsed, await settings.load());
+			state.route = fill_options(parse_query(search), await settings.load());
 			const query = serialise(state.route);
-			if (query !== bare(search)) write_route(query, "replace");
-			await refresh();
+			if (state.route.period && query !== bare(search)) write_route(query, "replace");
+			await Promise.all([refresh(), load_setup()]);
 		},
 
 		// Applies a URL the browser moved to (back, forward, a link, the page shown again). What the URL does not
-		// name of rounding and grouping keeps the page's current choice.
+		// name of rounding and grouping keeps the page's current choice; a URL without a period asks the server for
+		// its default period, as the start does.
 		apply_query(search) {
 			const before = state.route;
-			const next = fill_options(parse_query(search, today), { rule: before.rule, grouping: before.grouping });
-			if (!next.period) return Promise.resolve();
+			const next = fill_options(parse_query(search), { rule: before.rule, grouping: before.grouping });
 			const query = serialise(next);
-			if (query !== bare(search)) write_route(query, "replace");
+			if (next.period && query !== bare(search)) write_route(query, "replace");
 			if (query === serialise(before)) return Promise.resolve();
 			state.route = next;
 			return reload(before, next);

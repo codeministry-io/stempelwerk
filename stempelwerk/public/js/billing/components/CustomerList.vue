@@ -21,6 +21,16 @@
 			</button>
 		</div>
 
+		<div v-if="unreadable" class="stempelwerk-billing__unreadable" role="note" :aria-label="unreadable.heading">
+			<p class="stempelwerk-billing__unreadable-title">{{ unreadable.heading }}</p>
+			<ul class="stempelwerk-billing__unreadable-list">
+				<li v-for="item in unreadable.items" :key="item.timesheet">
+					<a :href="item.href">{{ item.timesheet }}</a><span v-if="item.customer"> ({{ item.customer }})</span>: {{ item.text }}
+				</li>
+			</ul>
+			<p v-if="unreadable.more" class="stempelwerk-billing__unreadable-more">{{ unreadable.more }}</p>
+		</div>
+
 		<div v-if="state.loading" class="stempelwerk-billing__customer-skeletons" aria-hidden="true">
 			<div v-for="index in 5" :key="index" class="stempelwerk-billing__customer-skeleton"></div>
 		</div>
@@ -35,7 +45,7 @@
 				<li
 					v-if="view.pinned"
 					role="option"
-					:aria-selected="state.route.filter === 'unassigned' ? 'true' : 'false'"
+					:aria-selected="state.route.customer === UNASSIGNED_KEY ? 'true' : 'false'"
 					:tabindex="tab_index(UNASSIGNED_KEY)"
 					class="stempelwerk-billing__customer-row stempelwerk-billing__customer-row--pinned"
 					:data-key="UNASSIGNED_KEY"
@@ -44,6 +54,7 @@
 					<span class="stempelwerk-billing__customer-main">
 						<span class="indicator orange">{{ __("Unmapped") }}</span>
 						<span class="stempelwerk-billing__customer-meta">{{ entries_without_customer(view.pinned.entries) }}</span>
+						<span v-if="view.pinned.reasons" class="stempelwerk-billing__customer-meta">{{ view.pinned.reasons }}</span>
 					</span>
 					<span class="stempelwerk-billing__customer-figures">{{ hours_text(view.pinned.hours, numbers) || view.pinned.text }}</span>
 				</li>
@@ -119,15 +130,18 @@ import {
 	move_focus,
 	next_filter,
 	status_badge,
+	unreadable_notice,
 } from "../customer_list.js";
-import { currency_text, desk_numbers, hours_text } from "../format.js";
+import { currency_numbers, currency_text, hours_text } from "../format.js";
 import { STORE_KEY } from "../store.js";
 
 const props = defineProps({ layout: { type: String, default: null } });
 
 const store = inject(STORE_KEY);
 const state = store.state;
-const numbers = desk_numbers();
+// The amounts in the currency the overview names.
+const numbers = computed(() => currency_numbers(state.overview && state.overview.currency));
+const unreadable = computed(() => unreadable_notice(state.overview));
 const root = ref(null);
 const query = ref("");
 const quiet_expanded = ref(false);
@@ -142,7 +156,7 @@ const keys = computed(() => [
 	...(quiet_open.value ? view.value.quiet.map((row) => row.customer) : []),
 ]);
 const focus_index = ref(0);
-const selected_key = computed(() => (state.route.filter === "unassigned" ? UNASSIGNED_KEY : state.route.customer));
+const selected_key = computed(() => state.route.customer);
 
 watch([keys, selected_key], () => (focus_index.value = initial_focus(keys.value, selected_key.value)), {
 	immediate: true,
@@ -165,11 +179,10 @@ function badge_class(row) {
 	return [props.layout === "desktop" ? "indicator" : "indicator-pill", status_badge(row).indicator].join(" ");
 }
 
-// The pinned entry filters the page to the entries without a customer; a customer opens.
+// A customer opens; the pinned entry opens the entries without a customer as a selection of its own.
 function activate(key) {
 	focus_index.value = Math.max(0, keys.value.indexOf(key));
-	if (key === UNASSIGNED_KEY) store.set_filter("unassigned");
-	else store.select_customer(key);
+	store.select_customer(key);
 }
 
 function show_all() {
@@ -293,6 +306,27 @@ function on_key(event) {
 	background: var(--subtle-fg);
 	opacity: 0;
 	animation: stempelwerk-billing-appear 1ms linear 300ms forwards;
+}
+
+.stempelwerk-billing__unreadable {
+	padding: 8px 12px;
+	border: 1px solid var(--border-color);
+	border-left: 3px solid var(--orange-500);
+	border-radius: var(--border-radius);
+	font-size: var(--text-sm);
+	overflow-wrap: anywhere;
+}
+
+.stempelwerk-billing__unreadable-title {
+	margin: 0 0 4px;
+	color: var(--text-color);
+}
+
+.stempelwerk-billing__unreadable-list,
+.stempelwerk-billing__unreadable-more {
+	margin: 0;
+	padding-left: 16px;
+	color: var(--text-muted);
 }
 
 .stempelwerk-billing__customer-empty {

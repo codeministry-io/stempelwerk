@@ -7,6 +7,11 @@ else with a ContractError, which carries a stable code and the name of the field
 (stempelwerk/api.py) turns the pair into a translated message. Nothing is guessed: a value that could mean two
 things is refused, because an invoice for the wrong period or customer costs more than a request sent again.
 
+A call the server refuses fails as Frappe fails any call: HTTP 417 for a ValidationError, with `exc_type` and the
+translated message in `_server_messages`. Where the refusal has a stable code, the error response also carries it
+at its top level, as REFUSAL_KEYS: `refusal`, the code, and `refused`, each refused Timesheet with its code, when
+there are any (stempelwerk.api.refusal_codes), so the page reacts to the code and shows the message as it is.
+
 The answers are listed in METHODS as their top-level keys, and the small ones are built by the frozen values at the
 end, so the server cannot answer in a shape the page does not know. The larger answers (overview, entries, preview)
 are the plain values of stempelwerk.billing.preview with the period added, as the docstrings there describe.
@@ -17,14 +22,14 @@ No Frappe import, so it is tested completely without a bench.
 import datetime
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 
 from stempelwerk.billing.grouping import Grouping, parse_grouping
 from stempelwerk.billing.preview import EntryState, Period, calendar_month, period_as_json
-from stempelwerk.billing.rounding import RoundingRule, parse_rule
+from stempelwerk.billing.rounding import RoundedDuration, RoundingRule, clock, parse_rule, round_entry, total
 from stempelwerk.billing.run_rules import (
 	CustomerOutcome,
 	RunState,
@@ -42,6 +47,10 @@ MAX_REASON = 140
 # One request acts on at most this many Timesheets: the page selects within one customer and period, and a bound
 # keeps one request from holding a lock on the whole table.
 MAX_TIMESHEETS = 500
+# A selection the page adds up is read with GET, so its names travel in the query string. 200 names of a Timesheet
+# series, quoted and encoded as a JSON array, stay well below the 8 KiB a request line may take behind a common
+# reverse proxy (nginx's large_client_header_buffers), where 500 would not.
+MAX_SELECTION = 200
 # A custom period covers at most a year, so a typo in a year cannot make one request read every entry ever kept.
 MAX_PERIOD_DAYS = 366
 
@@ -88,10 +97,12 @@ class Code(StrEnum):
 class ContractError(ValueError):
 	"""A field the page sent that the contract refuses, with the code of the reason."""
 
-	def __init__(self, code: Code, field: Field):
+	def __init__(self, code: Code, field: Field, limit: int | None = None):
 		super().__init__(f"{field}: {code}")
 		self.code = code
 		self.field = field
+		# The bound a list went over, so the message names the bound of the method that refused it.
+		self.limit = limit
 
 
 def _absent(value: object) -> bool:
@@ -195,10 +206,10 @@ def read_grouping(value: object) -> Grouping:
 		raise ContractError(Code.UNKNOWN_CHOICE, Field.GROUPING) from None
 
 
-def read_timesheets(value: object) -> tuple[str, ...]:
+def read_timesheets(value: object, limit: int = MAX_TIMESHEETS) -> tuple[str, ...]:
 	"""Timesheet names, as a JSON array of strings (what `frappe.call` sends for a list in a form) or as a list of
-	strings (a JSON body). One to MAX_TIMESHEETS names, each once; a name sent twice means the page lost track of
-	its selection, so it is refused rather than folded."""
+	strings (a JSON body). One to `limit` names, MAX_TIMESHEETS unless a method bounds them lower, each once; a name
+	sent twice means the page lost track of its selection, so it is refused rather than folded."""
 	if _absent(value):
 		raise ContractError(Code.MISSING, Field.TIMESHEETS)
 	if isinstance(value, str):
@@ -211,12 +222,17 @@ def read_timesheets(value: object) -> tuple[str, ...]:
 		raise ContractError(Code.NOT_A_LIST, Field.TIMESHEETS)
 	if not value:
 		raise ContractError(Code.EMPTY_LIST, Field.TIMESHEETS)
-	if len(value) > MAX_TIMESHEETS:
-		raise ContractError(Code.TOO_MANY, Field.TIMESHEETS)
+	if len(value) > limit:
+		raise ContractError(Code.TOO_MANY, Field.TIMESHEETS, limit)
 	names = tuple(_text(Field.TIMESHEETS, name) for name in value)
 	if len(set(names)) != len(names):
 		raise ContractError(Code.DUPLICATE, Field.TIMESHEETS)
 	return names
+
+
+def read_selection(value: object) -> tuple[str, ...]:
+	"""The Timesheet names of a selection to add up, as read_timesheets reads them, at most MAX_SELECTION."""
+	return read_timesheets(value, MAX_SELECTION)
 
 
 @dataclass(frozen=True, slots=True)
@@ -321,7 +337,7 @@ METHODS: tuple[Method, ...] = (
 		"entries",
 		"GET",
 		(Field.CUSTOMER.value, *PERIOD_ARGUMENTS, Field.RULE.value),
-		("period", "customer", "rule", "entries", "left_out", "counts", "currency"),
+		("period", "customer", "rule", "entries", "left_out", "missing_values", "counts", "currency"),
 		"The open entries of one customer as preview_as_json has them; no customer: the entries without one.",
 	),
 	Method(
@@ -340,6 +356,7 @@ METHODS: tuple[Method, ...] = (
 			"total",
 			"totals",
 			"left_out",
+			"missing_values",
 			"counts",
 			"currency",
 		),
@@ -417,7 +434,55 @@ METHODS: tuple[Method, ...] = (
 		("enabled", "complete", "ready", "problems", "can_open_settings"),
 		"Whether billing is set up: SetupStatus, each problem a SetupProblem code; never any part of the token.",
 	),
+	Method(
+		"selection_total",
+		"GET",
+		(Field.TIMESHEETS.value, Field.RULE.value),
+		("entries", "recorded_seconds", "billed_seconds", "recorded_text", "billed_text"),
+		"How many of at most MAX_SELECTION open entries were selected, and their durations: SelectionTotal.",
+	),
 )
+
+# The keys a refused call adds to its error response, beside Frappe's own exc_type and _server_messages.
+REFUSAL_KEYS = ("refusal", "refused")
+
+
+def refusal_of(error: BaseException) -> dict:
+	"""What a refused call adds to its error response: the stable code the layers below set as the attribute
+	`refusal` of the raised error, and `refused`, each refused Timesheet with its code, when there are any. An error
+	without a code of text adds nothing, so the page falls back to the message; nothing is made up for it."""
+	code = getattr(error, "refusal", None)
+	if not isinstance(code, str) or not code:
+		return {}
+	answer: dict = {"refusal": str(code)}
+	refused = getattr(error, "refused", None)
+	if isinstance(refused, Mapping) and refused:
+		answer["refused"] = {str(name): str(value) for name, value in refused.items()}
+	return answer
+
+
+@dataclass(frozen=True, slots=True)
+class SelectionTotal:
+	"""The answer of selection_total: how many entries are selected, and their recorded and billed seconds under the
+	rule, each entry rounded by rounding.round_entry and the results added by rounding.total, as the preview rounds
+	and adds. So the figure beside a selection never disagrees with the entries, and the page adds nothing itself."""
+
+	entries: int
+	duration: RoundedDuration
+
+	@classmethod
+	def of(cls, seconds: Iterable[int], rule: RoundingRule) -> SelectionTotal:
+		rounded = [round_entry(value, rule) for value in seconds]
+		return cls(entries=len(rounded), duration=total(rounded))
+
+	def as_json(self) -> dict:
+		return {
+			"entries": self.entries,
+			"recorded_seconds": self.duration.recorded,
+			"billed_seconds": self.duration.billed,
+			"recorded_text": clock(self.duration.recorded),
+			"billed_text": clock(self.duration.billed),
+		}
 
 
 @dataclass(frozen=True, slots=True)

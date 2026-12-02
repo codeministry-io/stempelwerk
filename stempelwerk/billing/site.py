@@ -25,7 +25,7 @@ would be wrong for everyone. Callers of stempelwerk.operations answer for who th
 
 from zoneinfo import ZoneInfo
 
-from stempelwerk.api_contract import Currency, SetupStatus
+from stempelwerk.api_contract import Currency, SelectionTotal, SetupStatus
 from stempelwerk.billing.grouping import Grouping
 from stempelwerk.billing.preview import (
 	Overview,
@@ -147,11 +147,21 @@ def _read(period: Period, customer: str | None = None):
 	"""The open entries of the period, of one customer's Timesheets when given, with the unit of the currency and
 	the site's zone. The Timesheets that cannot be read with certainty are in the reading; each caller decides
 	whether they stop its answer (_refuse_unreadable) or are reported in it (the overview)."""
-	import frappe
-	from frappe import _
 	from frappe.utils import get_system_timezone
 
 	from stempelwerk.billing.open_entries import read_entries
+
+	settings = _settings()
+	zone = ZoneInfo(get_system_timezone())
+	rows = _rows(period, customer)
+	reading = read_entries(rows, _invoiced(rows), period=period, zone=zone, item=settings.default_item)
+	return reading, _unit(settings.company), zone
+
+
+def _settings():
+	"""The settings, refused until they name what reading an entry needs: the company and the default item."""
+	import frappe
+	from frappe import _
 
 	settings = frappe.get_cached_doc(SETTINGS)
 	if not settings.default_item or not settings.company:
@@ -159,10 +169,48 @@ def _read(period: Period, customer: str | None = None):
 			_("Set the company and the default item in the Stempelwerk Settings before billing."),
 			title=_("Settings incomplete"),
 		)
-	zone = ZoneInfo(get_system_timezone())
-	rows = _rows(period, customer)
-	reading = read_entries(rows, _invoiced(rows), period=period, zone=zone, item=settings.default_item)
-	return reading, _unit(settings.company), zone
+	return settings
+
+
+def selection_total(timesheets: tuple[str, ...], rule: RoundingRule) -> SelectionTotal:
+	"""The total of a selection of open entries, whatever period they fall into, read by the same rules as every
+	other answer (open_entries.read_selection). A name that is no open Kimai Timesheet refuses the whole selection:
+	a figure over part of it would not be the one the person asked for."""
+	import frappe
+	from frappe import _
+	from frappe.utils import get_system_timezone
+
+	from stempelwerk.billing.open_entries import NotOpen, read_selection
+
+	settings = _settings()
+	rows = _rows(None, None, timesheets)
+	try:
+		entries = read_selection(
+			rows,
+			_invoiced(rows),
+			timesheets,
+			zone=ZoneInfo(get_system_timezone()),
+			item=settings.default_item,
+		)
+	except NotOpen as error:
+		frappe.throw(
+			_("These are no open entries from Kimai, so the selection cannot be added up: {0}").format(
+				_listed(error.names)
+			),
+			title=_("Selection not accepted"),
+		)
+	return SelectionTotal.of((entry.seconds for entry in entries), rule)
+
+
+def _listed(names) -> str:
+	"""Timesheet names for a message: the first NAMED of them, and how many more."""
+	from frappe import _
+
+	names = sorted(names)
+	named = ", ".join(names[:NAMED])
+	if len(names) > NAMED:
+		named = _("{0} and {1} more").format(named, len(names) - NAMED)
+	return named
 
 
 def _refuse_unreadable(names) -> None:
@@ -171,12 +219,9 @@ def _refuse_unreadable(names) -> None:
 	import frappe
 	from frappe import _
 
-	names = sorted(names)
 	if not names:
 		return
-	named = ", ".join(names[:NAMED])
-	if len(names) > NAMED:
-		named = _("{0} and {1} more").format(named, len(names) - NAMED)
+	named = _listed(names)
 	frappe.throw(
 		_(
 			"These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}"
@@ -185,15 +230,18 @@ def _refuse_unreadable(names) -> None:
 	)
 
 
-def _rows(period: Period, customer: str | None) -> list[dict]:
+def _rows(period: Period | None, customer: str | None, names: tuple[str, ...] = ()) -> list[dict]:
 	"""The Timesheets with a Kimai id that are not cancelled, joined with their time logs in the period and the
-	project's own name."""
+	project's own name; of the Timesheets `names` when given, and without a period for None, which a selection
+	needs. Neither a period nor names would read every Timesheet of the site, so that reads none."""
 	import frappe
+
+	if period is None and not names:
+		return []
 
 	from stempelwerk.billing.open_entries import period_bounds
 	from stempelwerk.timesheet_fields import EXCLUSION_REASON, KIMAI_ID, MISSING_PART, REFERENCES, STATE
 
-	start, end = period_bounds(period)
 	timesheet = frappe.qb.DocType("Timesheet")
 	log = frappe.qb.DocType("Timesheet Detail")
 	project = frappe.qb.DocType("Project")
@@ -228,11 +276,14 @@ def _rows(period: Period, customer: str | None) -> list[dict]:
 		.where(timesheet[KIMAI_ID].isnotnull())
 		.where(timesheet[KIMAI_ID] != "")
 		.where(timesheet.docstatus < 2)
-		.where(log.from_time >= start)
-		.where(log.from_time < end)
 	)
+	if period is not None:
+		start, end = period_bounds(period)
+		query = query.where(log.from_time >= start).where(log.from_time < end)
 	if customer is not None:
 		query = query.where(timesheet.customer == customer)
+	if names:
+		query = query.where(timesheet.name.isin(list(names)))
 	return query.run(as_dict=True)
 
 

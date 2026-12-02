@@ -3,9 +3,26 @@
 // binds them to its markup. The server orders the rows; the list groups them by status and filters them, it
 // never sorts them anew, so a customer stays where the server put it within its group.
 
-// The key of the pinned entry for entries whose customer is not known yet; no Customer can have it as its name,
-// because a name has no leading space.
-export const UNASSIGNED_KEY = " unassigned";
+import { UNASSIGNED } from "./route.js";
+
+// The key of the pinned entry for entries whose customer is not known yet: the route's own reserved value, so the
+// pinned entry opens them as a selection of its own (route.js, UNASSIGNED).
+export const UNASSIGNED_KEY = UNASSIGNED;
+
+// The Timesheet form in the desk, where an unreadable Timesheet can be looked at and corrected.
+export const TIMESHEET_ROUTE = "/app/timesheet/";
+
+// Why a Timesheet cannot be read (stempelwerk.billing.open_entries.UnreadableReason), said as what is wrong.
+const UNREADABLE = {
+	several_time_logs: () => __("The Timesheet has more than one time log."),
+	state: () => __("The state of the entry is not known."),
+	references: () => __("The Kimai references of the entry are incomplete."),
+	begin: () => __("The start of the entry cannot be read."),
+	rate: () => __("The rate of the entry cannot be read."),
+	customer: () => __("The customer of the entry cannot be read."),
+	record: () => __("The Timesheet cannot be read."),
+};
+export const UNREADABLE_REASONS = Object.freeze(Object.keys(UNREADABLE));
 
 const STATUSES = {
 	ready: { indicator: "green", label: () => __("Ready") },
@@ -15,17 +32,72 @@ const STATUSES = {
 // The groups of the list in the order of design.md: what needs work, what can be billed, then what is done.
 const ORDER = ["blocked", "ready"];
 
-// The indicator and the text of a row's status; a blocked row says why, with the count of the entries that hold
-// it up. A status the page does not know is grey and named as it came.
+// What holds a blocked customer up, each reason with its count: its own unmapped entries and those without a
+// rate (counts), and what blocks it without being one of its entries (blocks): entries booked on a project of
+// another customer and Timesheets that cannot be read (stempelwerk.billing.preview.overview_as_json).
+function blocked_reasons(row) {
+	const counts = row.counts || {};
+	const blocks = row.blocks || {};
+	const reasons = [];
+	if (counts.unmapped) reasons.push(__("{0} unmapped", [counts.unmapped]));
+	if (counts.no_rate) reasons.push(__("{0} without a rate", [counts.no_rate]));
+	if (blocks.conflict) reasons.push(__("{0} on a project of another customer", [blocks.conflict]));
+	if (blocks.unreadable) reasons.push(__("{0} unreadable", [blocks.unreadable]));
+	return reasons;
+}
+
+// The indicator and the text of a row's status; a blocked row says why, as text and never by its colour alone. A
+// status the page does not know is grey and named as it came.
 export function status_badge(row) {
 	const known = STATUSES[row.status];
-	if (!known) return { indicator: "gray", label: row.status, text: row.status };
+	if (!known) return { indicator: "gray", label: row.status, text: row.status, reasons: [] };
 	const label = known.label();
-	const counts = row.counts || {};
-	let text = label;
-	if (row.status === "blocked" && counts.unmapped) text = __("Blocked: {0} unmapped", [counts.unmapped]);
-	else if (row.status === "blocked" && counts.no_rate) text = __("Blocked: {0} without a rate", [counts.no_rate]);
-	return { indicator: known.indicator, label, text };
+	const reasons = row.status === "blocked" ? blocked_reasons(row) : [];
+	const text = reasons.length ? __("Blocked: {0}", [reasons.join(" · ")]) : label;
+	return { indicator: known.indicator, label, text, reasons };
+}
+
+// Why the entries of the pinned entry have no customer (the overview's unassigned_counts): no mapping for their
+// Kimai customer yet, or a project that belongs to another customer than the one their Timesheet names.
+function unassigned_reasons(counts) {
+	const own = counts || {};
+	const reasons = [];
+	if (own.unmapped) reasons.push(__("{0} without a customer mapping", [own.unmapped]));
+	if (own.conflict) reasons.push(__("{0} on a project of another customer", [own.conflict]));
+	return reasons.join(" · ");
+}
+
+// The title of the open selection: the customer's name, or what the entries without a customer are called.
+export function selection_title(route) {
+	return route.customer === UNASSIGNED ? __("Unmapped") : route.customer || "";
+}
+
+export function unreadable_text(reason) {
+	return UNREADABLE[reason] ? UNREADABLE[reason]() : __("The Timesheet cannot be read.");
+}
+
+// The notice of the Timesheets that cannot be read: a heading with how many there are, each listed one as a link to
+// its Timesheet with why, and how many more the overview did not list (it names at most a few, totals count all).
+// Null when every Timesheet could be read.
+export function unreadable_notice(overview) {
+	const listed = (overview && overview.unreadable) || [];
+	const counted = (overview && overview.totals && overview.totals.unreadable) || 0;
+	const total = Math.max(counted, listed.length);
+	if (!total) return null;
+	const more = total - listed.length;
+	return {
+		heading:
+			total === 1
+				? __("1 Timesheet cannot be read and is not billed.")
+				: __("{0} Timesheets cannot be read and are not billed.", [total]),
+		items: listed.map((value) => ({
+			timesheet: value.timesheet,
+			href: TIMESHEET_ROUTE + encodeURIComponent(value.timesheet),
+			customer: value.customer,
+			text: unreadable_text(value.reason),
+		})),
+		more: more ? __("{0} more are not listed.", [more]) : "",
+	};
 }
 
 function matches_query(row, query) {
@@ -49,7 +121,12 @@ export function customer_view(overview, { filter = "all", query = "" } = {}) {
 	const quiet = shown("nothing_open").filter((row) => matches_query(row, needle));
 	const pinned =
 		unassigned.entries && !needle && (filter === "all" || filter === "unassigned")
-			? { entries: unassigned.entries, hours: unassigned.recorded_hours_display, text: unassigned.recorded_text }
+			? {
+					entries: unassigned.entries,
+					hours: unassigned.recorded_hours_display,
+					text: unassigned.recorded_text,
+					reasons: unassigned_reasons(overview.unassigned_counts),
+				}
 			: null;
 
 	const chips = [

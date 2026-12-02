@@ -12,142 +12,78 @@
 			{{ state.announcement }}
 		</p>
 
-		<section class="stempelwerk-billing__toolbar" :aria-label="__('Period and fetch')">
-			<PeriodPicker :layout="layout" />
-			<FetchStatus :layout="layout" />
-		</section>
+		<!-- Every layout gets the same regions; only where it puts them differs (layouts/). -->
+		<component :is="arrangement" v-if="arrangement" :layout="layout" :ready="state.status === 'ready'">
+			<template #toolbar>
+				<PeriodPicker :layout="layout" />
+				<FetchStatus :layout="layout" />
+			</template>
 
-		<div
-			v-if="state.status === 'loading'"
-			class="stempelwerk-billing__skeleton"
-			role="status"
-			:aria-label="__('Loading the billing page…')"
-		>
-			<div v-for="row in 6" :key="row" class="stempelwerk-billing__skeleton-row" aria-hidden="true"></div>
-		</div>
+			<template #states>
+				<!-- The states of the whole page; a component of their own (States) takes this place. -->
+				<div data-component="States" class="stempelwerk-billing__states">
+					<div
+						v-if="state.status === 'loading'"
+						class="stempelwerk-billing__skeleton"
+						role="status"
+						:aria-label="__('Loading the billing page…')"
+					>
+						<div v-for="row in 6" :key="row" class="stempelwerk-billing__skeleton-row" aria-hidden="true"></div>
+					</div>
 
-		<div v-else-if="state.status === 'error'" class="stempelwerk-billing__notice" role="alert">
-			<h2 class="stempelwerk-billing__notice-title">{{ __("The billing page could not be loaded.") }}</h2>
-			<p>{{ state.error }}</p>
-			<button type="button" class="btn btn-default btn-sm" @click="retry">{{ __("Try again") }}</button>
-		</div>
+					<div v-else-if="state.status === 'error'" class="stempelwerk-billing__notice" role="alert">
+						<h2 class="stempelwerk-billing__notice-title">{{ __("The billing page could not be loaded.") }}</h2>
+						<p>{{ state.error }}</p>
+						<button type="button" class="btn btn-default btn-sm" @click="retry">{{ __("Try again") }}</button>
+					</div>
 
-		<div v-else-if="state.status === 'not_set_up'" class="stempelwerk-billing__notice">
-			<h2 class="stempelwerk-billing__notice-title">{{ __("Nothing has been fetched from Kimai yet.") }}</h2>
-			<p>{{ __("Check the Stempelwerk Settings, then fetch the time entries from Kimai.") }}</p>
-			<div class="stempelwerk-billing__actions">
-				<button type="button" class="btn btn-default btn-sm" @click="open_settings">
-					{{ __("Open the Stempelwerk Settings") }}
-				</button>
-				<button type="button" class="btn btn-primary btn-sm" :disabled="state.fetching" @click="store.fetch_now()">
-					{{ __("Fetch now") }}
-				</button>
-			</div>
-		</div>
-
-		<div v-else-if="state.status === 'empty'" class="stempelwerk-billing__notice">
-			<h2 class="stempelwerk-billing__notice-title">{{ __("No open hours for {0}", [period_label]) }}</h2>
-			<div class="stempelwerk-billing__actions">
-				<button type="button" class="btn btn-primary btn-sm" :disabled="state.fetching" @click="store.fetch_now()">
-					{{ __("Fetch now") }}
-				</button>
-				<button type="button" class="btn btn-default btn-sm" @click="store.shift_period(-1)">
-					{{ __("Previous period") }}
-				</button>
-			</div>
-		</div>
-
-		<template v-else>
-			<!-- A failure after data was shown: the data stays, the failure is said above it. -->
-			<div v-if="state.error" class="alert alert-danger stempelwerk-billing__inline-error" role="alert">
-				<span>{{ state.error }}</span>
-				<button type="button" class="btn btn-default btn-xs" @click="retry">{{ __("Try again") }}</button>
-			</div>
-
-			<div class="stempelwerk-billing__workspace">
-				<!-- Level 1 below 768 pixels, the left column from 768. -->
-				<nav
-					v-if="layout !== 'mobile' || !state.route.customer"
-					class="stempelwerk-billing__column stempelwerk-billing__customers"
-					:aria-label="__('Customers')"
-				>
-					<CustomerList :layout="layout" />
-				</nav>
-
-				<section
-					v-if="layout !== 'mobile' || state.route.customer"
-					class="stempelwerk-billing__column stempelwerk-billing__detail"
-					:class="{ 'stempelwerk-billing__level': layout === 'mobile' }"
-					:aria-label="state.route.customer || __('Entries')"
-				>
-					<template v-if="state.route.customer">
-						<div class="stempelwerk-billing__detail-head">
-							<button
-								v-if="layout === 'mobile'"
-								type="button"
-								class="btn btn-default btn-sm"
-								@click="store.select_customer(null)"
-							>
-								{{ __("Back to the customers") }}
+					<div v-else-if="state.status === 'not_set_up'" class="stempelwerk-billing__notice">
+						<h2 class="stempelwerk-billing__notice-title">{{ __("Nothing has been fetched from Kimai yet.") }}</h2>
+						<p>{{ __("Check the Stempelwerk Settings, then fetch the time entries from Kimai.") }}</p>
+						<div class="stempelwerk-billing__actions">
+							<button type="button" class="btn btn-default btn-sm" @click="open_settings">
+								{{ __("Open the Stempelwerk Settings") }}
 							</button>
-							<h2 ref="heading" class="stempelwerk-billing__customer" tabindex="-1">{{ state.route.customer }}</h2>
-						</div>
-						<OptionsBar :layout="layout" />
-						<div
-							v-if="layout !== 'desktop'"
-							class="stempelwerk-billing__tabs"
-							role="tablist"
-							:aria-label="__('Entries and preview')"
-							@keydown="on_tab_key"
-						>
-							<button
-								v-for="tab in tabs"
-								:id="`stempelwerk-billing-tab-${tab.name}`"
-								:key="tab.name"
-								type="button"
-								role="tab"
-								class="btn btn-sm"
-								:class="state.route.tab === tab.name ? 'btn-primary' : 'btn-default'"
-								:aria-selected="state.route.tab === tab.name ? 'true' : 'false'"
-								aria-controls="stempelwerk-billing-tabpanel"
-								:tabindex="state.route.tab === tab.name ? 0 : -1"
-								@click="store.switch_tab(tab.name)"
-							>
-								{{ tab.label }}
+							<button type="button" class="btn btn-primary btn-sm" :disabled="state.fetching" @click="store.fetch_now()">
+								{{ __("Fetch now") }}
 							</button>
 						</div>
-						<div
-							id="stempelwerk-billing-tabpanel"
-							:role="layout !== 'desktop' ? 'tabpanel' : undefined"
-							:aria-labelledby="layout !== 'desktop' ? `stempelwerk-billing-tab-${state.route.tab}` : undefined"
-						>
-							<EntryList v-if="layout === 'desktop' || state.route.tab === 'entries'" :layout="layout" />
-							<InvoicePreview v-else :layout="layout" />
-						</div>
-						<SummaryBar v-if="layout !== 'desktop'" :layout="layout" />
-					</template>
-					<p v-else class="stempelwerk-billing__hint">{{ __("Choose a customer from the list.") }}</p>
-				</section>
+					</div>
 
-				<aside
-					v-if="layout === 'desktop'"
-					class="stempelwerk-billing__column stempelwerk-billing__preview"
-					:aria-label="__('Preview')"
-				>
-					<template v-if="state.route.customer">
-						<InvoicePreview :layout="layout" />
-						<SummaryBar :layout="layout" />
-					</template>
-				</aside>
-			</div>
-		</template>
+					<div v-else-if="state.status === 'empty'" class="stempelwerk-billing__notice">
+						<h2 class="stempelwerk-billing__notice-title">{{ __("No open hours for {0}", [period_label]) }}</h2>
+						<div class="stempelwerk-billing__actions">
+							<button type="button" class="btn btn-primary btn-sm" :disabled="state.fetching" @click="store.fetch_now()">
+								{{ __("Fetch now") }}
+							</button>
+							<button type="button" class="btn btn-default btn-sm" @click="store.shift_period(-1)">
+								{{ __("Previous period") }}
+							</button>
+						</div>
+					</div>
+
+					<!-- A failure after data was shown: the data stays, the failure is said above it. -->
+					<div v-else-if="state.error" class="alert alert-danger stempelwerk-billing__inline-error" role="alert">
+						<span>{{ state.error }}</span>
+						<button type="button" class="btn btn-default btn-xs" @click="retry">{{ __("Try again") }}</button>
+					</div>
+				</div>
+			</template>
+
+			<template #customers><CustomerList :layout="layout" /></template>
+			<template #options><OptionsBar :layout="layout" /></template>
+			<template #entries><EntryList :layout="layout" /></template>
+			<template #preview><InvoicePreview :layout="layout" /></template>
+			<template #summary><SummaryBar :layout="layout" /></template>
+		</component>
 	</div>
 </template>
 
 <script setup>
-// The shell of the billing page: its landmarks, the states of the whole page and where each component sits. The
-// layout class on the root follows the width of the page's element (layout.js), not that of the window.
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+// The shell of the billing page: its live region, the states of the whole page and the regions every layout gets.
+// Which layout arranges them follows the width of the page's element (layout.js), not that of the window; the
+// layouts under layouts/ decide where each region sits and implement none of them.
+import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import CustomerList from "./components/CustomerList.vue";
 import EntryList from "./components/EntryList.vue";
 import FetchStatus from "./components/FetchStatus.vue";
@@ -155,14 +91,16 @@ import InvoicePreview from "./components/InvoicePreview.vue";
 import OptionsBar from "./components/OptionsBar.vue";
 import PeriodPicker from "./components/PeriodPicker.vue";
 import SummaryBar from "./components/SummaryBar.vue";
-import { layout_class, layout_for, watch_width } from "./layout.js";
+import { layout_class, layout_for, layout_traits, watch_width } from "./layout.js";
+import DesktopLayout from "./layouts/DesktopLayout.vue";
+import MobileLayout from "./layouts/MobileLayout.vue";
+import TabletLayout from "./layouts/TabletLayout.vue";
 import { motion_properties, watch_reduced_motion } from "./motion.js";
 import { STORE_KEY } from "./store.js";
 
 const store = inject(STORE_KEY);
 const state = store.state;
 const root = ref(null);
-const heading = ref(null);
 const layout = ref(null);
 // Whether the person asked the system for reduced motion; the root then carries zero durations for every
 // component (motion.js).
@@ -170,10 +108,9 @@ const reduced = ref(false);
 let stop_watching = () => {};
 let stop_watching_motion = () => {};
 
-const tabs = [
-	{ name: "entries", label: __("Entries") },
-	{ name: "preview", label: __("Preview") },
-];
+const ARRANGEMENTS = { mobile: MobileLayout, tablet: TabletLayout, desktop: DesktopLayout };
+// Nothing is arranged before the width is measured, so a phone never flashes the three columns.
+const arrangement = computed(() => (layout_traits(layout.value) ? ARRANGEMENTS[layout.value] : null));
 
 // The period as a person reads it: the month by name in the desk's language, a range in the user's date format.
 const period_label = computed(() => {
@@ -193,34 +130,6 @@ function retry() {
 function open_settings() {
 	frappe.set_route("Form", "Stempelwerk Settings");
 }
-
-// Arrow keys move between the two tabs (the roving tabindex of a tablist), Home and End go to the first and last.
-function on_tab_key(event) {
-	const order = tabs.map((tab) => tab.name);
-	const index = order.indexOf(state.route.tab);
-	const target = {
-		ArrowRight: order[(index + 1) % order.length],
-		ArrowLeft: order[(index + order.length - 1) % order.length],
-		Home: order[0],
-		End: order[order.length - 1],
-	}[event.key];
-	if (!target) return;
-	event.preventDefault();
-	store.switch_tab(target).then(() => {
-		const button = root.value && root.value.querySelector(`#stempelwerk-billing-tab-${target}`);
-		if (button) button.focus();
-	});
-}
-
-// Below 768 pixels the customer opens as a level of its own, with the focus on its name (design.md, "Fokus").
-watch(
-	() => state.route.customer,
-	async (customer) => {
-		if (!customer || layout.value !== "mobile") return;
-		await nextTick();
-		if (heading.value) heading.value.focus();
-	}
-);
 
 onMounted(() => {
 	const element = root.value.parentElement || root.value;
@@ -244,7 +153,7 @@ onBeforeUnmount(() => {
 	color: var(--text-color);
 	font-size: var(--text-base);
 	font-variant-numeric: tabular-nums;
-	scroll-padding-bottom: 72px;
+	min-width: 0;
 }
 
 .stempelwerk-billing :focus-visible {
@@ -267,6 +176,10 @@ onBeforeUnmount(() => {
 	flex-wrap: wrap;
 	gap: 8px;
 	margin-bottom: 12px;
+}
+
+.stempelwerk-billing__states:empty {
+	display: none;
 }
 
 .stempelwerk-billing__skeleton {
@@ -298,8 +211,6 @@ onBeforeUnmount(() => {
 }
 
 .stempelwerk-billing__actions,
-.stempelwerk-billing__detail-head,
-.stempelwerk-billing__tabs,
 .stempelwerk-billing__inline-error {
 	display: flex;
 	flex-wrap: wrap;
@@ -313,7 +224,7 @@ onBeforeUnmount(() => {
 
 .stempelwerk-billing__workspace {
 	display: grid;
-	grid-template-columns: 1fr;
+	grid-template-columns: minmax(0, 1fr);
 	gap: 12px;
 }
 
@@ -324,53 +235,15 @@ onBeforeUnmount(() => {
 	min-width: 0;
 }
 
+/* Touch targets of at least 44 pixels below the three columns (design.md, "Fokus und Touch"). */
 .stempelwerk-billing--mobile .btn,
 .stempelwerk-billing--tablet .btn {
 	min-height: 44px;
 }
 
-.stempelwerk-billing--mobile .stempelwerk-billing__level {
-	animation: stempelwerk-billing-level var(--stempelwerk-billing-duration-long) var(--stempelwerk-billing-ease);
-}
-
-.stempelwerk-billing--tablet .stempelwerk-billing__workspace {
-	grid-template-columns: 264px minmax(0, 1fr);
-}
-
-.stempelwerk-billing--desktop .stempelwerk-billing__workspace {
-	grid-template-columns: 304px minmax(520px, 1fr) 400px;
-	gap: 0;
-	min-height: 640px;
-	background: var(--card-bg);
-	border: 1px solid var(--border-color);
-	border-radius: var(--border-radius-lg);
-}
-
-.stempelwerk-billing--desktop .stempelwerk-billing__column {
-	padding: 12px;
-	overflow-y: auto;
-}
-
-.stempelwerk-billing--desktop .stempelwerk-billing__column + .stempelwerk-billing__column {
-	border-left: 1px solid var(--border-color);
-}
-
 @keyframes stempelwerk-billing-appear {
 	to {
 		opacity: 1;
-	}
-}
-
-@keyframes stempelwerk-billing-level {
-	from {
-		opacity: 0;
-		transform: translateX(24px);
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	.stempelwerk-billing--mobile .stempelwerk-billing__level {
-		animation: none;
 	}
 }
 </style>

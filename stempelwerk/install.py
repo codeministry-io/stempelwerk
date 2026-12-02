@@ -31,6 +31,9 @@ FETCH_LOG_SERIES = "KIMAI-FETCH-"
 # The record of a batch run, which names customers, invoices and amounts, and its child table of customers.
 BILLING_RUN = "Billing Run"
 BILLING_RUN_CUSTOMER = "Billing Run Customer"
+# The fixed start of the naming series in billing_run.json. A series of its own keeps one counter per year under it,
+# which the removal can take; a "format:" name would count in a row it shares with other DocTypes.
+BILLING_RUN_SERIES = "SW-RUN-"
 # The rows that tie a Kimai customer, project, activity or user to a record in ERPNext.
 MAPPING = "Kimai Mapping"
 # Every DocType of the app. The records that other DocTypes keep about them name them, not the module, so the
@@ -78,6 +81,7 @@ def after_uninstall():
 	remove_menu()
 	remove_traces()
 	remove_fetch_log_traces()
+	remove_billing_run_series()
 	remove_user_settings()
 	remove_scheduled_jobs()
 	# bench uninstall-app commits before it calls this hook and closes the connection after it without a commit,
@@ -161,8 +165,18 @@ def remove_fetch_log_traces():
 	of its naming series stay in the table Series, which names neither the module nor the app
 	(frappe/installer.py, frappe/model/delete_doc.py and frappe/model/naming.py at v16.61.0)."""
 	frappe.db.delete("Deleted Document", {"deleted_doctype": ["in", [FETCH_LOG, FETCH_LOG_DETAIL]]})
+	_remove_series(FETCH_LOG_SERIES)
+
+
+def remove_billing_run_series():
+	"""Delete the counters of the billing run's naming series, which stay in the table Series as the fetch log's do;
+	the copies of deleted runs go with remove_traces."""
+	_remove_series(BILLING_RUN_SERIES)
+
+
+def _remove_series(prefix: str) -> None:
 	series = frappe.qb.DocType("Series")
-	frappe.qb.from_(series).delete().where(series.name.like(f"{FETCH_LOG_SERIES}%")).run()
+	frappe.qb.from_(series).delete().where(series.name.like(f"{prefix}%")).run()
 
 
 def user_settings_keys() -> tuple[str, ...]:

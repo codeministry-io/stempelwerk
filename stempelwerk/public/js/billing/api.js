@@ -25,6 +25,10 @@ export const METHODS = {
 	create_draft: { verb: "POST", args: ["customer", "month", "first", "last", "rule", "grouping"] },
 	create_batch: { verb: "POST", args: ["month", "first", "last", "rule", "grouping"] },
 	undo_batch: { verb: "POST", args: ["run"] },
+	batch_status: { verb: "GET", args: ["run"] },
+	batch_runs: { verb: "GET", args: [] },
+	retry_batch: { verb: "POST", args: ["run"] },
+	setup_status: { verb: "GET", args: [] },
 };
 
 // FETCH_EVENT and BATCH_EVENT of the contract.
@@ -118,6 +122,10 @@ export function create_api(frappe) {
 		create_draft: (values) => send("create_draft", values),
 		create_batch: (values) => send("create_batch", values),
 		undo_batch: (values) => send("undo_batch", values),
+		batch_status: (values) => send("batch_status", values),
+		batch_runs: (values) => send("batch_runs", values),
+		retry_batch: (values) => send("retry_batch", values),
+		setup_status: (values) => send("setup_status", values),
 		// Subscribes the handlers ({ fetch, batch }) to the realtime events; returns the function that lets go.
 		subscribe(handlers) {
 			const realtime = frappe.realtime;

@@ -58,6 +58,7 @@ def entries(customer: str | None, period: Period, rule: RoundingRule) -> dict:
 		"rule": rule.value,
 		"entries": answer["entries"],
 		"left_out": answer["left_out"],
+		"missing_values": answer["missing_values"],
 		"counts": answer["counts"],
 		"currency": site.currency().as_json(),
 	}
@@ -121,3 +122,9 @@ def retry_batch(run: str) -> dict:
 def setup_status() -> dict:
 	"""Whether billing is set up on this site, each gap a stable code."""
 	return site.setup_status().as_json()
+
+
+def selection_total(timesheets: tuple[str, ...], rule: RoundingRule) -> dict:
+	"""How many of these open entries there are, and their recorded and billed duration under the rule, rounded as
+	the preview rounds; a name that is no open Kimai Timesheet refuses the whole selection."""
+	return site.selection_total(timesheets, rule).as_json()

@@ -45,7 +45,7 @@ Why a person left the entry out of billing.,Warum der Eintrag von der Abrechnung
 Last Seen in Kimai,Zuletzt in Kimai gesehen
 When a fetch from Kimai last returned the entry.,Wann ein Abruf aus Kimai den Eintrag zuletzt geliefert hat.
 Kimai Export Pending,Kimai-Export ausstehend
-"The invoice is submitted, but Kimai could not be told yet. The next fetch tries again.","Die Rechnung ist gebucht, aber Kimai konnte noch nicht benachrichtigt werden. Der nächste Abruf versucht es erneut."
+"Kimai still has to be told about the invoice: that it was submitted, or that it was cancelled and its entries are open again. The next fetch tries again.","Kimai muss noch über die Rechnung benachrichtigt werden: dass sie gebucht wurde oder dass sie storniert wurde und ihre Einträge wieder offen sind. Der nächste Abruf versucht es erneut."
 Kimai References,Kimai-Bezüge
 Kimai Mapping,Kimai-Zuordnung
 "Tells Stempelwerk which customer, project, activity type or employee in ERPNext a customer, project, activity or user of Kimai stands for. Every later fetch from Kimai uses these rows.","Legt fest, für welchen Kunden, welches Projekt, welche Tätigkeitsart oder welchen Mitarbeiter in ERPNext ein Kunde, Projekt, eine Tätigkeit oder ein Benutzer aus Kimai steht. Jeder spätere Abruf aus Kimai verwendet diese Zeilen."
@@ -237,7 +237,6 @@ Settings incomplete,Einstellungen unvollständig
 "These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}","Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen, daher wird nichts abgerechnet, bis sie korrigiert oder gelöscht sind: {0}"
 Entries cannot be read,Einträge können nicht gelesen werden
 Fetch not started,Abruf nicht gestartet
-"The date of the site is unknown, so the page cannot choose a period. Reload the page.","Das Datum der Website ist unbekannt, deshalb kann die Seite keinen Zeitraum wählen. Laden Sie die Seite neu."
 Fetching from Kimai…,Abruf aus Kimai läuft…
 A fetch from Kimai is already running.,Ein Abruf aus Kimai läuft bereits.
 The fetch from Kimai has finished.,Der Abruf aus Kimai ist beendet.
@@ -305,6 +304,10 @@ No selling price list is set up.,Es ist keine Verkaufspreisliste eingerichtet.
 The selling price list is in another currency than the company.,Die Verkaufspreisliste hat eine andere Währung als das Unternehmen.
 ERPNext did not accept the invoice draft.,ERPNext hat den Rechnungsentwurf nicht angenommen.
 ERPNext would store the draft otherwise than the preview shows it.,"ERPNext würde den Entwurf anders speichern, als die Vorschau ihn zeigt."
+The activity report read back from the draft does not match the preview.,Der aus dem Entwurf zurückgelesene Leistungsnachweis stimmt nicht mit der Vorschau überein.
+"The activity report could not be made, so the draft was not kept.","Der Leistungsnachweis konnte nicht erstellt werden, daher wurde der Entwurf nicht behalten."
+"These are no open entries from Kimai, so the selection cannot be added up: {0}","Dies sind keine offenen Einträge aus Kimai, daher lässt sich die Auswahl nicht zusammenrechnen: {0}"
+Selection not accepted,Auswahl nicht angenommen
 The draft stopped at an unexpected error; the Error Log has the details.,Der Entwurf brach mit einem unerwarteten Fehler ab; die Einzelheiten stehen im Fehlerprotokoll.
 The billing run {0} does not exist.,Den Stapellauf {0} gibt es nicht.
 Only a billing run that finished with errors can be retried.,"Nur ein Stapellauf, der mit Fehlern beendet wurde, kann wiederholt werden."
@@ -328,8 +331,6 @@ Fetched {0},Abgerufen {0}
 {0} not saved,{0} nicht gespeichert
 Blocked,Blockiert
 Nothing open,Nichts offen
-Blocked: {0} unmapped,Blockiert: {0} nicht zugeordnet
-Blocked: {0} without a rate,Blockiert: {0} ohne Satz
 All,Alle
 Choose a period,Zeitraum wählen
 Months,Monate
@@ -489,3 +490,47 @@ Wed,Mi
 {0} missing,{0} fehlt
 {0} rounding,{0} Rundung
 {0} selected,{0} ausgewählt
+Entries ({0}),Einträge ({0})
+{0} pixels,{0} Pixel
+Open hours,Offene Stunden
+Net amount,Betrag netto
+Key figures,Kennzahlen
+Resize the customer list,Breite der Kundenliste ändern
+Resize the preview,Breite der Vorschau ändern
+1 Timesheet cannot be read and is not billed.,1 Zeiterfassung ist nicht lesbar und wird nicht abgerechnet.
+{0} Timesheets cannot be read and are not billed.,{0} Zeiterfassungen sind nicht lesbar und werden nicht abgerechnet.
+{0} more are not listed.,{0} weitere sind nicht aufgeführt.
+Ask an administrator for access to billing.,Bitten Sie einen Administrator um Zugriff auf die Abrechnung.
+Ask an administrator to complete the Stempelwerk Settings.,"Bitten Sie einen Administrator, die Stempelwerk-Einstellungen zu vervollständigen."
+Billing is not set up completely.,Die Abrechnung ist nicht vollständig eingerichtet.
+Billing is not set up yet.,Die Abrechnung ist noch nicht eingerichtet.
+Blocked: {0},Blockiert: {0}
+Drafts cannot be created yet.,Entwürfe können noch nicht erstellt werden.
+Fetching from Kimai is switched off.,Der Abruf aus Kimai ist ausgeschaltet.
+No open hours in this period,Keine offenen Stunden in diesem Zeitraum
+No open hours in {0},Keine offenen Stunden im {0}
+Nothing can be fetched or billed until these points are settled:,"Bis diese Punkte geklärt sind, kann nichts abgerufen oder abgerechnet werden:"
+Nothing is open in this period. Fetch the latest entries from Kimai or choose another period.,In diesem Zeitraum ist nichts offen. Rufen Sie die neuesten Einträge aus Kimai ab oder wählen Sie einen anderen Zeitraum.
+The API token for Kimai is missing.,Das API-Token für Kimai fehlt.
+The Kimai references of the entry are incomplete.,Die Kimai-Bezüge des Eintrags sind unvollständig.
+The Timesheet cannot be read.,Die Zeiterfassung ist nicht lesbar.
+The Timesheet has more than one time log.,Die Zeiterfassung hat mehr als eine Zeitbuchung.
+The address of the Kimai server is missing.,Die Adresse des Kimai-Servers fehlt.
+The company the invoices are issued by is missing.,"Das Unternehmen, das die Rechnungen ausstellt, fehlt."
+The currency of the selling price list differs from that of the company.,Die Währung der Verkaufspreisliste weicht von der des Unternehmens ab.
+The customer of the entry cannot be read.,Der Kunde des Eintrags ist nicht lesbar.
+The day from which time entries are fetched is missing.,"Der Tag, ab dem Zeiteinträge abgerufen werden, fehlt."
+The default item for the invoice lines is missing.,Der Standardartikel für die Rechnungspositionen fehlt.
+"The entries are shown, but these points need to be settled first:","Die Einträge werden angezeigt, aber zuerst müssen diese Punkte geklärt werden:"
+The open hours of the period are being read.,Die offenen Stunden des Zeitraums werden gelesen.
+The page could not be updated.,Die Seite konnte nicht aktualisiert werden.
+The rate of the entry cannot be read.,Der Satz des Eintrags ist nicht lesbar.
+The server did not say which period it chose. Try again.,"Der Server hat nicht mitgeteilt, welchen Zeitraum er gewählt hat. Versuchen Sie es erneut."
+The start of the entry cannot be read.,Der Beginn des Eintrags ist nicht lesbar.
+The state of the entry is not known.,Der Status des Eintrags ist unbekannt.
+Unknown problem: {0},Unbekanntes Problem: {0}
+You have no access to billing.,Sie haben keinen Zugriff auf die Abrechnung.
+{0} on a project of another customer,{0} auf einem Projekt eines anderen Kunden
+{0} unreadable,{0} nicht lesbar
+{0} without a customer mapping,{0} ohne Kundenzuordnung
+{0} without a rate,{0} ohne Satz

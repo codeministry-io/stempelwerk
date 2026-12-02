@@ -4,6 +4,20 @@
 // takes part of the window and can be opened and closed at any time.
 
 export const BREAKPOINTS = Object.freeze({ tablet: 768, desktop: 1200 });
+export const LAYOUTS = ["mobile", "tablet", "desktop"];
+
+// How each layout arranges the same regions (Billing.vue hands every layout the same slots): how many columns,
+// whether the customer is a level of its own (push navigation), whether entries and preview share one place as
+// tabs, whether the columns have splitters and whether the key figures stand above them.
+const TRAITS = Object.freeze({
+	mobile: Object.freeze({ columns: 1, levels: true, tabs: true, splitters: false, kpi: false }),
+	tablet: Object.freeze({ columns: 2, levels: false, tabs: true, splitters: false, kpi: false }),
+	desktop: Object.freeze({ columns: 3, levels: false, tabs: false, splitters: true, kpi: true }),
+});
+
+export function layout_traits(layout) {
+	return LAYOUTS.includes(layout) ? TRAITS[layout] : null;
+}
 
 // The layout for a width in pixels, or null for a width that was not measured, such as that of a page that is
 // hidden: the caller keeps the layout it has.

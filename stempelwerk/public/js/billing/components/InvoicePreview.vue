@@ -1,5 +1,5 @@
 <template>
-	<article class="stempelwerk-billing__invoice" :aria-labelledby="`${id}-title`" :aria-busy="!state.preview ? 'true' : 'false'">
+	<article v-if="!unassigned" class="stempelwerk-billing__invoice" :aria-labelledby="`${id}-title`" :aria-busy="!state.preview ? 'true' : 'false'">
 		<header class="stempelwerk-billing__invoice-head">
 			<h3 :id="`${id}-title`" class="stempelwerk-billing__invoice-title">{{ __("Preview") }}</h3>
 			<span>{{ state.route.customer }}</span>
@@ -58,17 +58,20 @@
 // line, the net total, the rounding difference and the note on the activity report (invoice_preview.js). The
 // preview is the server's; the page asks for it when it is not there and never computes a line itself.
 import { computed, inject, onMounted, watch } from "vue";
-import { desk_numbers } from "../format.js";
+import { currency_numbers } from "../format.js";
 import { preview_view } from "../invoice_preview.js";
+import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
 
 defineProps({ layout: { type: String, default: null } });
 
 const store = inject(STORE_KEY);
 const state = store.state;
-const numbers = desk_numbers();
+// The entries without a customer have no invoice to preview.
+const unassigned = computed(() => is_unassigned(state.route));
 const id = "stempelwerk-billing-invoice";
-const view = computed(() => preview_view(state.preview, numbers));
+// The amounts in the currency the preview names.
+const view = computed(() => preview_view(state.preview, currency_numbers(state.preview && state.preview.currency)));
 const period = computed(() => {
 	const value = state.route.period || {};
 	return value.month || [value.first, value.last].filter(Boolean).join(" – ");

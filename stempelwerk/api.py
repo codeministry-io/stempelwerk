@@ -147,7 +147,7 @@ def message(error: api_contract.ContractError) -> str:
 	if error.code is Code.TOO_LONG and error.field is Field.LAST:
 		return _("A period can cover at most a year.")
 	if error.code is Code.TOO_MANY:
-		return _template(error.code).format(api_contract.MAX_TIMESHEETS)
+		return _template(error.code).format(error.limit or api_contract.MAX_TIMESHEETS)
 	return _template(error.code).format(_label(error.field))
 
 
@@ -158,6 +158,25 @@ def contract():
 		yield
 	except api_contract.ContractError as error:
 		frappe.throw(message(error), frappe.ValidationError, title=_("Request not accepted"))
+
+
+@contextmanager
+def refusal_codes():
+	"""Deliver the stable code of a refusal with the error response, and let the error go on as it was raised.
+
+	The layers below set the code as attributes of the raised error (`refusal`, and `refused` by Timesheet), and
+	Frappe serialises no attribute of an exception. It serialises frappe.local.response, whole: the request handler
+	catches the exception and builds the reply in handle_exception (frappe/app.py:156-157 at v16.61.0), which for a
+	JSON request calls report_error (:380-383); report_error adds exc_type and builds the JSON response
+	(frappe/utils/response.py:39-64), and as_json dumps frappe.local.response as it stands, with the translated
+	message added as _server_messages (:146-156, :200-203). So the keys of api_contract.REFUSAL_KEYS set here reach
+	the browser at the top level of the response, beside exc_type and _server_messages. The exception is raised again
+	unchanged, so the request still rolls back (frappe/app.py:158-159) and its message still shows."""
+	try:
+		yield
+	except Exception as error:
+		frappe.local.response.update(api_contract.refusal_of(error))
+		raise
 
 
 @frappe.whitelist(methods=["POST"])
@@ -234,7 +253,8 @@ def exclude(timesheets: str | list | None = None, reason: str | None = None) -> 
 	with contract():
 		names = api_contract.read_timesheets(timesheets)
 		why = api_contract.read_reason(reason)
-	return operations.exclude(names, why)
+	with refusal_codes():
+		return operations.exclude(names, why)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -243,7 +263,8 @@ def include(timesheets: str | list | None = None) -> dict:
 	check_access("change")
 	with contract():
 		names = api_contract.read_timesheets(timesheets)
-	return operations.include(names)
+	with refusal_codes():
+		return operations.include(names)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -252,7 +273,8 @@ def map(kind: str | None = None, kimai_id: str | int | None = None, target: str 
 	check_access("map")
 	with contract():
 		request = api_contract.read_mapping(kind, kimai_id, target)
-	return operations.map(request)
+	with refusal_codes():
+		return operations.map(request)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -271,7 +293,8 @@ def create_draft(
 		period = api_contract.read_period(month, first, last)
 		chosen_rule = api_contract.read_rule(rule)
 		chosen_grouping = api_contract.read_grouping(grouping)
-	return operations.create_draft(name, period, chosen_rule, chosen_grouping)
+	with refusal_codes():
+		return operations.create_draft(name, period, chosen_rule, chosen_grouping)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -288,7 +311,8 @@ def create_batch(
 		period = api_contract.read_period(month, first, last)
 		chosen_rule = api_contract.read_rule(rule)
 		chosen_grouping = api_contract.read_grouping(grouping)
-	return operations.create_batch(period, chosen_rule, chosen_grouping)
+	with refusal_codes():
+		return operations.create_batch(period, chosen_rule, chosen_grouping)
 
 
 @frappe.whitelist(methods=["POST"])
@@ -322,7 +346,8 @@ def retry_batch(run: str | None = None) -> dict:
 	check_access("draft")
 	with contract():
 		name = api_contract.read_run(run)
-	return operations.retry_batch(name)
+	with refusal_codes():
+		return operations.retry_batch(name)
 
 
 @frappe.whitelist(methods=["GET"])
@@ -330,3 +355,13 @@ def setup_status() -> dict:
 	"""Whether billing is set up, as codes the page translates."""
 	check_access("page")
 	return operations.setup_status()
+
+
+@frappe.whitelist(methods=["GET"])
+def selection_total(timesheets: str | list | None = None, rule: str | None = None) -> dict:
+	"""How many entries are selected, and their recorded and billed duration under the rule."""
+	check_access("read")
+	with contract():
+		names = api_contract.read_selection(timesheets)
+		chosen_rule = api_contract.read_rule(rule)
+	return operations.selection_total(names, chosen_rule)

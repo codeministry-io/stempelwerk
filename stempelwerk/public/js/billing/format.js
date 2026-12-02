@@ -1,5 +1,5 @@
 // How the billing page writes the server's numbers: durations as "h:mm", hours as a decimal and amounts in the
-// site's currency, with the separators and the symbol the desk uses (design.md, "Zahlen").
+// currency of the answer, with the separators and the symbol the desk uses (design.md, "Zahlen").
 //
 // The server sends every amount and every count of hours as fixed-point text ("1250.00", "37.5"), so that nothing
 // is lost on the way. The desk's own format_currency and format_number parse that text into a float first
@@ -118,5 +118,25 @@ export function desk_numbers(globals = globalThis, currency) {
 		currency: name,
 		symbol: globals.get_currency_symbol(name),
 		symbol_on_right: Boolean(frappe.model.get_value(":Currency", name, "symbol_on_right")),
+	};
+}
+
+// The numbers for the amounts of one answer, in the currency the answer names (stempelwerk.api_contract.Currency:
+// code, symbol, symbol_on_right, precision, number_format). The server says what its amounts are in, so a company
+// whose currency is not the site's default is never written in the wrong one. The separators of the currency's
+// number format are read by the desk's own get_number_format_info, as desk_numbers reads the site's; without the
+// desk the plain ones stand. An answer without a currency keeps the site's numbers.
+export function currency_numbers(currency, globals = globalThis) {
+	if (!currency) return desk_numbers(globals);
+	const format = currency.number_format;
+	const info = typeof globals.get_number_format_info === "function" ? globals.get_number_format_info(format) : null;
+	return {
+		decimal: info ? info.decimal_str : DEFAULT_NUMBERS.decimal,
+		group: info ? info.group_sep : DEFAULT_NUMBERS.group,
+		indian: format === INDIAN_FORMAT,
+		precision: currency.precision,
+		currency: currency.code,
+		symbol: currency.symbol || currency.code,
+		symbol_on_right: Boolean(currency.symbol_on_right),
 	};
 }
