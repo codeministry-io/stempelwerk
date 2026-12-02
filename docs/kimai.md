@@ -61,8 +61,16 @@ assumptions about Kimai.
 
 The fetch asks `GET /api/timesheets` for the complete open set (`stempelwerk/kimai/fetch_rules.py`, `query`), and a
 second time with `active=1`, `full=false` and `size=1` only to count running entries from the header
-`X-Total-Count` (`running_query`). The parameters are built in `TimesheetQuery.parameters`
-(`stempelwerk/kimai/client.py`).
+`X-Total-Count` (`running_query`). The count is one request (`KimaiClient.timesheet_count`): it reads the header of
+the first page and never pages, so the page limit of a read (`MAX_PAGES`) does not apply and any number of running
+timers is counted. The parameters are built in `TimesheetQuery.parameters` (`stempelwerk/kimai/client.py`).
+
+A stored Timesheet counts as changed by what Kimai sent last time, not by what Frappe stored: Frappe sanitises a text
+with markup when it saves the Timesheet (`frappe/model/document.py:3355-3391`, `_sanitize_content`, at v16.61.0), so
+"&" comes back as "&amp;". The Kimai references on the Timesheet therefore carry, from version 2 on, the SHA-256 of
+the description exactly as Kimai sent it (`description_sha256`, `stempelwerk/timesheet_fields.py`), and the fetch
+compares that digest (`fetch_rules.changed`). References without a version (version 1) compare the stored text once;
+the next save or unchanged fetch stores the digest.
 
 | Parameter the app sends | Why | Source in Kimai 2.74.0 | Line checked | Status |
 |---|---|---|---|---|
@@ -88,7 +96,7 @@ Every parameter has a strict requirement; a value outside it is answered with 40
 |---|---|---|---|---|
 | Every page carries `X-Page`, `X-Total-Count`, `X-Total-Pages` and `X-Per-Page`. A missing or malformed header fails the fetch as `paging_inconsistent`. | `stempelwerk/kimai/client.py` (`_PAGING_HEADERS`, `_page`) | [src/API/ViewHandler.php:56-64](https://github.com/kimai/kimai/blob/2.74.0/src/API/ViewHandler.php#L56-L64) | yes | read in the source |
 | `X-Total-Pages` is at least 1, also for an empty result (Pagerfanta). The client checks it against `X-Total-Count` and the page size, and the number of entries against the headers. | `stempelwerk/kimai/client.py` (`_page`) | Pagerfanta, as the code comment says | no | read in the source |
-| An API call does not normalise a page out of range, and Kimai answers it with 404. The client ends reading at a 404 for a page after the first. | `stempelwerk/kimai/client.py` (`timesheet_pages`) | [src/Utils/Pagination.php:32-34](https://github.com/kimai/kimai/blob/2.74.0/src/Utils/Pagination.php#L32-L34), [TimesheetController.php:122](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L122) ("renders a 404 if not found") | yes for both lines; the path from the out-of-range page to the 404 itself was not traced | read in the source |
+| An API call does not normalise a page out of range, and Kimai answers it with 404. The client asks for a later page only when the headers of the page before promise it, so a 404 for it means the set shrank while paging: it raises `paging_inconsistent`, the read is not clean and nothing is removed. The legitimate end is the last page the headers name; page 1 always exists (Pagerfanta reports at least one page). | `stempelwerk/kimai/client.py` (`timesheet_pages`) | [src/Utils/Pagination.php:32-34](https://github.com/kimai/kimai/blob/2.74.0/src/Utils/Pagination.php#L32-L34), [TimesheetController.php:122](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L122) ("renders a 404 if not found") | yes for both lines; the path from the out-of-range page to the 404 itself was not traced | read in the source |
 | The default page size is 50, used for a size below 1. | `stempelwerk/tests/fake_kimai.py` | [BaseApiController.php:87-89](https://github.com/kimai/kimai/blob/2.74.0/src/API/BaseApiController.php#L87-L89), [TimesheetController.php:123](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L123) | yes | read in the source |
 
 What the app decides on top, without an assumption about Kimai: a total that shrinks between two pages fails the
@@ -239,7 +247,7 @@ layer turns each code into a translated sentence (`stempelwerk/kimai/messages.py
 | 401 | `token_refused` | [config/packages/fos_rest.yaml:24](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L24), firewall `api` | yes | read in the source |
 | 403 | `permission_missing`; the sentence names the permission of the refused call (see "Permissions of the token's user"), and on one entry the detail names the refused action as well | [fos_rest.yaml:25](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L25), body `{"code": 403, "message": "Forbidden"}` in [APIControllerBaseTestCase.php:158-164](https://github.com/kimai/kimai/blob/2.74.0/tests/API/APIControllerBaseTestCase.php#L158-L164) | yes | read in the source |
 | 404 on the first page or the version call | `not_found` | [fos_rest.yaml:26-28](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L26-L28) | yes | read in the source |
-| 404 on a page after the first | end of the list, no error | see "Paging" | see above | read in the source |
+| 404 on a page after the first | `paging_inconsistent`: the page was promised, the set shrank | see "Paging" | see above | read in the source |
 | 404 with Kimai's error body on one entry | `entry_gone` | see "Deleted entries" | yes | read in the source |
 | any other 5xx | `server_error` | app decision | not applicable | not applicable |
 | any other status, 400 among them | `unexpected_status` | [fos_rest.yaml:22-23](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L22-L23) (400) | yes | read in the source |

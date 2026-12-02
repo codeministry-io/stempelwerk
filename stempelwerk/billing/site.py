@@ -18,14 +18,20 @@ Which entries are open, with the ERPNext source at v16.61.0 as evidence:
   wall-clock time of the site's zone, so the query bounds of open_entries.period_bounds select exactly what
   Period.contains accepts.
 
-Access: the methods of stempelwerk.api check the roles of the page and the right to read Timesheets before they call
-here; the reader then reads every open entry of the site, since a bill that leaves out entries a user may not see
-would be wrong for everyone. Callers of stempelwerk.operations answer for who they run as.
+Access: the methods of stempelwerk.api check the roles of the page and the right to read Timesheets as a DocType
+before they call here. That right says nothing about a single document: a User Permission on Customer or Company
+(both Link fields of Timesheet) hides other customers' or companies' Timesheets from the user everywhere in ERPNext.
+So every reader keeps only the Timesheets the session user may read, learnt with one frappe.get_list over the
+candidate names (_readable), which applies the user's User Permissions and the permission query conditions of the
+site as the desk's list does. Every figure is made of the kept rows only. A user without any User Permission keeps
+every row, as before. A billing run's job runs as the person who started it, so it reads with their permissions too.
+Callers of stempelwerk.operations answer for who they run as.
 """
 
 from zoneinfo import ZoneInfo
 
 from stempelwerk.api_contract import Currency, SelectionTotal, SetupStatus
+from stempelwerk.billing.draft_plan import permitted_rows
 from stempelwerk.billing.grouping import Grouping
 from stempelwerk.billing.preview import (
 	Overview,
@@ -114,6 +120,13 @@ def _preview(customer: str, period: Period, rule: RoundingRule, grouping: Groupi
 
 	if not frappe.db.exists("Customer", customer):
 		frappe.throw(_("The customer {0} does not exist.").format(customer), frappe.DoesNotExistError)
+	# The document-level right, with the user's User Permissions on Customer: the desk refuses this customer to them,
+	# so the page does too, rather than answering an empty preview that looks like nothing is open.
+	if not frappe.has_permission("Customer", "read", doc=customer):
+		frappe.throw(
+			_("You may not read the customer {0}, so its entries are not shown.").format(customer),
+			frappe.PermissionError,
+		)
 	reading, unit, zone = _read(period, customer)
 	# Every Timesheet read here names this customer: an answer without one of them would look complete, and a draft
 	# made from it would leave work out unnoticed.
@@ -293,7 +306,27 @@ def _rows(period: Period | None, customer: str | None, names: tuple[str, ...] = 
 		query = query.where(timesheet.customer == customer)
 	if names:
 		query = query.where(timesheet.name.isin(list(names)))
-	return query.run(as_dict=True)
+	rows = query.run(as_dict=True)
+	return permitted_rows(rows, _readable("Timesheet", {row["name"] for row in rows}))
+
+
+def _readable(doctype: str, names) -> list[str]:
+	"""The names among `names` the session user may read, in one query whatever their number. frappe.get_list runs
+	frappe.model.qb_query.DatabaseQuery.execute (frappe/__init__.py:1362-1382 at v16.61.0) with ignore_permissions
+	False and the session user (qb_query.py:40-41), which hands both to frappe.qb.get_query (:194-213); that query
+	adds the user's User Permissions on the DocType's Link fields and the site's permission query conditions, as the
+	desk's list view does. The limit is the number of names, so no default page length can cut the answer short."""
+	import frappe
+
+	names = sorted(names)
+	if not names:
+		return []
+	return frappe.get_list(doctype, filters={"name": ["in", names]}, pluck="name", limit=len(names))
+
+
+def readable_customers(customers) -> list[str]:
+	"""The customers among `customers` the session user may read, by _readable."""
+	return _readable("Customer", customers)
 
 
 def _invoiced(rows: list[dict]) -> list[dict]:

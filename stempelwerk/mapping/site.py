@@ -56,7 +56,9 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	from stempelwerk.timesheet_fields import (
 		KIMAI_ID,
 		REFERENCES,
+		STALE,
 		STATE,
+		Stale,
 		State,
 		load_references,
 		parse_kimai_id,
@@ -67,13 +69,15 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	settings = frappe.get_single(SETTINGS)
 	employee_required = bool(settings.require_employee_mapping)
 	table = mapping_table()
+	# The drafts and the submitted Timesheets that no invoice lists any more ("freed", see kimai.fetch): ERPNext
+	# lets no one edit a submitted Timesheet, so a freed one whose resolution changes is marked stale instead.
 	drafts = frappe.get_all(
 		"Timesheet",
-		filters={"docstatus": 0, KIMAI_ID: ["is", "set"], REFERENCES: ["is", "set"]},
-		fields=["name", KIMAI_ID, REFERENCES],
+		filters={"docstatus": ["<", 2], KIMAI_ID: ["is", "set"], REFERENCES: ["is", "set"]},
+		fields=["name", "docstatus", KIMAI_ID, REFERENCES],
 		order_by="name asc",
 	)
-	invoiced = _on_invoice([row.name for row in drafts])
+	invoiced = on_invoice([row.name for row in drafts])
 	ready = unmapped = not_saved = 0
 	for row in drafts:
 		if row.name in invoiced:
@@ -100,6 +104,11 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 			project_customer=project_customer,
 			kept_state=before,
 		)
+		if row.docstatus == 1:
+			if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):
+				frappe.db.set_value("Timesheet", row.name, STALE, Stale.CHANGED.value, update_modified=False)
+				not_saved += 1
+			continue
 		if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):
 			frappe.db.savepoint(_SAVEPOINT)
 			try:
@@ -121,8 +130,10 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	return Applied(ready=ready, unmapped=unmapped, not_saved=not_saved)
 
 
-def _on_invoice(names: list[str]) -> set[str]:
-	"""The Timesheets among `names` that a Sales Invoice lists and that is not cancelled. The app submits a
+def on_invoice(names: list[str]) -> set[str]:
+	"""The Timesheets among `names` that a draft or submitted Sales Invoice lists, or whose time log names an
+	invoice (ERPNext sets it on submit and clears it on cancel, sales_invoice.py:940-990, update_time_sheet, at
+	v16.61.0). A child row carries the docstatus of its invoice, so a cancelled invoice lists none. The app submits a
 	Timesheet when it puts it on an invoice, so a draft should never be one of them; if one is, it is left alone."""
 	import frappe
 
@@ -133,7 +144,12 @@ def _on_invoice(names: list[str]) -> set[str]:
 		filters={"time_sheet": ["in", names], "docstatus": ["<", 2]},
 		pluck="time_sheet",
 	)
-	return set(rows)
+	logs = frappe.get_all(
+		"Timesheet Detail",
+		filters={"parent": ["in", names], "parenttype": "Timesheet", "sales_invoice": ["is", "set"]},
+		pluck="parent",
+	)
+	return set(rows) | set(logs)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:

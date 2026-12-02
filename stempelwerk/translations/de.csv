@@ -38,6 +38,10 @@ Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excl
 Unmapped,Nicht zugeordnet
 Ready,Bereit
 Excluded,Ausgeschlossen
+Stale Reason,Abweichung von Kimai
+"Set on a submitted Timesheet that no invoice lists and that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. Such a Timesheet is never billed; the fetch clears the reason once Kimai matches it again.","Gesetzt auf einem gebuchten Timesheet, das auf keiner Rechnung steht und nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Ein solches Timesheet wird nie abgerechnet; der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
+Gone from Kimai,Nicht mehr in Kimai
+Changed,Geändert
 Missing Mapping,Fehlende Zuordnung
 "The kinds of Kimai values without a mapping, such as Project,User. Empty when nothing is missing.","Die Arten von Kimai-Werten ohne Zuordnung, etwa Project,User. Leer, wenn nichts fehlt."
 Exclusion Reason,Ausschlussgrund
@@ -654,3 +658,8 @@ Loading the period…,Zeitraum wird geladen…
 "The Kimai address now points to another server. Enter the API token again in the same save, so that the token stored for the old server is never sent to the new one.","Die Kimai-Adresse zeigt jetzt auf einen anderen Server. Geben Sie das API-Token beim selben Speichern erneut ein, damit das für den alten Server gespeicherte Token nie an den neuen gesendet wird."
 "Some entries belong to another company than the invoice.","Einige Einträge gehören zu einem anderen Unternehmen als die Rechnung."
 "These Timesheets belong to another company than {0}, the company Stempelwerk bills, so no draft is created: {1}","Diese Zeiterfassungen gehören zu einem anderen Unternehmen als {0}, dem Unternehmen, für das Stempelwerk abrechnet, daher wird kein Entwurf erstellt: {1}"
+"You may not read the customer {0}, so its entries are not shown.","Sie dürfen den Kunden {0} nicht lesen, daher werden seine Einträge nicht angezeigt."
+"You may not change these Timesheets in ERPNext, so no draft is created: {0}","Sie dürfen diese Zeiterfassungen in ERPNext nicht ändern, daher wird kein Entwurf erstellt: {0}"
+You may not change these Timesheets in ERPNext: {0},Sie dürfen diese Zeiterfassungen in ERPNext nicht ändern: {0}
+You may not read the billing run {0}.,Sie dürfen den Abrechnungslauf {0} nicht lesen.
+The person who started the run may not change a Timesheet of this customer.,"Wer den Lauf gestartet hat, darf eine Zeiterfassung dieses Kunden nicht ändern."

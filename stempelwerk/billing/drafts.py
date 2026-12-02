@@ -53,6 +53,9 @@ def create_draft(customer: str, period: Period, rule: RoundingRule, grouping: Gr
 	if reason is not None:
 		_refuse_preview(reason, customer, preview)
 	plan = plan_draft(preview)
+	# The draft submits each Timesheet and links it to the invoice, so the user must be able to write every one of
+	# them in ERPNext; the preview above holds only those they may read.
+	_refuse_unwritable(sorted({row.timesheet for row in plan.timesheets}))
 	company = frappe.get_cached_doc(site.SETTINGS).company
 	money = _money(company, customer)
 
@@ -180,6 +183,32 @@ def _refuse_preview(code, customer: str, preview):
 			).format(_named(no_rate_references(preview))),
 		)
 	_refuse(code, _("The customer {0} has nothing to bill in this period.").format(customer))
+
+
+def _writable(names) -> list[str]:
+	"""The Timesheets among `names` the session user may write, each asked of ERPNext with the document itself:
+	frappe.has_permission with a doc applies the role's rights, the user's User Permissions on the document's Link
+	fields and the site's has_permission hooks (frappe/__init__.py:606 at v16.61.0, frappe/permissions.py). Asked
+	once per Timesheet, which the size of a selection and of one customer's month bounds."""
+	import frappe
+
+	return [name for name in names if frappe.has_permission("Timesheet", "write", doc=name)]
+
+
+def _refuse_unwritable(names) -> None:
+	"""Refuse the draft, creating nothing, when the user may not write one of its Timesheets."""
+	from frappe import _
+
+	from stempelwerk.billing.draft_plan import DraftRefusal, unpermitted
+
+	refused = unpermitted(names, _writable(names))
+	if refused:
+		_refuse(
+			DraftRefusal.NOT_PERMITTED,
+			_("You may not change these Timesheets in ERPNext, so no draft is created: {0}").format(
+				_named(list(refused))
+			),
+		)
 
 
 def _settings_company() -> str:
@@ -446,8 +475,8 @@ def exclude(timesheets: tuple[str, ...], reason: str) -> tuple[TimesheetState, .
 	from stempelwerk.billing.preview import EntryState
 	from stempelwerk.timesheet_fields import EXCLUSION_REASON, STATE, State
 
-	# The user's own right to change Timesheets, also for callers without the page; the writes below touch only the
-	# app's own fields and need no further right on each document.
+	# The user's own right to change Timesheets, also for callers without the page; the right on each document is
+	# checked where the Timesheets are locked (_planned_change).
 	frappe.has_permission("Timesheet", "write", throw=True)
 	try:
 		why = exclusion_reason(reason)
@@ -533,7 +562,7 @@ def _planned_change(timesheets, change):
 	other half done."""
 	import frappe
 
-	from stempelwerk.billing.draft_plan import ChangeRefused, StoredTimesheet, plan_change
+	from stempelwerk.billing.draft_plan import ChangeRefused, StoredTimesheet, plan_change, refuse_unpermitted
 	from stempelwerk.timesheet_fields import KIMAI_ID, STATE
 
 	names = sorted(set(timesheets))
@@ -563,6 +592,11 @@ def _planned_change(timesheets, change):
 		for row in rows
 	]
 	try:
+		# The writes are the app's own fields, but on documents ERPNext may keep from this user (a User Permission on
+		# Customer or Company): each existing one must be writable by them, or nothing is changed. A name that does
+		# not exist is left to plan_change, which refuses it as not found.
+		found = [row.name for row in rows]
+		refuse_unpermitted(found, _writable(found))
 		return plan_change(timesheets, stored, change)
 	except ChangeRefused as error:
 		_refuse_change(error)
@@ -719,4 +753,6 @@ def _change_sentence(code) -> str:
 			)
 		case ChangeRefusal.NOT_SAVED:
 			return _("ERPNext refused to save these Timesheets: {0}")
+		case ChangeRefusal.NOT_PERMITTED:
+			return _("You may not change these Timesheets in ERPNext: {0}")
 	raise LookupError(f"no message for the refusal {code!r}")

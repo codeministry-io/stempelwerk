@@ -187,6 +187,11 @@ as the site grants it (`NEEDS` and `check_access` in `stempelwerk/api.py`):
 With the default rights, an Accounts User may map on the page, since the role may create Kimai Mappings. A site that
 takes that right away takes the mapping on the page away too.
 
+These are rights on a DocType. Beyond them, what a user sees and changes on the page follows their permissions on
+each Timesheet in ERPNext, User Permissions on Customer and Company included: a user restricted to one customer or
+one company sees, excludes and bills only that customer's or company's entries, and sees only the billing runs and
+run rows they may read ([billing.md](billing.md#what-a-user-sees-and-changes)).
+
 ## What the app adds to stock DocTypes
 
 On **Timesheet**, a section "Stempelwerk" after the last field of ERPNext (`stempelwerk/timesheet_fields.py`). The

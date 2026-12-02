@@ -319,9 +319,8 @@ def _run(settings, token, started):
 		collected = fetch_rules.collect(
 			parse_page(page.entries) for page in client.timesheet_pages(fetch_rules.query(start_date))
 		)
-		# Only the first page: its total is the count, and reading on would ask for a page per running entry.
-		first = next(client.timesheet_pages(fetch_rules.running_query(start_date)), None)
-		running = first.total_count if first is not None else 0
+		# One request: its total header is the count, however many running entries there are.
+		running = client.timesheet_count(fetch_rules.running_query(start_date))
 	except KimaiError as error:
 		# A read that did not get through writes nothing: half a set cannot tell which drafts to remove, and the
 		# next run reads the whole set again anyway. What the catch-up settled before it stays settled and counted.
@@ -386,7 +385,8 @@ class _Writer:
 		import frappe
 		from frappe.utils import get_system_timezone, now_datetime
 
-		from stempelwerk.timesheet_fields import KIMAI_ID, STATE
+		from stempelwerk.mapping.site import on_invoice
+		from stempelwerk.timesheet_fields import KIMAI_ID, STALE, STATE
 
 		self.table = table
 		self.tally = tally
@@ -402,9 +402,14 @@ class _Writer:
 		self.existing = {
 			row[KIMAI_ID]: row
 			for row in frappe.get_all(
-				"Timesheet", filters={KIMAI_ID: ["is", "set"]}, fields=["name", "docstatus", KIMAI_ID, STATE]
+				"Timesheet",
+				filters={KIMAI_ID: ["is", "set"]},
+				fields=["name", "docstatus", KIMAI_ID, STATE, STALE],
 			)
 		}
+		# The submitted Timesheets a draft or submitted invoice lists. Every other submitted one is "freed": its
+		# invoice was deleted (by hand or by undoing a run) or cancelled, and the billing page offers it again.
+		self.invoiced = on_invoice([row.name for row in self.existing.values() if row.docstatus == 1])
 
 	def _project(self, project: str | None) -> tuple[str | None, str | None]:
 		"""The customer and the company of a mapped project, read once per run."""
@@ -431,8 +436,15 @@ class _Writer:
 				kept_state=row.get(STATE) if row else None,
 			)
 		except ValueError:
-			# References the app could not store with certainty: never written, only reported.
-			self._refuse(entry.id, fetch_rules.Problem.ERROR)
+			# References the app could not store with certainty: never written, only reported; a freed Timesheet
+			# can then not be shown to match Kimai, so it leaves billing.
+			if self._freed(row):
+				self._mark_stale(entry.id, row, fetch_rules.Problem.STALE_CHANGED)
+			else:
+				self._refuse(entry.id, fetch_rules.Problem.ERROR)
+			return
+		if self._freed(row):
+			self._check_freed(entry.id, row, draft)
 			return
 		if row and row.docstatus != 0:
 			self._report_closed(entry.id, row, draft)
@@ -443,9 +455,43 @@ class _Writer:
 			if draft.state is State.UNMAPPED:
 				self.tally["unmapped"] += 1
 
+	def _freed(self, row) -> bool:
+		"""Whether a stored Timesheet is submitted but no draft or submitted invoice lists it."""
+		return bool(row) and row.docstatus == 1 and row.name not in self.invoiced
+
+	def _check_freed(self, entry_id: int, row, draft):
+		"""A freed Timesheet is billable again, but ERPNext lets no one edit or delete a submitted Timesheet
+		(frappe/model/document.py:3318, _validate_update_after_submit, at v16.61.0), and cancelling it would leave the unique Kimai id
+		on the cancelled one. So it is marked stale while it differs from Kimai, which keeps it out of billing, and
+		the mark goes once it matches again."""
+		import frappe
+
+		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES, STALE
+
+		if fetch_rules.changed(draft, stored_values(frappe.get_doc("Timesheet", row.name))):
+			self._mark_stale(entry_id, row, fetch_rules.Problem.STALE_CHANGED)
+			return
+		# The references take the digest when they had none; the stale mark goes.
+		values = {LAST_SEEN: self.now, REFERENCES: draft.references, STALE: None}
+		frappe.db.set_value("Timesheet", row.name, values, update_modified=False)
+		self.tally["unchanged"] += 1
+
+	def _mark_stale(self, entry_id: int, row, problem):
+		"""Leave a freed Timesheet out of billing with the reason, and report it on every run until it is resolved.
+		Only fields that may change after submit, written without a new modified time."""
+		import frappe
+
+		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.timesheet_fields import STALE
+
+		reason = fetch_rules.stale_reason(problem)
+		frappe.db.set_value("Timesheet", row.name, STALE, reason.value, update_modified=False)
+		self._refuse(entry_id, problem)
+
 	def _report_closed(self, entry_id: int, row, draft):
-		"""A submitted Timesheet is on an invoice and a cancelled one is history: neither is touched (spec
-		decision: a change to an entry already on an invoice is reported, not applied)."""
+		"""A submitted Timesheet that an invoice lists is part of that invoice and a cancelled one is history:
+		neither is touched; a change to an entry already on an invoice is reported, not applied."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
@@ -463,7 +509,7 @@ class _Writer:
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
-		from stempelwerk.timesheet_fields import LAST_SEEN
+		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES
 
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
@@ -479,8 +525,14 @@ class _Writer:
 					doc.save(ignore_permissions=True)
 					outcome = "updated"
 				else:
-					# Only the time the entry was last seen; no validation, no new modified, no version.
-					frappe.db.set_value("Timesheet", row.name, LAST_SEEN, self.now, update_modified=False)
+					# Only the time the entry was last seen and the references, which take the digest of the
+					# description when they had none; no validation, no new modified, no version.
+					frappe.db.set_value(
+						"Timesheet",
+						row.name,
+						{LAST_SEEN: self.now, REFERENCES: draft.references},
+						update_modified=False,
+					)
 					outcome = "unchanged"
 		except Exception as error:
 			frappe.db.rollback(save_point=_SAVEPOINT)
@@ -492,15 +544,19 @@ class _Writer:
 		return outcome
 
 	def remove_vanished(self, collected):
-		"""Delete the drafts of entries that left Kimai's open set, after a clean read only (spec decision of
-		T17: deleted, exported elsewhere or no longer billable)."""
+		"""Delete the drafts of entries that left Kimai's open set (deleted, exported elsewhere or no longer
+		billable), and mark the freed Timesheets of such entries stale, after a clean read only."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
+		fetched = {entry.id for entry in collected.entries}
+		freed = {kimai_id: row for kimai_id, row in self.existing.items() if self._freed(row)}
+		for kimai_id in fetch_rules.vanished(freed, fetched, clean=collected.clean):
+			self._mark_stale(parse_kimai_id(kimai_id), freed[kimai_id], fetch_rules.Problem.STALE_GONE)
 		drafts = {kimai_id: row for kimai_id, row in self.existing.items() if row.docstatus == 0}
-		gone = fetch_rules.vanished(drafts, (entry.id for entry in collected.entries), clean=collected.clean)
+		gone = fetch_rules.vanished(drafts, fetched, clean=collected.clean)
 		for kimai_id in gone:
 			frappe.db.savepoint(_SAVEPOINT)
 			try:

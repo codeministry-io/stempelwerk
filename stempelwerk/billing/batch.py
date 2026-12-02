@@ -9,7 +9,14 @@ so the pure modules of the package stay importable without a bench.
 Whose job it is: frappe.enqueue stores the session user with the job ("user": frappe.session.user,
 frappe/utils/background_jobs.py:179 at v16.61.0) and the worker sets that user before it calls the method
 (execute_job, :251-252), so the drafts are created as the person who started the run, with their permissions, and
-are theirs.
+are theirs. The overview the job works through is read with the same permissions (stempelwerk.billing.site), so a
+run covers only the customers whose Timesheets its starter may read, and a retry only the failed customers the
+person retrying may read.
+
+Who sees a run: batch_status and batch_runs show only the runs the user may read (Billing Run's own permissions,
+with User Permissions on its Company), and inside a run only the rows of customers the user may read. The progress
+event goes to the person who started the run alone, since it names customers; anyone else sees a run's progress
+when they open or reload it.
 
 One run at a time: a start reads the Company row of the run with a row lock, held until its request commits, so two
 starts at the same moment are worked one after the other and the second sees the first run. A run of an overlapping
@@ -46,8 +53,8 @@ _OPEN = (RunState.QUEUED.value, RunState.RUNNING.value)
 
 
 def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarted:
-	"""Record a billing run and queue it; its progress is published to the users of the billing page and to the
-	current user as stempelwerk.api_contract.BATCH_EVENT."""
+	"""Record a billing run and queue it; its progress is published to the current user, who starts it, as
+	stempelwerk.api_contract.BATCH_EVENT."""
 	import frappe
 	from frappe import _
 
@@ -145,6 +152,7 @@ def retry(run: str) -> BatchStarted:
 			_("You may not create Sales Invoices, so you cannot start a billing run."), frappe.PermissionError
 		)
 	_refuse_unknown(run)
+	_refuse_unreadable(run)
 	company = frappe.db.get_value(records.DOCTYPE, run, "company")
 	frappe.db.get_value("Company", company, "name", for_update=True)
 	_close_stale()
@@ -175,6 +183,21 @@ def _refuse_unknown(run: str) -> None:
 	if not frappe.db.exists(records.DOCTYPE, run):
 		frappe.throw(
 			_("The billing run {0} does not exist.").format(frappe.bold(run)), frappe.DoesNotExistError
+		)
+
+
+def _refuse_unreadable(run: str) -> None:
+	"""Refuse a run the user may not read as a document: Billing Run links its Company, so a User Permission on
+	Company keeps another company's runs from them, as the desk does (frappe.has_permission with a doc,
+	frappe/__init__.py:606 at v16.61.0)."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	if not frappe.has_permission(records.DOCTYPE, "read", doc=run):
+		frappe.throw(
+			_("You may not read the billing run {0}.").format(frappe.bold(run)), frappe.PermissionError
 		)
 
 
@@ -252,7 +275,11 @@ def job(run: str, retry: bool = False) -> None:
 	work = [(row.customer, row) for row in rows]
 	if retry:
 		by_customer = {row.customer: row for row in rows}
-		work = [(customer, by_customer.get(customer)) for customer in failed_customers(doc.outcomes())]
+		failed = failed_customers(doc.outcomes())
+		# The job runs as the person retrying: a failed customer they may not read is neither worked nor recorded as
+		# having nothing open, which their overview, missing it, would otherwise claim. Its failed row stays.
+		readable = set(site.readable_customers(failed))
+		work = [(customer, by_customer.get(customer)) for customer in failed if customer in readable]
 	total = len(work)
 	_publish(run, 0, total, False, doc.started_by)
 	for done, (customer, row) in enumerate(work, start=1):
@@ -368,6 +395,8 @@ def _reason(code: str) -> str:
 			return _("The activity report read back from the draft does not match the preview.")
 		case "no_report":
 			return _("The activity report could not be made, so the draft was not kept.")
+		case "not_permitted":
+			return _("The person who started the run may not change a Timesheet of this customer.")
 		case _:
 			return _("The draft stopped at an unexpected error; the Error Log has the details.")
 
@@ -381,22 +410,18 @@ def _publish(
 	customer: str | None = None,
 	outcome=None,
 ) -> None:
-	"""Send the progress to every user of the billing page and to the person who started the run, as the fetch
-	does: a page open elsewhere would otherwise show a run that never moves. after_commit holds each message until
-	what it reports is committed, so a page that reloads on it reads the stored rows. The message after a customer
-	names it and its outcome, so the dialog updates that one row."""
+	"""Send the progress to the person who started the run, and to no one else: the message after a customer names
+	it and its outcome, and another user of the page may not be allowed to read that customer. Others see the run's
+	progress when they open or reload it (status), filtered by their own permissions. after_commit holds each message
+	until what it reports is committed, so a page that reloads on it reads the stored rows."""
 	import frappe
-	from frappe.utils.user import get_users_with_role
 
-	from stempelwerk.api import PAGE_ROLES
 	from stempelwerk.billing import batch_rules
 
+	if not starter or starter == "Guest":
+		return
 	message = batch_rules.progress(run, done, total, finished, customer, outcome)
-	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
-	if starter and starter != "Guest":
-		users.add(starter)
-	for user in sorted(users):
-		frappe.publish_realtime(BATCH_EVENT, message, user=user, after_commit=True)
+	frappe.publish_realtime(BATCH_EVENT, message, user=starter, after_commit=True)
 
 
 def undo(run: str) -> UndoResult:
@@ -459,24 +484,29 @@ def status(run: str) -> RunStatus:
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	_refuse_unknown(run)
+	_refuse_unreadable(run)
 	doc = frappe.get_doc(records.DOCTYPE, run)
 	code = doc.currency or frappe.get_cached_value("Company", doc.company, "default_currency")
+	outcomes = doc.outcomes()
+	# Only the rows of customers the user may read; the run's own counts in batch_runs name no customer.
+	readable = set(site.readable_customers({outcome.customer for outcome in outcomes}))
 	return RunStatus(
 		summary=_summary(doc),
-		outcomes=tuple(doc.outcomes()),
+		outcomes=tuple(outcome for outcome in outcomes if outcome.customer in readable),
 		undo=records.undo_decision(run),
 		currency=site.currency_of(code),
 	)
 
 
 def runs() -> tuple[RunListRow, ...]:
-	"""The newest runs, at most api_contract.MAX_RUNS, newest first, with the counts each record keeps. The page's
-	access check ran already; every run of the site is listed, as the desk lists them to the same roles."""
+	"""The newest runs the user may read, at most api_contract.MAX_RUNS, newest first, with the counts each record
+	keeps. frappe.get_list applies the user's permissions on Billing Run, User Permissions on its Company included,
+	as the desk's list does (see stempelwerk.billing.site._readable)."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
-	found = frappe.get_all(
+	found = frappe.get_list(
 		records.DOCTYPE,
 		fields=[
 			"name",

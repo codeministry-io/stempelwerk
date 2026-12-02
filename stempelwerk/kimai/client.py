@@ -603,14 +603,17 @@ class KimaiClient:
 	) -> Iterator[TimesheetPage]:
 		"""Every page of `GET /api/timesheets` for `query`, read lazily from the first page to the last.
 
-		Reading stops at the last page the headers name, and at a 404 for a page after the first: Kimai answers so
-		for a page past the end. Everything else that does not add up raises `KimaiError` and fails the fetch rather
-		than lose entries in a short read: a missing or malformed paging header, a header that contradicts another
-		one, the request or the number of entries in the page, and a total that shrinks between two pages, as
-		an entry dropping out of an earlier page pulls a later one onto a page already read. A total that grows is
-		fine: ordered by id, a new entry lands on a later page, and one that turns up earlier (a stopped or newly
-		billable entry) shows up twice at worst, which the caller sorts out by Kimai id. More pages than `max_pages`
-		raise TOO_MANY_PAGES before that page is handed back, which also ends a result that keeps growing.
+		Reading stops at the last page the headers name. A later page is only asked for because the headers of the
+		page before promised it, so a 404 for it means the set shrank while paging (Kimai answers a page out of range
+		with 404, src/Utils/Pagination.php:32-34 at 2.74.0) and raises PAGING_INCONSISTENT: the entries that moved
+		onto pages already read would otherwise be missed by a read that looks complete. Everything else that does
+		not add up raises `KimaiError` and fails the fetch rather than lose entries in a short read: a missing or
+		malformed paging header, a header that contradicts another one, the request or the number of entries in the
+		page, and a total that shrinks between two pages, as an entry dropping out of an earlier page pulls a later
+		one onto a page already read. A total that grows is fine: ordered by id, a new entry lands on a later page,
+		and one that turns up earlier (a stopped or newly billable entry) shows up twice at worst, which the caller
+		sorts out by Kimai id. More pages than `max_pages` raise TOO_MANY_PAGES before that page is handed back,
+		which also ends a result that keeps growing.
 
 		Without a query, it reads with the defaults of `TimesheetQuery`.
 		"""
@@ -620,28 +623,26 @@ class KimaiClient:
 		previous_total = None
 		while True:
 			try:
-				response = self._send("GET", "timesheets", query=query.parameters(page), call=Call.LIST)
+				current = self._timesheet_page(query, page)
 			except KimaiError as error:
-				# On the first page a 404 still means there is no Kimai API at the address.
+				# On the first page a 404 still means there is no Kimai API at the address (not_found).
 				if error.status == 404 and page > 1:
-					return
+					raise KimaiError(
+						ErrorCode.PAGING_INCONSISTENT,
+						status=error.status,
+						detail=f"page {page}: promised by the headers of page {page - 1}, answered 404",
+					) from None
 				raise
-			data = self._json(response)
-			if not isinstance(data, list):
-				raise KimaiError(
-					ErrorCode.NOT_KIMAI, status=response.status, detail="a page of /api/timesheets is no list"
-				)
-			current = _page(page, query.size, response, data)
 			if previous_total is not None and current.total_count < previous_total:
 				raise KimaiError(
 					ErrorCode.PAGING_INCONSISTENT,
-					status=response.status,
+					status=http.HTTPStatus.OK.value,
 					detail=f"page {page}: the total fell from {previous_total} to {current.total_count} while paging",
 				)
 			if current.total_pages > max_pages:
 				raise KimaiError(
 					ErrorCode.TOO_MANY_PAGES,
-					status=response.status,
+					status=http.HTTPStatus.OK.value,
 					detail=f"{current.total_pages} pages of {current.per_page}, at most {max_pages} are read",
 				)
 			yield current
@@ -649,6 +650,22 @@ class KimaiClient:
 				return
 			previous_total = current.total_count
 			page += 1
+
+	def timesheet_count(self, query: TimesheetQuery | None = None) -> int:
+		"""How many entries `GET /api/timesheets` matches for `query`, from the X-Total-Count header of its first
+		page alone (src/API/ViewHandler.php:56-64 at 2.74.0): one request however many pages the set would fill, so
+		no page limit applies. The page is checked like every page of `timesheet_pages`; a small `query.size` keeps
+		the answer short."""
+		return self._timesheet_page(query or TimesheetQuery(), 1).total_count
+
+	def _timesheet_page(self, query: TimesheetQuery, page: int) -> TimesheetPage:
+		response = self._send("GET", "timesheets", query=query.parameters(page), call=Call.LIST)
+		data = self._json(response)
+		if not isinstance(data, list):
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI, status=response.status, detail="a page of /api/timesheets is no list"
+			)
+		return _page(page, query.size, response, data)
 
 	def is_exported(self, entry_id: int) -> bool:
 		"""Whether the time entry `entry_id` carries the export mark in Kimai, read with `GET /api/timesheets/{id}`.

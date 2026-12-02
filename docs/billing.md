@@ -196,6 +196,35 @@ Two refusals keep a draft from going out without its report:
 - `no_report`: the PDF could not be made, for example because wkhtmltopdf is missing or Print Settings forbid
   printing drafts.
 
+## What a user sees and changes
+
+What the page shows follows the calling user's permissions on Timesheet in ERPNext, User Permissions on Customer
+and Company included: `customer` and `company` are Link fields of Timesheet, so a user restricted to one customer or
+one company sees only that customer's or company's Timesheets in the desk, and the page shows them no more
+(`stempelwerk/billing/site.py`). Every reader selects the candidate Timesheets and then keeps only those the user may
+read, learnt with one `frappe.get_list` over the candidate names, which applies the user's User Permissions and the
+site's permission query conditions (`frappe/__init__.py:1362-1382` and `frappe/model/qb_query.py:40-41`, `:194-213`
+at v16.61.0). A user without any User Permission sees what they saw before.
+
+- **Overview:** customers, totals, counts, unreadable entries and entries without a customer are all made of the
+  permitted Timesheets only; a customer none of whose Timesheets the user may read does not appear.
+- **Entries and preview** of a customer the user may not read (a document-level `frappe.has_permission` on the
+  Customer) are refused with a permission error; otherwise they hold only permitted Timesheets. The entries without
+  a customer hold only Timesheets the user may read.
+- **Selection total:** a Timesheet the user may not read refuses the selection like one that is not open.
+- **Exclude, include and drafts** check `frappe.has_permission("Timesheet", "write", doc)` for every Timesheet they
+  would change, all or nothing, and refuse with `not_permitted`.
+- **Billing runs:** the job runs as the person who started it (see below) and reads the overview with their
+  permissions, so a run covers only the customers its starter may bill; a retry works only the failed customers the
+  person retrying may read. `batch_runs` and `batch_status` show only runs the user may read (Billing Run's own
+  permissions, with User Permissions on its Company), and inside a run only the rows, and totals, of customers the
+  user may read. The progress event of a run (`stempelwerk_batch`) goes to the person who started it alone, since it
+  names customers; any other user sees a run's progress when they open or reload it. The fetch event carries
+  counters only, no customer, and still goes to every user of the page.
+
+Mapping on the page is not filtered: a Kimai Mapping is a rule of the whole site, and saving it applies it to every
+open draft of the same Kimai thing, as a save in the desk does.
+
 ## Billing runs
 
 A billing run creates a draft for every customer of a period in a background job, with one rounding and one
@@ -218,6 +247,28 @@ blocked with the reason code `other_company`.
   once it is undone, and as soon as one of its invoices is submitted. It needs the right to delete Sales Invoices.
 - **Retry** attempts again the customers that failed, only for a run that finished with errors and has failed
   customers.
+
+### Freed Timesheets
+
+A Timesheet stays submitted when its invoice leaves it: a draft deleted by hand or by undoing a run, a Timesheet row
+removed from an invoice, an invoice cancelled. ERPNext offers no way back to a draft and refuses to edit or delete a
+submitted Timesheet, so such a "freed" Timesheet is open for billing again with the data it had. The fetch never lets
+it be billed with data Kimai no longer has (`stempelwerk/kimai/fetch.py`, `_check_freed`, `remove_vanished`):
+
+- A freed Timesheet that matches Kimai stays billable.
+- When a clean read shows that its entry left Kimai's open set (deleted, exported elsewhere, no longer billable),
+  the fetch sets its Stale Reason (`stempelwerk_stale_reason`) to "Gone from Kimai"; when the entry or its mapping
+  differs from the Timesheet, to "Changed". A changed mapping marks it as well (`stempelwerk/mapping/site.py`).
+- A Timesheet with a Stale Reason is left out of billing and never billed. Each fetch reports it again
+  (`stale_gone` or `stale_changed`, counted as not saved) and clears the reason once Kimai matches it again, for
+  example when an export mark of a cancelled invoice is taken back late or the entry is restored.
+- A person resolves one that stays stale by cancelling it in the desk; the cancelled Timesheet keeps the Kimai id
+  (it is unique), so the fetch reports the entry as `timesheet_cancelled` from then on.
+
+The fetch does not cancel a freed Timesheet itself: the entry may be missing from the open set only for a while (an
+export mark still pending), and a cancelled Timesheet holds the unique Kimai id, so a fresh draft of the entry could
+not be created beside it. A Timesheet that a draft or submitted invoice lists is never touched; a difference is
+reported as `billed_changed`.
 
 ## The export mark
 
@@ -268,6 +319,7 @@ failure under its own code, and an error with no code is `unexpected_error` (`st
 | `draft_differs` | ERPNext would store the lines otherwise than the preview shows them |
 | `report_differs` | the activity report is not the preview's, or its hours are not the invoice's |
 | `no_report` | the activity report could not be made as a PDF |
+| `not_permitted` | the user may not write a Timesheet of the draft in ERPNext (checked document by document) |
 
 ### Exclude and include
 
@@ -285,6 +337,7 @@ failure under its own code, and an error with no code is `unexpected_error` (`st
 | `unreadable` | a Timesheet cannot be read with certainty |
 | `targets_fixed` | a Timesheet is submitted and the mapping has changed since, so it cannot be included again |
 | `not_saved` | ERPNext refused to save a Timesheet |
+| `not_permitted` | the user may not write a Timesheet in ERPNext, for example through a User Permission on Customer or Company; every such Timesheet is named in `refused` and nothing is changed |
 
 ### Billing runs
 

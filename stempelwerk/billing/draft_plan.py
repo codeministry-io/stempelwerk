@@ -51,6 +51,8 @@ class DraftRefusal(StrEnum):
 	NO_REPORT = "no_report"
 	# An entry's Timesheet belongs to another company than the invoice; follows from the preview.
 	OTHER_COMPANY = "other_company"
+	# The user may not write a Timesheet of the draft in ERPNext; the same code as ChangeRefusal.NOT_PERMITTED.
+	NOT_PERMITTED = "not_permitted"
 
 
 def _preview(value: object) -> Preview:
@@ -224,7 +226,8 @@ class Change(StrEnum):
 
 class ChangeRefusal(StrEnum):
 	"""Why entries were neither excluded nor included, as a stable code the page translates. The first two concern
-	the reason of the request, the next four what is stored on a Timesheet, the last three taking it back in."""
+	the reason of the request, the next four what is stored on a Timesheet, the next three taking it back in, the
+	last the user's right to write it."""
 
 	NO_REASON = "no_reason"
 	REASON_TOO_LONG = "reason_too_long"
@@ -236,6 +239,8 @@ class ChangeRefusal(StrEnum):
 	UNREADABLE = "unreadable"
 	TARGETS_FIXED = "targets_fixed"
 	NOT_SAVED = "not_saved"
+	# The user may not write the Timesheet in ERPNext (a User Permission, or a rule of the site, keeps it from them).
+	NOT_PERMITTED = "not_permitted"
 
 
 class Step(StrEnum):
@@ -363,3 +368,27 @@ def take_back_refusal(
 	if submitted and targets_changed(resolution, stored):
 		return ChangeRefusal.TARGETS_FIXED
 	return None
+
+
+# --- what the calling user may read and write --------------------------------------------------------------------
+
+
+def permitted_rows(rows: Iterable[Mapping], permitted: Iterable[str], key: str = "name") -> list:
+	"""The rows whose `key` the user may read, in their order; every other row is dropped before any figure is made
+	of them, so neither a row nor a count nor a total says anything about a document the user may not see."""
+	allowed = set(permitted)
+	return [row for row in rows if row[key] in allowed]
+
+
+def unpermitted(names: Iterable[str], permitted: Iterable[str]) -> tuple[str, ...]:
+	"""The names, each once and sorted, that are not among the permitted ones."""
+	allowed = set(permitted)
+	return tuple(sorted({name for name in names if name not in allowed}))
+
+
+def refuse_unpermitted(names: Iterable[str], permitted: Iterable[str]) -> None:
+	"""Refuse a change to Timesheets the user may not write, all or nothing: ChangeRefused naming every one of them
+	with NOT_PERMITTED, or None when the user may write them all."""
+	refused = unpermitted(names, permitted)
+	if refused:
+		raise ChangeRefused.of(Refused(name, ChangeRefusal.NOT_PERMITTED) for name in refused)

@@ -18,6 +18,7 @@ The values a Timesheet takes follow ERPNext v16.61.0 (erpnext/projects/doctype/t
   itself on every save; a duration changed in Kimai would otherwise keep the old billed hours.
 """
 
+import dataclasses
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
@@ -38,9 +39,11 @@ from stempelwerk.mapping.rules import (
 )
 from stempelwerk.timesheet_fields import (
 	KimaiReferences,
+	Stale,
 	State,
 	dump_references,
 	kimai_id_value,
+	load_references,
 	parse_kimai_id,
 	references_of,
 )
@@ -203,7 +206,8 @@ class Draft:
 
 
 # The values a stored Timesheet is compared on. Hours and the end follow from the begin and the seconds in the
-# references, and ERPNext rounds the hours it derives, so comparing them would find a change that is none.
+# references, and ERPNext rounds the hours it derives, so comparing them would find a change that is none. The
+# description is compared through the digest in the references (see `changed`), as Frappe stores it sanitised.
 COMPARED = (
 	"employee",
 	"customer",
@@ -330,9 +334,39 @@ def _plain(value: object) -> object:
 	return value
 
 
+# Compared by _kimai_changed, from what Kimai sent last time.
+_FROM_KIMAI = ("references", "description")
+
+
 def changed(draft: Draft, stored: Mapping[str, object]) -> bool:
-	"""Whether the stored values, keyed by the names of COMPARED, differ from the draft."""
-	return any(_plain(getattr(draft, name)) != _plain(stored.get(name)) for name in COMPARED)
+	"""Whether the stored values, keyed by the names of COMPARED, differ from the draft.
+
+	The description is judged by what Kimai sent last time, not by what Frappe stored: on save Frappe sanitises a
+	text field with markup (frappe/model/document.py:3355-3391, _sanitize_content, at v16.61.0), so "&" comes back as
+	"&amp;" and a tag may be gone, and comparing the stored text would find a change on every run."""
+	if any(
+		_plain(getattr(draft, name)) != _plain(stored.get(name))
+		for name in COMPARED
+		if name not in _FROM_KIMAI
+	):
+		return True
+	return _kimai_changed(draft, stored.get("references"), stored.get("description"))
+
+
+def _kimai_changed(draft: Draft, references: object, description: object) -> bool:
+	"""Whether the references and the description Kimai sends now differ from those stored. References with the
+	digest of the description answer it alone; references without one (version 1) compare the stored text once, and
+	the next save stores the digest."""
+	if _plain(references) == draft.references:
+		return False
+	try:
+		kept = load_references(references)
+	except ValueError:
+		return True
+	if kept.description_digest is not None:
+		return True
+	fresh = dataclasses.replace(load_references(draft.references), description_digest=None)
+	return fresh != kept or _plain(draft.description) != _plain(description)
 
 
 def resolution_changed(resolution: Resolution, stored: Mapping[str, object]) -> bool:
@@ -374,6 +408,8 @@ class Problem(StrEnum):
 	BILLED_CHANGED = "billed_changed"
 	CANCELLED = "timesheet_cancelled"
 	NOT_REMOVED = "not_removed"
+	STALE_GONE = "stale_gone"
+	STALE_CHANGED = "stale_changed"
 
 
 PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
@@ -386,8 +422,22 @@ PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
 		Problem.BILLED_CHANGED: "changed in Kimai after it went onto an invoice; the change was not applied",
 		Problem.CANCELLED: "its Timesheet is cancelled and holds the Kimai id",
 		Problem.NOT_REMOVED: "left Kimai's open set, but ERPNext refused to delete its draft",
+		Problem.STALE_GONE: (
+			"left Kimai's open set while its submitted Timesheet is on no invoice; never billed until it is back"
+		),
+		Problem.STALE_CHANGED: (
+			"changed in Kimai or in its mapping while its submitted Timesheet is on no invoice; never billed until it"
+			" matches again"
+		),
 	}
 )
+
+_STALE = MappingProxyType({Problem.STALE_GONE: Stale.GONE, Problem.STALE_CHANGED: Stale.CHANGED})
+
+
+def stale_reason(problem: Problem) -> Stale | None:
+	"""The stale reason a problem leaves on a submitted Timesheet that no invoice lists, or None."""
+	return _STALE.get(problem)
 
 
 def not_saved(entry_id: int, problem: Problem) -> Detail:

@@ -9,6 +9,7 @@ Nobody edits these fields in the desk, and a duplicated or amended Timesheet lea
 registers them in CUSTOM_FIELDS and sets their module, so install, migrate and uninstall handle them. The module is
 pure, standard library only, so it is tested without a bench."""
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -38,6 +39,8 @@ STATE = "stempelwerk_state"
 # The machine-readable reason of mapping.rules.missing_reason, such as "Project,User".
 MISSING_PART = "stempelwerk_missing_part"
 EXCLUSION_REASON = "stempelwerk_exclusion_reason"
+# Why a submitted Timesheet that is on no invoice no longer matches Kimai (Stale); empty while it matches.
+STALE = "stempelwerk_stale_reason"
 LAST_SEEN = "stempelwerk_last_seen"
 EXPORT_PENDING = "stempelwerk_export_pending"
 REFERENCES = "stempelwerk_kimai_references"
@@ -50,6 +53,16 @@ class State(StrEnum):
 	UNMAPPED = "Unmapped"
 	READY = "Ready"
 	EXCLUDED = "Excluded"
+
+
+class Stale(StrEnum):
+	"""Why a submitted Timesheet that no invoice lists is left out of billing until Kimai matches it again. ERPNext
+	refuses to edit or delete a submitted Timesheet, so the fetch cannot bring it up to date; it marks it instead,
+	and the billing reader never offers a marked one. Kept apart from the state, so a person's exclusion survives.
+	The values are the select options of the field and are stored, so they never change."""
+
+	GONE = "Gone from Kimai"
+	CHANGED = "Changed"
 
 
 # Read-only for people, left behind by duplicate and amend, kept off printouts, and never offered for translation:
@@ -101,6 +114,15 @@ _FIELDS = (
 		"label": "Exclusion Reason",
 		"description": "Why a person left the entry out of billing.",
 		**_COMMON,
+	},
+	{
+		"fieldname": STALE,
+		"fieldtype": "Select",
+		"label": "Stale Reason",
+		"description": "Set on a submitted Timesheet that no invoice lists and that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. Such a Timesheet is never billed; the fetch clears the reason once Kimai matches it again.",
+		"options": "\nGone from Kimai\nChanged",
+		**_COMMON,
+		**_AFTER_SUBMIT,
 	},
 	{
 		"fieldname": LAST_SEEN,
@@ -189,6 +211,10 @@ class KimaiReferences:
 	# None when Kimai never stored one.
 	seconds: int
 	reported_seconds: int | None
+	# The SHA-256 of the description exactly as Kimai sent it. Frappe sanitises a description with markup when the
+	# Timesheet is saved, so the stored text cannot tell whether Kimai changed it; the digest can. None for
+	# references written before it existed (version 1): the text Kimai sent then is unknown.
+	description_digest: str | None = None
 
 	def of(self, kind: MappingKind | str) -> KimaiReference:
 		"""The reference a mapping of this kind maps, for the sentence that names an unmapped value."""
@@ -197,6 +223,15 @@ class KimaiReferences:
 
 _PARTS = ("activity", "customer", "project", "user")
 _KEYS = frozenset({*_PARTS, "seconds", "reported_seconds"})
+# Version 2 adds the digest of the description; version 1 is the text without a version key.
+VERSION = 2
+_KEYS_V2 = _KEYS | {"version", "description_sha256"}
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+
+
+def description_digest(description: str) -> str:
+	"""The digest of a description as Kimai sent it."""
+	return hashlib.sha256(description.encode()).hexdigest()
 
 
 def references_of(entry: KimaiEntry) -> KimaiReferences:
@@ -211,6 +246,7 @@ def references_of(entry: KimaiEntry) -> KimaiReferences:
 		activity=KimaiReference(entry.activity.id, entry.activity.name),
 		seconds=entry.duration,
 		reported_seconds=entry.reported_duration,
+		description_digest=description_digest(entry.description),
 	)
 
 
@@ -219,6 +255,9 @@ def dump_references(references: KimaiReferences) -> str:
 	data = {part: {"id": ref.id, "name": ref.name} for part in _PARTS for ref in (getattr(references, part),)}
 	data["seconds"] = references.seconds
 	data["reported_seconds"] = references.reported_seconds
+	if references.description_digest is not None:
+		data["version"] = VERSION
+		data["description_sha256"] = references.description_digest
 	# Checked on the way in as on the way out, so nothing is stored that load_references would refuse.
 	_references(data)
 	return json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -247,14 +286,24 @@ def _no_constant(name: str):
 
 
 def _references(data: object) -> KimaiReferences:
-	if not isinstance(data, dict) or data.keys() != _KEYS:
+	if not isinstance(data, dict) or data.keys() not in (_KEYS, _KEYS_V2):
 		raise ReferencesError(f"stored Kimai references must be an object with the keys {sorted(_KEYS)}")
 	reported = data["reported_seconds"]
 	return KimaiReferences(
 		**{part: _reference(part, data[part]) for part in _PARTS},
 		seconds=_seconds("seconds", data["seconds"]),
 		reported_seconds=None if reported is None else _seconds("reported_seconds", reported),
+		description_digest=_digest(data) if "version" in data else None,
 	)
+
+
+def _digest(data: dict) -> str:
+	version, digest = data["version"], data["description_sha256"]
+	if type(version) is not int or version != VERSION:
+		raise ReferencesError(f"stored Kimai references of version {version!r} are not known")
+	if not (isinstance(digest, str) and _DIGEST.fullmatch(digest)):
+		raise ReferencesError(f"description_sha256 must be a SHA-256 in lower-case hex, got {digest!r}")
+	return digest
 
 
 def _reference(part: str, data: object) -> KimaiReference:
