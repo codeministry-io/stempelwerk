@@ -1,6 +1,6 @@
 Stempelwerk,Stempelwerk
 Stempelwerk Settings,Stempelwerk-Einstellungen
-"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and which company the Timesheets belong to.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und zu welchem Unternehmen die Timesheets gehören."
+"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and which company the Timesheets belong to.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und zu welchem Unternehmen die Zeiterfassungen gehören."
 Connection to Kimai,Verbindung zu Kimai
 Fetch time entries from Kimai,Zeiteinträge aus Kimai abrufen
 "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.","Wenn angehakt, ruft Stempelwerk abgeschlossene Zeiteinträge im unten gewählten Abstand aus Kimai ab. Lassen Sie den Haken weg, solange Sie diese Einstellungen noch ausfüllen."
@@ -19,7 +19,7 @@ Start date,Startdatum
 "Time entries that began before this day are never fetched. Set it to the day you start working with ERPNext, so that time already settled in your previous system does not come back.","Zeiteinträge, die vor diesem Tag begonnen haben, werden nie abgerufen. Setzen Sie hier den Tag, ab dem Sie mit ERPNext arbeiten, damit bereits im bisherigen System erledigte Zeit nicht noch einmal auftaucht."
 Timesheets,Zeiterfassungen
 Company,Unternehmen
-The company a Timesheet belongs to when the project of its time entry names no company.,"Das Unternehmen, zu dem ein Timesheet gehört, wenn das Projekt seines Zeiteintrags kein Unternehmen nennt."
+The company a Timesheet belongs to when the project of its time entry names no company.,"Das Unternehmen, zu dem eine Zeiterfassung gehört, wenn das Projekt seines Zeiteintrags kein Unternehmen nennt."
 Employees,Mitarbeiter
 Users must be mapped to employees,Benutzer müssen Mitarbeitern zugeordnet sein
 "When ticked, a time entry counts as mapped only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to accept the entries of users without an employee as well.","Wenn angehakt, gilt ein Zeiteintrag erst als zugeordnet, wenn sein Kimai-Benutzer einem Mitarbeiter in ERPNext zugeordnet ist; bis dahin wartet er als nicht zugeordnet. Entfernen Sie den Haken, um auch die Einträge von Benutzern ohne Mitarbeiter anzunehmen."
@@ -35,7 +35,7 @@ Mapping State,Zuordnungsstand
 Unmapped,Nicht zugeordnet
 Mapped,Zugeordnet
 Stale Reason,Abweichung von Kimai
-"Set on a submitted Timesheet that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. The fetch clears the reason once Kimai matches it again.","Gesetzt auf einem gebuchten Timesheet, das nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
+"Set on a submitted Timesheet that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. The fetch clears the reason once Kimai matches it again.","Gesetzt auf einer gebuchten Zeiterfassung, die nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
 Gone from Kimai,Nicht mehr in Kimai
 Changed,Geändert
 Missing Mapping,Fehlende Zuordnung
@@ -189,7 +189,7 @@ A fetch is working on the export mark of this time entry right now. Try again in
 "The cache of the site did not answer, so a fetch that sets the export mark of this time entry at the same moment cannot be ruled out. Try again later.","Der Cache der Site hat nicht geantwortet, daher lässt sich nicht ausschließen, dass ein Abruf im selben Moment die Exportmarkierung dieses Zeiteintrags setzt. Versuchen Sie es später erneut."
 Actions in Kimai,Aktionen in Kimai
 Mark entries as exported after import,Einträge nach dem Import als exportiert markieren
-Release the mark when a Timesheet is deleted,"Markierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird"
+Release the mark when a Timesheet is deleted,"Exportmarkierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird"
 "When ticked, Stempelwerk marks a time entry as exported in Kimai once its Timesheet is stored, which locks the entry there. Untick it and Stempelwerk changes no time entry in Kimai: the entries stay open there, and each fetch takes over what changes and removes what is deleted.","Wenn angehakt, markiert Stempelwerk einen Zeiteintrag in Kimai als exportiert, sobald seine Zeiterfassung gespeichert ist; der Eintrag ist dort damit gesperrt. Ohne Haken ändert Stempelwerk keinen Zeiteintrag in Kimai: Die Einträge bleiben dort offen, und jeder Abruf übernimmt, was sich ändert, und entfernt, was gelöscht wird."
 "When ticked, deleting an imported Timesheet first takes the export mark of its time entry back in Kimai, so that the next fetch imports the entry again; while Kimai cannot do that, the Timesheet is not deleted. Untick it to delete without asking Kimai; the entry then stays marked there.","Wenn angehakt, nimmt das Löschen einer importierten Zeiterfassung zuerst die Exportmarkierung ihres Zeiteintrags in Kimai zurück, damit der nächste Abruf den Eintrag erneut importiert; solange Kimai das nicht kann, wird die Zeiterfassung nicht gelöscht. Ohne Haken wird gelöscht, ohne Kimai zu fragen; der Eintrag bleibt dort dann markiert."
 "Marking entries as exported is switched off in the Stempelwerk Settings, so Stempelwerk changes no time entry in Kimai. Switch ""Mark entries as exported after import"" on to take the mark back, or switch ""Release the mark when a Timesheet is deleted"" off to delete the Timesheet and leave its entry marked.","Das Markieren der Einträge als exportiert ist in den Stempelwerk-Einstellungen ausgeschaltet, daher ändert Stempelwerk keinen Zeiteintrag in Kimai. Schalten Sie „Einträge nach dem Import als exportiert markieren“ ein, um die Markierung zurückzunehmen, oder schalten Sie „Markierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird“ aus, um die Zeiterfassung zu löschen und ihren Eintrag markiert zu lassen."
@@ -201,8 +201,8 @@ The fetch has finished. The overview was updated.,Der Abruf ist abgeschlossen. D
 1 entry,1 Eintrag
 {0} entries,{0} Einträge
 All,Alle
-Mark set,Marke gesetzt
-Mark pending,Marke offen
+Mark set,Markierung gesetzt
+Mark pending,Markierung offen
 All customers,Alle Kunden
 Without customer ({0}),Ohne Kunde ({0})
 {0} open,{0} offen
@@ -222,20 +222,20 @@ Unknown,Unbekannt
 Set,Gesetzt
 Pending,Offen
 with the next fetch,beim nächsten Abruf
-Open Timesheet {0},Timesheet {0} öffnen
+Open Timesheet {0},Zeiterfassung {0} öffnen
 Kimai: “{0}”,Kimai: „{0}“
 Outdated,Veraltet
 Date,Datum
 Entry,Eintrag
 Duration,Dauer
-Timesheet,Timesheet
+Timesheet,Zeiterfassung
 Person,Person
 Mapping,Zuordnung
 Action,Aktion
 Load more ({0} left),Weitere laden ({0} übrig)
 1 entry is not mapped: {0},1 Eintrag nicht zugeordnet: {0}
 {0} entries are not mapped: {1},{0} Einträge nicht zugeordnet: {1}
-Saved as a Timesheet; the mark in Kimai is retried with the next fetch.,Als Timesheet gespeichert; die Marke in Kimai wird beim nächsten Abruf nachgeholt.
+Saved as a Timesheet; the mark in Kimai is retried with the next fetch.,Als Zeiterfassung gespeichert; die Exportmarkierung in Kimai wird beim nächsten Abruf nachgeholt.
 Everything here is mapped.,Hier ist alles zugeordnet.
 No entry matches the filters.,Kein Eintrag passt zu den Filtern.
 No entries in this period.,Keine Einträge in diesem Zeitraum.
@@ -266,7 +266,7 @@ Fetching from Kimai is switched off.,Der Abruf aus Kimai ist ausgeschaltet.
 The address of the Kimai server is missing.,Die Adresse des Kimai-Servers fehlt.
 The API token for Kimai is missing.,Das API-Token für Kimai fehlt.
 The day from which time entries are fetched is missing.,"Der Tag, ab dem Zeiteinträge abgerufen werden, fehlt."
-The company the Timesheets belong to is missing.,"Das Unternehmen, zu dem die Timesheets gehören, fehlt."
+The company the Timesheets belong to is missing.,"Das Unternehmen, zu dem die Zeiterfassungen gehören, fehlt."
 The period in the address is not one the overview can show. Choose another period.,"Der Zeitraum in der Adresse ist keiner, den die Übersicht zeigen kann. Wählen Sie einen anderen Zeitraum."
 The customer in the address cannot be read. Choose a customer from the filter.,Der Kunde in der Adresse ist nicht lesbar. Wählen Sie einen Kunden im Filter.
 The state in the address is not one the overview knows. Choose a state from the tiles.,"Der Stand in der Adresse ist keiner, den die Übersicht kennt. Wählen Sie einen Stand über die Kacheln."
@@ -334,8 +334,8 @@ only the API token's own entries,nur eigene Einträge des API-Tokens
 {0} not saved,{0} nicht gespeichert
 {0} read,{0} gelesen
 {0} unmapped,{0} nicht zugeordnet
-1 mark pending,1 Marke offen
-{0} marks pending,{0} Marken offen
+1 mark pending,1 Markierung offen
+{0} marks pending,{0} Markierungen offen
 The fetch has finished: {0}. The overview was updated.,Der Abruf ist beendet: {0}. Die Übersicht wurde aktualisiert.
 Keyboard shortcuts,Tastenkürzel
 Move in the list,In der Liste bewegen
@@ -346,7 +346,7 @@ Show the keyboard shortcuts,Tastenkürzel anzeigen
 Fetch log,Abrufprotokoll
 Map the entry,Eintrag zuordnen
 Move into the controls of the entry and back,In die Bedienelemente des Eintrags und zurück
-Open the Timesheet of the entry,Timesheet des Eintrags öffnen
+Open the Timesheet of the entry,Zeiterfassung des Eintrags öffnen
 Previous or next unmapped entry,Voriger oder nächster nicht zugeordneter Eintrag
 Move to an entry of the list first.,Gehen Sie zuerst auf einen Eintrag der Liste.
 This entry needs no mapping.,Dieser Eintrag braucht keine Zuordnung.
