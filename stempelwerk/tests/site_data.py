@@ -18,10 +18,7 @@ also creates what it needs itself, so a test run that skips the hooks still work
 
 Every builder returns the name of the document. All names and values are invented."""
 
-import datetime
-
 import frappe
-from frappe.utils import getdate, nowdate
 from frappe.utils.nestedset import get_root_of
 
 COMPANY = "Stempelwerk Test Company"
@@ -33,22 +30,17 @@ CUSTOMER = "Stempelwerk Test Customer"
 PROJECT = "Stempelwerk Test Project"
 ACTIVITY_TYPE = "Stempelwerk Test Consulting"
 EMPLOYEE = "Stempelwerk Test Employee"
-ITEM = "Stempelwerk Test Service"
-UOM = "Hour"
-PRICE_LIST = "Stempelwerk Test Selling"
 
 
 def before_tests() -> None:
-	"""Make the company, the fiscal year of today and the selling price list once for the whole run and keep them."""
+	"""Make the company once for the whole run and keep it."""
 	company()
-	fiscal_year()
-	price_list()
 	frappe.db.commit()
 
 
 def company() -> str:
 	"""The test company in EUR on the standard chart of accounts, created with the setup wizard's preset records
-	when it is missing. A Sales Invoice draft takes its receivable account, income account and cost center from it."""
+	when it is missing."""
 	if not frappe.db.exists("Company", COMPANY):
 		_presets()
 		frappe.get_doc(
@@ -62,51 +54,6 @@ def company() -> str:
 			}
 		).insert(ignore_permissions=True)
 	return COMPANY
-
-
-def price_list() -> str:
-	"""The selling price list of the test site in the currency of the test company, set as the default of the
-	Selling Settings. The setup wizard gives a real site one; without it ERPNext refuses a Sales Invoice, a draft
-	included, for want of a price list and its currency."""
-	if not frappe.db.exists("Price List", PRICE_LIST):
-		frappe.get_doc(
-			{
-				"doctype": "Price List",
-				"price_list_name": PRICE_LIST,
-				"currency": CURRENCY,
-				"selling": 1,
-				"enabled": 1,
-			}
-		).insert(ignore_permissions=True)
-	if frappe.db.get_single_value("Selling Settings", "selling_price_list") != PRICE_LIST:
-		frappe.db.set_single_value("Selling Settings", "selling_price_list", PRICE_LIST)
-	return PRICE_LIST
-
-
-def fiscal_year(day: datetime.date | str | None = None) -> str:
-	"""A fiscal year that covers `day` (today when not given), the calendar year when there is none: ERPNext
-	refuses a Sales Invoice, even a draft, whose posting date lies in no fiscal year (AccountsController
-	validate_date_with_fiscal_year in erpnext/controllers/accounts_controller.py at v16.61.0)."""
-	day = getdate(day or nowdate())
-	existing = frappe.db.get_value(
-		"Fiscal Year",
-		{"year_start_date": ("<=", day), "year_end_date": (">=", day), "disabled": 0},
-		"name",
-	)
-	if existing:
-		return existing
-	return (
-		frappe.get_doc(
-			{
-				"doctype": "Fiscal Year",
-				"year": str(day.year),
-				"year_start_date": datetime.date(day.year, 1, 1),
-				"year_end_date": datetime.date(day.year, 12, 31),
-			}
-		)
-		.insert(ignore_permissions=True)
-		.name
-	)
 
 
 def _leaf(doctype: str, name_field: str, parent_field: str) -> str:
@@ -197,32 +144,6 @@ def employee(name: str = EMPLOYEE) -> str:
 		.insert(ignore_permissions=True, ignore_mandatory=True)
 		.name
 	)
-
-
-def item(code: str = ITEM) -> str:
-	"""A service item that is no stock item, sold by the hour, in a leaf Item Group of the presets."""
-	if not frappe.db.exists("Item", code):
-		company()
-		frappe.get_doc(
-			{
-				"doctype": "Item",
-				"item_code": code,
-				"item_name": code,
-				"item_group": frappe.db.get_value("Item Group", {"is_group": 0}, "name", order_by="lft asc")
-				or get_root_of("Item Group"),
-				"stock_uom": _uom(),
-				"is_stock_item": 0,
-			}
-		).insert(ignore_permissions=True)
-	return code
-
-
-def _uom() -> str:
-	if not frappe.db.exists("UOM", UOM):
-		frappe.get_doc({"doctype": "UOM", "uom_name": UOM, "must_be_whole_number": 0}).insert(
-			ignore_permissions=True
-		)
-	return UOM
 
 
 def _presets() -> None:

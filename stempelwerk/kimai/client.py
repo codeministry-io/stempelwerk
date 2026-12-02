@@ -233,7 +233,7 @@ class KimaiVersion:
 
 @dataclass(frozen=True, kw_only=True)
 class TimesheetQuery:
-	"""Which time entries `KimaiClient.timesheet_pages` reads; the defaults are what billing needs.
+	"""Which time entries `KimaiClient.timesheet_pages` reads; the defaults are what the import needs.
 
 	Kimai 2.74.0 reads the three times in two different zones (src/API/TimesheetController.php, cgetAction), so each
 	one only takes the kind of datetime that says unambiguously what is meant:

@@ -138,7 +138,7 @@ class FetchTwiceTest(FetchCase):
 		self.assertEqual(doc.docstatus, 1)
 		self.assertEqual(frappe.utils.get_datetime(doc.modified), modified)
 		self.assertEqual(doc.time_logs[0].description, "Invented billed text")
-		# On no invoice: it must not stay billable with the old text, so it is marked.
+		# It must not pass for current with the old text, so it is marked.
 		self.assertEqual(doc.get(STALE), Stale.CHANGED)
 		self.assertEqual(result.counters.not_saved, 1)
 		[detail] = result.details

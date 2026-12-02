@@ -459,7 +459,7 @@ def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
 ROOT = APP.parent
 # The words of the removed flow, as a text of the app would have to spell them.
 REMOVED = re.compile(
-	r"invoic|billing|batch|preview|rounding|grouping|exclu(?:sion|ded)|\bexclude\b|activity[ _]report|default_item|wkhtmltopdf",
+	r"invoic|billing|batch|preview|\brounding|grouping|exclu(?:sion|ded)|\bexclude\b|activity[ _]report|default_item|wkhtmltopdf",
 	re.IGNORECASE,
 )
 # A path says less than a text, so a file is also refused for a word a text may use: a Timesheet is a draft, too.
@@ -524,7 +524,7 @@ def test_the_guard_finds_each_word_of_the_removed_flow_and_spares_the_names_of_e
 	assert named("The Sales Invoice draft and its preview") == ["Invoic", "preview"]
 	assert len(named("billing page, Billing Run, batch, rounding rule, grouping")) == 5
 	assert len(named("excluded, an exclusion, exclude and include")) == 3
-	assert named("EXCLUDE_SELECT_OPTIONS of Frappe; the query leaves them out") == []
+	assert named("EXCLUDE_SELECT_OPTIONS of Frappe; the query leaves them out; surrounding space") == []
 	assert len(named("Activity Report activity_report default_item wkhtmltopdf")) == 4
 	assert named('row.billing_hours = hours; "billing_rate": 0') == []
 	assert named("a Timesheet draft that is mapped and marked as exported") == []

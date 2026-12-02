@@ -117,7 +117,7 @@ def test_an_activity_of_another_project_is_refused_by_the_builder():
 		fake.add_entry(project=fake.add_project("Mine"), activity=activity)
 
 
-def test_break_rounding_zone_and_running_are_served_as_kimai_does():
+def test_break_rounded_duration_zone_and_running_are_served_as_kimai_does():
 	fake = FakeKimai()
 	with_break = fake.add_entry(minutes=120, break_minutes=30, begin=datetime(2026, 11, 2, 8, 0))
 	rounded = fake.add_entry(minutes=50, reported_duration=3600, begin=datetime(2026, 11, 3, 8, 0))

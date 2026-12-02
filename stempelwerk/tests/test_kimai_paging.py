@@ -122,7 +122,7 @@ def test_send_without_a_query_adds_no_question_mark(query):
 # --- the query value ----------------------------------------------------------------------------------------------
 
 
-def test_the_default_query_asks_for_what_billing_needs_in_a_stable_order():
+def test_the_default_query_asks_for_what_the_import_needs_in_a_stable_order():
 	kimai = PagingKimai([])
 	read_all(kimai)
 	assert kimai.queries == [

@@ -237,14 +237,14 @@ def missing_reason(parts: Iterable[MissingPart]) -> str:
 
 
 # The stored "missing part" of an entry whose parts are all mapped, but whose mapped project belongs to another
-# ERPNext customer than its mapped customer: billing it would put one customer's hours on another customer's
+# ERPNext customer than its mapped customer: keeping it would put one customer's hours on another customer's
 # project. It holds no comma, so it never reads as a list of kinds, and it is no kind itself.
 PROJECT_OF_OTHER_CUSTOMER = "Project of other Customer"
 
 
 def project_conflicts(result: MappingResult, project_customer: str | None) -> bool:
 	"""Whether the mapped project names a customer other than the mapped customer. A project without a customer
-	contradicts none: ERPNext does not require one, and the invoice takes the customer of the mapping."""
+	contradicts none: ERPNext does not require one, and the Timesheet takes the customer of the mapping."""
 	if result.customer is None or result.project is None or not project_customer:
 		return False
 	return project_customer != result.customer

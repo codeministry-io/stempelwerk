@@ -3,7 +3,7 @@
 Every decision that needs no site lives in stempelwerk.mapping.rules; this controller only feeds it the values of
 the record and checks what only the site can tell, whether the target exists and may still be used. Once a row is
 saved with a new target or deleted, it applies the change to the open drafts (stempelwerk.mapping.site), so a row
-edited in the desk acts as one saved from the billing page."""
+edited in the desk acts as one saved from the page."""
 
 import frappe
 from frappe import _

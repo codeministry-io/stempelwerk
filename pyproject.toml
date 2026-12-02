@@ -2,7 +2,7 @@
 name = "stempelwerk"
 # A neutral author: the repository is public, so no person, company or address appears here.
 authors = [{ name = "Stempelwerk contributors" }]
-description = "Bills time tracked in Kimai from ERPNext: finished Kimai time entries become Timesheets and Sales Invoice drafts"
+description = "Keeps time tracked in Kimai in ERPNext: finished Kimai time entries become Timesheets"
 requires-python = ">=3.14"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
