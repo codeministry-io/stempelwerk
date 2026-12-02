@@ -99,6 +99,9 @@ function make(answers, { search = "", options = {} } = {}) {
 		default_period: () => TODAY,
 		write_route: (query, mode) => written.push([query, mode]),
 		now: () => NOW,
+		// No test waits for a real interval: the ones about the reading of a fetch under way bring their own clock.
+		every: () => 1,
+		stop_every: () => {},
 		...options,
 	});
 	return { api, store, written, state: store.state, start: () => store.start(search) };

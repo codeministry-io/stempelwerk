@@ -67,6 +67,7 @@ class ImportPage {
 	destroy() {
 		window.removeEventListener("popstate", this.on_popstate);
 		this.unsubscribe();
+		this.store.stop();
 		this.app.unmount();
 	}
 }

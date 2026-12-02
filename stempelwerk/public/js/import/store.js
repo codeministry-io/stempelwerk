@@ -59,6 +59,13 @@ function route_key(route, parts) {
 	return parts.map((part) => (part === "period" ? period_text(route.period) : route[part])).join("|");
 }
 
+// The result of a fetch comes as a realtime event, which may never arrive: the socket is down, or the browser let
+// the tab sleep through it. So while a fetch is under way its state is read again every FETCH_POLL_EVERY
+// milliseconds, one request at a time, until the server says that none runs or waits. A read that fails is tried
+// again with the next tick; after FETCH_POLL_FAILURES failures in a row the reading ends and the failure is shown.
+export const FETCH_POLL_EVERY = 5000;
+export const FETCH_POLL_FAILURES = 12;
+
 // How long a row a fetch brought counts as new, in milliseconds.
 export const FRESH_FOR = 600;
 
@@ -78,6 +85,8 @@ export function create_store({
 	can_read = () => false,
 	now = () => new Date(),
 	later = setTimeout,
+	every = setInterval,
+	stop_every = clearInterval,
 }) {
 	const state = reactive({
 		route: parse_query(""),
@@ -126,6 +135,11 @@ export function create_store({
 
 	// Counts the results of a fetch that brought new rows.
 	let results = 0;
+	// The interval that reads the state of a fetch under way again, a read of it that is on its way, and how many
+	// of them failed in a row.
+	let poll = null;
+	let polling = false;
+	let poll_failures = 0;
 
 	function announce(text) {
 		state.announcement = text;
@@ -214,6 +228,59 @@ export function create_store({
 		if ("export_mark" in status) state.fetch_mark = Boolean(status.export_mark);
 		state.fetching = Boolean(status.running || status.queued);
 		state.fetch_error = null;
+		follow_fetch();
+	}
+
+	// Keeps the interval in step with `fetching`: one while a fetch is under way, none otherwise.
+	function follow_fetch() {
+		if (state.fetching && poll === null) {
+			poll_failures = 0;
+			poll = every(check_fetch, FETCH_POLL_EVERY);
+		} else if (!state.fetching && poll !== null) {
+			stop_every(poll);
+			poll = null;
+		}
+	}
+
+	// The result of a fetch, from the realtime event or from reading the state again: the totals and every page
+	// shown are read again with the same filters, without a reload of the page. The rows stay in place until the
+	// new ones are there, so focus and scroll hold; rows the run brought count as new for FRESH_FOR milliseconds.
+	async function take_result(payload) {
+		take_fetch(payload || {});
+		const before = state.list;
+		await Promise.all([load_overview(), load_list(before ? before.page : 1)]);
+		const fresh = state.list === before ? [] : fresh_keys(before, state.list);
+		if (fresh.length) {
+			// A later result takes over; the timer of an earlier one then clears nothing.
+			const mine = (results += 1);
+			state.fresh = fresh;
+			later(() => {
+				if (results === mine) state.fresh = [];
+			}, FRESH_FOR);
+		}
+		announce(fetch_announcement(payload));
+	}
+
+	// One tick of the interval. A fetch that still runs or waits is left alone; one that is over is taken as its
+	// event would be. An answer the event has overtaken changes nothing.
+	async function check_fetch() {
+		if (polling || !state.fetching) return;
+		polling = true;
+		const answer = await api.fetch_status();
+		polling = false;
+		if (!state.fetching || answer.stale) return;
+		if (!answer.ok) {
+			poll_failures += 1;
+			if (poll_failures < FETCH_POLL_FAILURES) return;
+			state.fetching = false;
+			state.fetch_error = answer.error.message;
+			follow_fetch();
+			announce(answer.error.message);
+			return;
+		}
+		poll_failures = 0;
+		if (answer.value.running || answer.value.queued) return;
+		await take_result({ last_run: null, ...answer.value });
 	}
 
 	async function load_fetch() {
@@ -326,36 +393,30 @@ export function create_store({
 		},
 
 		// Asks for a fetch from Kimai, the one action of the page. Its result follows as the realtime event
-		// (on_fetch); until then the fetch counts as running, whether this call queued it or one ran already.
+		// (on_fetch); until then the fetch counts as running, whether this call queued it or one ran already, and
+		// its state is read again at a fixed pace in case the event never comes (follow_fetch).
 		async fetch_now() {
 			if (state.fetching) return false;
 			state.fetching = true;
 			const answer = await api.fetch_now();
-			if (answer.ok) return true;
+			if (answer.ok) {
+				follow_fetch();
+				return true;
+			}
 			state.fetching = false;
 			state.fetch_error = answer.error.message;
 			announce(answer.error.message);
 			return false;
 		},
 
-		// The realtime event of a finished fetch, which carries the fetch_status answer of the run: the totals and
-		// every page shown are read again with the same filters, without a reload of the page. The rows stay in
-		// place until the new ones are there, so focus and scroll hold; rows the run brought count as new for
-		// FRESH_FOR milliseconds. `queued` in the event says that another fetch still waits.
-		async on_fetch(payload) {
-			take_fetch(payload || {});
-			const before = state.list;
-			await Promise.all([load_overview(), load_list(before ? before.page : 1)]);
-			const fresh = state.list === before ? [] : fresh_keys(before, state.list);
-			if (fresh.length) {
-				// A later result takes over; the timer of an earlier one then clears nothing.
-				const mine = (results += 1);
-				state.fresh = fresh;
-				later(() => {
-					if (results === mine) state.fresh = [];
-				}, FRESH_FOR);
-			}
-			announce(fetch_announcement(payload));
+		// The realtime event of a finished fetch, which carries the fetch_status answer of the run (take_result).
+		// `queued` in the event says that another fetch still waits.
+		on_fetch: (payload) => take_result(payload),
+
+		// The page goes: nothing of the store keeps running.
+		stop() {
+			state.fetching = false;
+			follow_fetch();
 		},
 
 		// Opens the mapping form for an unmapped entry of the list: on the kind given, else on the first kind the
