@@ -381,8 +381,8 @@ def test_the_workspace_shows_every_shortcut_it_defines_and_no_other():
 	assert shown == sorted(shortcut["label"] for shortcut in workspace["shortcuts"])
 
 
-def test_the_workspace_is_for_the_roles_of_the_billing_page():
-	# install.py: the app creates no role; the billing page is for the accounting roles of ERPNext.
+def test_the_workspace_is_for_the_accounting_roles_of_erpnext():
+	# install.py: the app creates no role of its own.
 	roles = read_json(WORKSPACE)["roles"]
 	assert all(set(row) == {"role"} for row in roles)
 	assert sorted(row["role"] for row in roles) == ["Accounts Manager", "Accounts User"]
@@ -447,71 +447,6 @@ def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
 	]
 	assert named == [NAME, NAME, NAME]
 	assert {symbol_of(icon) for icon in named} <= included_symbols()
-
-
-# The billing page
-
-PAGE_NAME = "stempelwerk-billing"
-# Frappe imports a standard Page from <module folder>/page/<scrubbed name>/<scrubbed name>.json and the desk loads
-# the script of the same name beside it.
-PAGE = MODULE_FOLDER / "page" / "stempelwerk_billing" / "stempelwerk_billing.json"
-PAGE_SCRIPT = PAGE.with_suffix(".js")
-BUNDLE = "billing.bundle.js"
-
-
-def test_the_billing_page_lies_where_frappe_imports_it_from():
-	page = read_json(PAGE)
-	scrubbed = page["name"].lower().replace("-", "_").replace(" ", "_")
-	assert PAGE.parent.name == PAGE.stem == scrubbed
-	assert PAGE.parent.parent.name == "page"
-	assert PAGE.parents[2] == MODULE_FOLDER
-	assert (PAGE.parent / "__init__.py").is_file()
-	assert (PAGE.parent.parent / "__init__.py").is_file()
-	assert PAGE_SCRIPT.is_file()
-
-
-def test_the_billing_page_is_a_standard_page_of_the_module_for_the_roles_of_the_billing_page():
-	page = read_json(PAGE)
-	assert {
-		key: page[key]
-		for key in ("doctype", "name", "page_name", "title", "module", "standard", "system_page")
-	} == {
-		"doctype": "Page",
-		"name": PAGE_NAME,
-		"page_name": PAGE_NAME,
-		"title": "Billing",
-		"module": MODULE,
-		"standard": "Yes",
-		"system_page": 0,
-	}
-	assert all(set(row) == {"role"} for row in page["roles"])
-	assert sorted(row["role"] for row in page["roles"]) == ["Accounts Manager", "Accounts User"]
-	# The script comes from the file beside the document; nothing is run or styled from the document itself.
-	assert (page["script"], page["style"], page["content"]) == (None, None, None)
-
-
-def test_the_page_script_hands_the_wrapper_to_the_bundle_and_fails_politely_without_it():
-	script = PAGE_SCRIPT.read_text(encoding="utf-8")
-	assert f'frappe.pages["{PAGE_NAME}"].on_page_load = function (wrapper) {{' in script
-	assert f'frappe.pages["{PAGE_NAME}"].on_page_show = function (wrapper) {{' in script
-	assert "frappe.ui.make_app_page({" in script
-	assert '__("Billing")' in script
-	assert f'.require("{BUNDLE}")' in script
-	# Without the bundle in the manifest, or when it fails to load or lacks the page, a notice is shown.
-	assert f'manifest["{BUNDLE}"]' in script
-	assert ".catch(unavailable)" in script
-	assert script.count("unavailable()") >= 2
-	# The desk runs page scripts in its global scope: a name declared there would clash on the next load.
-	assert re.findall(r"^(?:const|let|var|function|class)\b", script, re.MULTILINE) == []
-
-
-def test_the_workspace_and_the_sidebar_lead_to_the_billing_page():
-	shortcuts = read_json(WORKSPACE)["shortcuts"]
-	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [
-		("Page", PAGE_NAME, "Billing")
-	]
-	links = [(item["link_type"], item["link_to"]) for item in read_json(SIDEBAR)["items"]]
-	assert ("Page", PAGE_NAME) in links
 
 
 def test_a_billing_run_is_named_by_a_naming_series_of_its_own():

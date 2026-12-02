@@ -7,7 +7,7 @@ the removal below takes them once more by name, for a field an administrator mov
 The menu of the app comes from its files (workspace, sidebar, dock); Frappe imports it on install and migrate, and
 the removal below takes away the part of it that Frappe's module cleanup leaves behind.
 
-The app creates no role: the billing page is meant for the Accounts Manager and the Accounts User of ERPNext."""
+The app creates no role: its workspace is meant for the Accounts Manager and the Accounts User of ERPNext."""
 
 from collections.abc import Mapping
 
@@ -41,10 +41,8 @@ MAPPING = "Kimai Mapping"
 DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, BILLING_RUN, BILLING_RUN_CUSTOMER)
 # The DocTypes among them that keep their values in the table Singles instead of a table of their own.
 SINGLES = (SETTINGS,)
-# The workspace of the module and the billing page; the page's name is also the key under which a user's settings
-# of the page are kept (stempelwerk/public/js/billing/settings.js).
+# The workspace of the module.
 WORKSPACE = "Stempelwerk"
-PAGE = "stempelwerk-billing"
 # The stock DocTypes whose records name a DocType of the app in a link to DocType, with the field of that link: the
 # copy of a deleted document, the changes of a tracked one, comments and shares on a record, and what Customize Form
 # and Role Permissions Manager keep for a DocType. None of them names the module, so bench uninstall-app leaves them
@@ -181,9 +179,8 @@ def _remove_series(prefix: str) -> None:
 
 
 def user_settings_keys() -> tuple[str, ...]:
-	"""The keys under which Frappe keeps a user's settings of the app: those of a list or report of each DocType,
-	and those of the billing page under the page's name."""
-	return (*DOCTYPES, PAGE)
+	"""The keys under which Frappe keeps a user's settings of the app: those of a list or report of each DocType."""
+	return DOCTYPES
 
 
 def remove_user_settings():

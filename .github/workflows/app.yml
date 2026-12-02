@@ -1,7 +1,7 @@
 name: App
 
 # The Frappe app: its tests without a bench, the Frappe and Python correctness rules of semgrep, and a real Frappe 16
-# site with ERPNext 16 that installs the app, migrates twice, builds its assets, runs its tests, checks what the app
+# site with ERPNext 16 that installs the app, migrates twice, runs its tests, checks what the app
 # put on the site, removes it and checks what is left. There are no path filters: the repository is small and every pull request runs every job.
 on:
   push:
@@ -46,83 +46,6 @@ jobs:
       # testpaths and the 100 % gate of the modules without a Frappe import come from pyproject.toml.
       - name: Run the tests without bench with coverage
         run: python -m pytest --cov --cov-report=term-missing
-
-  page:
-    name: Billing page without bench
-    runs-on: ubuntu-26.04
-    timeout-minutes: 10
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - name: Install the pinned tools of the harness
-        working-directory: stempelwerk/tests/billing_harness
-        run: bun install --frozen-lockfile
-
-      # bunfig.toml holds the pure modules of the page to 100 % of lines and functions.
-      - name: Run the tests of the billing page
-        working-directory: stempelwerk/tests/billing_harness
-        run: bun test
-
-      # Compiles every component the way Frappe's build does, so a component that does not compile fails here by
-      # name before the site job builds the bundle.
-      - name: Compile the bundle of the billing page
-        working-directory: stempelwerk/tests/billing_harness
-        run: bun build.mjs
-
-  browser:
-    name: Billing page in a browser
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - name: Install the pinned tools of the harness
-        working-directory: stempelwerk/tests/billing_harness
-        run: bun install --frozen-lockfile
-
-      - name: Compile the bundle of the billing page
-        working-directory: stempelwerk/tests/billing_harness
-        run: bun build.mjs
-
-      # The page uses only the desk's own variables and classes, so true screenshots need the desk's stylesheet. It
-      # is read out of the official image, pinned by digest and checksum in the script, and never committed.
-      - name: Fetch the stylesheet of the desk
-        working-directory: stempelwerk/tests/billing_harness
-        run: bun fetch_desk_css.mjs
-
-      # Mounts the real bundle against a stand-in desk in the Chrome of the runner: every scenario at 390, 820 and
-      # 1440 pixels in both themes, and a walk through the page with the keyboard only. Fails on a console error,
-      # on horizontal overflow at 390 pixels and on a keyboard step that does not land where it should.
-      - name: Shoot every scenario and walk the page with the keyboard
-        working-directory: stempelwerk/tests/billing_harness
-        env:
-          CHROMIUM: /usr/bin/google-chrome
-        run: bun shoot.mjs
-
-      - name: Keep the screenshots and the keyboard log
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: billing-page-shots
-          path: stempelwerk/tests/billing_harness/shots/
-          if-no-files-found: warn
-          retention-days: 14
 
   semgrep:
     name: Semgrep (Frappe and Python correctness rules)
@@ -271,12 +194,6 @@ jobs:
           bench --site test_site migrate
           additions > "$RUNNER_TEMP/additions-migrated-again.json"
           diff "$RUNNER_TEMP/additions-migrated.json" "$RUNNER_TEMP/additions-migrated-again.json"
-
-      # get-app built once already; building here again makes a bundle of the billing page that does not compile
-      # fail this step by name.
-      - name: Build the assets of the app
-        working-directory: /home/runner/frappe-bench
-        run: bench build --app stempelwerk
 
       - name: Run the Frappe tests of the app
         working-directory: /home/runner/frappe-bench

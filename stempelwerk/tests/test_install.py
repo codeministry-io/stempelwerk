@@ -140,7 +140,7 @@ class InstallTest(IntegrationTestCase):
 				self.assertIs(frappe.get_attr(f"stempelwerk.install.{hook}"), getattr(install, hook))
 
 	def test_the_app_brings_no_role_of_its_own(self):
-		"""The billing page is for the Accounts Manager and the Accounts User of ERPNext."""
+		"""The workspace is for the Accounts Manager and the Accounts User of ERPNext."""
 		self.assertEqual(
 			frappe.get_all("Role", filters={"name": ["like", f"%{install.APP}%"]}, pluck="name"), []
 		)
@@ -277,7 +277,6 @@ class InstallTest(IntegrationTestCase):
 			sorted(doctype.name for doctype in module if doctype.issingle), sorted(install.SINGLES)
 		)
 		self.assertEqual(frappe.db.get_value("Workspace", install.WORKSPACE, "module"), install.MODULE)
-		self.assertEqual(frappe.db.get_value("Page", install.PAGE, "module"), install.MODULE)
 		for doctype, fieldname in install.TRACES:
 			with self.subTest(doctype=doctype):
 				self.assertTrue(frappe.db.has_column(doctype, fieldname))
@@ -326,7 +325,7 @@ class InstallTest(IntegrationTestCase):
 
 	def test_removal_takes_what_users_saved_for_the_views_of_the_app(self):
 		"""Frappe keeps a user's settings per key in __UserSettings and in the cache, which it writes back to the
-		table (frappe/model/utils/user_settings.py at v16.61.0); the billing page saves under its own name."""
+		table (frappe/model/utils/user_settings.py at v16.61.0); the list of a DocType saves under the DocType's name."""
 		from frappe.model.utils.user_settings import (
 			clear_user_settings_cache,
 			sync_user_settings,
@@ -336,11 +335,11 @@ class InstallTest(IntegrationTestCase):
 		for key in install.user_settings_keys():
 			# The cache is outside the transaction the rollback undoes.
 			self.addCleanup(clear_user_settings_cache, key)
-		update_user_settings(install.PAGE, {"invented": 1})
 		update_user_settings(install.MAPPING, {"invented": 1})
+		update_user_settings(install.FETCH_LOG, {"invented": 1})
 		sync_user_settings()
 		saved = ci.found_user_settings()
-		for key in (install.PAGE, install.MAPPING):
+		for key in (install.MAPPING, install.FETCH_LOG):
 			with self.subTest(key=key):
 				self.assertIn(f"table {key}::Administrator", saved)
 				self.assertIn(f"cache {key}::Administrator", saved)
