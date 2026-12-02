@@ -107,6 +107,12 @@ class TestApiOverview(FetchCase):
 				"set_posting_time": 1,
 				"posting_date": "2026-11-30",
 				"due_date": "2026-12-30",
+				# The currency of the test company, named because a fresh site has another default currency.
+				"currency": site_data.CURRENCY,
+				"conversion_rate": 1,
+				"selling_price_list": site_data.price_list(),
+				"price_list_currency": site_data.CURRENCY,
+				"plc_conversion_rate": 1,
 				"items": [{"item_code": self.item, "qty": 1, "rate": 1}],
 			}
 		).insert(ignore_permissions=True)
