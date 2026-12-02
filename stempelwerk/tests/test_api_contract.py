@@ -15,6 +15,7 @@ import pytest
 
 from stempelwerk import api_contract as contract
 from stempelwerk.api_contract import Code, ContractError, Field
+from stempelwerk.kimai.fetch_result import Counters, Outcome
 from stempelwerk.mapping.rules import MappingKind
 
 API = Path(__file__).resolve().parents[1] / "api.py"
@@ -182,6 +183,10 @@ def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_con
 	assert contract.MARK_COUNT_KEYS == ("marked", "export_caught_up", "export_pending")
 	assert set(contract.MARK_COUNT_KEYS) < set(contract.COUNT_KEYS)
 	assert contract.RUN_STATES == ("success", "partial", "failed")
+	# The contract writes both out, as it imports nothing of the fetch; they are the counters and the outcomes of
+	# a fetch result, in its order.
+	assert contract.COUNT_KEYS == tuple(counter.name for counter in dataclasses.fields(Counters))
+	assert contract.RUN_STATES == tuple(outcome.value for outcome in Outcome)
 
 
 def test_every_answer_key_list_matches_the_value_that_builds_it():
