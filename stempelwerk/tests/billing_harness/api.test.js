@@ -158,6 +158,84 @@ describe("errors", () => {
 	});
 });
 
+// A frappe.call that fails the way the desk fails a 403 (frappe/public/js/frappe/request.js at v16.61.0): jQuery runs
+// `.always` before `.fail`, so `opts.always` gets the parsed body first (:300-322); then statusCode[403] calls the
+// error callback with nothing (:125-151); the call returns the jqXHR, whose status is 403 by then.
+function forbidding(body, { calls_error = true } = {}) {
+	const state = { rejected: null };
+	const frappe = {
+		call(options) {
+			const xhr = {
+				status: 403,
+				responseJSON: body,
+				catch: (handler) => {
+					state.rejected = handler;
+				},
+			};
+			queueMicrotask(() => {
+				options.always(body);
+				if (calls_error) options.error();
+			});
+			return xhr;
+		},
+	};
+	return { frappe, state };
+}
+
+const REFUSED = {
+	exc_type: "PermissionError",
+	_server_messages: JSON.stringify([JSON.stringify({ message: "You may not read <i>Timesheets</i>." })]),
+};
+
+describe("a refusal for lack of permission", () => {
+	test("a 403 the desk hands over as nothing still names its type and the server's sentence", async () => {
+		const { frappe } = forbidding(REFUSED);
+		expect(await create_api(frappe).overview({ period: PERIOD, rule: "15", grouping: "project" })).toEqual({
+			ok: false,
+			error: { message: "You may not read Timesheets.", type: "PermissionError", refusal: null, refused: null },
+		});
+	});
+
+	test("a 403 without a readable body is a permission error by its status alone", async () => {
+		const { frappe } = forbidding(null);
+		expect(await create_api(frappe).setup_status()).toEqual({
+			ok: false,
+			error: { message: "You do not have permission to do this.", type: "PermissionError", refusal: null, refused: null },
+		});
+	});
+
+	test("a 403 the desk never hands to the error callback settles through the rejected request", async () => {
+		// request.js returns early on a 403 whose messages already say "Not permitted" (:141-147).
+		const { frappe, state } = forbidding(REFUSED, { calls_error: false });
+		const answer = create_api(frappe).fetch_status();
+		await Promise.resolve();
+		state.rejected({ status: 403, responseJSON: REFUSED });
+		expect(await answer).toEqual({
+			ok: false,
+			error: { message: "You may not read Timesheets.", type: "PermissionError", refusal: null, refused: null },
+		});
+	});
+
+	test("a rejection that is no response is left to the error callback", async () => {
+		const { frappe, state } = forbidding(REFUSED, { calls_error: false });
+		const answer = create_api(frappe).fetch_status();
+		state.rejected(new Error("rejected"));
+		state.rejected({ status: 403, responseJSON: REFUSED });
+		expect((await answer).error.type).toBe("PermissionError");
+	});
+
+	test.each([
+		[undefined, 403, "You do not have permission to do this.", "PermissionError"],
+		[{ status: 403 }, undefined, "You do not have permission to do this.", "PermissionError"],
+		[{ exc_type: "PermissionError" }, 417, "You do not have permission to do this.", "PermissionError"],
+		[{ exc_type: "ValidationError" }, 403, "You do not have permission to do this.", "PermissionError"],
+		[{ exc_type: "ValidationError" }, 417, "The server could not be reached. Try again.", "ValidationError"],
+		[{ status: 500 }, undefined, "The server could not be reached. Try again.", null],
+	])("the error of %p with status %p", (response, status, message, type) => {
+		expect(error_of(response, status)).toMatchObject({ message, type });
+	});
+});
+
 describe("realtime", () => {
 	test("the page subscribes to the two events and lets go of them again", () => {
 		const { frappe, realtime } = fake_frappe();

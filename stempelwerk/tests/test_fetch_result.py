@@ -70,7 +70,7 @@ class TestDetail:
 		assert Detail(5, "not_saved", "refused by ERPNext").reason is Reason.NOT_SAVED
 
 	def test_the_reason_values_are_stable(self):
-		assert [reason.value for reason in Reason] == ["unreadable", "not_saved", "export"]
+		assert [reason.value for reason in Reason] == ["unreadable", "not_saved", "export", "own_only"]
 
 	@pytest.mark.parametrize("reason", ["broken", 3, None])
 	def test_an_unknown_reason_is_refused(self, reason):
@@ -286,3 +286,26 @@ class TestExportMark:
 		details = [Detail(1, Reason.EXPORT, "first"), Detail(2, Reason.EXPORT, "second")]
 		with pytest.raises(FetchResultError, match="details"):
 			result(counters=Counters(export_pending=1), details=details)
+
+
+class TestOwnEntriesOnly:
+	"""The warning that every entry read belongs to the API token's own Kimai user (fetch_rules.sole_user)."""
+
+	def test_the_two_counters_start_at_zero(self):
+		assert (Counters().users, Counters().own_only) == (0, 0)
+
+	def test_the_warning_alone_leaves_the_run_a_success(self):
+		counters = Counters(read=6, created=6, users=1, own_only=6)
+		assert outcome_of(counters, None) is Outcome.SUCCESS
+		assert result(counters=counters, details=[Detail(None, Reason.OWN_ONLY, "own entries")]).outcome is (
+			Outcome.SUCCESS
+		)
+
+	def test_the_warning_needs_its_counter(self):
+		with pytest.raises(FetchResultError, match="own_only details"):
+			result(counters=Counters(read=6, users=1), details=[Detail(None, Reason.OWN_ONLY, "own entries")])
+
+	def test_the_warning_is_named_once_whatever_the_counter_says(self):
+		twice = [Detail(None, Reason.OWN_ONLY, "first"), Detail(None, Reason.OWN_ONLY, "second")]
+		with pytest.raises(FetchResultError, match="own_only details"):
+			result(counters=Counters(read=6, users=1, own_only=6), details=twice)

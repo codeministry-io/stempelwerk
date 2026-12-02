@@ -14,6 +14,7 @@ from stempelwerk.kimai.client import (
 	ErrorCode,
 	KimaiError,
 )
+from stempelwerk.kimai.fetch_result import MAX_DETAIL_TEXT
 from stempelwerk.tests.fake_kimai import TOKEN, FakeKimai
 
 
@@ -171,3 +172,10 @@ def test_no_access_line_carries_the_token():
 	fake.add_entry(user=fake.api_user)
 	described = " ".join(messages.access_lines(fake.client().access(), identity))
 	assert TOKEN not in described
+
+
+def test_the_own_entries_warning_goes_through_the_translation_and_fits_a_detail():
+	text = messages.own_entries_text(identity)
+	assert messages.own_entries_text(marked) == f"[{text}]"
+	assert "view_other_timesheet" in text
+	assert len(text) <= MAX_DETAIL_TEXT

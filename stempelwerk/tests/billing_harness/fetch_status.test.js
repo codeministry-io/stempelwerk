@@ -35,6 +35,19 @@ describe("the fetch status line", () => {
 		expect(partial.indicator).toBe("orange");
 	});
 
+	test("a run that read only the API token's own entries says so in orange, though it succeeded", () => {
+		const own = line({ fetch: { ...RUN, counts: { ...RUN.counts, read: 6, users: 1, own_only: 6 } } });
+		expect(own).toEqual({
+			state: "done",
+			indicator: "orange",
+			text: "Fetched at 2026-12-02 08:01:10 · 6 read · only the API token's own entries",
+			details: true,
+			retry: false,
+		});
+		// One user alone is no warning: the token may well see everyone, and the team is one person.
+		expect(line({ fetch: { ...RUN, counts: { ...RUN.counts, users: 1, own_only: 0 } } }).indicator).toBe("green");
+	});
+
 	test("missing counts are read as zero", () => {
 		expect(line({ fetch: { ...RUN, counts: null } }).text).toBe("Fetched at 2026-12-02 08:01:10 · 0 read");
 	});

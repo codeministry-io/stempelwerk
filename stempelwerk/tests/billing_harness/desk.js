@@ -114,26 +114,38 @@ export async function install({ scenario = "ready", lang = "en", delay = 180, fa
 	};
 	const emit = (event, payload) => (harness.listeners[event] || []).forEach((handler) => handler(payload));
 
-	function call({ method, args, type, callback, error }) {
+	// As frappe.call of the desk (frappe/public/js/frappe/request.js at v16.61.0): `always` gets the parsed body of
+	// every response, after the success callback and before the error callback, as jQuery runs `.done`, `.always` and
+	// `.fail` in the order they are chained (:282-379, `always` at :300-322); a PermissionError is answered with HTTP
+	// 403, whose handler calls the error callback with nothing (:125-151), while a ValidationError's 417 hands over
+	// the body (:187-197); the returned request carries the status and rejects with itself, as the jqXHR does.
+	function call({ method, args, type, callback, error, always }) {
 		harness.calls.push({ method, args, type });
 		const reply = server.answer(method, args);
 		if (reply === null) return new Promise(() => {});
 		harness.pending++;
 		// Writes take longer than reads, as they do on a site.
 		const wait = delay && type === "POST" ? delay * 2 : delay;
-		return new Promise((resolve, reject) => {
+		const request = new Promise((resolve, reject) => {
 			setTimeout(() => {
 				harness.pending--;
 				if (reply.error) {
-					error && error(reply.error);
-					reject(reply.error);
+					request.status = reply.error.exc_type === "PermissionError" ? 403 : 417;
+					request.responseJSON = reply.error;
+					always && always(reply.error);
+					if (error && request.status === 403) error();
+					else if (error) error(reply.error);
+					reject(request);
 					return;
 				}
+				request.status = 200;
 				callback && callback({ message: reply.message });
+				always && always({ message: reply.message });
 				resolve({ message: reply.message });
 				if (method.endsWith(".fetch_now")) setTimeout(() => emit("stempelwerk_fetch", server.finish_fetch()), delay * 4);
 			}, wait);
 		});
+		return request;
 	}
 
 	const settings = {};

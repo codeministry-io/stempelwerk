@@ -3,6 +3,7 @@ what the one Timesheet of an entry holds, when a stored Timesheet counts as chan
 details a run reports. No bench: the Frappe layer in stempelwerk.kimai.fetch only reads and writes what is decided
 here."""
 
+import dataclasses
 from datetime import UTC, date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -528,3 +529,49 @@ class TestResolutionChanged:
 
 	def test_the_resolved_values_are_compared_by_the_fetch_as_well(self):
 		assert set(RESOLVED) <= set(COMPARED)
+
+
+class TestOwnEntriesOnly:
+	"""Which read may stem from a token that sees only its own entries (Kimai 2.74.0, TimesheetController.php:141-166:
+	without view_other_timesheet `user=all` lists the API user's own entries and says nothing)."""
+
+	@staticmethod
+	def other(entry_id: int) -> KimaiEntry:
+		return dataclasses.replace(
+			entry(entry_id), user=KimaiUser(id=8, username="grace.example", alias=None)
+		)
+
+	@staticmethod
+	def read(*entries: KimaiEntry, refused: tuple[KimaiRecordError, ...] = ()) -> fetch_rules.Collected:
+		return collect([KimaiPage(tuple(entries), refused)])
+
+	def test_the_minimum_is_a_handful_of_entries(self):
+		assert fetch_rules.OWN_ONLY_MINIMUM == 5
+
+	def test_each_kimai_user_is_counted_once(self):
+		assert fetch_rules.users_of([entry(1), entry(2), self.other(3)]) == frozenset({7, 8})
+		assert fetch_rules.users_of([]) == frozenset()
+
+	def test_a_clean_read_of_the_minimum_from_one_user_names_that_user(self):
+		assert fetch_rules.sole_user(self.read(*(entry(number) for number in range(1, 6)))) == 7
+
+	def test_fewer_entries_than_the_minimum_name_nobody(self):
+		assert fetch_rules.sole_user(self.read(*(entry(number) for number in range(1, 5)))) is None
+
+	def test_entries_of_two_users_name_nobody(self):
+		assert (
+			fetch_rules.sole_user(self.read(*(entry(number) for number in range(1, 6)), self.other(6)))
+			is None
+		)
+
+	def test_a_read_that_was_not_clean_names_nobody(self):
+		refused = (KimaiRecordError(9, "begin", "is missing"),)
+		assert (
+			fetch_rules.sole_user(self.read(*(entry(number) for number in range(1, 7)), refused=refused))
+			is None
+		)
+
+	def test_the_warning_is_a_detail_without_an_entry(self):
+		assert fetch_rules.own_only("all entries are the token's own") == Detail(
+			None, Reason.OWN_ONLY, "all entries are the token's own"
+		)
