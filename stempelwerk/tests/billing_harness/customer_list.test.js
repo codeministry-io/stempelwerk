@@ -82,10 +82,11 @@ describe("the customer view", () => {
 		expect(quiet.quiet_open).toBe(true);
 		expect(quiet.pinned).toBeNull();
 		const unassigned = customer_view(OVERVIEW, { filter: "unassigned", query: "" });
-		expect(unassigned.rows).toEqual([]);
+		// Beside the pinned entry, the customers with unmapped entries of their own (the figure counts them too).
+		expect(names(unassigned.rows)).toEqual(["Gamma KG"]);
 		expect(unassigned.quiet).toEqual([]);
 		expect(unassigned.pinned.entries).toBe(4);
-		expect(unassigned.matches).toBe(1);
+		expect(unassigned.matches).toBe(2);
 	});
 
 	test("the query matches part of the name, in any case, and hides the pinned entry", () => {

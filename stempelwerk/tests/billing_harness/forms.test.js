@@ -49,9 +49,9 @@ describe("the mapping of a missing part", () => {
 
 	test("asks for the DocType of the part's kind, as the server maps it", () => {
 		expect(TARGET_DOCTYPES).toEqual({ Customer: "Customer", Project: "Project", Activity: "Activity Type", User: "Employee" });
-		expect(mapping_part(row, "Project")).toEqual({ kind: "Project", doctype: "Project", kimai_id: null, kimai_name: "" });
-		expect(mapping_part(row, "Activity")).toEqual({ kind: "Activity", doctype: "Activity Type", kimai_id: 12, kimai_name: "Design" });
-		expect(mapping_part({ missing: [{ kind: "User" }] }, "User")).toEqual({ kind: "User", doctype: "Employee", kimai_id: null, kimai_name: "" });
+		expect(mapping_part(row, "Project")).toEqual({ kind: "Project", doctype: "Project", kimai_id: null, kimai_name: "", entries: 0 });
+		expect(mapping_part(row, "Activity")).toEqual({ kind: "Activity", doctype: "Activity Type", kimai_id: 12, kimai_name: "Design", entries: 0 });
+		expect(mapping_part({ missing: [{ kind: "User" }] }, "User")).toEqual({ kind: "User", doctype: "Employee", kimai_id: null, kimai_name: "", entries: 0 });
 		expect(mapping_part(row, "User")).toBe(null);
 		expect(mapping_part({ missing: ["Team"] }, "Team")).toBe(null);
 		expect(mapping_part({}, "Project")).toBe(null);
@@ -59,9 +59,9 @@ describe("the mapping of a missing part", () => {
 	});
 
 	test("names the Kimai value and the DocType", () => {
-		expect(kimai_label({ kind: "Customer", kimai_name: "" })).toBe("Kimai customer");
+		expect(kimai_label({ kind: "Customer", kimai_name: "", entries: 0 })).toBe("Kimai customer");
 		expect(kimai_label({ kind: "Project", kimai_name: "Website" })).toBe("Kimai project “Website”");
-		expect(kimai_label({ kind: "Activity", kimai_name: "" })).toBe("Kimai activity");
+		expect(kimai_label({ kind: "Activity", kimai_name: "", entries: 0 })).toBe("Kimai activity");
 		expect(kimai_label({ kind: "User", kimai_name: "mkeller" })).toBe("Kimai user “mkeller”");
 		expect(doctype_label("Activity Type")).toBe("Activity Type");
 		expect(doctype_label("Employee")).toBe("Employee");
@@ -70,19 +70,19 @@ describe("the mapping of a missing part", () => {
 	});
 
 	test("says what the mapping applies to: every entry of that Kimai value and future fetches", () => {
-		expect(applies_to({ kind: "Customer", kimai_name: "" })).toBe("Applies to all entries of this Kimai customer and to future fetches.");
+		expect(applies_to({ kind: "Customer", kimai_name: "", entries: 0 })).toBe("Applies to all entries of this Kimai customer and to future fetches.");
 		expect(applies_to({ kind: "Project", kimai_name: "Website" })).toBe(
 			"Applies to all entries of the Kimai project “Website” and to future fetches."
 		);
-		expect(applies_to({ kind: "Activity", kimai_name: "" })).toBe("Applies to all entries of this Kimai activity and to future fetches.");
-		expect(applies_to({ kind: "User", kimai_name: "" })).toBe("Applies to all entries of this Kimai user and to future fetches.");
+		expect(applies_to({ kind: "Activity", kimai_name: "", entries: 0 })).toBe("Applies to all entries of this Kimai activity and to future fetches.");
+		expect(applies_to({ kind: "User", kimai_name: "", entries: 0 })).toBe("Applies to all entries of this Kimai user and to future fetches.");
 		expect(applies_to({ kind: "Customer", kimai_name: "Muster" })).toBe("Applies to all entries of the Kimai customer “Muster” and to future fetches.");
-		expect(applies_to({ kind: "Activity", kimai_name: "Design" })).toBe("Applies to all entries of the Kimai activity “Design” and to future fetches.");
+		expect(applies_to({ kind: "Activity", kimai_name: "Design", entries: 0 })).toBe("Applies to all entries of the Kimai activity “Design” and to future fetches.");
 		expect(applies_to({ kind: "User", kimai_name: "mkeller" })).toBe("Applies to all entries of the Kimai user “mkeller” and to future fetches.");
 		expect(kimai_label({ kind: "Customer", kimai_name: "Muster" })).toBe("Kimai customer “Muster”");
-		expect(kimai_label({ kind: "Project", kimai_name: "" })).toBe("Kimai project");
-		expect(kimai_label({ kind: "User", kimai_name: "" })).toBe("Kimai user");
-		expect(kimai_label({ kind: "Activity", kimai_name: "Design" })).toBe("Kimai activity “Design”");
+		expect(kimai_label({ kind: "Project", kimai_name: "", entries: 0 })).toBe("Kimai project");
+		expect(kimai_label({ kind: "User", kimai_name: "", entries: 0 })).toBe("Kimai user");
+		expect(kimai_label({ kind: "Activity", kimai_name: "Design", entries: 0 })).toBe("Kimai activity “Design”");
 	});
 
 	test("builds the request of the contract, and refuses without a target or without the Kimai id", () => {

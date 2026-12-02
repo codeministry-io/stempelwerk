@@ -58,7 +58,7 @@ def page_methods() -> dict[str, tuple[str, tuple[str, ...]]]:
 # The methods the server offers before the page calls them: the contract grew where building the server showed it
 # too thin, and the page takes each one up in a task of its own. Each name must be in the contract and must not be
 # in the page yet, so the page adding one fails here until the name leaves this set, and the table is exact again.
-NOT_YET_ON_THE_PAGE = frozenset({"selection_total"})
+NOT_YET_ON_THE_PAGE: frozenset[str] = frozenset()
 
 
 def contract_of_the_page() -> set[str]:

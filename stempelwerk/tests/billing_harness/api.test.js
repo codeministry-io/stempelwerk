@@ -79,7 +79,7 @@ describe("calls", () => {
 		});
 		expect(await answer).toEqual({
 			ok: false,
-			error: { message: "You may not change Timesheets.", type: "PermissionError" },
+			error: { message: "You may not change Timesheets.", type: "PermissionError", refusal: null, refused: null },
 		});
 	});
 

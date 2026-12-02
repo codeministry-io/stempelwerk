@@ -34,10 +34,11 @@ describe("the refusal codes", () => {
 		expect(refusal_text("unheard_of")).toBe("");
 	});
 
-	test("an error is said by the server's sentence, else its code, else in general words", () => {
+	test("an error is said by its code, else by the server's sentence, else in general words", () => {
 		expect(error_text({ message: "The customer Muster GmbH has nothing to bill.", refusal: "nothing_billable" })).toBe(
-			"The customer Muster GmbH has nothing to bill."
+			"Nothing in this period can be billed."
 		);
+		expect(error_text({ message: "The customer Muster GmbH has nothing to bill." })).toBe("The customer Muster GmbH has nothing to bill.");
 		expect(error_text({ message: "", refusal: "on_invoice" })).toBe("An entry is on an invoice already.");
 		expect(error_text({ message: "" })).toBe("Something went wrong. Try again.");
 		expect(error_text(null)).toBe("");

@@ -287,12 +287,14 @@ describe("creating the draft", () => {
 		expect(calls[0][1]).toMatchObject({ customer: "Muster GmbH", period: { month: "2026-11" }, rule: "none", grouping: "project" });
 	});
 
-	test("keeps the server's sentence and its code when it refuses", async () => {
+	test("says a refusal by its code and keeps the code", async () => {
 		const error = { message: "The customer has nothing to bill.", type: "ValidationError", refusal: "nothing_billable" };
 		const { store } = await opened({ create_draft: () => ({ ok: false, error }) });
 		expect(await store.create_draft()).toBe(false);
-		expect(store.state.draft).toEqual({ state: "error", customer: "Muster GmbH", message: error.message, refusal: "nothing_billable" });
-		expect(store.state.announcement).toBe(error.message);
+		// The code chooses the text; the server's sentence stands in only for a code the page does not know.
+		const text = "Nothing in this period can be billed.";
+		expect(store.state.draft).toEqual({ state: "error", customer: "Muster GmbH", message: text, refusal: "nothing_billable" });
+		expect(store.state.announcement).toBe(text);
 		const plain = await opened({ create_draft: () => ({ ok: false, error: { message: "Offline.", type: null } }) });
 		await plain.store.create_draft();
 		expect(plain.store.state.draft.refusal).toBe(null);
