@@ -439,13 +439,14 @@ def test_the_rail_of_erpnext_gets_one_entry_for_the_sidebar_with_the_icon_of_the
 	}
 
 
-def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
+def test_every_icon_the_menu_and_the_page_name_for_the_app_is_a_symbol_of_its_sprite():
 	named = [
 		read_json(WORKSPACE)["icon"],
 		read_json(SIDEBAR)["header_icon"],
 		read_json(DOCK)["items"][0]["icon"],
+		read_json(PAGE)["icon"],
 	]
-	assert named == [NAME, NAME, NAME]
+	assert named == [NAME, NAME, NAME, NAME]
 	assert {symbol_of(icon) for icon in named} <= included_symbols()
 
 
@@ -485,9 +486,10 @@ def test_the_page_lies_where_frappe_imports_it_from():
 	assert (PAGE.parent / "__init__.py").is_file()
 	assert (PAGE.parent.parent / "__init__.py").is_file()
 	assert PAGE_SCRIPT.is_file()
-	# The folder holds the document, its script and the marker of the package, and nothing else.
+	# The folder holds the document, its script, its style and the marker of the package, and nothing else.
 	assert sorted(path.name for path in PAGE.parent.iterdir() if path.name != "__pycache__") == [
 		"__init__.py",
+		"stempelwerk_import.css",
 		"stempelwerk_import.js",
 		"stempelwerk_import.json",
 	]
@@ -579,6 +581,97 @@ def test_the_removal_knows_the_page_by_its_name():
 	# install.py imports frappe, so its constant is read from the source.
 	source = (APP / "install.py").read_text(encoding="utf-8")
 	assert f'\nPAGE = "{PAGE_NAME}"\n' in source
+
+
+# The brand mark in the head of the page
+#
+# The title of a desk page is the last crumb of the trail in its title area, and Page.set_title takes the name of an
+# icon to draw before it (frappe/public/js/frappe/ui/page.js:1086-1108 at v16.61.0). The page names the mark of the
+# sprite there, and the style beside the page script gives it the violet of the logo in each theme.
+
+PAGE_STYLE = PAGE.with_suffix(".css")
+MARK = "stempelwerk-lg"
+PAGE_ELEMENT = f"#page-{PAGE_NAME}"
+
+
+def rules(css: str) -> list[tuple[str, str, str]]:
+	"""The rules of a flat stylesheet as (the at-rule around it or "", its selector, its declarations)."""
+	css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+	found = []
+	for media, inner, selector, body in re.findall(
+		r"(@media[^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}|([^{}@]+)\{([^{}]*)\}", css
+	):
+		if media:
+			found += [
+				(" ".join(media.split()), " ".join(selector.split()), body)
+				for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", inner)
+			]
+		else:
+			found.append(("", " ".join(selector.split()), body))
+	return found
+
+
+def test_the_rules_of_a_stylesheet_are_read_with_the_condition_around_them():
+	css = "/* a { b: c } */ a , b { c: d } @media (max-width: 1px) { e { f: g } h { i: j } } k { l: m }"
+	assert rules(css) == [
+		("", "a , b", " c: d "),
+		("@media (max-width: 1px)", "e", " f: g "),
+		("@media (max-width: 1px)", "h", " i: j "),
+		("", "k", " l: m "),
+	]
+
+
+def test_the_page_draws_the_mark_of_the_sprite_before_its_title():
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert symbol_of(MARK) in included_symbols()
+	assert symbol_of(MARK) == "icon-stempelwerk-lg"
+	# The icon goes in with the title the page has, each time the page is shown: the desk writes the trail anew
+	# after on_page_load (frappe/public/js/frappe/views/pageview.js:118-119 at v16.61.0), which would drop it.
+	shown = script[script.index(f'frappe.pages["{PAGE_NAME}"].on_page_show') :]
+	assert f'wrapper.page.set_title(wrapper.page.title, "{MARK}")' in shown
+	# Nothing is drawn into the head by hand, where the next painting of the trail would wipe it.
+	assert "title-area" not in script and "get_title_area" not in script
+	assert "<svg" not in script
+
+
+def test_the_style_of_the_page_gives_the_mark_the_colour_of_the_logo_in_each_theme():
+	css = PAGE_STYLE.read_text(encoding="utf-8")
+	found = rules(css)
+	colours = {
+		(selector, colour.upper())
+		for media, selector, body in found
+		for colour in re.findall(r"--stempelwerk-brand:\s*(#[0-9a-fA-F]{6})\s*;", body)
+		if not media
+	}
+	# The desk resolves the theme to light or dark on the root element (frappe.ui.set_theme in
+	# frappe/public/js/frappe/ui/theme_switcher.js:174-183 at v16.61.0).
+	assert colours == {(PAGE_ELEMENT, LIGHT), (f'[data-theme="dark"] {PAGE_ELEMENT}', DARK)}
+	# No other colour of its own, in any spelling.
+	assert {colour.upper() for colour in re.findall(r"#[0-9a-fA-F]{3,8}\b", css)} == {LIGHT, DARK}
+	assert not re.search(r"\b(?:rgba?|hsla?)\(", css)
+	painted = [body for _media, _selector, body in found if re.search(r"(?<![-\w])color:", body)]
+	assert painted and all("color: var(--stempelwerk-brand)" in body for body in painted)
+
+
+def test_the_style_of_the_page_reaches_nothing_but_the_mark_of_this_page():
+	css = PAGE_STYLE.read_text(encoding="utf-8")
+	found = rules(css)
+	assert found
+	mark = f'{PAGE_ELEMENT} .title-area .es-breadcrumbs__item[aria-current="page"] > svg'
+	assert {selector for _media, selector, _body in found} == {
+		PAGE_ELEMENT,
+		f'[data-theme="dark"] {PAGE_ELEMENT}',
+		mark,
+	}
+	# 24 pixels, 20 below the first breakpoint of the page.
+	sizes = {
+		media: re.findall(r"(?<![-\w])(?:width|height):\s*(\d+px)", body)
+		for media, selector, body in found
+		if selector == mark
+	}
+	assert sizes == {"": ["24px", "24px"], "@media (max-width: 767px)": ["20px", "20px"]}
+	# Nothing is fetched and nothing overrides the desk by force.
+	assert "url(" not in css and "@import" not in css and "!important" not in css
 
 
 # Nothing of the invoicing flow
