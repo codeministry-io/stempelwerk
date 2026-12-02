@@ -190,3 +190,94 @@ class FetchFreedPendingTest(ExportCase):
 			self.assertIsNone(self.stale(entry_id))
 		names = sorted(self.name_of(entry_id) for entry_id in self.billed_entries)
 		self.assertEqual(self.billed(self.create()), names)
+
+
+class FetchFreedTwoSidedTest(ExportCase):
+	"""A freed Timesheet is marked stale only when it was free before Kimai's open set was read and is still free
+	after it: one put on an invoice while Kimai answers is on that invoice, not gone or changed.
+
+	The person's action is injected into the read of the open set, after the fetch took its snapshot of the stored
+	Timesheets. A test keeps one transaction on one connection, so the fetch sees the injected write in any case. In
+	production the person writes on another connection, and the fetch sees the commit only because it ends its
+	read-only transaction after the read of Kimai, so that its second look opens a fresh read view (MariaDB keeps the
+	view of the first read for the whole transaction at REPEATABLE READ). No bench test can show that on one
+	connection; the manual check takes two sessions: hold the fetch in its read of Kimai (a slow Kimai or a breakpoint
+	in KimaiClient.timesheet_pages), submit a draft of a freed Timesheet in the desk meanwhile, let the fetch go on,
+	and find the Timesheet on its invoice without a Stale Reason."""
+
+	def stale(self, entry_id: int):
+		return self.timesheet(entry_id).get(STALE) or None
+
+	def not_saved(self, result, entry_id: int) -> list[str]:
+		return [d.text for d in result.details if d.entry_id == entry_id and d.reason is Reason.NOT_SAVED]
+
+	def fetch_with(self, action):
+		"""Run the fetch with `action` done once, when the fetch asks Kimai for the first page of its open set."""
+		pages = KimaiClient.timesheet_pages
+		done = []
+
+		def timesheet_pages(client, query=None, **options):
+			if not done:
+				done.append(action())
+			return pages(client, query, **options)
+
+		with patch.object(KimaiClient, "timesheet_pages", autospec=True, side_effect=timesheet_pages):
+			result = self.run_fetch()
+		self.assertEqual(len(done), 1)
+		return result
+
+	def test_a_freed_timesheet_submitted_and_exported_during_the_read_is_left_on_its_invoice(self):
+		self.submitted().cancel()
+		for entry_id in self.billed_entries:
+			self.assertEqual(self.pending(entry_id), 0)
+			self.assertFalse(self.exported(entry_id))
+		hours = {entry_id: self.timesheet(entry_id).time_logs[0].hours for entry_id in self.billed_entries}
+
+		def submit():
+			invoice = self.draft()
+			invoice.submit()
+			return invoice
+
+		result = self.fetch_with(submit)
+
+		names = sorted(self.name_of(entry_id) for entry_id in self.billed_entries)
+		submitted = frappe.get_all("Sales Invoice", filters={"docstatus": 1}, pluck="name")
+		[invoice] = [name for name in self.new_invoices() if name in submitted]
+		self.assertEqual(self.billed(invoice), names)
+		for entry_id in self.billed_entries:
+			# Exported by the submit, so missing from the open set Kimai answered.
+			self.assertTrue(self.exported(entry_id))
+			doc = self.timesheet(entry_id)
+			self.assertEqual((doc.docstatus, doc.get(STALE) or None), (1, None))
+			self.assertEqual(doc.time_logs[0].hours, hours[entry_id])
+			self.assertEqual(self.not_saved(result, entry_id), [])
+
+	def test_a_freed_timesheet_whose_entry_left_kimai_is_still_marked_gone_after_a_quiet_read(self):
+		self.submitted().cancel()
+		self.assertEqual(self.pending(self.a1), 0)
+		del self.kimai.entries[self.a1]
+
+		result = self.fetch_with(lambda: None)
+
+		self.assertEqual(self.stale(self.a1), Stale.GONE)
+		[text] = self.not_saved(result, self.a1)
+		self.assertTrue(text.startswith("stale_gone: "))
+		self.assertIsNone(self.stale(self.a2))
+
+	def test_a_changed_freed_timesheet_put_on_a_draft_during_the_read_is_not_marked_changed(self):
+		frappe.delete_doc("Sales Invoice", self.create(), ignore_permissions=True)
+		self.assertEqual(self.docstatus(self.a1), 1)
+		stored = self.kimai.entry(self.a1)
+		self.kimai.update_entry(self.a1, end=stored.begin + timedelta(minutes=20), duration=20 * 60)
+		hours = self.timesheet(self.a1).time_logs[0].hours
+
+		result = self.fetch_with(self.create)
+
+		[invoice] = self.new_invoices()
+		self.assertEqual(frappe.db.get_value("Sales Invoice", invoice, "docstatus"), 0)
+		self.assertIn(self.name_of(self.a1), self.billed(invoice))
+		self.assertIsNone(self.stale(self.a1))
+		self.assertEqual(self.timesheet(self.a1).time_logs[0].hours, hours)
+		# Now on an invoice, the change is reported as for every Timesheet an invoice lists, not applied.
+		[text] = self.not_saved(result, self.a1)
+		self.assertTrue(text.startswith("billed_changed: "))
