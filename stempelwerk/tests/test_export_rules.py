@@ -30,6 +30,36 @@ class TestTargets:
 		assert list(Target.__slots__) == ["timesheet", "entry_id"]
 
 
+class TestRelease:
+	"""Deleting a Timesheet: whether Kimai is asked to take the export mark of its entry back."""
+
+	def test_a_marked_timesheet_names_the_entry_to_release(self):
+		target = export_rules.release_target("TS-0001", "11", exported_at="2026-11-03 10:00:00", pending=0)
+		assert target == FIRST
+
+	def test_a_pending_timesheet_names_its_entry_as_well_since_kimai_may_hold_the_mark(self):
+		assert export_rules.release_target("TS-0001", "11", exported_at=None, pending=1) == FIRST
+
+	@pytest.mark.parametrize("pending", [0, None, False])
+	def test_a_timesheet_that_was_never_marked_needs_no_release(self, pending):
+		assert export_rules.release_target("TS-0001", "11", exported_at=None, pending=pending) is None
+
+	@pytest.mark.parametrize("stored", [None, "", "0", "011", "x", " 11"])
+	def test_a_timesheet_without_a_kimai_id_the_app_wrote_is_never_released(self, stored):
+		target = export_rules.release_target("TS-0001", stored, exported_at="2026-11-03 10:00:00", pending=1)
+		assert target is None
+
+	def test_an_entry_gone_in_kimai_has_no_mark_left_and_counts_as_released(self):
+		assert export_rules.released("entry_gone") is True
+
+	@pytest.mark.parametrize(
+		"code",
+		["unreachable", "timeout", "permission_missing", "export_conflict", "server_error", "not_kimai"],
+	)
+	def test_every_other_failure_leaves_the_mark_and_refuses_the_delete(self, code):
+		assert export_rules.released(code) is False
+
+
 class TestAttempt:
 	@pytest.mark.parametrize(("changed", "outcome"), [(True, Outcome.DONE), (False, Outcome.ALREADY)])
 	def test_an_answer_of_kimai_settles_the_entry_as_marked(self, changed, outcome):

@@ -35,8 +35,9 @@ def fetch_now() -> dict:
 
 
 def fetch_status() -> dict:
-	"""The last fetch run, or None before the first."""
-	return {"last_run": fetch.last_run()}
+	"""The last fetch run, or None before the first, whether a fetch is running or queued, and whether the export
+	mark is switched on."""
+	return fetch.status().as_json()
 
 
 def overview(request: OverviewRequest) -> dict:

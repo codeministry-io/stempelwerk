@@ -17,7 +17,11 @@
   "section_timesheets",
   "company",
   "section_employees",
-  "require_employee_mapping"
+  "require_employee_mapping",
+  "section_kimai_actions",
+  "mark_after_import",
+  "column_break_kimai_actions",
+  "release_on_delete"
  ],
  "fields": [
   {
@@ -99,6 +103,29 @@
    "label": "Users must be mapped to employees",
    "default": "1",
    "description": "When ticked, a time entry counts as mapped only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to accept the entries of users without an employee as well."
+  },
+  {
+   "fieldname": "section_kimai_actions",
+   "fieldtype": "Section Break",
+   "label": "Actions in Kimai"
+  },
+  {
+   "fieldname": "mark_after_import",
+   "fieldtype": "Check",
+   "label": "Mark entries as exported after import",
+   "default": "1",
+   "description": "When ticked, Stempelwerk marks a time entry as exported in Kimai once its Timesheet is stored, which locks the entry there. Untick it and Stempelwerk changes no time entry in Kimai: the entries stay open there, and each fetch takes over what changes and removes what is deleted."
+  },
+  {
+   "fieldname": "column_break_kimai_actions",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "release_on_delete",
+   "fieldtype": "Check",
+   "label": "Release the mark when a Timesheet is deleted",
+   "default": "1",
+   "description": "When ticked, deleting an imported Timesheet first takes the export mark of its time entry back in Kimai, so that the next fetch imports the entry again; while Kimai cannot do that, the Timesheet is not deleted. Untick it to delete without asking Kimai; the entry then stays marked there."
   }
  ],
  "index_web_pages_for_search": 0,

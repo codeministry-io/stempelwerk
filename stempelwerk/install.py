@@ -65,6 +65,7 @@ def after_install():
 
 def after_migrate():
 	ensure_fields()
+	ensure_switches()
 	remove_unregistered_fields()
 	remove_orphaned_print_formats()
 
@@ -98,6 +99,28 @@ def ensure_fields():
 		},
 		update=True,
 	)
+
+
+def ensure_switches():
+	"""Tick the switches of the settings that hold no value on a site whose settings were saved before the switch
+	existed, so that the form shows them as the app reads them: on (settings_rules.switch_on). The form would
+	otherwise show such a switch unticked, and the next save of anything else would switch it off.
+
+	A switch someone saved, ticked or not, has its row and is left alone. Settings that were never saved are left
+	alone as well: Frappe then fills the form with the defaults of every field (Document.load_from_db,
+	frappe/model/document.py:497-502 at v16.61.0), and one row here would end that. Nothing else of the settings is
+	written, not even their modified time."""
+	from stempelwerk import settings_rules
+
+	# The table has no creation time to order by, which get_all would add.
+	stored = {
+		row[0] for row in frappe.db.sql("select `field` from `tabSingles` where `doctype` = %s", SETTINGS)
+	}
+	if not stored:
+		return
+	for fieldname in settings_rules.SWITCHES:
+		if fieldname not in stored:
+			frappe.db.set_single_value(SETTINGS, fieldname, 1, update_modified=False)
 
 
 def remove_fields():

@@ -229,3 +229,20 @@ def is_due(interval: object, last_started: datetime | None, now: datetime) -> bo
 	if interval not in tuple(FetchInterval):
 		return True
 	return elapsed >= INTERVAL_LENGTHS[FetchInterval(interval)] - DUE_TOLERANCE
+
+
+# The switches of the section "Actions in Kimai": what the app does in Kimai itself, each for the administrator to
+# switch on and off. The names are those of the fields of the settings.
+MARK_AFTER_IMPORT = "mark_after_import"
+RELEASE_ON_DELETE = "release_on_delete"
+SWITCHES = (MARK_AFTER_IMPORT, RELEASE_ON_DELETE)
+
+
+def switch_on(stored: object) -> bool:
+	"""Whether a switch is on, given its stored value, or None when the settings hold none.
+
+	The switches ship ticked, and a switch is off only once someone saved it unticked. Settings saved before a
+	switch existed hold no value of it, and settings never saved hold none at all: Frappe answers 0 for a Check
+	without a stored value (Database.get_single_value, frappe/database/database.py:931-942 at v16.61.0), which would
+	switch off what nobody switched off, so the app reads the stored value itself and asks here."""
+	return stored is None or str(stored).strip() not in {"0", "False"}

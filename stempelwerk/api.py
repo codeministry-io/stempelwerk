@@ -160,7 +160,7 @@ def fetch_now() -> dict:
 
 @frappe.whitelist(methods=["GET"])
 def fetch_status() -> dict:
-	"""The last fetch run with its counts and error, or None before the first."""
+	"""The last fetch run with its counts and error, or None before the first, and whether a fetch is under way."""
 	check_access("read")
 	return operations.fetch_status()
 

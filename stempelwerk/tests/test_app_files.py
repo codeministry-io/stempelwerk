@@ -467,13 +467,15 @@ REMOVED_PATH = re.compile(rf"{REMOVED.pattern}|draft|report", re.IGNORECASE)
 # The two fields of ERPNext's Timesheet Detail the fetch fills (erpnext/projects/doctype/timesheet_detail at
 # v16.61.0). They are ERPNext's names and say nothing about the app.
 ERPNEXT_NAMES = ("billing_hours", "billing_rate")
-# The tests that name a word of the removed flow to prove its absence, each with what it proves.
+# The tests that name a word of the removed flow to prove its absence, each with what it proves. The last one names
+# it for what ERPNext does with an imported Timesheet, which is the other half of the same proof.
 GUARDS = {
 	"tests/test_app_files.py": "this guard",
 	"tests/test_no_invoicing.py": "no statement and no source names the invoice",
 	"tests/test_fetch_rules.py": "no detail of a fetch names an invoice",
 	"tests/test_export_rules.py": "no target and no detail of the export mark names an invoice",
 	"tests/test_timesheet_fields.py": "no description of a field names an invoice",
+	"tests/test_erpnext_billing.py": "ERPNext pulls an imported Timesheet into an invoice with its own means",
 }
 TEXT = {
 	".py",

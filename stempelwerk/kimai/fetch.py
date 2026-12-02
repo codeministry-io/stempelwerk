@@ -31,10 +31,11 @@ are committed; its expiry frees it should a worker die in between.
 """
 
 import contextlib
+import dataclasses
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from stempelwerk.api_contract import FETCH_EVENT, LAST_RUN_KEYS, FetchQueued
+from stempelwerk.api_contract import FETCH_EVENT, LAST_RUN_KEYS, FetchQueued, FetchStatus
 
 _SAVEPOINT = "stempelwerk_fetch_entry"
 
@@ -52,9 +53,6 @@ LOCK = "stempelwerk_fetch_lock"
 LOCK_SECONDS = 15 * 60
 # The title of the Error Log of an unforeseen failure, the same one `run` uses.
 ERROR_TITLE = "Stempelwerk fetch"
-# Whether a run marks the entries whose Timesheets it stored as exported in Kimai. Without the mark an entry stays in
-# Kimai's open set, and every later run follows it there: it takes over what changes and removes what vanishes.
-MARKS_AFTER_IMPORT = True
 
 
 def enqueue() -> FetchQueued:
@@ -86,6 +84,33 @@ def enqueue() -> FetchQueued:
 		requester=frappe.session.user,
 	)
 	return FetchQueued(queued=queued is not None, job=JOB_ID)
+
+
+def status() -> FetchStatus:
+	"""The state of the fetch for the page: the last run, whether a run holds the site's lock at this moment, whether
+	the job of "Fetch now" is queued or started, and whether the export mark is switched on.
+
+	The lock tells of every run, the scheduler's as well as a queued one, and it is held until the transaction of
+	the run ends, so a run counts as running until its Timesheets are committed. The queue knows the job from the
+	moment it is queued until it ends (is_job_enqueued answers for the states queued and started,
+	frappe/utils/background_jobs.py at v16.61.0). A queue that cannot be asked answers as one without the job: the
+	status is also what a run publishes after it stored its record, and neither that run nor the page loses the
+	last run to a queue that is out of reach."""
+	import frappe
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	from stempelwerk.kimai import export
+
+	queued = False
+	# The error class belongs to the Redis client under Frappe's queue, which the app does not import.
+	with contextlib.suppress(Exception):
+		queued = bool(is_job_enqueued(JOB_ID))
+	return FetchStatus(
+		last_run=last_run(),
+		running=bool(frappe.cache.lock(lock_key()).locked()),
+		queued=queued,
+		export_mark=export.marks_after_import(),
+	)
 
 
 def last_run() -> dict | None:
@@ -137,13 +162,14 @@ def scheduled() -> None:
 
 def job(requester: str | None = None) -> None:
 	"""The queued "Fetch now"; the status of the run goes to the person who asked as well."""
-	fetch_and_log(requester)
+	fetch_and_log(requester, queued=True)
 
 
-def fetch_and_log(requester: str | None = None) -> str | None:
+def fetch_and_log(requester: str | None = None, *, queued: bool = False) -> str | None:
 	"""One run under the site's lock: fetch, store the result, publish the status. Answer the name of the record,
 	or None when another run holds the lock, in which case nothing is fetched, stored or published: that run
-	publishes its own status when it ends."""
+	publishes its own status when it ends. `queued` says that this run is the job of "Fetch now", which the queue
+	names until it ends."""
 	import frappe
 
 	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
@@ -156,7 +182,7 @@ def fetch_and_log(requester: str | None = None) -> str | None:
 	frappe.db.after_commit.add(lambda: _release(lock))
 	frappe.db.after_rollback.add(lambda: _release(lock))
 	name = _store_guarded(result)
-	_publish(requester)
+	_publish(requester, queued=queued)
 	return name
 
 
@@ -211,8 +237,13 @@ def _unexpected(started):
 	)
 
 
-def _publish(requester: str | None) -> None:
+def _publish(requester: str | None, *, queued: bool = False) -> None:
 	"""Send the fetch_status answer to every user of the page and to the person who asked.
+
+	The message tells of a run that ended, and is sent once its transaction is committed: no fetch is running in it,
+	although the lock is held until that commit. Nor is one queued when the run is the queued job itself, which the
+	queue still names while this is written; after any other run, a job that waits in the queue is one more fetch to
+	come, and the message says so.
 
 	Every user of the page gets it, not only the one who pressed the button: a scheduled run has no one who asked,
 	and a page open elsewhere would otherwise show a stale last fetch and miss the new entries. The answer holds only
@@ -221,9 +252,10 @@ def _publish(requester: str | None) -> None:
 	import frappe
 	from frappe.utils.user import get_users_with_role
 
-	from stempelwerk.api import PAGE_ROLES
+	from stempelwerk.api_contract import PAGE_ROLES
 
-	message = {"last_run": last_run()}
+	state = status()
+	message = dataclasses.replace(state, running=False, queued=state.queued and not queued).as_json()
 	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
 	if requester and requester != "Guest":
 		users.add(requester)
@@ -352,7 +384,7 @@ def _run(settings, token, started):
 	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
-	writer = _Writer(settings, table, stored, tally, details, marks=MARKS_AFTER_IMPORT)
+	writer = _Writer(settings, table, stored, tally, details, marks=export.marks_after_import())
 	for entry in collected.entries:
 		writer.keep(entry)
 	writer.remove_vanished(collected)
@@ -529,15 +561,22 @@ class _Writer:
 		differs from Kimai, with the change reported and not applied, and the mark goes once it matches again."""
 		import frappe
 
-		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.kimai import export_rules, fetch_rules
 		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES, STALE
 
 		if fetch_rules.changed(draft, stored_values(frappe.get_doc("Timesheet", row.name))):
 			self._mark_stale(entry_id, row, fetch_rules.Problem.STALE_CHANGED)
 			return
-		# The references take the digest when they had none; the stale mark goes.
-		values = {LAST_SEEN: self.now, REFERENCES: draft.references, STALE: None}
+		# The references take the digest when they had none; the stale mark goes. What the open entry means for the
+		# mark is decided as for a draft (`_seen_open`): with the mark switched on, a submitted Timesheet that matches
+		# Kimai is flagged and its entry marked after the commit, which is how a Timesheet submitted while the mark
+		# was off gets its mark; with the mark off, a flag or the time of a mark left from before goes. A Timesheet
+		# that differs from Kimai never gets here: a mark would lock in Kimai what ERPNext does not hold.
+		mark, flags = self._seen_open(row)
+		values = {LAST_SEEN: self.now, REFERENCES: draft.references, STALE: None, **mark}
 		frappe.db.set_value("Timesheet", row.name, values, update_modified=False)
+		if flags:
+			self.to_mark.append(export_rules.Target(row.name, entry_id))
 		self.tally["unchanged"] += 1
 
 	def _mark_stale(self, entry_id: int, row, problem):
@@ -552,19 +591,35 @@ class _Writer:
 		frappe.db.set_value("Timesheet", row.name, STALE, reason.value, update_modified=False)
 		self._refuse(entry_id, problem)
 
+	def _seen_open(self, row) -> tuple[dict, bool]:
+		"""What to write about the mark on a Timesheet whose entry was read in Kimai's open set, and whether that
+		flags it for the mark (fetch_rules.seen_open). `row` is None for an entry that has no Timesheet yet."""
+		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT
+
+		row = row or {}
+		seen = fetch_rules.seen_open(
+			marks=self.marks, pending=row.get(EXPORT_PENDING), exported_at=row.get(EXPORTED_AT)
+		)
+		if seen is fetch_rules.Seen.FLAG:
+			return {EXPORT_PENDING: 1}, True
+		if seen is fetch_rules.Seen.FORGET:
+			return {EXPORT_PENDING: 0, EXPORTED_AT: None}, False
+		return {}, False
+
 	def _save(self, entry_id: int, row, draft) -> str | None:
 		"""Create or update the draft inside its own savepoint; the counter it adds to, or None when refused.
 
 		With the mark switched on, the draft is flagged in the same savepoint: its entry is in Kimai's open set, so
 		Kimai does not show the mark, whatever the Timesheet says. A draft whose flag was set already is left to the
-		catch-up, which tried it at the start of this very run."""
+		catch-up, which tried it at the start of this very run. With the mark switched off, a flag or the time of a
+		mark left from before is taken off the draft instead (`_seen_open`)."""
 		import frappe
 
 		from stempelwerk.kimai import export_rules, fetch_rules
-		from stempelwerk.timesheet_fields import EXPORT_PENDING, LAST_SEEN, REFERENCES
+		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES
 
-		flags = self.marks and not (row and row.get(EXPORT_PENDING))
-		pending = {EXPORT_PENDING: 1} if flags else {}
+		pending, flags = self._seen_open(row)
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
 			if row is None:
@@ -611,6 +666,7 @@ class _Writer:
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.timesheet_events import FETCH_REMOVES
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
 		fetched = {entry.id for entry in collected.entries}
@@ -623,7 +679,11 @@ class _Writer:
 		for kimai_id in gone:
 			frappe.db.savepoint(_SAVEPOINT)
 			try:
-				frappe.delete_doc("Timesheet", drafts[kimai_id].name, ignore_permissions=True)
+				# Past the release of the export mark (stempelwerk.timesheet_events): these drafts carry no mark, and
+				# the fetch asks Kimai about none of the drafts it removes.
+				frappe.delete_doc(
+					"Timesheet", drafts[kimai_id].name, ignore_permissions=True, flags={FETCH_REMOVES: True}
+				)
 			except Exception:
 				frappe.db.rollback(save_point=_SAVEPOINT)
 				frappe.clear_messages()

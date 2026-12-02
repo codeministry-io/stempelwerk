@@ -17,8 +17,15 @@ Timesheet ERPNext refuses stays as it was and is counted, and the others are kep
 
 from dataclasses import dataclass
 
-from stempelwerk.api_contract import MappingRequest, MapResult
-from stempelwerk.mapping.rules import MappingKind, MappingTable, document_name, read_kimai_id
+from stempelwerk.api_contract import Affected, MappingRequest, MapResult, StaleReason
+from stempelwerk.mapping.rules import (
+	MappingError,
+	MappingKind,
+	MappingTable,
+	document_name,
+	parse_missing_reason,
+	read_kimai_id,
+)
 
 DOCTYPE = "Kimai Mapping"
 # The flag on a Kimai Mapping record that holds what applying it did, set by its controller for save_mapping.
@@ -28,12 +35,15 @@ _SAVEPOINT = "stempelwerk_apply_mapping"
 
 @dataclass(frozen=True, slots=True)
 class Applied:
-	"""What applying one mapping row did to the open drafts whose references name its Kimai thing: how many became
-	Mapped by it, how many are Unmapped after it, and how many ERPNext refused to save, which stay as they were."""
+	"""What applying one mapping row did to the Timesheets whose references name its Kimai thing: how many drafts
+	became Mapped by it, how many are Unmapped after it, how many Timesheets it could not change (a submitted one,
+	marked stale instead, or a draft ERPNext refused to save, which stays as it was), and each Timesheet it reached,
+	in the order of the names, as the answer of the page names them (stempelwerk.api_contract.MapResult)."""
 
 	mapped: int
 	unmapped: int
 	not_saved: int
+	affected: tuple[Affected, ...] = ()
 
 
 def mapping_table() -> MappingTable:
@@ -54,6 +64,7 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	from stempelwerk.kimai.site import SETTINGS
 	from stempelwerk.timesheet_fields import (
 		KIMAI_ID,
+		MISSING_PART,
 		REFERENCES,
 		STALE,
 		STATE,
@@ -77,6 +88,7 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 		order_by="name asc",
 	)
 	mapped = unmapped = not_saved = 0
+	affected: list[Affected] = []
 	for row in drafts:
 		try:
 			entry_id = parse_kimai_id(row[KIMAI_ID])
@@ -103,6 +115,10 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 			if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):
 				frappe.db.set_value("Timesheet", row.name, STALE, Stale.CHANGED.value, update_modified=False)
 				not_saved += 1
+				# It keeps the state it was submitted with; only the stale reason is new on its row.
+				stored = _affected(row.name, doc.get(STATE), doc.get(MISSING_PART), StaleReason.CHANGED)
+				if stored is not None:
+					affected.append(stored)
 			continue
 		if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):
 			frappe.db.savepoint(_SAVEPOINT)
@@ -122,12 +138,29 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 			mapped += 1
 		elif resolution.state is State.UNMAPPED:
 			unmapped += 1
-	return Applied(mapped=mapped, unmapped=unmapped, not_saved=not_saved)
+		affected.append(
+			Affected(
+				row.name, resolution.state.value.lower(), parse_missing_reason(resolution.missing_part), None
+			)
+		)
+	return Applied(mapped=mapped, unmapped=unmapped, not_saved=not_saved, affected=tuple(affected))
+
+
+def _affected(name: str, state: object, missing_part: object, stale: StaleReason | None) -> Affected | None:
+	"""A Timesheet as the answer names it, from the state and the missing part it stores; None when they are not
+	what the app writes, so the answer names nothing it cannot read with certainty."""
+	from stempelwerk.timesheet_fields import State
+
+	try:
+		return Affected(name, State(state).value.lower(), parse_missing_reason(missing_part or ""), stale)
+	except ValueError, MappingError:
+		return None
 
 
 def save_mapping(request: MappingRequest) -> MapResult:
 	"""Save the Kimai Mapping record of the request and apply it to every open entry of the same Kimai thing, so
-	those entries are resolved without a new fetch; answer the record and how many entries became Mapped by it.
+	those entries are resolved without a new fetch; answer the record, what applying it counted and each Timesheet
+	it reached with its new state, so the page changes its rows without reading the list again.
 
 	A row for the kind and Kimai id that exists already gets the new target. That is a change of the record, so it
 	asks for the right to write, which the DocType gives Accounts Manager and System Manager but not Accounts User:
@@ -156,4 +189,10 @@ def save_mapping(request: MappingRequest) -> MapResult:
 	# The controller applied the row when its target was set; an unchanged row is applied here, which also heals a
 	# draft a fetch wrote while the row was being saved.
 	applied = doc.flags.get(APPLIED_FLAG) or apply_mapping(request.kind, request.kimai_id)
-	return MapResult(mapping=doc.name, mapped=applied.mapped)
+	return MapResult(
+		mapping=doc.name,
+		mapped=applied.mapped,
+		unmapped=applied.unmapped,
+		not_saved=applied.not_saved,
+		affected=applied.affected,
+	)

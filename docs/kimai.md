@@ -146,9 +146,20 @@ The begin of an entry becomes the start of its Timesheet row as the wall-clock t
 How the app avoids toggling the wrong way (`set_exported`): it reads the entry first and sends the toggle only when
 the mark differs from the wanted state. It then checks that Kimai's answer shows the wanted state. If it does not,
 someone toggled in between and Kimai's toggle undid theirs; the client raises `export_conflict` instead of toggling
-again, since a second blind toggle could flip it back once more. The state an entry must have is derived from the
-invoices each time Kimai is asked (`stempelwerk/billing/export_rules.py`, `wanted_exported`), never remembered from
-the event that asked.
+again, since a second blind toggle could flip it back once more.
+
+The app asks for one of two states. A fetch asks for "exported" for every entry whose Timesheet it stored
+(`stempelwerk/kimai/export.py`, `settle`). Deleting such a Timesheet asks for "not exported" before the Timesheet
+goes (`release_for_delete`, called by the `on_trash` hook in `stempelwerk/timesheet_events.py`): the same read and
+the same toggle, which Kimai allows on an exported entry only with `edit_exported_timesheet`
+([TimesheetController.php:556](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L556)).
+The entry is then back in the open set (`exported=0`), and the next fetch imports it again. When the mark cannot be
+taken back, because Kimai does not answer, refuses with 403 or answers the wrong state, the delete is refused with
+the reason and the Timesheet stays: an entry that stayed marked without a Timesheet would never be fetched again. An
+entry that no longer exists in Kimai (404 with Kimai's error body, see "Deleted entries") has no mark left, so its
+Timesheet is deleted. Kimai is asked whenever the Timesheet carries the time of the mark or a mark that is still
+pending, as Kimai may hold a pending mark; a Timesheet with neither, and one without a Kimai id, is deleted without
+a request.
 
 ## Fields of an entry
 

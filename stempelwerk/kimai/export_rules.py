@@ -10,9 +10,12 @@ stempelwerk.kimai.export does the reading and writing; this module decides:
   again by the next fetch. Only a deleted entry is final; every other failure keeps the obligation (fail closed).
 - whether a round goes on after an attempt (`ends_round`).
 - what a round reports (`summarise`, `details`).
+- whether deleting a Timesheet asks Kimai to take the mark back (`release_target`), and whether a failure of that
+  request still leaves the entry without a mark (`released`).
 
-The mark has one direction here: an entry whose Timesheet is stored is exported. The pending flag on the Timesheet
-means "Kimai does not show the mark yet", and nothing else is derived or remembered.
+A round has one direction: an entry whose Timesheet is stored is exported. The pending flag on the Timesheet means
+"Kimai does not show the mark yet", and nothing else is derived or remembered. The mark is taken back in one place
+only, when the Timesheet is deleted, and that needs no flag: the delete waits for Kimai's answer.
 """
 
 import re
@@ -94,6 +97,28 @@ def targets(rows: Iterable[tuple[str, str | None]]) -> tuple[Target, ...]:
 	Timesheet without a Kimai id the app wrote is no target."""
 	ids = {name: _kimai_id(stored) for name, stored in rows}
 	return tuple(Target(name, ids[name]) for name in sorted(ids) if ids[name] is not None)
+
+
+def release_target(
+	timesheet: str, stored_id: object, *, exported_at: object, pending: object
+) -> Target | None:
+	"""The entry whose export mark is taken back before this Timesheet is deleted, or None when Kimai is not asked.
+
+	Kimai is asked when it took the app's mark at some time (`exported_at`) and when the mark is pending: Kimai may
+	hold a pending mark the site could not write down, and the delete must not leave such an entry marked. The
+	request reads the entry first and toggles only a mark that is there. A Timesheet with neither was never marked
+	by the app, and one without a Kimai id the app wrote is not the app's: both are deleted without a request."""
+	entry_id = _kimai_id(stored_id)
+	if entry_id is None or not (exported_at or pending):
+		return None
+	return Target(timesheet, entry_id)
+
+
+def released(code: str) -> bool:
+	"""Whether a release that failed with this code of the client still leaves no mark behind: only an entry that
+	no longer exists in Kimai does. After every other failure the entry may still be marked, so the Timesheet
+	stays (fail closed)."""
+	return code == ENTRY_GONE
 
 
 def _checked(code: object) -> str:

@@ -15,6 +15,7 @@ import pytest
 
 from stempelwerk import api_contract as contract
 from stempelwerk.api_contract import Code, ContractError, Field
+from stempelwerk.kimai.fetch_result import Counters, Outcome
 from stempelwerk.mapping.rules import MappingKind
 
 API = Path(__file__).resolve().parents[1] / "api.py"
@@ -76,11 +77,121 @@ def test_the_target_of_a_mapping_is_a_bounded_non_blank_name_without_surrounding
 def test_the_small_answers_turn_into_plain_values_with_their_documented_keys():
 	queued = contract.FetchQueued(queued=True, job="stempelwerk-fetch")
 	assert queued.as_json() == {"queued": True, "job": "stempelwerk-fetch"}
-	assert contract.MapResult("Project-42", 3).as_json() == {"mapping": "Project-42", "mapped": 3}
+	assert contract.MapResult("Project-42", 3).as_json() == {
+		"mapping": "Project-42",
+		"mapped": 3,
+		"unmapped": 0,
+		"not_saved": 0,
+		"affected": [],
+		"affected_total": 0,
+		"affected_more": False,
+	}
+
+
+def test_the_answer_of_map_names_each_affected_timesheet_with_its_new_state():
+	mapped = contract.Affected("TS-2026-00001", "mapped", (), None)
+	waiting = contract.Affected(
+		"TS-2026-00002", contract.EntryState.UNMAPPED, ("User", MappingKind.ACTIVITY), None
+	)
+	submitted = contract.Affected("TS-2026-00003", "mapped", (), contract.StaleReason.CHANGED)
+	assert tuple(mapped.as_json()) == contract.AFFECTED_KEYS
+	assert mapped.as_json() == {"timesheet": "TS-2026-00001", "state": "mapped", "missing": [], "stale": None}
+	# The missing kinds come in the order of MappingKind, as those of an entry do.
+	assert waiting.as_json()["missing"] == ["Activity", "User"]
+	assert submitted.as_json()["stale"] == "changed"
+	with pytest.raises(ValueError):
+		contract.Affected("TS-2026-00004", "open", (), None).as_json()
+	with pytest.raises(ValueError):
+		contract.Affected("TS-2026-00004", "mapped", ("Team",), None).as_json()
+	with pytest.raises(ValueError):
+		contract.Affected("TS-2026-00004", "mapped", (), "lost").as_json()
+
+	answer = contract.MapResult(
+		"Project-42", 1, unmapped=1, not_saved=1, affected=(mapped, waiting, submitted)
+	).as_json()
+	assert answer == {
+		"mapping": "Project-42",
+		"mapped": 1,
+		"unmapped": 1,
+		"not_saved": 1,
+		"affected": [mapped.as_json(), waiting.as_json(), submitted.as_json()],
+		"affected_total": 3,
+		"affected_more": False,
+	}
+
+
+def test_the_affected_timesheets_of_map_are_cut_at_the_bound_and_the_answer_says_so():
+	assert contract.MAX_AFFECTED == 500
+	rows = tuple(contract.Affected(f"TS-{number:05}", "mapped", (), None) for number in range(501))
+	whole = contract.MapResult("Project-42", 500, affected=rows[:500]).as_json()
+	assert (len(whole["affected"]), whole["affected_total"], whole["affected_more"]) == (500, 500, False)
+	cut = contract.MapResult("Project-42", 501, affected=rows).as_json()
+	assert (len(cut["affected"]), cut["affected_total"], cut["affected_more"]) == (500, 501, True)
+	# The first ones, in the order given.
+	assert cut["affected"][0]["timesheet"] == "TS-00000"
+	assert cut["affected"][-1]["timesheet"] == "TS-00499"
+
+
+LAST_RUN = {
+	"name": "invented-run",
+	"started": "2026-12-01 08:00:00",
+	"finished": "2026-12-01 08:00:04",
+	"status": "partial",
+	"counts": {"created": 2, "marked": 1, "export_pending": 1},
+	"error": None,
+}
+
+
+def test_the_fetch_status_says_what_the_last_run_did_and_whether_a_fetch_is_under_way():
+	status = contract.FetchStatus(last_run=LAST_RUN, running=False, queued=True, export_mark=True).as_json()
+	assert status == {"last_run": LAST_RUN, "running": False, "queued": True, "export_mark": True}
+	assert tuple(status["last_run"]) == contract.LAST_RUN_KEYS
+	# Before the first run there is no last one, and the rest is answered all the same.
+	assert contract.FetchStatus(None, running=True, queued=False, export_mark=False).as_json() == {
+		"last_run": None,
+		"running": True,
+		"queued": False,
+		"export_mark": False,
+	}
+	# A last run is written with its keys in the order of the contract, and one that lacks a key is no answer.
+	shuffled = dict(reversed(LAST_RUN.items()))
+	assert (
+		tuple(contract.FetchStatus(shuffled, False, False, True).as_json()["last_run"])
+		== contract.LAST_RUN_KEYS
+	)
+	with pytest.raises(KeyError):
+		contract.FetchStatus({"name": "invented-run"}, False, False, True).as_json()
+
+
+def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_contract():
+	assert contract.COUNT_KEYS == (
+		"read",
+		"created",
+		"updated",
+		"unchanged",
+		"removed",
+		"skipped_running",
+		"refused",
+		"not_saved",
+		"unmapped",
+		"marked",
+		"export_caught_up",
+		"export_pending",
+		"users",
+		"own_only",
+	)
+	assert contract.MARK_COUNT_KEYS == ("marked", "export_caught_up", "export_pending")
+	assert set(contract.MARK_COUNT_KEYS) < set(contract.COUNT_KEYS)
+	assert contract.RUN_STATES == ("success", "partial", "failed")
+	# The contract writes both out, as it imports nothing of the fetch; they are the counters and the outcomes of
+	# a fetch result, in its order.
+	assert tuple(counter.name for counter in dataclasses.fields(Counters)) == contract.COUNT_KEYS
+	assert tuple(outcome.value for outcome in Outcome) == contract.RUN_STATES
 
 
 def test_every_answer_key_list_matches_the_value_that_builds_it():
 	answers = {method.name: method.answer for method in contract.METHODS}
+	assert answers["fetch_status"] == tuple(contract.FetchStatus(None, False, False, True).as_json())
 	assert answers["fetch_now"] == tuple(contract.FetchQueued(True, None).as_json())
 	assert answers["map"] == tuple(contract.MapResult("M", 0).as_json())
 
@@ -319,6 +430,8 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_six_methods():
 		"Method",
 		"refusal_of",
 		"FetchQueued",
+		"FetchStatus",
+		"Affected",
 		"MapResult",
 		"SetupProblem",
 		"SetupStatus",
@@ -726,7 +839,22 @@ def test_the_contract_describes_itself_in_plain_values():
 		"kimai": list(contract.KIMAI_KEYS),
 		"day": list(contract.DAY_KEYS),
 		"last_run": list(contract.LAST_RUN_KEYS),
+		"affected": ["timesheet", "state", "missing", "stale"],
+		"counts": list(contract.COUNT_KEYS),
+		"mark_counts": ["marked", "export_caught_up", "export_pending"],
 	}
+	assert described["run_states"] == ["success", "partial", "failed"]
+	assert described["methods"][1]["answer"] == ["last_run", "running", "queued", "export_mark"]
+	assert described["max_affected"] == 500
+	assert described["methods"][4]["answer"] == [
+		"mapping",
+		"mapped",
+		"unmapped",
+		"not_saved",
+		"affected",
+		"affected_total",
+		"affected_more",
+	]
 	assert [method["name"] for method in described["methods"]] == list(PAGE_METHODS)
 	assert described["methods"][3] == {
 		"name": "entries",

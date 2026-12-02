@@ -159,6 +159,45 @@ def export_mark_text(_: Translate) -> str:
 	)
 
 
+def release_title(_: Translate) -> str:
+	"""The title of the message that refuses to delete a Timesheet."""
+	return _("Timesheet not deleted")
+
+
+def release_refused_text(reason: str, _: Translate) -> str:
+	"""Why a Timesheet was not deleted: the export mark of its entry could not be taken back in Kimai. `reason` is
+	a translated, secret-free sentence already, the text of the Kimai error or one of the two below."""
+	refused = _(
+		"The Timesheet was not deleted, because the export mark of its time entry could not be taken back in Kimai. "
+		"Without the Timesheet, the marked entry would never be fetched again."
+	)
+	return f"{refused} {reason}"
+
+
+def release_busy_text(_: Translate) -> str:
+	"""The reason when a fetch is setting the mark of the very entry at that moment."""
+	return _("A fetch is working on the export mark of this time entry right now. Try again in a moment.")
+
+
+def release_lock_text(_: Translate) -> str:
+	"""The reason when the cache that keeps a fetch and a delete apart did not answer."""
+	return _(
+		"The cache of the site did not answer, so a fetch that sets the export mark of this time entry at the same "
+		"moment cannot be ruled out. Try again later."
+	)
+
+
+def release_mark_off_text(_: Translate) -> str:
+	"""The reason when the mark is switched off in the settings while the release on delete is switched on: the app
+	then changes no time entry in Kimai, so the mark stays, and the Timesheet with it. Both ways out are named by
+	the labels of the settings."""
+	return _(
+		"Marking entries as exported is switched off in the Stempelwerk Settings, so Stempelwerk changes no time "
+		'entry in Kimai. Switch "Mark entries as exported after import" on to take the mark back, or switch '
+		'"Release the mark when a Timesheet is deleted" off to delete the Timesheet and leave its entry marked.'
+	)
+
+
 def access_lines(access: Access, _: Translate) -> list[str]:
 	"""The sentences of "Check Connection" about the permissions of the API token, one per permission."""
 	return [all_entries_text(access.all_entries, _), export_mark_text(_)]
