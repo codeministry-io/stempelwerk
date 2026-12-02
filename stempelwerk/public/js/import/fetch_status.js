@@ -54,12 +54,14 @@ function shown(state, indicator, headline, extra = {}) {
 
 // The line for the current state. `relative` turns the site's wall-clock time of the server into words such as
 // "12 minutes ago"; the component passes the desk's, the tests their own.
-export function fetch_line({ fetch, fetching, fetch_error, export_mark }, relative) {
+// "Details" leads to the log of the fetches and is offered only to a user who can read it (`can_read_fetch_log`,
+// the rule of the page's menu); the line itself says the same to everybody.
+export function fetch_line({ fetch, fetching, fetch_error, export_mark, can_read_fetch_log }, relative) {
 	if (fetching) return shown("running", "blue", __("Fetching from Kimai…"));
 	if (fetch_error) return shown("failed", "red", fetch_error, { retry: true });
 	if (fetch === undefined) return shown("unknown", "gray", __("The state of the fetch is not known yet."));
 	if (fetch === null) return shown("never", "gray", __("Nothing has been fetched from Kimai yet."));
-	const details = details_href(fetch);
+	const details = can_read_fetch_log === true ? details_href(fetch) : null;
 	if (!fetch.finished) return shown("running", "blue", __("Fetching from Kimai…"), { details });
 	// A status the page does not know is shown as a failure: it never looks fine by accident.
 	if (fetch.status !== "success" && fetch.status !== "partial") {
