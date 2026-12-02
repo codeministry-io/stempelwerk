@@ -7,11 +7,11 @@ importable without a bench.
 What "applied" means: every open draft whose stored Kimai references name the Kimai thing of the row is resolved
 again from those references, by the same pure decisions the fetch makes (stempelwerk.kimai.fetch_rules), and
 written with the same function (stempelwerk.kimai.fetch.write_resolution). Kimai is not asked. Open is a draft
-Timesheet with a Kimai id that is on no Sales Invoice that is not cancelled; a submitted or cancelled Timesheet is
-never touched. A person's exclusion stays with its reason, while the targets of the excluded draft still follow the
-mapping, so taking it back in later finds them current. Kimai Mapping calls apply_mapping itself after a row is
-inserted, after its target changed and after it is deleted, so a row edited in the desk behaves as one saved from
-the billing page.
+Timesheet with a Kimai id; a submitted Timesheet is never edited, only marked stale when the mapping no longer
+gives what it holds, and a cancelled one is never touched. A person's exclusion stays with its reason, while the
+targets of the excluded draft still follow the mapping, so taking it back in later finds them current. Kimai Mapping
+calls apply_mapping itself after a row is inserted, after its target changed and after it is deleted, so a row
+edited in the desk behaves as one saved from the billing page.
 
 Transactions: nothing here commits. Each draft is written inside a savepoint of its own, as in the fetch, so one
 Timesheet ERPNext refuses stays as it was and is counted, and the others are kept."""
@@ -69,19 +69,16 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	settings = frappe.get_single(SETTINGS)
 	employee_required = bool(settings.require_employee_mapping)
 	table = mapping_table()
-	# The drafts and the submitted Timesheets that no invoice lists any more ("freed", see kimai.fetch): ERPNext
-	# lets no one edit a submitted Timesheet, so a freed one whose resolution changes is marked stale instead.
+	# The drafts and the submitted Timesheets: ERPNext lets no one edit a submitted Timesheet, so one whose
+	# resolution changes is marked stale instead.
 	drafts = frappe.get_all(
 		"Timesheet",
 		filters={"docstatus": ["<", 2], KIMAI_ID: ["is", "set"], REFERENCES: ["is", "set"]},
 		fields=["name", "docstatus", KIMAI_ID, REFERENCES],
 		order_by="name asc",
 	)
-	invoiced = on_invoice([row.name for row in drafts])
 	ready = unmapped = not_saved = 0
 	for row in drafts:
-		if row.name in invoiced:
-			continue
 		try:
 			entry_id = parse_kimai_id(row[KIMAI_ID])
 			references = load_references(row[REFERENCES])
@@ -128,28 +125,6 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 		elif resolution.state is State.UNMAPPED:
 			unmapped += 1
 	return Applied(ready=ready, unmapped=unmapped, not_saved=not_saved)
-
-
-def on_invoice(names: list[str]) -> set[str]:
-	"""The Timesheets among `names` that a draft or submitted Sales Invoice lists, or whose time log names an
-	invoice (ERPNext sets it on submit and clears it on cancel, sales_invoice.py:940-990, update_time_sheet, at
-	v16.61.0). A child row carries the docstatus of its invoice, so a cancelled invoice lists none. The app submits a
-	Timesheet when it puts it on an invoice, so a draft should never be one of them; if one is, it is left alone."""
-	import frappe
-
-	if not names:
-		return set()
-	rows = frappe.get_all(
-		"Sales Invoice Timesheet",
-		filters={"time_sheet": ["in", names], "docstatus": ["<", 2]},
-		pluck="time_sheet",
-	)
-	logs = frappe.get_all(
-		"Timesheet Detail",
-		filters={"parent": ["in", names], "parenttype": "Timesheet", "sales_invoice": ["is", "set"]},
-		pluck="parent",
-	)
-	return set(rows) | set(logs)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:

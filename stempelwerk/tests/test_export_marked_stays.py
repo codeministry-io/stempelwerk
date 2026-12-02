@@ -1,14 +1,10 @@
 """An entry the app marked as exported has left Kimai's open set by the app's own doing: the fetches after the mark
 find it missing and leave its Timesheet alone, a draft as well as a submitted one. Nothing is deleted, no stale reason
-is written, and no run reports the entry. The fetch decides that from the Timesheet alone and never asks which
-invoices list it."""
-
-from unittest.mock import patch
+is written, and no run reports the entry. The fetch decides that from the Timesheet alone."""
 
 import frappe
 
 from stempelwerk.kimai.fetch_result import Outcome
-from stempelwerk.mapping import site as mapping_site
 from stempelwerk.tests.mark_case import MarkCase
 from stempelwerk.timesheet_fields import KIMAI_ID, STALE
 
@@ -95,17 +91,3 @@ class ExportMarkedStaysTest(MarkCase):
 		before = self.timesheets()
 		self.assertEqual(len(before), 2)
 		self.assert_two_quiet_fetches(before)
-
-	def test_the_fetch_never_asks_which_invoices_list_a_timesheet(self):
-		first, _second, _third = self.marked_entries()
-		self.timesheet(first).submit()
-		self.entry()
-
-		with patch.object(
-			mapping_site, "on_invoice", side_effect=AssertionError("asked for invoices")
-		) as asked:
-			result = self.run_fetch()
-
-		asked.assert_not_called()
-		self.assertIsNone(result.error_code)
-		self.assertEqual(result.counters.created, 1)
