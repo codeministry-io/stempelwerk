@@ -13,10 +13,10 @@ bench get-app https://github.com/codeministry-io/stempelwerk
 bench --site <site> install-app stempelwerk
 ```
 
-Installing creates the app's DocTypes, the Print Format "Activity Report", the workspace, sidebar and dock entry, the
-custom fields on Timesheet and Sales Invoice (below) and one scheduled job. Every migrate brings the custom fields up
-to date (`after_install` and `after_migrate` in `stempelwerk/hooks.py`, carried out by `stempelwerk/install.py`).
-The app creates no role of its own.
+Installing creates the app's DocTypes (Stempelwerk Settings, Kimai Mapping, Kimai Fetch Log with its detail rows),
+the workspace, sidebar and dock entry, the custom fields on Timesheet (below) and one scheduled job. Every migrate
+brings the custom fields up to date (`after_install` and `after_migrate` in `stempelwerk/hooks.py`, carried out by
+`stempelwerk/install.py`). The app creates no role of its own and adds nothing to Sales Invoice.
 
 ## Stempelwerk Settings
 
@@ -30,9 +30,8 @@ A single DocType. The labels are those of
 | API token | `api_token` | The API token of the Kimai user the app fetches with. A Password field (see below). Required once fetching is on. |
 | Fetch interval | `fetch_interval` | Every 15 minutes, Hourly (the default), Every 6 hours or Daily. Always required. |
 | Start date | `start_date` | Entries that began before this day are never fetched. Defaults to today; required once fetching is on. |
-| Company | `company` | The company of the invoice drafts when the project of an entry names none. Not required by the form, but the fetch and the billing refuse to run without it. |
-| Default invoice item | `default_item` | The item the hours are billed with on a draft. Required once fetching is on. |
-| Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry is billed only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
+| Company | `company` | The company a Timesheet belongs to when the project of its entry names none. Not required by the form, but a fetch refuses to run without it. |
+| Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry counts as mapped only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
 | Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
 | Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
 
@@ -78,7 +77,7 @@ What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messa
 
 - an address that is not a complete `http://` or `https://` address, or one with a user name, a query or a fragment,
   whether fetching is on or not;
-- with fetching on: no address, no token, no start date, no default invoice item;
+- with fetching on: no address, no token, no start date;
 - a fetch interval outside the four choices.
 
 The transport to Kimai accepts only `https://`, except for `localhost` and `127.0.0.1`, and follows no redirect
@@ -152,46 +151,91 @@ Changing the interval needs no migrate.
 
 A run starts only when fetching is on and the settings are complete, including the company (`refusal` in
 `stempelwerk/kimai/fetch_rules.py`); otherwise the fetch log records the refusal as `fetch_disabled` or
-`settings_incomplete`. Runs never overlap. "Fetch now" on the billing page starts a run at once.
+`settings_incomplete`. Runs never overlap. "Fetch now" on the [import overview](overview.md) queues a run at once; it
+is refused while fetching is switched off.
 
 What a run reads: every stopped, billable, not exported entry of every Kimai user that begins on or after the start
-date ([kimai.md](kimai.md#the-timesheet-query)). Each becomes one draft Timesheet with one row, found again by its
-Kimai ID on the next run. After a complete read, the draft of an entry that has left that set is deleted. A change
-in Kimai to an entry that is already on an invoice is not applied and is reported.
+date ([kimai.md](kimai.md#the-timesheet-query)), Kimai's open set. Each becomes one draft Timesheet with one row,
+found again by its Kimai ID, so no entry is ever stored twice. An entry whose parts are not all mapped is stored as
+well, as Unmapped with the missing part named (see [Mappings](#mappings)). An entry that cannot be read with
+certainty, or whose Timesheet ERPNext refuses, is not stored and is named in the fetch log.
+
+What a run does in order (`_run` in `stempelwerk/kimai/fetch.py`):
+
+1. It catches up the export marks that are still pending from earlier runs.
+2. It reads the open set and writes the Timesheets, each in a savepoint of its own, so one that ERPNext refuses
+   rolls back alone.
+3. After a complete read it removes the draft of an entry that left the open set while it was expected there, and
+   sets the Stale Reason "Gone from Kimai" on a submitted Timesheet of such an entry. An entry the app marked is not
+   expected there (below).
+4. It commits what it stored, and only then marks the entries of the stored Timesheets as exported in Kimai, when
+   "Mark entries as exported after import" is ticked.
+
+## The export mark
+
+Kimai knows one flag per entry that says "exported", and locks an entry that carries it. The app sets that flag
+after the import, so that Kimai shows which entries are in ERPNext and the next fetch does not read them again
+([kimai.md](kimai.md#the-export-toggle)). It is the only thing the app ever changes in Kimai.
+
+- **After the import.** The fetch flags a stored Timesheet as "Kimai Export Pending" in the transaction that stores
+  it, commits, and then asks Kimai to mark the entry. Kimai cannot be rolled back with the site's database, so an
+  entry is marked only for a Timesheet that is durably stored. Once Kimai shows the mark, the flag is cleared and
+  "Exported to Kimai" holds the time (`settle` in `stempelwerk/kimai/export.py`).
+- **When Kimai does not take the mark.** The Timesheet stays stored and keeps its pending flag; the fetch log counts
+  it under Export Marks Pending and names it in a detail row with the reason, and every later fetch tries again
+  first and counts what it settled under Export Marks Caught Up. A failure of one entry never fails the run. An
+  entry that no longer exists in Kimai has nothing left to mark: its flag is cleared and the case is reported.
+- **A marked entry is no longer followed.** It has left the open set, so a fetch neither reads it again nor takes
+  its absence for a deletion: a Timesheet that carries the time of the mark or a pending flag is never removed and
+  never marked stale because its entry is missing (`marked` in `stempelwerk/kimai/fetch_rules.py`). A later change
+  to such an entry in Kimai, which Kimai allows only with the permission to edit exported entries, does not reach
+  ERPNext.
+- **With the mark switched off** the app changes no entry in Kimai, the entries stay in the open set, and every
+  fetch follows them there: it takes over what changed and removes the draft of an entry that vanished
+  ([the switches](#stempelwerk-settings) above).
+- **When a Timesheet is deleted** the mark is taken back first, as the next section describes.
+
+## Deleting an imported Timesheet
 
 Deleting an imported Timesheet in ERPNext takes the export mark of its entry back in Kimai first, so the next run
 imports the entry again ([kimai.md](kimai.md#the-export-toggle)). When Kimai cannot be reached or refuses, for
 instance because the role of the token's user lacks `edit_exported_timesheet`, the delete is refused with the reason
-and the Timesheet stays. This holds for every delete that runs through Frappe, the bulk delete of the list view
-included, one Timesheet at a time. A delete that goes around Frappe's document deletion, such as ERPNext's deletion
-of all transactions of a company, calls no hook and leaves the marks in Kimai (`stempelwerk/timesheet_events.py`).
+and the Timesheet stays: an entry that stayed marked in Kimai without a Timesheet would be in neither system's open
+work and would never be fetched again. An entry that no longer exists in Kimai counts as released. Kimai is asked
+only for a Timesheet that carries the time of a mark or a pending flag; a Timesheet with neither, and one that does
+not come from Kimai, is deleted without a request (`release_for_delete` in `stempelwerk/kimai/export.py`,
+`stempelwerk/tests/test_timesheet_delete.py`). The two switches of the settings decide the rest, as the table under
+[Stempelwerk Settings](#stempelwerk-settings) shows.
+
+This holds for every delete that runs through Frappe's `delete_doc`: the desk, the bulk delete of the list view, one
+Timesheet at a time, and the REST API. A submitted Timesheet never gets that far, since Frappe refuses to delete it;
+cancelling a Timesheet changes nothing in Kimai, and deleting the cancelled Timesheet releases its entry like any
+other.
+
+**Deletes that bypass the hook.** A delete that goes around `delete_doc` calls no hook of any app and leaves the
+marks in Kimai: ERPNext's deletion of all transactions of a company, which deletes by SQL, and any statement run
+against the database directly. The entries of such Timesheets stay marked as exported in Kimai and are not imported
+again; to get them back, take the mark off in Kimai by hand. The same holds once the app is uninstalled: the hook
+is gone with it (`stempelwerk/timesheet_events.py`).
+
+The draft the fetch itself removes, because its entry left the open set, carries no mark of the app, and the fetch
+does not ask Kimai about it.
 
 ## Billing an imported Timesheet
 
-The app bills nothing; ERPNext does, with its own means. A person submits the Timesheet and uses "Create Sales
-Invoice" on it, which calls `make_sales_invoice` (`erpnext/projects/doctype/timesheet/timesheet.py:550-602` at
-v16.61.0) with the customer and the currency of the Timesheet and the item chosen in the dialog
-(`timesheet.js:236-247`). That function refuses a Timesheet without billable hours and takes every billable row
-that is on no invoice yet, with its billing hours and its billing amount; the item line gets the open hours as
-quantity. The invoice can be saved only for a submitted Timesheet (`validate_time_sheets_are_submitted` in
-`erpnext/accounts/doctype/sales_invoice/sales_invoice.py`), and submitting it writes the invoice onto the rows and
-counts the Timesheet as billed.
-
-What the fetch leaves on the Timesheet for this: the one row is billable and holds the hours of the Kimai entry as
-billing hours, the Timesheet names the mapped customer, and the billing rate is left empty, so that ERPNext fills it
-from the Activity Cost of the employee or from the Activity Type (`update_cost` in
-`erpnext/projects/doctype/timesheet_detail/timesheet_detail.py:74-89`). The currency of the Timesheet is the
-default currency of the site, as for a Timesheet made by hand. `stempelwerk/tests/test_erpnext_billing.py` walks
-this path on a site: fetch, submit, pull, save and submit the invoice, without a difference in hours.
+The app bills nothing; ERPNext does, with its own means: a person submits the Timesheet and uses "Create Sales
+Invoice" on it. What the fetch leaves on the Timesheet for that and what ERPNext does with it is described in
+[overview.md](overview.md#billing-an-imported-timesheet).
 
 ## The fetch log
 
 Every run writes one Kimai Fetch Log record, named `KIMAI-FETCH-<year>-<number>`: Started, Finished, Outcome
 (Success, Partial, Failed), the counters (Entries Read, Timesheets Created, Updated, Unchanged and Removed, Skipped
-While Running, Refused as Unreadable, Not Saved, Unmapped, Export Marks Caught Up, Export Marks Pending, Kimai Users,
-Own Entries Only), Error Code and Error Message for a failed run, and one detail row per entry it did not take, with
-the Kimai id and a stable reason, never the entry's content. Rows beyond a limit are counted under "Further Entries
-Not Listed".
+While Running, Refused as Unreadable, Not Saved, Unmapped, Marked as Exported, Export Marks Caught Up, Export Marks
+Pending, Kimai Users, Own Entries Only), Error Code and Error Message for a failed run, and one detail row per entry
+it did not take or could not mark, with the Kimai id, a reason (Unreadable, Not saved, Export mark, Own entries
+only) and a short text with a stable code, never the entry's content. Rows beyond 50 are counted under "Further
+Entries Not Listed" (`MAX_DETAILS` in `stempelwerk/kimai/fetch_result.py`).
 
 Kimai Users counts the different Kimai users the entries read belong to. When a clean read of at least five entries
 belongs to one user alone and that user is the API token's own, the token's role probably lacks
@@ -199,8 +243,8 @@ belongs to one user alone and that user is the API token's own, the token's role
 with the reason "Own entries only" (no Kimai id) and a sentence naming the permission, and Own Entries Only holds the
 number of entries read. This is a warning, not a failure: the entries are saved as always and the outcome stays
 Success, because a team of one gets the same answer on every run and a permanently partial log would hide the real
-partial runs. The billing page's fetch status shows "only the API token's own entries" in orange, as it does for
-unmapped entries. Why and how it is detected: [kimai.md](kimai.md#what-the-fetch-notices-about-these-permissions).
+partial runs. The count is part of the answer of `fetch_status`, so the import overview can show it. Why and how it
+is detected: [kimai.md](kimai.md#what-the-fetch-notices-about-these-permissions).
 
 Only the fetch writes a record; nobody can create or change one by hand
 (`stempelwerk/stempelwerk/doctype/kimai_fetch_log/kimai_fetch_log.py`). Records are kept for 90 days
@@ -209,7 +253,7 @@ Only the fetch writes a record; nobody can create or change one by hand
 ## Mappings
 
 A Kimai Mapping row ties one Kimai thing to one ERPNext record. Nothing is guessed: an entry with a part that has no
-row waits as Unmapped.
+row is imported as Unmapped and waits for the row.
 
 | Kind | Target DocType |
 |---|---|
@@ -222,96 +266,86 @@ A row has Kind, Kimai ID, Kimai Name (for reading only, it decides nothing), Tar
 Target. It is named `<Kind>-<Kimai ID>`, so each Kimai thing has at most one row; Kind and Kimai ID cannot be changed
 once the row is saved. Several rows may point at the same ERPNext record.
 
-Applying a mapping: saving, changing or deleting a row resolves again every open draft Timesheet whose stored Kimai
-references name that Kimai thing, against the mapping table as it is now, without asking Kimai
-(`apply_mapping` in `stempelwerk/mapping/site.py`). A draft becomes Ready when every required part is mapped, and
-Unmapped otherwise. It is Unmapped as well when its mapped project belongs to another customer than its mapped
-customer. A Timesheet a person excluded stays excluded, but its targets follow the mapping. The company of a draft
-Timesheet is that of its project, else the one in the settings; the billing page bills only the settings' company
-and leaves the entries of another company out ([billing.md](billing.md#customers)). A Timesheet ERPNext refuses to save stays as it was and is
-counted.
+An unmapped entry is kept, not skipped: its draft Timesheet holds the hours, every part that is mapped, the Mapping
+State "Unmapped", the missing kinds under "Missing Mapping" (such as `Project,User`) and the Kimai ids and names of
+all four parts, so the Kimai value to map can be named without asking Kimai again. ERPNext saves a draft Timesheet
+without an activity type and without a project (`erpnext/projects/doctype/timesheet/timesheet.py:183-196` at
+v16.61.0 checks the activity type only on submit). The entry is marked as exported in Kimai like a mapped one and is
+listed on the import overview with its reason (`stempelwerk/tests/test_fetch_unmapped.py`).
 
-Rows are made in the Kimai Mapping list or, for the entries of a customer, with "Map" on the billing page
-([billing.md](billing.md#mapping-in-place)).
+Applying a mapping: saving, changing or deleting a row resolves again every draft Timesheet whose stored Kimai
+references name that Kimai thing, against the mapping table as it is now, without asking Kimai
+(`apply_mapping` in `stempelwerk/mapping/site.py`). A draft becomes Mapped when every required part is mapped, and
+Unmapped otherwise. It is Unmapped as well when its mapped project belongs to another customer than its mapped
+customer; the reason then reads "Project of other Customer". The company of a draft Timesheet is that of its
+project, else the one in the settings. A Timesheet ERPNext refuses to save stays as it was and is counted. A
+submitted Timesheet is never edited: when the mapping no longer gives what it holds, it gets the Stale Reason
+"Changed". A cancelled Timesheet is never touched.
+
+Rows are made in the Kimai Mapping list or with "Map" on an unmapped entry of the
+[import overview](overview.md#what-the-page-shows).
 
 ## Roles
 
-The app gives rights to ERPNext's roles only.
+The app gives rights to ERPNext's roles only (the `permissions` of each DocType file under
+`stempelwerk/stempelwerk/doctype/`).
 
-| DocType or page | System Manager | Accounts Manager | Accounts User |
+| DocType | System Manager | Accounts Manager | Accounts User |
 |---|---|---|---|
 | Stempelwerk Settings | read, write | read, write | none |
 | Kimai Mapping | all | all | read, create |
 | Kimai Fetch Log | read, delete, report, export | read, delete, report, export | read, report |
-| Billing Run | read, delete, report, export | read, delete, report, export | read, report |
-| Billing page | not a role of the page | yes | yes |
 
-The billing page is open to the Accounts Manager and the Accounts User; the System Manager is left out on purpose
-(`PAGE_ROLES` in `stempelwerk/api.py`). Every call of the page also needs a right on the DocType the work lands in,
-as the site grants it (`NEEDS` and `check_access` in `stempelwerk/api.py`):
+"Check Connection" on the settings form is open to whoever may write the settings.
 
-| Kind of call | Calls | Right needed besides a page role |
-|---|---|---|
-| page | `setup_status` | none |
-| read | `overview`, `entries`, `preview`, `fetch_status`, `selection_total`, `batch_status`, `batch_runs` | read Timesheet |
-| fetch | `fetch_now` | create Timesheet |
-| change | `exclude`, `include` | write Timesheet |
-| map | `map` | create Kimai Mapping |
-| draft | `create_draft`, `create_batch`, `retry_batch` | create Sales Invoice |
-| undo | `undo_batch` | delete Sales Invoice |
+The import overview is open to the Accounts Manager, the Accounts User, the Projects Manager and the Projects User;
+the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_contract.py`). Every call of the page
+also needs a right on the DocType the work lands in, as the site grants it: reading needs read on Timesheet,
+"Fetch now" needs create on Timesheet, and mapping needs create on Kimai Mapping. Which of the four roles can read,
+fetch and map with the permissions ERPNext ships, and how User Permissions narrow what a user sees, is described in
+[overview.md](overview.md#who-may-do-what). The workspace "Stempelwerk" is shown to the Accounts Manager and the
+Accounts User (`stempelwerk/stempelwerk/workspace/stempelwerk/stempelwerk.json`).
 
-With the default rights, an Accounts User may map on the page, since the role may create Kimai Mappings. A site that
-takes that right away takes the mapping on the page away too.
+The Timesheets themselves are ERPNext documents: who may open, submit, cancel or delete one follows ERPNext's
+permissions on Timesheet, which the app does not change.
 
-These are rights on a DocType. Beyond them, what a user sees and changes on the page follows their permissions on
-each Timesheet in ERPNext, User Permissions on Customer, Company and Employee included: a user restricted to one
-customer or one company sees, excludes and bills only that customer's or company's entries, and sees only the billing
-runs and run rows they may read. You see what you may read; a customer is billed only by someone who may read all of
-its open entries: one with open entries hidden from the user is blocked by their count, and a run is undone or
-retried only by someone who may read every customer it would act on
-([billing.md](billing.md#what-a-user-sees-and-changes)).
+## What the app adds to Timesheet
 
-## What the app adds to stock DocTypes
-
-On **Timesheet**, a section "Stempelwerk" after the last field of ERPNext (`stempelwerk/timesheet_fields.py`). The
-fields are read-only, left behind by duplicate and amend, and kept off printouts.
+A section "Stempelwerk" after the last field of ERPNext, shown only on a Timesheet that has a Kimai ID
+(`stempelwerk/timesheet_fields.py`). The fields are read-only, left behind by duplicate and amend, and kept off
+printouts.
 
 | Field | Label | Purpose |
 |---|---|---|
 | `stempelwerk_kimai_id` | Kimai ID | The Kimai id of the entry, unique, so a repeated fetch finds the Timesheet it made before. Empty on Timesheets that do not come from Kimai. |
-| `stempelwerk_state` | Billing State | Unmapped, Ready or Excluded. "On a draft" and "billed" are not stored; they are derived from the invoices. |
-| `stempelwerk_missing_part` | Missing Mapping | Which parts lack a mapping, such as `Project,User`. |
-| `stempelwerk_exclusion_reason` | Exclusion Reason | The reason a person gave for excluding the entry. |
+| `stempelwerk_state` | Mapping State | Unmapped or Mapped. Empty on Timesheets that do not come from Kimai. |
+| `stempelwerk_missing_part` | Missing Mapping | Which kinds lack a mapping, such as `Project,User`. Empty when nothing is missing. |
+| `stempelwerk_stale_reason` | Stale Reason | Set on a submitted Timesheet that no longer matches Kimai: "Gone from Kimai" or "Changed". The fetch clears it once Kimai matches the Timesheet again. |
 | `stempelwerk_last_seen` | Last Seen in Kimai | When a fetch last read the entry. |
 | `stempelwerk_export_pending` | Kimai Export Pending | The entry is stored and still has to be marked as exported in Kimai after the import; the next fetch tries again. |
 | `stempelwerk_exported_at` | Exported to Kimai | When Kimai took the export mark the app set after the import. Empty while the entry is not marked. |
-| `stempelwerk_kimai_references` | Kimai References | The Kimai ids and names of customer, project, activity and user, and the recorded seconds. |
+| `stempelwerk_kimai_references` | Kimai References | Hidden. The Kimai ids and names of customer, project, activity and user, the recorded seconds and a digest of the description as Kimai sent it. |
 
-On **Sales Invoice**, one hidden, read-only field `stempelwerk_rounding_rule` (label "Rounding Rule") after
-`amended_from`: the rounding rule a draft was billed with, from which the activity report is read back
-(`stempelwerk/invoice_fields.py`).
+The last five may change on a submitted Timesheet too: the fetch still sees its entry, and a mark Kimai did not
+take at once is settled by a later fetch.
 
-The app also hooks `on_submit` and `on_cancel` of Sales Invoice for the export mark, and lets a Sales Invoice draft
-be deleted although a Billing Run names it (`doc_events` and `ignore_links_on_delete` in `stempelwerk/hooks.py`).
+The app adds no field to any other DocType and hooks one event of a stock DocType: `on_trash` of Timesheet, for the
+release of the export mark (`doc_events` in `stempelwerk/hooks.py`). It reads, writes and hooks no Sales Invoice
+(`stempelwerk/tests/test_no_invoicing.py`).
 
-## What ERPNext must have before billing works
+## What ERPNext must have
 
-The code refuses with a message that names what is missing:
-
-- **Stempelwerk Settings** with a Company and a Default invoice item.
-- **A default currency of the company.** The draft is in that currency.
-- **A fiscal year that covers today,** the posting date of the draft.
-- **A selling price list in the company's currency:** the customer's default price list, else the default of the
-  Selling Settings. No exchange rate is ever guessed.
-- **A rate for every entry.** The app leaves the rates of a Timesheet empty, so ERPNext fills them from the Activity
-  Cost or the Activity Type. A ready entry without a rate refuses the draft of its customer.
-- **Print Settings that allow printing drafts** (the default) and a working PDF engine (wkhtmltopdf): the draft is
-  not created without its activity report.
+- **A company** in the Stempelwerk Settings, for the Timesheets whose project names none. A fetch refuses to run
+  without it and writes `settings_incomplete` to the fetch log.
+- **An Employee per Kimai user,** while "Users must be mapped to employees" is ticked.
 
 When "Users must be mapped to employees" is unticked, ERPNext checks overlapping time per user rather than per
 employee, and that user is whoever runs the fetch, so two people working at the same time collide: the second entry
 is not saved and the fetch log reports it as an overlap. The app neither reads nor changes the Projects Settings
 flag `ignore_user_time_overlap` that governs this check.
+
+What ERPNext needs to bill a Timesheet (a rate from the Activity Cost or the Activity Type, an item, a price list,
+a fiscal year) is ERPNext's own matter and is checked by ERPNext when the invoice is made.
 
 ## Removing the app
 
@@ -319,15 +353,53 @@ flag `ignore_user_time_overlap` that governs this check.
 bench --site <site> uninstall-app stempelwerk
 ```
 
-What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings,
-the fetch log and the billing runs), the custom fields on Timesheet and Sales Invoice and what Customize Form keeps
-about them, the Print Format, the workspace, sidebar and dock entry, the copies Frappe keeps of deleted records of
-the app, versions, comments and shares on them, the counters of the naming series, the users' saved settings of the
-app's views, and the scheduled job (`after_uninstall` in `stempelwerk/install.py`).
+What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings
+and the fetch log), the custom fields on Timesheet and what Customize Form keeps about them, the workspace, sidebar
+and dock entry, the copies Frappe keeps of deleted records of the app, versions, comments and shares on them, the
+counters of the fetch log's naming series, the users' saved settings of the app's views, and the scheduled job
+(`after_uninstall` in `stempelwerk/install.py`).
 
-What stays: the Timesheets and the Sales Invoices with their attached activity reports, which are ERPNext documents,
-and the database columns of the app's fields with their values, the Kimai IDs among them, because Frappe keeps the
-column of a deleted custom field. No form, report or API shows those fields any more. The export marks in Kimai stay
-as they are.
+What stays: the Timesheets, which are ERPNext documents, and the database columns of the app's fields with their
+values, the Kimai IDs among them, because Frappe keeps the column of a deleted custom field. No form, report or API
+shows those fields any more. The export marks in Kimai stay as they are, and deleting a Timesheet afterwards no
+longer takes one back.
 
 A CI job checks both lists on a site, before and after the removal ([development.md](development.md#ci)).
+
+## Coming from version 0.1.0
+
+Version 0.1.0 created Sales Invoice drafts itself. That part is removed, and no patch carries a site of 0.1.0 over:
+the app was never meant for a site with real data in that version. The first `bench migrate` with the newer code
+takes away what belonged to the invoicing:
+
+| On the site | What happens on migrate |
+|---|---|
+| The page "Billing" | Deleted by Frappe, which removes a standard page whose file is gone (`remove_orphan_entities` in `frappe/model/sync.py` at v16.62.0). |
+| The DocTypes Billing Run and Billing Run Customer | Deleted as DocTypes by Frappe (`remove_orphan_doctypes`, same file), so no list or form shows a billing run any more. Frappe deletes no data with them: the two tables stay in the database, and a later uninstall of the app does not drop them. |
+| The Print Format "Activity Report" | Deleted (`remove_orphaned_print_formats` in `stempelwerk/install.py`). The PDFs already attached to invoices are files of those invoices and stay. |
+| The fields of the app on Sales Invoice ("Rounding Rule", "Activity Report File") and on Sales Invoice Item ("Billed Timesheets"), and the field "Exclusion Reason" on Timesheet | The custom fields are deleted (`remove_unregistered_fields`). Their database columns and values stay, as after an uninstall, but nothing shows them. |
+| The setting "Default invoice item" | The field is gone from the form; a stored value is no longer read. |
+| The two switches under "Actions in Kimai" | Written as ticked on a site whose settings were saved before they existed (`ensure_switches`). |
+
+What stays untouched: every Timesheet and every Sales Invoice, drafts included. An invoice draft 0.1.0 created is an
+ordinary ERPNext draft from then on.
+
+What changes in behaviour:
+
+- **The export mark moves from the invoice to the import.** 0.1.0 marked an entry when its invoice was submitted and
+  took the mark back when the invoice was cancelled. Now the first fetch after the migrate marks every entry it
+  reads in Kimai's open set whose Timesheet is stored, drafts and submitted Timesheets that match Kimai alike.
+  Submitting or cancelling an invoice no longer changes anything in Kimai. Untick "Mark entries as exported after
+  import" before that fetch if the entries should stay open in Kimai.
+- **The state of a Timesheet is Unmapped or Mapped.** A Timesheet that still holds a state 0.1.0 wrote (Ready or
+  Excluded) counts as unmapped on the import overview. A draft gets its state written again by a fetch that reads
+  its entry in the open set or by a mapping saved for one of its Kimai values. An exclusion a person made in 0.1.0
+  is not kept.
+- **Timesheets 0.1.0 submitted are reported as stale.** ERPNext lets nobody edit a submitted Timesheet, so the old
+  state stays on it, and a fetch that reads its entry reports it as "Changed" instead of marking the entry. A
+  Timesheet whose entry 0.1.0 already marked as exported, for a submitted invoice, carries no time of a mark,
+  because 0.1.0 kept none: its entry is missing from the open set, so each fetch reports it as "Gone from Kimai"
+  (`remove_vanished` in `stempelwerk/kimai/fetch.py`). Neither changes the Timesheet beyond its Stale Reason, and
+  neither touches its invoice.
+- **Deleting an imported Timesheet asks Kimai first** when the Timesheet carries a mark
+  ([above](#deleting-an-imported-timesheet)).
