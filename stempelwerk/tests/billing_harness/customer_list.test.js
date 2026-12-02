@@ -49,6 +49,23 @@ describe("the status vocabulary", () => {
 		});
 	});
 
+	test("entries of another company block a customer, said with their number", () => {
+		expect(status_badge(row("A", "blocked", { other_company: 1 })).reasons).toEqual(["1 entry of another company"]);
+		expect(status_badge(row("A", "blocked", { other_company: 3 })).text).toBe("Blocked: 3 entries of another company");
+	});
+
+	test("stale entries are named in the status line without turning a ready customer into a blocked one", () => {
+		expect(status_badge(row("A", "ready", { stale: 2 }))).toEqual({
+			indicator: "green",
+			label: "Ready",
+			text: "Ready · 2 not billed: no longer matching Kimai",
+			reasons: [],
+		});
+		const blocked = status_badge(row("A", "blocked", { unmapped: 1, stale: 1 }));
+		expect(blocked.text).toBe("Blocked: 1 unmapped · 1 not billed: no longer matching Kimai");
+		expect(blocked.reasons).toEqual(["1 unmapped"]);
+	});
+
 	test("a status the page does not know is grey and named as it came", () => {
 		expect(status_badge(row("A", "drafted"))).toEqual({ indicator: "gray", label: "drafted", text: "drafted", reasons: [] });
 	});

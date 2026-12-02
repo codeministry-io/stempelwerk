@@ -268,3 +268,58 @@ describe("SummaryBar", () => {
 		expect(html).toMatch(/disabled/);
 	});
 });
+
+// A stale entry, a freed Timesheet that no longer matches Kimai, and an entry of another company than the invoice:
+// both are left out, the first never blocks and cannot be selected, the second blocks the draft.
+describe("stale entries and entries of another company", () => {
+	const STALE = { ...READY, reference: "TS-0004", begin: "2026-11-06T09:00:00+01:00", date: "2026-11-06", reason: "stale", stale: "gone" };
+	const OTHER = { ...READY, reference: "TS-0005", begin: "2026-11-07T09:00:00+01:00", date: "2026-11-07", reason: "other_company" };
+
+	test("a stale row reads as left out: its class, its sentence and a pill as text, no checkbox and no menu", async () => {
+		const [row] = entry_view({ entries: [], left_out: [STALE] }).rows;
+		const html = await render(EntryRow, { props: { row, focusable: true } });
+		expect(html).toContain("stempelwerk-billing__entry--stale");
+		expect(html).toContain("Not in Kimai any more — not billed.");
+		expect(html).toMatch(/indicator-pill[^>]*>\s*Not billed\s*</);
+		expect(html).not.toContain('role="checkbox"');
+		expect(html).not.toContain("aria-selected");
+		expect(html).not.toContain('aria-haspopup="menu"');
+		expect(html).toContain('tabindex="0"');
+	});
+
+	test("an entry of another company keeps its checkbox and menu and says why it is left out", async () => {
+		const [row] = entry_view({ entries: [], left_out: [OTHER] }).rows;
+		const html = await render(EntryRow, { props: { row } });
+		expect(html).toContain("stempelwerk-billing__entry--other_company");
+		expect(html).toContain("Belongs to another company than the invoice — not billed.");
+		expect(html).toContain('role="checkbox"');
+		expect(html).toContain('aria-haspopup="menu"');
+	});
+
+	test("the header counts and selects only what can be selected; a list of stale entries alone has no header", async () => {
+		const mixed = await render(EntryList, { store: store_with({ entries: { entries: [READY], left_out: [STALE] } }), props: { layout: "desktop" } });
+		expect(mixed).toContain("All (1)");
+		expect(mixed).toContain("Not in Kimai any more");
+		const only = await render(EntryList, { store: store_with({ entries: { entries: [], left_out: [STALE] } }), props: { layout: "desktop" } });
+		expect(only).toContain("Not in Kimai any more");
+		expect(only).not.toContain("This customer has no open entries in the period.");
+		expect(only).not.toContain('aria-label="Select all entries"');
+	});
+
+	test("the preview and the summary bar say why the total is lower than the list", async () => {
+		const preview = { ...PREVIEW, counts: { billed: 6, left_out: 2, stale: 2 } };
+		const note = "2 entries are not billed because they no longer match Kimai.";
+		expect(await render(InvoicePreview, { store: store_with({ preview }) })).toContain(note);
+		const bar = await render(SummaryBar, { store: store_with({ preview }) });
+		expect(bar).toContain(note);
+		expect(bar).not.toMatch(/stempelwerk-billing__create"[^>]*disabled/);
+	});
+
+	test("another company blocks the draft with its reason and the way to the first such entry", async () => {
+		const preview = { ...PREVIEW, status: "blocked", counts: { billed: 6, left_out: 1, other_company: 1 } };
+		const html = await render(SummaryBar, { store: store_with({ preview, entries: { entries: [READY], left_out: [OTHER] } }) });
+		expect(html).toContain("1 entry belongs to another company than the invoice.");
+		expect(html).toContain("Go to the first");
+		expect(html).toMatch(/disabled/);
+	});
+});

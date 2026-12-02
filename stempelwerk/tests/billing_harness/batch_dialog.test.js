@@ -308,9 +308,13 @@ describe("the result list", () => {
 			"invoice_refused",
 			"draft_differs",
 			"report_differs",
+			"other_company",
+			"no_report",
+			"not_permitted",
 		];
 		for (const code of codes) expect(reason_text(code, "Server text")).not.toBe("Server text");
 		expect(reason_text("brand_new", "Server text")).toBe("Server text");
+		expect(reason_text("other_company", "Server text")).toBe("Some entries belong to another company than the invoice.");
 		expect(reason_text(null, null)).toBe("No reason was recorded.");
 	});
 
@@ -345,6 +349,9 @@ describe("the actions of a run", () => {
 		expect(blocked("already_undone").why).toBe("The run has been undone already.");
 		expect(blocked("novel").why).toBe("The server does not allow undoing this run.");
 		expect(undo_reason(undefined)).toBe("The server does not allow undoing this run.");
+		// The server may know that a draft was submitted without naming it: no link and no "null" then.
+		expect(undo_reason("submitted", null)).toBe("An invoice of this run has been submitted, so the run can no longer be undone.");
+		expect(undo_reason("submitted", null)).not.toContain("null");
 	});
 
 	test("undo waits for the answer, for a step in progress, and has nothing to do without drafts", () => {

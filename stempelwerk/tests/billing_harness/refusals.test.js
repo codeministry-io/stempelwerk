@@ -15,6 +15,8 @@ describe("the refusal codes", () => {
 			"price_list_currency",
 			"invoice_refused",
 			"draft_differs",
+			"other_company",
+			"not_permitted",
 		]);
 		expect(CHANGE_REFUSALS).toEqual([
 			"no_reason",
@@ -42,6 +44,28 @@ describe("the refusal codes", () => {
 		expect(error_text({ message: "", refusal: "on_invoice" })).toBe("An entry is on an invoice already.");
 		expect(error_text({ message: "" })).toBe("Something went wrong. Try again.");
 		expect(error_text(null)).toBe("");
+	});
+});
+
+describe("an entry of another company and a missing right", () => {
+	test("each has its own words, for a draft and for every Timesheet that exclude or include refused", () => {
+		expect(refusal_text("other_company")).toBe("Some entries belong to another company than the one Stempelwerk bills.");
+		expect(error_text({ message: "Server", refusal: "not_permitted" })).toBe("ERPNext does not permit you to change these Timesheets.");
+		expect(error_text({ message: "Server", refusal: "not_permitted", refused: { "TS-1": "not_permitted" } })).toBe(
+			"ERPNext does not permit you to change these Timesheets. TS-1: ERPNext does not permit you to change these Timesheets."
+		);
+	});
+
+	test("another company blocks before the unmapped entries, as the server refuses", () => {
+		expect(draft_block({ status: "blocked", counts: { billed: 3, unmapped: 2, other_company: 1 } })).toEqual({
+			code: "other_company",
+			count: 1,
+			text: "1 entry belongs to another company than the invoice.",
+		});
+	});
+
+	test("stale entries never block a preview", () => {
+		expect(draft_block({ status: "ready", counts: { billed: 2, stale: 3 } })).toBe(null);
 	});
 });
 

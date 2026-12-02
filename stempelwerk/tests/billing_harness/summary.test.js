@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_NUMBERS } from "../../public/js/billing/format.js";
-import { line_label, preview_view, report_text, rounding_text, signed_hours } from "../../public/js/billing/invoice_preview.js";
+import { line_label, preview_view, report_text, rounding_text, signed_hours, stale_note } from "../../public/js/billing/invoice_preview.js";
 import { grouping_options, rule_options, segment_target } from "../../public/js/billing/options_bar.js";
-import { button_label, sentence_parts, summary_state } from "../../public/js/billing/summary_bar.js";
+import { button_label, first_blocking, sentence_parts, summary_state } from "../../public/js/billing/summary_bar.js";
 
 const GERMAN = { ...DEFAULT_NUMBERS, decimal: ",", group: ".", symbol: "€", symbol_on_right: true };
 
@@ -88,7 +88,16 @@ describe("the invoice preview", () => {
 
 	test("an empty or missing preview has no rows", () => {
 		expect(preview_view({ lines: [], total: "0", counts: {} }, GERMAN)).toMatchObject({ rows: [], empty: true, report: "" });
-		expect(preview_view(null, GERMAN)).toEqual({ rows: [], total: "", rounding: "", report: "", empty: true });
+		expect(preview_view(null, GERMAN)).toEqual({ rows: [], total: "", rounding: "", report: "", stale: "", empty: true });
+	});
+
+	test("stale entries get a line under the totals, so a total below the list is explained", () => {
+		expect(stale_note(1)).toBe("1 entry is not billed because it no longer matches Kimai.");
+		expect(stale_note(2)).toBe("2 entries are not billed because they no longer match Kimai.");
+		expect(stale_note(0)).toBe("");
+		expect(stale_note(undefined)).toBe("");
+		expect(preview_view({ ...PREVIEW, counts: { billed: 4, stale: 2 } }, GERMAN).stale).toBe(stale_note(2));
+		expect(preview_view(PREVIEW, GERMAN).stale).toBe("");
 	});
 });
 
@@ -100,7 +109,7 @@ describe("the summary bar", () => {
 			state: "ready",
 			reason: "",
 			code: null,
-			figures: { hours: "37,50 h", rounding: "+1,25 h", amount: "3.250,00 €" },
+			figures: { hours: "37,50 h", rounding: "+1,25 h", amount: "3.250,00 €", stale: "" },
 			invoice: null,
 			invoice_url: null,
 			report: null,
@@ -118,6 +127,22 @@ describe("the summary bar", () => {
 			code: "error",
 			reason: "The settings are incomplete.",
 		});
+	});
+
+	test("an entry of another company blocks before anything else, and stale entries never block", () => {
+		const other = summary_state({ ...base, preview: { ...PREVIEW, status: "blocked", counts: { billed: 2, unmapped: 1, other_company: 2 } } }, GERMAN);
+		expect(other).toMatchObject({ state: "blocked", code: "other_company", reason: "2 entries belong to another company than the invoice." });
+		const stale = summary_state({ ...base, preview: { ...PREVIEW, counts: { billed: 4, stale: 1 } } }, GERMAN);
+		expect(stale).toMatchObject({ state: "ready", code: null });
+		expect(stale.figures.stale).toBe("1 entry is not billed because it no longer matches Kimai.");
+	});
+
+	test("'Go to the first' leads to the first entry that blocks, by the code of the block", () => {
+		const view = { first_unmapped: "TS-1", first_other_company: "TS-2" };
+		expect(first_blocking("blocked", view)).toBe("TS-1");
+		expect(first_blocking("other_company", view)).toBe("TS-2");
+		expect(first_blocking("no_rate", view)).toBe(null);
+		expect(first_blocking("other_company", { first_unmapped: "TS-1", first_other_company: null })).toBe(null);
 	});
 
 	test("waiting while there is no preview yet", () => {
