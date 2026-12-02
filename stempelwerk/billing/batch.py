@@ -198,8 +198,11 @@ def _refuse_unreadable(run: str) -> None:
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	company = frappe.db.get_value(records.DOCTYPE, run, "company")
+	# A run without a company, or with one that no longer exists, is readable by no one (fail closed).
 	if not frappe.has_permission(records.DOCTYPE, "read") or not (
-		company and frappe.has_permission("Company", "read", doc=company)
+		company
+		and frappe.db.exists("Company", company)
+		and frappe.has_permission("Company", "read", doc=company)
 	):
 		frappe.throw(
 			_("You may not read the billing run {0}.").format(frappe.bold(run)), frappe.PermissionError

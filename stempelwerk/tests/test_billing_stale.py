@@ -156,6 +156,9 @@ class TestUndoAccess(BatchCase):
 		blocking = self.rows(self.run)[self.other_customer]["invoice"]
 		# Only the document status counts for the decision; a real submit would need the whole ledger.
 		frappe.db.set_value("Sales Invoice", blocking, "docstatus", 1, update_modified=False)
+		# Undoing a run needs the right to delete invoices, which an Accounts User alone does not have.
+		for email in (permissions.ONE_CUSTOMER, permissions.UNRESTRICTED):
+			frappe.get_doc("User", email).add_roles("Accounts Manager")
 		frappe.set_user(permissions.ONE_CUSTOMER)
 		undo = api.batch_status(run=self.run)["undo"]
 		self.assertEqual((undo["allowed"], undo["invoice"]), (False, None))
