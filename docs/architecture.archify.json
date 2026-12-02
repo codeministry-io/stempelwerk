@@ -57,6 +57,11 @@
           "path": "stempelwerk/kimai/client.py",
           "line": 601,
           "end_line": 612
+        },
+        {
+          "path": "stempelwerk/kimai/client.py",
+          "line": 679,
+          "end_line": 700
         }
       ]
     },
@@ -324,6 +329,13 @@
       "variant": "emphasis"
     },
     {
+      "id": "client-writes-mark",
+      "from": "client",
+      "to": "kimai",
+      "label": "PATCH …/export",
+      "variant": "security"
+    },
+    {
       "id": "fetch-to-client",
       "from": "fetch",
       "to": "client",
@@ -410,7 +422,7 @@
       "id": "export-to-client",
       "from": "export",
       "to": "client",
-      "label": "PATCH …/export",
+      "label": "sets or releases",
       "fromSide": "top",
       "toSide": "bottom"
     }
@@ -447,7 +459,7 @@
       "dot": "amber",
       "title": "After the submit",
       "items": [
-        "Only the submit marks the entries as exported in Kimai",
+        "Only the submit marks the entries as exported in Kimai: the one thing the app writes to Kimai",
         "A cancel releases them again",
         "If Kimai fails, the mark stays pending and the next fetch catches up"
       ]
