@@ -72,7 +72,7 @@
 					<EntryRow
 						:row="row"
 						:selected="selected.has(row.key)"
-						:focusable="focused === row.key"
+						:focusable="stops.has(row.key)"
 						@toggle="(range) => toggle_row(row.key, range)"
 						@exclude="store.open_exclude([row.key])"
 						@map="store.open_mapping(row.key)"
@@ -108,9 +108,9 @@
 						:key="row.key"
 						:row="row"
 						:selected="selected.has(row.key)"
-						:focusable="focused === row.key"
+						:focusable="stops.has(row.key)"
 						@toggle="(range) => toggle_row(row.key, range)"
-						@include="store.include([row.key])"
+						@include="include_row(row.key)"
 						@focusin="focused = row.key"
 					/>
 				</div>
@@ -139,6 +139,7 @@ import {
 	move_focus,
 	prune,
 	selection_summary,
+	tab_stops,
 	toggle,
 	toggle_all,
 } from "../entry_list.js";
@@ -165,6 +166,14 @@ const head = computed(() => header_state(model.value.selection, view.value.keys)
 // The keys the focus can move over: the excluded group only while it is open.
 const order = computed(() => [...view.value.rows.map((row) => row.key), ...(excluded_open.value ? view.value.excluded.map((row) => row.key) : [])]);
 const focused = ref(null);
+// One tab stop in the list and one in the open excluded group (entry_list.js, tab_stops).
+const stops = computed(() =>
+	tab_stops(
+		view.value.rows.map((row) => row.key),
+		excluded_open.value ? view.value.excluded.map((row) => row.key) : [],
+		focused.value
+	)
+);
 
 watch(
 	order,
@@ -214,6 +223,11 @@ watch(
 		store.request_focus(null);
 	}
 );
+
+// "Take back in" on a row: the row moves into the list as a new element, and the focus goes with it.
+async function include_row(key) {
+	if (await store.include([key])) focus_row(key);
+}
 
 function toggle_row(key, range) {
 	focused.value = key;

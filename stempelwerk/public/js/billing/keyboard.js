@@ -155,7 +155,13 @@ function exclude(store, helpers) {
 }
 
 async function include(store, helpers) {
-	if (await store.include(undefined, pool(store, helpers))) return true;
+	const focused = helpers.focused_entry ? helpers.focused_entry() : null;
+	if (await store.include(undefined, pool(store, helpers))) {
+		// A row taken back leaves the excluded group for the list as a new element; the focus follows it there
+		// instead of falling to the body with the old one.
+		if (focused) store.request_focus(focused);
+		return true;
+	}
 	// A refusal was said by the store with the server's reason; only "nothing to take back in" is said here.
 	return store.state.change_error ? false : say(store, __("Select excluded entries to take back in first."));
 }

@@ -48,6 +48,7 @@
 			const route = new URLSearchParams(location.search);
 			for (const name of ["scenario", "theme", "lang", "delay", "fail"]) route.delete(name);
 			if (server.scenario.customer && !route.has("customer")) route.set("customer", server.scenario.customer);
+			if (server.scenario.period && !route.has("period")) route.set("period", server.scenario.period);
 			window.__harness.query = { scenario, theme, lang, delay, fail };
 			history.replaceState(null, "", `/app/stempelwerk-billing${route.size ? `?${route}` : ""}`);
 

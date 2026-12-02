@@ -174,8 +174,13 @@ onBeforeUnmount(() => {
 }
 
 /* The ring design.md asks for ("Barrierefreiheit": 2 px in --primary, 2 px apart) on everything that can hold the
-   focus, a heading focused by script included; the desk's own --focus-default shadow on its controls stays too. */
-.stempelwerk-billing :focus-visible {
+   focus, a heading focused by script included; the desk's own --focus-default shadow on its controls stays too.
+   The root's class is doubled on purpose: the desk resets the outline of its native controls with rules such as
+   "input[type=radio]:focus" (one attribute, one pseudo-class, one element), which outweigh a single class with
+   :focus-visible, so the reason radios of the exclusion held the focus with no ring at all. Every other control of
+   the page (the checkbox of a row, the rounding radios, the tabs, the filter chips) is a real button that carries
+   its own focus, so the same rule reaches all of them and no ring has to be drawn on a label instead. */
+.stempelwerk-billing.stempelwerk-billing :focus-visible {
 	outline: 2px solid var(--primary);
 	outline-offset: 2px;
 }

@@ -63,16 +63,52 @@ const state = inject(STORE_KEY).state;
 	scroll-margin-bottom: 120px;
 }
 
+/* The head of the tablet and the desktop: the toolbar at the left, the batch place at the right end of the same row
+   while there is room. The rows align at their top, so the hint under the batch button hangs below the row instead
+   of pushing the toolbar down to its middle. */
 .stempelwerk-billing__page-head {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
+	align-items: flex-start;
 	gap: 8px 16px;
 }
 
 .stempelwerk-billing__page-head .stempelwerk-billing__toolbar {
 	margin-bottom: 0;
+}
+
+.stempelwerk-billing__page-head .stempelwerk-billing__batch-place {
+	margin-left: auto;
+}
+
+/* 820 (design.md, "Tablet (820)"): two rows, both from the left. The fetch line gives up width before it wraps
+   whole, so period, fetch and the shortcuts share the first row and the batch buttons take the second; its text
+   wraps within itself instead. */
+.stempelwerk-billing__tablet .stempelwerk-billing__toolbar {
+	flex: 1 1 100%;
+	align-items: center;
+}
+
+.stempelwerk-billing__tablet .stempelwerk-billing__toolbar > .stempelwerk-billing__fetch {
+	flex: 1 1 0;
+	flex-wrap: nowrap;
+	min-width: 240px;
+}
+
+.stempelwerk-billing__tablet .stempelwerk-billing__fetch-text {
+	min-width: 0;
+}
+
+.stempelwerk-billing__tablet .stempelwerk-billing__batch-place {
+	margin-left: 0;
+}
+
+.stempelwerk-billing__tablet .stempelwerk-billing__batch {
+	justify-content: flex-start;
+}
+
+.stempelwerk-billing__tablet .stempelwerk-billing__batch-why {
+	text-align: left;
 }
 
 .stempelwerk-billing__batch-place:empty {

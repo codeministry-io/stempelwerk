@@ -1,5 +1,9 @@
 <template>
 	<div ref="root" class="stempelwerk-billing__period">
+		<!-- The period is shown whenever the route knows it; a skeleton only on a first load whose URL names none,
+		     until the server's answer says which period it chose. Stepping from an unknown period means nothing. -->
+		<span v-if="!label" class="stempelwerk-billing__period-skeleton" role="status" :aria-label="__('Loading the period…')"></span>
+		<template v-else>
 		<button type="button" class="btn btn-default btn-sm" :aria-label="labels.previous" @click="store.shift_period(-1)">
 			<span aria-hidden="true">‹</span>
 		</button>
@@ -15,6 +19,7 @@
 		<button type="button" class="btn btn-default btn-sm" :aria-label="labels.next" @click="store.shift_period(1)">
 			<span aria-hidden="true">›</span>
 		</button>
+		</template>
 
 		<div
 			v-if="container === 'sheet'"
@@ -244,6 +249,20 @@ onBeforeUnmount(() => {
 .stempelwerk-billing__period-label {
 	min-width: 152px;
 	font-weight: 600;
+}
+
+/* The width and height of the picker it stands for, so nothing moves once the period is known; no shimmer. */
+.stempelwerk-billing__period-skeleton {
+	display: block;
+	width: 216px;
+	height: 28px;
+	border-radius: var(--border-radius);
+	background: var(--subtle-fg);
+}
+
+.stempelwerk-billing--mobile .stempelwerk-billing__period-skeleton,
+.stempelwerk-billing--tablet .stempelwerk-billing__period-skeleton {
+	height: 44px;
 }
 
 .stempelwerk-billing__period-popover,

@@ -1,7 +1,7 @@
 <template>
 	<section v-if="!unassigned" class="stempelwerk-billing__summary-bar" :class="`stempelwerk-billing__summary-bar--${summary.state}`" :aria-label="__('Summary')">
 		<div v-if="summary.state === 'done'" class="stempelwerk-billing__success">
-			<h3 ref="success" class="stempelwerk-billing__success-title" tabindex="-1">✓ {{ summary.reason }}</h3>
+			<h3 ref="success" class="stempelwerk-billing__success-title" tabindex="-1">✓ <template v-for="(part, index) in success_parts" :key="index"><span v-if="part.name" class="stempelwerk-billing__success-name">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></h3>
 			<div class="stempelwerk-billing__actions">
 				<a class="btn btn-primary btn-sm" :href="summary.invoice_url">{{ __("Open draft {0}", [summary.invoice]) }}</a>
 				<a v-if="summary.report" class="btn btn-default btn-sm" :href="summary.report" target="_blank" rel="noopener">
@@ -46,7 +46,7 @@ import { entry_source, entry_view } from "../entry_list.js";
 import { currency_numbers } from "../format.js";
 import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
-import { button_label, summary_state } from "../summary_bar.js";
+import { button_label, sentence_parts, summary_state } from "../summary_bar.js";
 
 const props = defineProps({ layout: { type: String, default: null } });
 
@@ -56,6 +56,7 @@ const state = store.state;
 const numbers = computed(() => currency_numbers(state.preview && state.preview.currency));
 const unassigned = computed(() => is_unassigned(state.route));
 const success = ref(null);
+const success_parts = computed(() => sentence_parts(summary.value.reason, summary.value.invoice));
 const reason_id = "stempelwerk-billing-summary-reason";
 
 const summary = computed(() =>
@@ -149,9 +150,15 @@ watch(
 	border-left: 3px solid var(--green-500);
 }
 
+/* Balanced lines instead of a last word alone on the second one; the invoice name never breaks inside. */
 .stempelwerk-billing__success-title {
 	margin: 0;
 	font-size: var(--text-lg);
+	text-wrap: balance;
+}
+
+.stempelwerk-billing__success-name {
+	white-space: nowrap;
 }
 
 .stempelwerk-billing__spinner {

@@ -1,5 +1,5 @@
 <template>
-	<div v-if="part === 'button'" class="stempelwerk-billing__batch">
+	<div v-if="part === 'button' && keeps_batch" class="stempelwerk-billing__batch">
 		<button type="button" class="btn btn-default btn-sm stempelwerk-billing__batch-runs" aria-haspopup="dialog" @click="store.show_runs()">
 			{{ __("Last billing runs") }}
 		</button>
@@ -235,6 +235,7 @@ import {
 } from "../batch_dialog.js";
 import { FOCUSABLE, trap_index } from "../dialog.js";
 import { currency_numbers, currency_text } from "../format.js";
+import { page_state } from "../states.js";
 import { STORE_KEY } from "../store.js";
 
 const props = defineProps({
@@ -266,6 +267,9 @@ function relative(time) {
 
 const step = computed(() => batch_step(state));
 const button = computed(() => batch_button(state));
+// Without access to billing nothing of the page stays (states.js, keeps), the batch place neither: its runs and its
+// button would only lead to the same refusal. The empty place then collapses (".stempelwerk-billing__batch-place").
+const keeps_batch = computed(() => page_state(state).keeps.length > 0);
 const confirming = computed(() => ["confirm", "starting", "start_failed"].includes(step.value));
 const busy = computed(() => Boolean(state.batch_busy) || step.value === "running");
 const facts = computed(() =>
@@ -391,8 +395,11 @@ onMounted(() => {
 	gap: 6px;
 }
 
+/* The hint takes its own line under the buttons and never widens their group: without "contain", its length
+   counted into the group's width, so a long hint pushed the whole group onto a row of its own in the head. */
 .stempelwerk-billing__batch-why {
 	flex-basis: 100%;
+	contain: inline-size;
 	text-align: right;
 	color: var(--text-muted);
 	font-size: var(--text-sm);

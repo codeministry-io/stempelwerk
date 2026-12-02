@@ -195,6 +195,14 @@ export function key_command(event) {
 	return event.key === "Escape" ? "clear" : null;
 }
 
+// The rows that are a tab stop. The list and the excluded group are two grids, and each is one tab stop (roving
+// tabindex): the focused row where it is in that grid, else the grid's first row. With a single stop for both, the
+// opened group was reached only by arrowing past the last row, and Tab from its toggle skipped it altogether.
+export function tab_stops(keys, excluded, focused) {
+	const stop = (group) => (group.includes(focused) ? focused : group[0]);
+	return new Set([stop(keys), stop(excluded)].filter(Boolean));
+}
+
 // Where the focus goes once `removed` left the list: it stays on `current` if that is still there, else it moves to
 // the next entry after it, else to the one before, else nowhere (design.md, "Fokus").
 export function focus_after(order, removed, current) {

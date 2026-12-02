@@ -36,11 +36,14 @@ export const STORE_KEY = "stempelwerk.billing.store";
 // shows from all of them is decided in states.js (design.md, "Zustände").
 export const STATUSES = ["loading", "ready", "empty", "error"];
 
-// The status an overview gives.
+// The status an overview gives. Empty means nothing is open, not that no customer is listed: the overview lists
+// every customer of the period, those with nothing open too, so only a ready or blocked customer (or any status the
+// page does not know, which fails closed) or an entry without its customer makes the workspace worth showing.
 export function page_status(overview) {
 	const customers = (overview && overview.customers) || [];
 	const unassigned = (overview && overview.unassigned && overview.unassigned.entries) || 0;
-	return customers.length || unassigned ? "ready" : "empty";
+	const open = customers.some((row) => row.status !== "nothing_open");
+	return open || unassigned ? "ready" : "empty";
 }
 
 // What a change of the route needs from the server: everything for another period, rounding or grouping, the

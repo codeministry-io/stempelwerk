@@ -22,7 +22,8 @@ export const SCENARIOS = {
 	loading: { pending: ["overview"] },
 	empty: { world: "empty", fetch: "success" },
 	not_set_up: { setup: "not_set_up", world: "empty", fetch: null },
-	error: { fail: { overview: "server" } },
+	// A failing page opened from a link or reloaded names its month; the loading scenario keeps a URL without one.
+	error: { period: "2026-11", fail: { overview: "server" } },
 	forbidden: { fail: { overview: "forbidden", setup_status: "forbidden", fetch_status: "forbidden" } },
 	unassigned: { customer: UNASSIGNED },
 	batch_running: { batch: "running", action: "batch" },

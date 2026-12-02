@@ -649,3 +649,4 @@ The hours on invoice line {0} ({1}) differ from the hours of its entries on the 
 Timesheet {0} is listed on the invoice but billed on no invoice line.,"Die Zeiterfassung {0} steht auf der Rechnung, wird aber in keiner Rechnungsposition abgerechnet."
 Timesheet {0} is billed on more than one invoice line.,Die Zeiterfassung {0} wird in mehr als einer Rechnungsposition abgerechnet.
 Activity report made again,Leistungsnachweis neu erstellt
+Loading the period…,Zeitraum wird geladen…

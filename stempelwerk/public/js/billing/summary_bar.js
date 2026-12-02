@@ -49,3 +49,16 @@ export function summary_state(state, numbers) {
 export function button_label(state) {
 	return state === "busy" ? __("Creating the draft…") : __("Create draft");
 }
+
+// The success sentence in pieces around the invoice name. The name ("ACC-SINV-2026-00117") holds hyphens, where a
+// browser may break a line; the heading keeps it on one line and lets only the words around it wrap.
+export function sentence_parts(text, name) {
+	const at = name ? text.indexOf(name) : -1;
+	if (at < 0) return [{ text, name: false }];
+	const parts = [
+		{ text: text.slice(0, at), name: false },
+		{ text: name, name: true },
+		{ text: text.slice(at + name.length), name: false },
+	];
+	return parts.filter((part) => part.text);
+}

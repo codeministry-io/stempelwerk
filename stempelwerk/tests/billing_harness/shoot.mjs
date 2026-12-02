@@ -238,10 +238,14 @@ function walk_steps() {
 		},
 		{
 			text: "the rounding is switched to 6 minutes with the keyboard",
+			// The way a person goes (design.md, "Tastatur"): F6 to the region that holds the options, Tab to the
+			// rounding, the arrows to "6 Min.". The rounding is a radiogroup with a roving tabindex (the ARIA radio
+			// pattern): only the checked radio is a tab stop and an arrow both moves and checks. Tabbing for the
+			// "6 Min." radio itself, as this step did before, can never arrive.
 			run: async (page) => {
-				await press_until(page, "Tab", (value) => /^(radio|button|tab)$/.test(value.role) && /^6\b|6 Min/.test(value.name), 30);
-				const now = await focus(page);
-				if (now.role !== "radio" || now.checked !== "true") await page.keyboard.press("Space");
+				await press_until(page, "F6", (value) => value.inside === "aside", 6);
+				await press_until(page, "Tab", (value) => value.role === "radio", 6);
+				await press_until(page, "ArrowRight", (value) => value.role === "radio" && /^6\b|6 Min/.test(value.name), 3);
 				await settle(page);
 				return focus(page);
 			},
