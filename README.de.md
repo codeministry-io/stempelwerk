@@ -1,4 +1,4 @@
-# Stempelwerk
+# <img src="stempelwerk/public/images/stempelwerk-logo.svg" alt="Stempelwerk" height="32">
 
 Stempelwerk ist eine Frappe-App, die in [Kimai](https://www.kimai.org) erfasste Zeit aus ERPNext 16 heraus abrechnet.
 Sie ruft abgeschlossene Zeiteinträge über die REST-API von Kimai ab, legt jeden als Zeiterfassung in ERPNext an und

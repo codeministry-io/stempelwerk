@@ -1,4 +1,4 @@
-# Stempelwerk
+# <img src="stempelwerk/public/images/stempelwerk-logo.svg" alt="Stempelwerk" height="32">
 
 Stempelwerk is a Frappe app that bills time tracked in [Kimai](https://www.kimai.org) from
 [ERPNext](https://erpnext.com) 16. It fetches finished time entries through Kimai's REST API, keeps each one as an
