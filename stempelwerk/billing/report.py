@@ -256,18 +256,47 @@ class InvoiceDifferences:
 		return bool(self.lines or self.references)
 
 
-def invoice_differences(
+@dataclass(frozen=True, slots=True)
+class LineDifference:
+	"""An item line whose stored quantity is not the quantity of the report's rows it bills: its number (from 1),
+	the hours the invoice states and the hours the report's rows on it come to, both as ERPNext stores them."""
+
+	number: int
+	invoice: Decimal
+	report: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class LineComparison:
+	"""The item lines of an invoice compared with its report, each kind of disagreement apart, so a person can be
+	told what differs: the lines with other hours, the Timesheets a line names that the invoice no longer lists (so
+	the report leaves them out), the Timesheets on the report that no line bills, and those billed on two lines.
+	Falsy when they agree."""
+
+	changed: tuple[LineDifference, ...]
+	unlisted: tuple[str, ...]
+	unbilled: tuple[str, ...]
+	twice: tuple[str, ...]
+
+	def __bool__(self) -> bool:
+		return bool(self.changed or self.unlisted or self.unbilled or self.twice)
+
+
+def compare_lines(
 	report: ActivityReport,
 	lines: Iterable[tuple[Decimal, Iterable[str]]],
 	*,
 	quantity_digits: int,
 	method: str | None,
-) -> InvoiceDifferences:
+) -> LineComparison:
 	"""Compare the report with the item lines of the invoice, each given as its stored quantity and the Timesheets it
 	bills. A line must state exactly the billed seconds of its rows as the quantity ERPNext stores
 	(`grouping.erpnext_quantity`, the function the draft's lines come from). Lines are compared one by one and not
 	the grand total: ERPNext cuts each line's quantity on its own, so under the rule "none" the lines may add up to
-	a thousandth less or more than the exact total of the same rows, and both are right."""
+	a thousandth less or more than the exact total of the same rows, and both are right.
+
+	A line that bills no Timesheet is left out: a person may add one for travel or a flat fee before submitting, and
+	such a line is none of the report's business. A line that bills Timesheets is compared however it was changed."""
 	# Imported here: grouping is a sibling of this module, and the report itself needs nothing of it.
 	from stempelwerk.billing.grouping import erpnext_quantity
 
@@ -276,18 +305,41 @@ def invoice_differences(
 	billed = {row.reference: row.billed for row in report.rows}
 	seen: set[str] = set()
 	twice: set[str] = set()
-	wrong: list[int] = []
+	changed: list[LineDifference] = []
 	for number, (quantity, references) in enumerate(lines, start=1):
 		# A float quantity would compare by its binary expansion and a stored 0.1 would never equal 0.1 h.
 		if not isinstance(quantity, Decimal):
 			raise TypeError(f"a stored quantity is compared as a Decimal, not {type(quantity).__name__}")
 		names = tuple(references)
+		if not names:
+			continue
 		twice.update(name for name in names if name in seen)
 		seen.update(names)
-		seconds = sum(billed.get(name, 0) for name in names)
-		if erpnext_quantity(seconds, quantity_digits, method) != quantity:
-			wrong.append(number)
-	return InvoiceDifferences(lines=tuple(wrong), references=tuple(sorted(twice | (set(billed) ^ seen))))
+		expected = erpnext_quantity(sum(billed.get(name, 0) for name in names), quantity_digits, method)
+		if expected != quantity:
+			changed.append(LineDifference(number=number, invoice=quantity, report=expected))
+	return LineComparison(
+		changed=tuple(changed),
+		unlisted=tuple(sorted(seen - set(billed))),
+		unbilled=tuple(sorted(set(billed) - seen)),
+		twice=tuple(sorted(twice)),
+	)
+
+
+def invoice_differences(
+	report: ActivityReport,
+	lines: Iterable[tuple[Decimal, Iterable[str]]],
+	*,
+	quantity_digits: int,
+	method: str | None,
+) -> InvoiceDifferences:
+	"""compare_lines in short, as the draft refuses with it: the numbers of the lines with other hours and every
+	Timesheet that is not on exactly one line and on the report."""
+	found = compare_lines(report, lines, quantity_digits=quantity_digits, method=method)
+	return InvoiceDifferences(
+		lines=tuple(line.number for line in found.changed),
+		references=tuple(sorted({*found.unlisted, *found.unbilled, *found.twice})),
+	)
 
 
 def hours_places(value: Decimal) -> int:

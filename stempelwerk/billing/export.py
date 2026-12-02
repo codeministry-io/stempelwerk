@@ -60,7 +60,7 @@ def _flag_and_queue(doc):
 	# A credit note never changes the mark (see export_rules).
 	if doc.get("is_return"):
 		return
-	names = _app_timesheets([row.time_sheet for row in doc.get("timesheets") or []])
+	names = app_timesheets([row.time_sheet for row in doc.get("timesheets") or []])
 	if not names:
 		return
 	frappe.db.set_value("Timesheet", {"name": ["in", names]}, EXPORT_PENDING, 1, update_modified=False)
@@ -75,7 +75,7 @@ def _flag_and_queue(doc):
 	)
 
 
-def _app_timesheets(listed: list[str | None]) -> tuple[str, ...]:
+def app_timesheets(listed: list[str | None]) -> tuple[str, ...]:
 	"""The listed Timesheets that carry a Kimai id the app wrote; none for an invoice that is not from the app."""
 	import frappe
 

@@ -637,3 +637,13 @@ The different Kimai users the entries read belong to.,"Die verschiedenen Kimai-B
 "Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is.","Gelesene Einträge, wenn jeder davon dem Kimai-Benutzer des API-Tokens gehörte: Seiner Rolle fehlt vielleicht die Berechtigung view_other_timesheet. Ein Hinweis, der das Ergebnis unverändert lässt."
 only the API token's own entries,nur eigene Einträge des API-Tokens
 You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
+Activity Report File,Datei des Leistungsnachweises
+Billed Timesheets,Abgerechnete Zeiterfassungen
+"The activity report could not be made again when the invoice was submitted. The report attached to the invoice is the one from the draft and may not show changes made to the draft since.","Der Leistungsnachweis konnte beim Buchen der Rechnung nicht neu erstellt werden. Angehängt ist weiterhin der Leistungsnachweis aus dem Entwurf; spätere Änderungen am Entwurf zeigt er möglicherweise nicht."
+Activity report of the draft kept,Leistungsnachweis des Entwurfs beibehalten
+"The invoice no longer agrees with its Timesheets. The activity report was made again from the Timesheets the invoice lists now; if that was not intended, cancel the invoice and correct it.","Die Rechnung stimmt nicht mehr mit ihren Zeiterfassungen überein. Der Leistungsnachweis wurde aus den Zeiterfassungen neu erstellt, die jetzt auf der Rechnung stehen; falls das nicht beabsichtigt war, stornieren Sie die Rechnung und korrigieren Sie sie."
+The hours on invoice line {0} ({1}) differ from the hours of its entries on the activity report ({2}).,Die Stunden in Rechnungsposition {0} ({1}) weichen von den Stunden ihrer Einträge im Leistungsnachweis ab ({2}).
+"Timesheet {0} is named on an invoice line but no longer listed on the invoice, so the activity report leaves it out.","Die Zeiterfassung {0} ist in einer Rechnungsposition genannt, steht aber nicht mehr auf der Rechnung; der Leistungsnachweis führt sie daher nicht auf."
+Timesheet {0} is listed on the invoice but billed on no invoice line.,"Die Zeiterfassung {0} steht auf der Rechnung, wird aber in keiner Rechnungsposition abgerechnet."
+Timesheet {0} is billed on more than one invoice line.,Die Zeiterfassung {0} wird in mehr als einer Rechnungsposition abgerechnet.
+Activity report made again,Leistungsnachweis neu erstellt

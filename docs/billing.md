@@ -150,9 +150,37 @@ period, then one row per billed entry with date, employee, project, activity, de
 subtotal per project, the total of the entries and the hours on the invoice. Its totals come from the same rounding
 functions as the invoice quantities.
 
-The PDF is a snapshot made when the draft is created. The Print Format can render the report again from the
-invoice's Timesheets, which no fetch changes any more once they are on an invoice, with the rounding rule kept on the
-invoice. An invoice Stempelwerk did not create shows a note that it has no activity report.
+The PDF is a snapshot of the draft, and it is made again when a person submits the invoice. The Print Format renders
+the report from the invoice's Timesheets, which no fetch changes any more once they are on an invoice, with the
+rounding rule kept on the invoice. An invoice Stempelwerk did not create shows a note that it has no activity report.
+
+### At submit
+
+When a person submits an invoice that lists Timesheets of the app (`stempelwerk.billing.report_submit`), the report
+is built again from the Timesheets the invoice lists at that moment and the rule kept on it, rendered, attached as a
+new private PDF, and the draft's report is deleted. The app recognises its own report by the File's name, kept in
+the hidden field `stempelwerk_report_file` of the invoice; a renamed report is still replaced, and every other
+attachment stays. Exactly one report of the app hangs on the submitted invoice. A credit note, an invoice without
+Timesheets of the app and an amended copy (which keeps no rounding rule) are left alone. The hook runs before the
+export mark's hook; neither depends on the other.
+
+Each item line of a draft remembers the Timesheets it bills in the hidden field `stempelwerk_timesheets` of the item
+row, so the submit compares the lines with the new report one by one. The submit is never refused for a difference;
+instead the person gets one orange notice, "Activity report made again", that names each one:
+
+- a line whose hours differ from the hours of its entries on the report (a quantity changed by hand);
+- a Timesheet a line names but the invoice no longer lists (a Timesheet row removed): the report leaves it out, and
+  because ERPNext sets the invoice only on the time logs the invoice lists, that Timesheet stays submitted with no
+  invoice on its time log, keeps its state Ready, is not marked exported in Kimai and is open for billing again;
+- a Timesheet the invoice lists but no line bills, or one billed on two lines.
+
+A line the person added that bills no Timesheet (travel, a flat fee) is no difference and gives no notice. If the
+notice names something that was not intended, cancel the invoice and correct it.
+
+If the report cannot be made at submit (no PDF generator, a rendering error, a site that protects the attachments
+of submitted documents), the submit still goes through: the draft's report stays attached, one Error Log names the
+invoice and the kind of failure (no text of the entries), and the person gets the orange notice "Activity report of
+the draft kept": the attached report is the one from the draft and may not show later changes to it.
 
 Two refusals keep a draft from going out without its report:
 

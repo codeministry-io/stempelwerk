@@ -333,6 +333,7 @@ def _insert(customer: str, company: str, period: Period, plan, logs: dict[str, d
 	from frappe.utils import nowdate
 
 	from stempelwerk.billing.draft_plan import DraftRefusal
+	from stempelwerk.invoice_fields import ITEM_TIMESHEETS, timesheets_text
 
 	currency, price_list = money
 	invoice = frappe.get_doc(
@@ -358,6 +359,9 @@ def _insert(customer: str, company: str, period: Period, plan, logs: dict[str, d
 					"qty": float(row.quantity),
 					"rate": float(row.rate),
 					"description": row.description,
+					# What the line bills, so the submit can compare it with the report again
+					# (stempelwerk.billing.report_submit).
+					ITEM_TIMESHEETS: timesheets_text(row.timesheets),
 				}
 				for row in plan.items
 			],

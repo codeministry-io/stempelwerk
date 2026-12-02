@@ -201,9 +201,13 @@ def render_pdf(invoice: str) -> bytes:
 
 
 def attach_pdf(invoice: str, content: bytes) -> str:
-	"""Attach the PDF to the invoice as a private File and answer its URL."""
+	"""Attach the PDF to the invoice as a private File, remember the File's name on the invoice as the app's report
+	and answer its URL. The name is written without touching the modified time, on a draft as on a submitted
+	invoice: it is bookkeeping of the app, in a hidden field no person edits (stempelwerk.invoice_fields)."""
 	import frappe
 	from frappe import _
+
+	from stempelwerk.invoice_fields import REPORT_FILE
 
 	file = frappe.get_doc(
 		{
@@ -218,4 +222,5 @@ def attach_pdf(invoice: str, content: bytes) -> str:
 	# The app's own bookkeeping: the user's right to create the invoice was checked before it was made, and the File
 	# is readable only by those who may read the invoice.
 	file.insert(ignore_permissions=True)
+	frappe.db.set_value(DOCTYPE, invoice, REPORT_FILE, file.name, update_modified=False)
 	return file.file_url

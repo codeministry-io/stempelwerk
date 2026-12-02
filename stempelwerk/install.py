@@ -65,6 +65,7 @@ TRACES = (
 CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {
 	timesheet_fields.DOCTYPE: timesheet_fields.FIELDS,
 	invoice_fields.DOCTYPE: invoice_fields.FIELDS,
+	invoice_fields.ITEM_DOCTYPE: invoice_fields.ITEM_FIELDS,
 }
 
 

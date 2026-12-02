@@ -34,9 +34,14 @@ ignore_links_on_delete = ["Billing Run", "Billing Run Customer"]
 scheduler_events = {"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled"]}}
 
 # The export mark in Kimai follows the invoice: set on submit, taken back on cancel (stempelwerk.billing.export).
+# On submit the activity report is made again first (stempelwerk.billing.report_submit); that hook never raises, so
+# it never stands in the export's way, and neither depends on the other's success.
 doc_events = {
 	"Sales Invoice": {
-		"on_submit": "stempelwerk.billing.export.on_submit",
+		"on_submit": [
+			"stempelwerk.billing.report_submit.on_submit",
+			"stempelwerk.billing.export.on_submit",
+		],
 		"on_cancel": "stempelwerk.billing.export.on_cancel",
 	}
 }
