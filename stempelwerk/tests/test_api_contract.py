@@ -8,15 +8,23 @@ import ast
 import datetime
 import inspect
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from stempelwerk import api_contract as contract
-from stempelwerk.api_contract import Code, ContractError, Field
+from stempelwerk.api_contract import Code, ContractError, Field, SetupProblem
 from stempelwerk.billing.grouping import Grouping
-from stempelwerk.billing.preview import EntryState, Period
+from stempelwerk.billing.preview import EntryState, Period, calendar_month
 from stempelwerk.billing.rounding import RoundingRule
+from stempelwerk.billing.run_rules import (
+	CustomerOutcome,
+	Outcome,
+	RunState,
+	UndoDecision,
+	UndoRefusal,
+)
 from stempelwerk.mapping.rules import MappingKind
 
 API = Path(__file__).resolve().parents[1] / "api.py"
@@ -263,9 +271,21 @@ def test_the_table_names_each_method_of_the_plan_once_with_one_verb():
 		"create_draft",
 		"create_batch",
 		"undo_batch",
+		"batch_status",
+		"batch_runs",
+		"retry_batch",
+		"setup_status",
 	]
 	reads = {method.name for method in contract.METHODS if method.verb == "GET"}
-	assert reads == {"fetch_status", "overview", "entries", "preview"}
+	assert reads == {
+		"fetch_status",
+		"overview",
+		"entries",
+		"preview",
+		"batch_status",
+		"batch_runs",
+		"setup_status",
+	}
 	assert {method.verb for method in contract.METHODS} == {"GET", "POST"}
 	assert all(set(method.arguments) <= {field.value for field in Field} for method in contract.METHODS)
 	assert {method.realtime for method in contract.METHODS} - {None} == {
@@ -304,3 +324,230 @@ def test_api_whitelists_exactly_the_methods_of_the_table_with_their_verb_and_arg
 		# Every argument may be left out by the caller: a missing one is refused by the contract with its field,
 		# not by Python with a TypeError the page cannot show.
 		assert len(node.args.defaults) == len(node.args.args), method.name
+
+
+# The extensions of the contract: the default period, the unassigned entries, the runs read again, the currency and
+# the state of the setup
+
+
+def test_the_overview_alone_may_leave_out_the_whole_period():
+	assert contract.read_period_or_default(None, None, None) is None
+	assert contract.read_period_or_default("", "", "") is None
+	assert contract.read_period_or_default("2026-11") == calendar_month(2026, 11)
+	assert contract.read_period_or_default(None, "2026-11-03", "2026-11-17").last == datetime.date(
+		2026, 11, 17
+	)
+	# Half a period is still refused, as read_period refuses it.
+	assert refused(contract.read_period_or_default, None, "2026-11-01", None) == (Code.MISSING, Field.LAST)
+	assert refused(contract.read_period_or_default, None, None, "2026-11-30") == (Code.MISSING, Field.FIRST)
+	assert refused(contract.read_period_or_default, "2026-11", "2026-11-01") == (
+		Code.BOTH_PERIODS,
+		Field.MONTH,
+	)
+
+
+def test_the_entries_alone_may_leave_out_the_customer_for_the_entries_without_one():
+	assert contract.read_customer_or_unassigned(None) is None
+	assert contract.read_customer_or_unassigned("") is None
+	assert contract.read_customer_or_unassigned(" Example Customer Ltd ") == "Example Customer Ltd"
+	assert refused(contract.read_customer_or_unassigned, "  ") == (Code.BLANK, Field.CUSTOMER)
+	assert refused(contract.read_customer_or_unassigned, 7) == (Code.NOT_TEXT, Field.CUSTOMER)
+
+
+def test_an_undo_still_running_or_undone_already_is_an_answer_with_its_own_reason():
+	assert contract.UNDO_REASONS == ("submitted", "not_finished", "already_undone")
+	running = contract.UndoResult.refused("SW-RUN-0001", UndoRefusal.NOT_FINISHED)
+	assert running.as_json() == {
+		"run": "SW-RUN-0001",
+		"undone": False,
+		"deleted": [],
+		"blocked": {"reason": "not_finished", "invoice": None},
+	}
+	undone = contract.UndoResult.refused("SW-RUN-0001", UndoRefusal.ALREADY_UNDONE)
+	assert undone.as_json()["blocked"] == {"reason": "already_undone", "invoice": None}
+	submitted = contract.UndoResult.refused(
+		"SW-RUN-0001", UndoRefusal.INVOICE_SUBMITTED, "ACC-SINV-2026-00002"
+	)
+	assert submitted.as_json() == contract.UndoResult("SW-RUN-0001", (), "ACC-SINV-2026-00002").as_json()
+	assert {contract.undo_reason(refusal) for refusal in UndoRefusal} == set(contract.UNDO_REASONS)
+
+
+def test_an_undo_result_refuses_an_unknown_reason_and_a_refusal_that_deleted_something():
+	with pytest.raises(ValueError, match="reason"):
+		contract.UndoResult("SW-RUN-0001", (), None, "lost")
+	with pytest.raises(ValueError, match="deletes nothing"):
+		contract.UndoResult("SW-RUN-0001", ("ACC-SINV-2026-00001",), None, "not_finished")
+	with pytest.raises(ValueError):
+		contract.undo_reason("lost")
+
+
+EURO = contract.Currency("EUR", "€", True, 2, "#.###,##")
+MOMENT = datetime.datetime(2026, 12, 1, 9, 30)
+
+
+def summary(state=RunState.FINISHED, finished_on=MOMENT) -> contract.RunSummary:
+	return contract.RunSummary(
+		name="SW-RUN-2026-00001",
+		state=state,
+		period=calendar_month(2026, 11),
+		rule=RoundingRule.FIFTEEN,
+		grouping=Grouping.PROJECT,
+		started_by="bookkeeper@example.com",
+		started_on=datetime.datetime(2026, 12, 1, 9, 0),
+		finished_on=finished_on,
+	)
+
+
+ROWS = (
+	CustomerOutcome(
+		"Example Customer A",
+		Outcome.DRAFT_CREATED,
+		invoice="ACC-SINV-2026-00001",
+		amount=270,
+		hours="2.25",
+		entries=2,
+	),
+	CustomerOutcome(
+		"Example Customer B", Outcome.BLOCKED, reason_text="Some entries are not mapped.", entries=1
+	),
+	CustomerOutcome(
+		"Example Customer C",
+		Outcome.FAILED,
+		reason_code="invoice_refused",
+		reason_text="Not accepted.",
+		amount=60,
+	),
+)
+
+
+def test_the_currency_names_what_the_page_needs_to_write_an_amount():
+	assert EURO.as_json() == {
+		"code": "EUR",
+		"symbol": "€",
+		"symbol_on_right": True,
+		"precision": 2,
+		"number_format": "#.###,##",
+	}
+	assert tuple(EURO.as_json()) == contract.CURRENCY_KEYS
+	# A currency without a symbol is written with its code.
+	assert contract.Currency("XTS", None, False, 0, "#,###").as_json()["symbol"] == "XTS"
+	assert contract.Currency("XTS", " ", 0, 0, "#,###").as_json()["symbol_on_right"] is False
+
+
+@pytest.mark.parametrize(
+	("code", "precision"), [("", 2), (None, 2), ("EUR", -1), ("EUR", 10), ("EUR", True), ("EUR", 2.0)]
+)
+def test_a_currency_needs_a_code_and_a_precision_a_currency_field_can_hold(code, precision):
+	with pytest.raises(ValueError):
+		contract.Currency(code, "€", False, precision, "#.###,##")
+
+
+def answer_of(name: str) -> tuple[str, ...]:
+	return next(method.answer for method in contract.METHODS if method.name == name)
+
+
+def test_a_run_read_again_has_its_options_totals_rows_and_whether_undo_and_retry_are_offered():
+	decision = UndoDecision(True, None, None, ("ACC-SINV-2026-00001",), ())
+	answer = contract.RunStatus(summary(RunState.FINISHED_WITH_ERRORS), ROWS, decision, EURO).as_json()
+	assert tuple(answer) == answer_of("batch_status")
+	assert answer["run"] == {
+		"name": "SW-RUN-2026-00001",
+		"state": "Finished with errors",
+		"period": {"first": "2026-11-01", "last": "2026-11-30", "month": {"year": 2026, "number": 11}},
+		"rule": "15",
+		"grouping": "project",
+		"started_by": "bookkeeper@example.com",
+		"started_on": "2026-12-01T09:00:00",
+		"finished_on": "2026-12-01T09:30:00",
+	}
+	assert tuple(answer["run"]) == contract.RUN_KEYS
+	assert answer["totals"] == {
+		"customers": 3,
+		"drafts": 1,
+		"skipped": 1,
+		"failed": 1,
+		"amount": "270",
+		"hours": "2.25",
+		"entries": 2,
+	}
+	assert answer["customers"][0] == {
+		"customer": "Example Customer A",
+		"outcome": "Draft created",
+		"invoice": "ACC-SINV-2026-00001",
+		"reason_code": None,
+		"reason_text": None,
+		"amount": "270",
+		"hours": "2.25",
+		"entries": 2,
+	}
+	assert all(tuple(row) == contract.OUTCOME_KEYS for row in answer["customers"])
+	assert answer["customers"][2]["reason_code"] == "invoice_refused"
+	assert answer["undo"] == {"allowed": True, "reason": None, "invoice": None}
+	assert answer["retry"] == {"allowed": True, "reason": None}
+	assert answer["currency"] == EURO.as_json()
+	assert json.loads(json.dumps(answer)) == answer
+
+
+def test_a_run_that_cannot_be_undone_or_retried_says_why_before_anyone_clicks():
+	locked = UndoDecision(False, UndoRefusal.INVOICE_SUBMITTED, "ACC-SINV-2026-00001", (), ())
+	answer = contract.RunStatus(summary(), ROWS[:2], locked, EURO).as_json()
+	assert answer["undo"] == {"allowed": False, "reason": "submitted", "invoice": "ACC-SINV-2026-00001"}
+	assert answer["retry"] == {"allowed": False, "reason": "not_finished_with_errors"}
+	running = UndoDecision(False, UndoRefusal.NOT_FINISHED, None, (), ())
+	answer = contract.RunStatus(summary(RunState.RUNNING, None), (), running, EURO).as_json()
+	assert answer["undo"] == {"allowed": False, "reason": "not_finished", "invoice": None}
+	assert answer["run"]["finished_on"] is None
+	assert Decimal(answer["totals"]["amount"]) == 0
+
+
+def test_the_last_runs_are_listed_with_their_counts_and_bounded():
+	row = contract.RunListRow(summary(), drafts=3, skipped=1, failed=0)
+	assert row.as_json() == {
+		"name": "SW-RUN-2026-00001",
+		"state": "Finished",
+		"period": {"first": "2026-11-01", "last": "2026-11-30", "month": {"year": 2026, "number": 11}},
+		"started_on": "2026-12-01T09:00:00",
+		"finished_on": "2026-12-01T09:30:00",
+		"drafts": 3,
+		"skipped": 1,
+		"failed": 0,
+	}
+	assert tuple(row.as_json()) == contract.RUN_LIST_KEYS
+	assert contract.runs_as_json([row] * contract.MAX_RUNS) == {"runs": [row.as_json()] * contract.MAX_RUNS}
+	assert tuple(contract.runs_as_json([])) == answer_of("batch_runs")
+	with pytest.raises(ValueError, match="at most"):
+		contract.runs_as_json([row] * (contract.MAX_RUNS + 1))
+
+
+def test_the_setup_status_names_each_problem_by_its_code_in_a_fixed_order():
+	ready = contract.SetupStatus(frozenset(), can_open_settings=False)
+	assert ready.as_json() == {
+		"enabled": True,
+		"complete": True,
+		"ready": True,
+		"problems": [],
+		"can_open_settings": False,
+	}
+	assert tuple(ready.as_json()) == answer_of("setup_status")
+	found = frozenset({SetupProblem.FISCAL_YEAR_MISSING, SetupProblem.TOKEN_MISSING, SetupProblem.DISABLED})
+	assert contract.SetupStatus(found, can_open_settings=True).as_json() == {
+		"enabled": False,
+		"complete": False,
+		"ready": False,
+		"problems": ["disabled", "token_missing", "fiscal_year_missing"],
+		"can_open_settings": True,
+	}
+	# The settings may be complete while ERPNext still lacks what an invoice needs.
+	answer = contract.SetupStatus(frozenset({SetupProblem.PRICE_LIST_MISSING}), True).as_json()
+	assert (answer["complete"], answer["ready"]) == (True, False)
+	assert [problem.value for problem in SetupProblem] == [
+		"disabled",
+		"address_missing",
+		"token_missing",
+		"start_date_missing",
+		"company_missing",
+		"default_item_missing",
+		"price_list_missing",
+		"price_list_currency",
+		"fiscal_year_missing",
+	]

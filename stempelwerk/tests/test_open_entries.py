@@ -11,16 +11,20 @@ import pytest
 from stempelwerk.billing.open_entries import (
 	ReadEntry,
 	UnreadableEntry,
+	UnreadableReason,
 	by_customer,
+	for_customer,
 	is_invoiced,
 	of_customer,
 	period_bounds,
 	rate_of,
 	read_entries,
 	read_entry,
+	sort_out,
 	unit_of,
+	without_customer,
 )
-from stempelwerk.billing.preview import EntryState, calendar_month
+from stempelwerk.billing.preview import EntryState, UnreadableTimesheet, calendar_month
 from stempelwerk.mapping.rules import MappingKind
 from stempelwerk.timesheet_fields import KimaiReference, KimaiReferences, dump_references
 
@@ -326,3 +330,102 @@ def test_entries_are_filed_by_customer_and_those_missing_their_customer_apart():
 	assert [entry.reference for entry in unassigned] == ["TS-0003", "TS-0004"]
 	assert [entry.reference for entry in of_customer(values, "Example Customer")] == ["TS-0001", "TS-0006"]
 	assert of_customer(values, "Nobody") == []
+
+
+# --- what the overview shows besides the customers' entries ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+	("changes", "reason"),
+	[
+		({"state": "Paid"}, UnreadableReason.STATE),
+		({"state": "Ready", "missing_part": "Activity"}, UnreadableReason.STATE),
+		({"state": "Unmapped", "missing_part": "Team"}, UnreadableReason.STATE),
+		({"references": "not json"}, UnreadableReason.REFERENCES),
+		({"from_time": "2026-11-03 09:30"}, UnreadableReason.BEGIN),
+		({"billing_rate": -1.0}, UnreadableReason.RATE),
+		({"customer": None}, UnreadableReason.CUSTOMER),
+		# Every part reads, but an excluded entry without its reason contradicts itself.
+		({"state": "Excluded", "exclusion_reason": None}, UnreadableReason.RECORD),
+	],
+)
+def test_an_unreadable_row_names_the_part_that_is_not_what_the_app_writes(changes, reason):
+	with pytest.raises(UnreadableEntry) as caught:
+		read(**changes)
+	assert (caught.value.timesheet, caught.value.reason) == ("TS-0001", reason)
+	assert UnreadableEntry("TS-0009", "why").reason is UnreadableReason.RECORD
+
+
+def test_the_reading_names_the_customer_and_the_reason_of_each_unreadable_timesheet():
+	rows = [
+		row(name="TS-0001", log="log-a"),
+		row(name="TS-0001", log="log-b", customer="Other Customer"),
+		row(name="TS-0002", log="log-c", references="not json"),
+		row(name="TS-0003", log="log-d", state="Paid", customer=None),
+		row(name="TS-0004", log="log-e", state="Paid", customer="  "),
+		row(name="TS-0005", log="log-f"),
+	]
+	reading = read_entries(rows, [], period=NOVEMBER, zone=ZONE, item=ITEM)
+	assert reading.unreadable == ("TS-0001", "TS-0002", "TS-0003", "TS-0004")
+	assert reading.problems == (
+		UnreadableTimesheet("TS-0001", "Example Customer", "several_time_logs"),
+		UnreadableTimesheet("TS-0002", "Example Customer", "references"),
+		UnreadableTimesheet("TS-0003", None, "state"),
+		UnreadableTimesheet("TS-0004", None, "state"),
+	)
+	assert [value.entry.reference for value in reading.entries] == ["TS-0005"]
+	assert [reason.value for reason in UnreadableReason] == [
+		"several_time_logs",
+		"state",
+		"references",
+		"begin",
+		"rate",
+		"customer",
+		"record",
+	]
+
+
+def test_a_project_of_another_customer_is_unassigned_and_names_the_customer_it_blocks():
+	value = read(state="Unmapped", missing_part="Project of other Customer")
+	assert (value.customer, value.conflict) == (None, "Example Customer")
+	assert (
+		read(state="Unmapped", missing_part="Customer,Project", customer="Example Customer").conflict is None
+	)
+	assert read(state="Unmapped", missing_part="Project of other Customer", customer=None).conflict is None
+	assert read().conflict is None
+
+
+def test_the_entries_are_sorted_out_for_the_overview_and_for_the_entries_without_a_customer():
+	values = [
+		read(name="TS-0001"),
+		read(name="TS-0003", state="Unmapped", missing_part="Customer,Project", customer=None),
+		read(name="TS-0004", state="Unmapped", missing_part="Project of other Customer"),
+		read(name="TS-0005", state="Excluded", exclusion_reason="Kept apart", customer=None),
+		read(
+			name="TS-0006",
+			state="Unmapped",
+			missing_part="Project of other Customer",
+			customer="Other Customer",
+		),
+		read(name="TS-0007", state="Excluded", exclusion_reason="Goodwill"),
+	]
+	found = sort_out(values)
+	assert {name: [entry.reference for entry in entries] for name, entries in found.customers.items()} == {
+		"Example Customer": ["TS-0001", "TS-0007"],
+	}
+	assert [entry.reference for entry in found.unassigned] == ["TS-0003", "TS-0004", "TS-0006"]
+	assert [entry.reference for entry in found.excluded] == ["TS-0005"]
+	assert found.conflicts == {"Example Customer": ["TS-0004"], "Other Customer": ["TS-0006"]}
+	# The preview of a customer holds the conflict its Timesheet names, so the draft is blocked as the row is.
+	assert [entry.reference for entry in for_customer(values, "Example Customer")] == [
+		"TS-0001",
+		"TS-0004",
+		"TS-0007",
+	]
+	assert [entry.reference for entry in for_customer(values, "Other Customer")] == ["TS-0006"]
+	assert [entry.reference for entry in without_customer(values)] == [
+		"TS-0003",
+		"TS-0004",
+		"TS-0005",
+		"TS-0006",
+	]

@@ -125,6 +125,36 @@ def test_the_progress_payload_has_the_keys_of_the_contract():
 	assert progress("BR-0001", 0, 0, True)["finished"] is True
 
 
+def test_the_progress_after_a_customer_also_names_the_customer_and_its_outcome():
+	assert progress("BR-0001", 1, 3, False, "Example Customer", Outcome.DRAFT_CREATED) == {
+		"run": "BR-0001",
+		"done": 1,
+		"total": 3,
+		"finished": False,
+		"customer": "Example Customer",
+		"outcome": "Draft created",
+	}
+	assert (
+		progress("BR-0001", 2, 3, False, "Other Customer", "Skipped: blocked")["outcome"]
+		== "Skipped: blocked"
+	)
+
+
+@pytest.mark.parametrize(
+	("customer", "outcome", "named"),
+	[
+		("Example Customer", None, "outcome"),
+		(None, Outcome.FAILED, "customer"),
+		(" ", Outcome.FAILED, "customer"),
+		("Example Customer", "Done", "outcome"),
+		("Example Customer", 1, "outcome"),
+	],
+)
+def test_the_progress_of_a_customer_names_both_the_customer_and_a_known_outcome(customer, outcome, named):
+	with pytest.raises(RunError, match=named):
+		progress("BR-0001", 1, 3, False, customer, outcome)
+
+
 @pytest.mark.parametrize("run", ["", "  ", None, 7])
 def test_the_progress_names_its_run(run):
 	with pytest.raises(RunError, match="run"):

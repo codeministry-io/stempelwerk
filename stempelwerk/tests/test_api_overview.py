@@ -172,8 +172,30 @@ class TestApiOverview(FetchCase):
 			zone=self.zone,
 		)
 		self.assertEqual(
-			answer, {"period": period_as_json(calendar_month(2026, 11)), **overview_as_json(expected)}
+			answer,
+			{
+				"period": period_as_json(calendar_month(2026, 11)),
+				**overview_as_json(expected),
+				"currency": answer["currency"],
+			},
 		)
+		# The company's currency, the one the draft takes, never the site's default.
+		company_currency = frappe.get_cached_value("Company", self.company, "default_currency")
+		self.assertEqual(answer["currency"]["code"], company_currency)
+
+	def test_without_a_period_the_overview_takes_the_previous_month_of_the_sites_today(self):
+		answer = api.overview(rule="15", grouping="project")
+		self.assertEqual(answer["period"], period_as_json(previous_month(getdate(nowdate()))))
+
+	def test_the_entries_without_a_customer_are_listed_and_none_is_billable(self):
+		answer = api.entries(**NOVEMBER)
+		self.assertIsNone(answer["customer"])
+		self.assertEqual(answer["entries"], [])
+		self.assertEqual([row["reference"] for row in answer["left_out"]], [self.timesheet(self.lone).name])
+		self.assertEqual(answer["left_out"][0]["missing"], ["Customer", "Project"])
+		with self.assertRaises(frappe.ValidationError):
+			api.preview(grouping="project", **NOVEMBER)
+		frappe.clear_messages()
 
 	def test_the_overview_gives_the_hand_computed_figures_of_a_15_minute_rounding(self):
 		answer = self.overview()
@@ -226,14 +248,23 @@ class TestApiOverview(FetchCase):
 		frappe.db.set_value("Sales Invoice", invoice, "docstatus", 2, update_modified=False)
 		self.assertEqual(self.row(self.overview(), self.customer)["counts"]["entries"], 2)
 
-	def test_a_timesheet_whose_references_cannot_be_read_stops_the_answer_and_is_named(self):
+	def test_a_timesheet_whose_references_cannot_be_read_blocks_its_customer_and_is_named(self):
 		name = self.timesheet(self.a1).name
 		frappe.db.set_value("Timesheet", name, REFERENCES, "{", update_modified=False)
+		answer = self.overview()
+		self.assertEqual(
+			answer["unreadable"], [{"timesheet": name, "customer": self.customer, "reason": "references"}]
+		)
+		first = self.row(answer, self.customer)
+		self.assertEqual((first["status"], first["blocks"]["unreadable"]), ("blocked", 1))
+		self.assertEqual(self.row(answer, self.other_customer)["counts"]["billed"], 1)
+		# Nothing of it is ever billed: the customer's own answers still refuse.
 		with self.assertRaises(frappe.ValidationError) as caught:
-			self.overview()
+			api.preview(customer=self.customer, grouping="project", **NOVEMBER)
 		self.assertIn(name, str(caught.exception))
 		with self.assertRaises(frappe.ValidationError):
-			api.preview(customer=self.customer, grouping="project", **NOVEMBER)
+			api.entries(customer=self.customer, **NOVEMBER)
+		frappe.clear_messages()
 		# Another customer's answer does not depend on it.
 		self.assertEqual(api.entries(customer=self.other_customer, **NOVEMBER)["counts"]["billed"], 1)
 

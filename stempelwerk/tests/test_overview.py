@@ -16,6 +16,7 @@ import pytest
 
 from stempelwerk.billing.grouping import Grouping
 from stempelwerk.billing.preview import (
+	MAX_UNREADABLE,
 	CustomerRow,
 	CustomerStatus,
 	LeftOutReason,
@@ -24,6 +25,7 @@ from stempelwerk.billing.preview import (
 	OverviewTotals,
 	Period,
 	UnassignedRow,
+	UnreadableTimesheet,
 	build_overview,
 	build_preview,
 	calendar_month,
@@ -287,6 +289,89 @@ def example() -> tuple[dict[str, list[OpenEntry]], list[OpenEntry]]:
 		no_customer("TS-0032", seconds=10 * MINUTE + 30, missing=(MappingKind.CUSTOMER, MappingKind.USER)),
 	]
 	return by_customer, unassigned
+
+
+def test_conflicts_excluded_entries_and_unreadable_timesheets_are_shown_and_never_priced():
+	by_customer, unassigned = example()
+	conflict = no_customer(
+		"TS-0033", seconds=20 * MINUTE, missing=(MappingKind.CUSTOMER, MappingKind.PROJECT)
+	)
+	kept_apart = excluded("TS-0041")
+	unreadable = [
+		UnreadableTimesheet("TS-0052", ALPHA, "references"),
+		UnreadableTimesheet("TS-0051", None, "state"),
+		UnreadableTimesheet("TS-0053", "Customer Epsilon", "several_time_logs"),
+	]
+	result = build_overview(
+		by_customer,
+		[*unassigned, conflict],
+		rule=RoundingRule.FIFTEEN,
+		grouping=Grouping.PROJECT,
+		unit=CENT,
+		zone=BERLIN,
+		excluded=[kept_apart],
+		conflicts={GAMMA: ["TS-0033"]},
+		unreadable=unreadable,
+	)
+	rows = {row.customer: row for row in result.rows}
+	# A conflict and an unreadable Timesheet block the customer they name, which keeps its own figures.
+	assert (rows[ALPHA].status, rows[ALPHA].unreadable, rows[ALPHA].amount) == (
+		CustomerStatus.BLOCKED,
+		1,
+		Decimal("250.00"),
+	)
+	assert (rows[GAMMA].status, rows[GAMMA].conflicts) == (CustomerStatus.BLOCKED, 1)
+	# A customer named only by an unreadable Timesheet gets a row of its own.
+	assert (rows["Customer Epsilon"].status, rows["Customer Epsilon"].entries) == (CustomerStatus.BLOCKED, 0)
+	assert result.unassigned == UnassignedRow(
+		entries=3, recorded=3330 + 20 * MINUTE, conflicts=1, excluded=1, unreadable=1
+	)
+	assert [value.timesheet for value in result.unreadable] == ["TS-0051", "TS-0052", "TS-0053"]
+	plain = overview_as_json(result)
+	assert plain["unassigned_counts"] == {"unmapped": 2, "conflict": 1, "excluded": 1, "unreadable": 1}
+	assert plain["unreadable"][0] == {"timesheet": "TS-0051", "customer": None, "reason": "state"}
+	assert plain["totals"]["unreadable"] == 3
+	assert plain["totals"]["unmapped"] == 4
+	row = next(value for value in plain["customers"] if value["customer"] == GAMMA)
+	assert row["blocks"] == {"conflict": 1, "unreadable": 0}
+	assert "amount" not in plain["unassigned"]
+
+
+def test_the_overview_names_at_most_a_bounded_number_of_unreadable_timesheets():
+	many = [UnreadableTimesheet(f"TS-{number:05}", None, "state") for number in range(MAX_UNREADABLE + 5)]
+	plain = overview_as_json(build_overview({}, [], **CHOICES, unreadable=many))
+	assert len(plain["unreadable"]) == MAX_UNREADABLE
+	assert plain["totals"]["unreadable"] == MAX_UNREADABLE + 5
+
+
+CHOICES = {"rule": RoundingRule.FIFTEEN, "grouping": Grouping.PROJECT, "unit": CENT, "zone": BERLIN}
+
+
+@pytest.mark.parametrize(
+	("values", "error"),
+	[
+		({"excluded": ["TS-0041"]}, TypeError),
+		({"excluded": [open_entry("TS-0041")]}, ValueError),
+		({"excluded": [excluded("TS-0031")]}, ValueError),
+		({"conflicts": {GAMMA: ["TS-0099"]}}, ValueError),
+		({"conflicts": {GAMMA: ["TS-0031"], ALPHA: ["TS-0031"]}}, ValueError),
+		({"conflicts": {" ": ["TS-0031"]}}, ValueError),
+		({"unreadable": ["TS-0051"]}, TypeError),
+		({"unreadable": [UnreadableTimesheet("TS-0051", None, "state")] * 2}, ValueError),
+	],
+)
+def test_what_the_overview_shows_besides_the_entries_is_checked(values, error):
+	by_customer, unassigned = example()
+	with pytest.raises(error):
+		build_overview(by_customer, unassigned, **CHOICES, **values)
+
+
+@pytest.mark.parametrize(
+	("timesheet", "customer", "reason"), [("", None, "state"), ("TS-1", " ", "state"), ("TS-1", None, "")]
+)
+def test_an_unreadable_timesheet_names_itself_and_its_reason(timesheet, customer, reason):
+	with pytest.raises(ValueError):
+		UnreadableTimesheet(timesheet, customer, reason)
 
 
 def test_the_example_has_one_row_per_customer_blocked_first_then_ready_then_nothing_open():

@@ -12,6 +12,7 @@ from stempelwerk.billing.run_rules import (
 	CustomerOutcome,
 	IllegalMove,
 	Outcome,
+	RetryRefusal,
 	RunError,
 	RunState,
 	Totals,
@@ -360,6 +361,22 @@ def test_an_invoice_without_a_given_status_stops_the_decision():
 def test_an_unknown_document_status_stops_the_decision(status):
 	with pytest.raises(RunError, match="status"):
 		may_undo(RunState.FINISHED, [drafted(invoice="SINV-1")], {"SINV-1": status})
+
+
+def test_a_retry_attempts_the_failed_customers_in_the_order_of_the_run():
+	rows = [failed("Failing B"), drafted(), blocked(), failed("Failing A")]
+	assert run_rules.failed_customers(rows) == ("Failing B", "Failing A")
+	assert run_rules.failed_customers([drafted(), blocked()]) == ()
+
+
+def test_only_a_run_finished_with_errors_and_with_a_failed_row_may_be_retried():
+	assert run_rules.retry_refusal(RunState.FINISHED_WITH_ERRORS, [drafted(), failed()]) is None
+	assert run_rules.retry_refusal("Finished with errors", [blocked()]) is RetryRefusal.NOTHING_FAILED
+	for state in (RunState.QUEUED, RunState.RUNNING, RunState.FINISHED, RunState.UNDONE):
+		assert run_rules.retry_refusal(state, [failed()]) is RetryRefusal.NOT_FINISHED_WITH_ERRORS
+	assert [refusal.value for refusal in RetryRefusal] == ["not_finished_with_errors", "nothing_failed"]
+	with pytest.raises(RunError):
+		run_rules.retry_refusal("Lost", [])
 
 
 def test_the_module_imports_nothing_of_frappe():

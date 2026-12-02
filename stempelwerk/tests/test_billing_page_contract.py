@@ -55,8 +55,28 @@ def page_methods() -> dict[str, tuple[str, tuple[str, ...]]]:
 	return {name: (verb, tuple(re.findall(r'"(\w+)"', args))) for name, verb, args in rows}
 
 
+# The methods the server offers before the page calls them: the contract grew where building the server showed it
+# too thin, and the page takes each one up in a task of its own. Each name must be in the contract and must not be
+# in the page yet, so the page adding one fails here until the name leaves this set, and the table is exact again.
+NOT_YET_ON_THE_PAGE = frozenset({"batch_status", "batch_runs", "retry_batch", "setup_status"})
+
+
+def contract_of_the_page() -> set[str]:
+	return {method.name for method in api_contract.METHODS} - NOT_YET_ON_THE_PAGE
+
+
+def test_the_methods_not_yet_on_the_page_are_in_the_contract_and_not_on_the_page():
+	assert {method.name for method in api_contract.METHODS} >= NOT_YET_ON_THE_PAGE
+	assert NOT_YET_ON_THE_PAGE.isdisjoint(page_methods())
+	assert NOT_YET_ON_THE_PAGE.isdisjoint(re.findall(r"\b(\w+)\b", API_JS.read_text(encoding="utf-8")))
+
+
 def test_the_page_names_exactly_the_methods_of_the_contract():
-	expected = {method.name: (method.verb, method.arguments) for method in api_contract.METHODS}
+	expected = {
+		method.name: (method.verb, method.arguments)
+		for method in api_contract.METHODS
+		if method.name in contract_of_the_page()
+	}
 	assert page_methods() == expected
 
 
@@ -64,8 +84,8 @@ def test_every_method_is_a_function_that_sends_its_own_name():
 	source = API_JS.read_text(encoding="utf-8")
 	pairs = re.findall(r"^\t\t(\w+): \(values\) => send\(\"(\w+)\", values\),$", source, re.MULTILINE)
 	assert [name for name, sent in pairs if name != sent] == []
-	assert {name for name, _sent in pairs} == {method.name for method in api_contract.METHODS}
-	assert set(re.findall(r'send\("(\w+)"', source)) == {method.name for method in api_contract.METHODS}
+	assert {name for name, _sent in pairs} == contract_of_the_page()
+	assert set(re.findall(r'send\("(\w+)"', source)) == contract_of_the_page()
 
 
 def whitelisted() -> dict[str, tuple[str, ...]]:

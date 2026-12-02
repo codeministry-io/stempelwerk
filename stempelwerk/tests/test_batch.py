@@ -120,9 +120,10 @@ class TestBatch(BatchCase):
 			self.events(),
 			[
 				batch_rules.progress(run, 0, 3, False),
-				batch_rules.progress(run, 1, 3, False),
-				batch_rules.progress(run, 2, 3, False),
-				batch_rules.progress(run, 3, 3, False),
+				# Blocked first, then ready, then nothing open: the order of the overview, each customer named.
+				batch_rules.progress(run, 1, 3, False, self.other_customer, Outcome.BLOCKED),
+				batch_rules.progress(run, 2, 3, False, self.customer, Outcome.DRAFT_CREATED),
+				batch_rules.progress(run, 3, 3, False, self.third_customer, Outcome.NOTHING_OPEN),
 				batch_rules.progress(run, 3, 3, True),
 			],
 		)
@@ -225,6 +226,31 @@ class TestBatchRefusals(BatchCase):
 		)
 		log.assert_called_once()
 		self.assertEqual(self.events()[-1], batch_rules.progress(run, 2, 2, True))
+
+		# The retry works the failed customer alone, now without the failure, in place of its row.
+		self.publish.reset_mock()
+		self.assertEqual(api.retry_batch(run=run), {"run": run})
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.RUNNING)
+		self.assertEqual(self.enqueue.call_args.kwargs.get("retry"), True)
+		batch.job(run=run, retry=True)
+		rows = self.rows(run)
+		self.assertEqual(
+			{customer: row["outcome"] for customer, row in rows.items()},
+			{self.customer: Outcome.DRAFT_CREATED, self.other_customer: Outcome.DRAFT_CREATED},
+		)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.FINISHED)
+		self.assertEqual(
+			self.events(),
+			[
+				batch_rules.progress(run, 0, 1, False),
+				batch_rules.progress(run, 1, 1, False, self.customer, Outcome.DRAFT_CREATED),
+				batch_rules.progress(run, 1, 1, True),
+			],
+		)
+		# A finished run has nothing to retry.
+		with self.assertRaises(frappe.ValidationError):
+			api.retry_batch(run=run)
+		frappe.clear_messages()
 
 	def test_each_customer_is_committed_as_it_is_done(self):
 		run = self.start()

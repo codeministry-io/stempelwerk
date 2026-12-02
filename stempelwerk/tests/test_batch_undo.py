@@ -80,9 +80,37 @@ class TestBatchUndo(BatchCase):
 
 	def test_an_undone_run_cannot_be_undone_twice(self):
 		api.undo_batch(run=self.run)
-		with self.assertRaises(frappe.ValidationError):
-			api.undo_batch(run=self.run)
-		frappe.clear_messages()
+		# A state the page shows, not an error box.
+		self.assertEqual(
+			api.undo_batch(run=self.run),
+			{
+				"run": self.run,
+				"undone": False,
+				"deleted": [],
+				"blocked": {"reason": api_contract.UNDO_ALREADY_UNDONE, "invoice": None},
+			},
+		)
+		status = api.batch_status(run=self.run)
+		self.assertEqual(status["undo"], {"allowed": False, "reason": "already_undone", "invoice": None})
+
+	def test_a_run_that_has_not_ended_is_answered_with_its_reason(self):
+		frappe.db.set_value(DOCTYPE, self.run, "state", RunState.RUNNING.value)
+		answer = api.undo_batch(run=self.run)
+		self.assertEqual(answer["blocked"], {"reason": api_contract.UNDO_NOT_FINISHED, "invoice": None})
+		self.assertTrue(frappe.db.exists("Sales Invoice", self.draft_a))
+
+	def test_the_status_of_a_run_says_before_a_click_whether_it_can_be_undone(self):
+		status = api.batch_status(run=self.run)
+		method = next(method for method in api_contract.METHODS if method.name == "batch_status")
+		self.assertEqual(tuple(status), method.answer)
+		self.assertEqual(status["undo"], {"allowed": True, "reason": None, "invoice": None})
+		self.assertEqual(status["retry"], {"allowed": False, "reason": "not_finished_with_errors"})
+		self.assertEqual({row["outcome"] for row in status["customers"]}, {Outcome.DRAFT_CREATED.value})
+		frappe.db.set_value("Sales Invoice", self.draft_b, "docstatus", 1)
+		status = api.batch_status(run=self.run)
+		self.assertEqual(status["undo"], {"allowed": False, "reason": "submitted", "invoice": self.draft_b})
+		self.assertEqual(api.batch_runs()["runs"][0]["name"], self.run)
+		self.assertEqual(api.batch_runs()["runs"][0]["drafts"], 2)
 
 	def test_an_unknown_run_is_refused(self):
 		with self.assertRaises(frappe.DoesNotExistError):
