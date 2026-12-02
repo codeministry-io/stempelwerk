@@ -21,6 +21,7 @@ import {
 	site_today,
 	switch_tab,
 	toggle_tab,
+	UNASSIGNED,
 } from "../../public/js/billing/route.js";
 
 function route(overrides = {}) {
@@ -130,6 +131,15 @@ describe("periods", () => {
 });
 
 describe("the route", () => {
+	test("the reserved value of the entries without a customer survives the URL as the harness and the page write it", () => {
+		// URLSearchParams writes the leading space as "+", and reads "+" back as a space.
+		const written = new URLSearchParams({ customer: UNASSIGNED }).toString();
+		expect(written).toBe("customer=+unassigned");
+		expect(parse_query(written).customer).toBe(UNASSIGNED);
+		// "+unassigned" set as a value is a literal plus ("%2B"): a customer of that name, not the pinned entry.
+		expect(parse_query(new URLSearchParams({ customer: "+unassigned" }).toString()).customer).toBe("+unassigned");
+	});
+
 	test("a full query is read", () => {
 		const query = "?period=2026-10&customer=Muster+GmbH&tab=preview&filter=blocked&rule=6&grouping=entry";
 		expect(parse_query(query)).toEqual({

@@ -16,8 +16,8 @@ const OVERVIEW = {
 
 test("the figures are the server's totals, formatted, each with the filter it sets", () => {
 	expect(kpi_figures(OVERVIEW, "all", GERMAN)).toEqual([
-		{ key: "hours", label: "Open hours", value: "42,50 h", filter: "all", active: true },
-		{ key: "amount", label: "Net amount", value: "3.825,00 €", filter: "all", active: true },
+		{ key: "hours", label: "Open hours", value: "42,50 h", filter: null, active: false },
+		{ key: "amount", label: "Net amount", value: "3.825,00 €", filter: null, active: false },
 		{ key: "ready", label: "Ready", value: "7", filter: "ready", active: false },
 		{ key: "blocked", label: "Blocked", value: "2", filter: "blocked", active: false },
 		{ key: "nothing_open", label: "Nothing open", value: "1.205", filter: "nothing_open", active: false },
@@ -41,9 +41,14 @@ test("without an overview there are no figures", () => {
 	expect(kpi_figures({}, "all", DEFAULT_NUMBERS)).toEqual([]);
 });
 
-test("a status figure toggles its filter, the sums show all again", () => {
+test("the two sums set no filter, so they are never pressed, not even while all customers are shown", () => {
+	const plain = kpi_figures(OVERVIEW, "all", GERMAN).filter((figure) => !figure.filter);
+	expect(plain.map((figure) => figure.key)).toEqual(["hours", "amount"]);
+	expect(kpi_figures(OVERVIEW, "all", GERMAN).some((figure) => figure.active)).toBe(false);
+});
+
+test("a status figure toggles its filter; a sum leaves the filter as it is", () => {
 	expect(kpi_filter("all", { filter: "ready" })).toBe("ready");
 	expect(kpi_filter("ready", { filter: "ready" })).toBe("all");
-	expect(kpi_filter("blocked", { filter: "all" })).toBe("all");
-	expect(kpi_filter("all", { filter: "all" })).toBe("all");
+	expect(kpi_filter("blocked", { filter: null })).toBe("blocked");
 });

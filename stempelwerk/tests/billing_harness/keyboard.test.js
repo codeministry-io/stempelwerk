@@ -7,6 +7,7 @@ import {
 	focus_where,
 	help_rows,
 	neighbour_customer,
+	acting_on,
 	region_index,
 	run_command,
 } from "../../public/js/billing/keyboard.js";
@@ -221,11 +222,52 @@ describe("running a command", () => {
 		return { store, calls, helpers };
 	}
 
-	test("X, U and M run the store's function and say why nothing happened", async () => {
+	test("X, U and M act on the selection when there is one, else on the focused entry row", () => {
+		expect(acting_on(["a", "b"], "c")).toEqual(["a", "b"]);
+		expect(acting_on([], "c")).toEqual(["c"]);
+		expect(acting_on([], null)).toEqual([]);
+		expect(acting_on(undefined, undefined)).toEqual([]);
+		// A copy: the store's selection is never handed out to be changed.
+		const selection = ["a"];
+		expect(acting_on(selection, null)).not.toBe(selection);
+	});
+
+	test("X opens the exclusion for the focused row without a selection and says for how many", async () => {
 		let { store, calls, helpers } = fake({}, { open_exclude: true });
+		helpers.focused_entry = () => "TS-1";
 		await run_command("exclude", store, helpers);
-		expect(calls).toEqual([["open_exclude"]]);
-		expect(store.state.announcement).toBe("");
+		expect(calls).toEqual([["open_exclude", undefined, ["TS-1"]]]);
+		expect(store.state.announcement).toBe("Exclude 1 entry: choose a reason.");
+
+		({ store, calls, helpers } = fake({ selection: ["TS-1", "TS-2"] }, { open_exclude: true }));
+		helpers.focused_entry = () => "TS-3";
+		await run_command("exclude", store, helpers);
+		expect(calls).toEqual([["open_exclude", undefined, ["TS-1", "TS-2"]]]);
+		expect(store.state.announcement).toBe("Exclude 2 entries: choose a reason.");
+
+		// What the form holds counts, not the pool: an excluded entry in the selection is not excluded again.
+		({ store, calls, helpers } = fake({ selection: ["TS-1", "TS-2"], form: { kind: "exclude", references: ["TS-2"] } }, { open_exclude: true }));
+		await run_command("exclude", store, helpers);
+		expect(store.state.announcement).toBe("Exclude 1 entry: choose a reason.");
+	});
+
+	test("U and M pass the focused row on as what they act on", async () => {
+		const { store, calls, helpers } = fake({}, { include: Promise.resolve(true), open_mapping: true });
+		helpers.focused_entry = () => "TS-9";
+		await run_command("include", store, helpers);
+		await run_command("map", store, helpers);
+		expect(calls).toEqual([
+			["include", undefined, ["TS-9"]],
+			["open_mapping", undefined, undefined, ["TS-9"]],
+		]);
+	});
+
+	test("X, U and M run the store's function and say why nothing happened", async () => {
+		// Without a focused row (the helper absent) the selection alone counts.
+		let { store, calls, helpers } = fake({ selection: ["TS-1"] }, { open_exclude: true });
+		await run_command("exclude", store, helpers);
+		expect(calls).toEqual([["open_exclude", undefined, ["TS-1"]]]);
+		expect(store.state.announcement).toBe("Exclude 1 entry: choose a reason.");
 
 		({ store, helpers } = fake({}, { open_exclude: false, include: Promise.resolve(false), open_mapping: false }));
 		await run_command("exclude", store, helpers);
