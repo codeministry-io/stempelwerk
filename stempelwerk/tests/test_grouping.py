@@ -12,13 +12,19 @@ import pytest
 
 from stempelwerk.billing.grouping import (
 	AMOUNT_ROUNDING,
+	DEFAULT_ROUNDING_METHOD,
+	QUANTITY_DIGITS,
 	BillableEntry,
 	Grouping,
 	InvoiceLine,
 	InvoiceLines,
+	LinePrice,
 	entry_amount,
+	erpnext_quantity,
+	frappe_rounding,
 	group_entries,
 	parse_grouping,
+	priced_as_erpnext,
 )
 from stempelwerk.billing.rounding import RoundingRule, hours, round_entry
 
@@ -321,15 +327,145 @@ def test_a_line_and_the_result_are_immutable():
 		result.lines[0].amount = Decimal(0)
 
 
-def test_a_line_amount_is_the_sum_of_its_entries_not_quantity_times_rate():
-	# Three single seconds at 100 an hour are 0.03 each; quantity times rate would give 0.0833..., or 0.08. The
-	# invoice bills each entry as the preview showed it, so the line says 0.09. The draft task decides how ERPNext,
-	# which multiplies quantity by rate itself, carries this.
+def test_a_line_amount_is_its_quantity_times_rate_as_erpnext_computes_it():
+	# Changed with the invoice draft (T36): this test pinned the sum of the per-entry amounts (0.09). ERPNext computes
+	# an item's amount itself as quantity x rate (taxes_and_totals.py:287 at v16.61.0) and the app cannot override
+	# it, so the line now carries what ERPNext will store: three seconds are 0.000833... h, stored as 0.001 h, and
+	# 0.001 h at 100 an hour is 0.10. The per-entry amounts, 0.03 each, still sum to 0.09.
 	entries = [entry(f"TS-000{n}", seconds=1) for n in range(1, 4)]
 	result = group_entries(entries, Grouping.PROJECT, CENT)
 	(line,) = result.lines
-	assert line.amount == Decimal("0.09")
-	assert (line.quantity * line.rate).quantize(CENT) == Decimal("0.08")
+	assert line.quantity == Decimal("0.001")
+	assert line.amount == Decimal("0.10")
+	assert sum((entry_amount(value, CENT) for value in entries), Decimal("0.00")) == Decimal("0.09")
+
+
+# --- the line as ERPNext prices it ------------------------------------------------------------------------------
+
+
+def test_erpnext_defaults_are_three_quantity_digits_and_the_legacy_rounding():
+	# frappe/model/meta.py:951 (float precision 3 when none is set) and frappe/utils/data.py:1247 at v16.61.0.
+	assert QUANTITY_DIGITS == 3
+	assert DEFAULT_ROUNDING_METHOD == "Banker's Rounding (legacy)"
+
+
+@pytest.mark.parametrize(
+	("method", "digits", "mode"),
+	[
+		("Banker's Rounding (legacy)", 2, "ROUND_HALF_UP"),
+		("Banker's Rounding (legacy)", 3, "ROUND_HALF_UP"),
+		("Banker's Rounding (legacy)", 0, "ROUND_HALF_EVEN"),
+		("Banker's Rounding", 2, "ROUND_HALF_EVEN"),
+		("Banker's Rounding", 0, "ROUND_HALF_EVEN"),
+		("Commercial Rounding", 2, "ROUND_HALF_UP"),
+		("Commercial Rounding", 0, "ROUND_HALF_UP"),
+		(None, 2, "ROUND_HALF_UP"),
+		("", 0, "ROUND_HALF_EVEN"),
+	],
+)
+def test_frappe_rounding_maps_each_method_as_frappe_rounds_a_non_negative_value(method, digits, mode):
+	assert frappe_rounding(method, digits) == mode
+
+
+@pytest.mark.parametrize(
+	("method", "digits", "error"),
+	[
+		("Round Somehow", 2, ValueError),
+		(3, 2, TypeError),
+		("Commercial Rounding", -1, ValueError),
+		("Commercial Rounding", 2.0, TypeError),
+		("Commercial Rounding", True, TypeError),
+	],
+)
+def test_frappe_rounding_refuses_what_frappe_would_not_round_with(method, digits, error):
+	with pytest.raises(error):
+		frappe_rounding(method, digits)
+
+
+@pytest.mark.parametrize(
+	("seconds", "rate", "unit", "digits", "method", "price"),
+	[
+		(HOUR, Decimal("100.00"), CENT, 3, None, ("1", "100.00", "100.00")),
+		(90 * MINUTE, Decimal("95.50"), CENT, 3, None, ("1.5", "95.50", "143.25")),
+		(1, Decimal("100"), CENT, 3, None, ("0", "100.00", "0.00")),
+		(3, Decimal("100"), CENT, 3, None, ("0.001", "100.00", "0.10")),
+		(50 * MINUTE, Decimal("120"), CENT, 3, None, ("0.833", "120.00", "99.96")),
+		(50 * MINUTE, Decimal("120"), CENT, 2, None, ("0.83", "120.00", "99.60")),
+		(HOUR, Decimal("87.333"), CENT, 3, None, ("1", "87.33", "87.33")),
+		(HOUR, Decimal("87.335"), CENT, 3, "Banker's Rounding", ("1", "87.34", "87.34")),
+		(HOUR, Decimal("87.345"), CENT, 3, "Banker's Rounding", ("1", "87.34", "87.34")),
+		(15 * MINUTE, Decimal("0.10"), CENT, 3, "Banker's Rounding", ("0.25", "0.10", "0.02")),
+		(15 * MINUTE, Decimal("0.10"), CENT, 3, "Commercial Rounding", ("0.25", "0.10", "0.03")),
+		(15 * MINUTE, Decimal("0.10"), CENT, 3, None, ("0.25", "0.10", "0.03")),
+		(30 * MINUTE, Decimal("5"), Decimal(1), 3, None, ("0.5", "5", "2")),
+		(30 * MINUTE, Decimal("7"), Decimal(1), 3, None, ("0.5", "7", "4")),
+		(100 * HOUR, Decimal("1"), CENT, 3, None, ("100", "1.00", "100.00")),
+		(0, Decimal(0), CENT, 3, None, ("0", "0.00", "0.00")),
+	],
+)
+def test_priced_as_erpnext_rounds_quantity_and_rate_then_multiplies(
+	seconds, rate, unit, digits, method, price
+):
+	result = priced_as_erpnext(seconds, rate, unit=unit, quantity_digits=digits, method=method)
+	assert isinstance(result, LinePrice)
+	assert (format(result.quantity, "f"), str(result.rate), str(result.amount)) == price
+	assert result.quantity == erpnext_quantity(seconds, digits, method)
+
+
+@pytest.mark.parametrize(
+	("values", "error"),
+	[
+		({"seconds": -1}, ValueError),
+		({"seconds": 1.0}, TypeError),
+		({"seconds": True}, TypeError),
+		({"rate": 100}, TypeError),
+		({"rate": Decimal("-1")}, ValueError),
+		({"rate": Decimal("NaN")}, ValueError),
+		({"unit": 0.01}, TypeError),
+		({"quantity_digits": -2}, ValueError),
+		({"method": "Round Somehow"}, ValueError),
+	],
+)
+def test_priced_as_erpnext_refuses_bad_input(values, error):
+	arguments = {"seconds": HOUR, "rate": Decimal(100), "unit": CENT, "quantity_digits": 3, "method": None}
+	arguments.update(values)
+	seconds = arguments.pop("seconds")
+	rate = arguments.pop("rate")
+	with pytest.raises(error):
+		priced_as_erpnext(seconds, rate, **arguments)
+
+
+def test_group_entries_takes_the_quantity_digits_and_method_of_the_site():
+	entries = [entry("TS-0001", seconds=50 * MINUTE, rate=Decimal(120))]
+	(three,) = group_entries(entries, Grouping.ENTRY, CENT).lines
+	(two,) = group_entries(
+		entries, Grouping.ENTRY, CENT, quantity_digits=2, method="Commercial Rounding"
+	).lines
+	assert (three.quantity, three.amount) == (Decimal("0.833"), Decimal("99.96"))
+	assert (two.quantity, two.amount) == (Decimal("0.83"), Decimal("99.60"))
+	with pytest.raises(ValueError):
+		group_entries([], Grouping.ENTRY, CENT, method="Round Somehow")
+
+
+def test_with_the_rule_none_two_groupings_may_differ_by_a_cent():
+	# The documented cent case: two entries of 50 minutes at 120 an hour. Per entry each is 0.833 h, 99.96, so
+	# 199.92 in all; per project the line is 1.667 h (6000 s = 1.6666... h), 200.04. ERPNext stores both exactly so.
+	fifty = 50 * MINUTE
+	entries = [
+		entry("TS-0001", seconds=fifty, rate=Decimal(120)),
+		entry("TS-0002", seconds=fifty, rate=Decimal(120)),
+	]
+	assert group_entries(entries, Grouping.ENTRY, CENT).total == Decimal("199.92")
+	assert group_entries(entries, Grouping.PROJECT, CENT).total == Decimal("200.04")
+
+
+def test_with_a_rate_that_does_not_fit_the_step_two_groupings_may_differ_by_a_cent():
+	# Also with a 15-minute step: 0.25 h at 95.50 is 23.875, stored as 23.88 per entry, but 0.5 h is 47.75.
+	quarter = 15 * MINUTE
+	rate = Decimal("95.50")
+	entries = [entry("TS-0001", seconds=quarter, rate=rate), entry("TS-0002", seconds=quarter, rate=rate)]
+	assert group_entries(entries, Grouping.ENTRY, CENT).total == Decimal("47.76")
+	assert group_entries(entries, Grouping.PROJECT, CENT).total == Decimal("47.75")
 
 
 def test_group_entries_refuses_what_is_not_an_entry():
@@ -366,7 +502,7 @@ SEEDS = range(25)
 UNITS = [CENT, Decimal("0.05"), Decimal(1)]
 
 
-def generated(seed: int, rule: RoundingRule) -> list[BillableEntry]:
+def generated(seed: int, rule: RoundingRule, rates: list[Decimal] = RATES) -> list[BillableEntry]:
 	# Deterministic per seed, so a failure names a case that can be replayed. Recorded durations carry leftover
 	# seconds on purpose; the rule then decides what is billed, as the Frappe layer will before grouping. A seeded,
 	# non-cryptographic generator is exactly what a replayable test case needs.
@@ -385,17 +521,27 @@ def generated(seed: int, rule: RoundingRule) -> list[BillableEntry]:
 				item=rng.choice(ITEMS),
 				description=rng.choice(["Invented work", "Other invented work", ""]),
 				seconds=round_entry(recorded, rule).billed,
-				rate=rng.choice(RATES),
+				rate=rng.choice(rates),
 			)
 		)
 	return result
 
 
+# Changed with the invoice draft (T36): this test ran for every rule and every rate in RATES. A line's amount is
+# now quantity x rate as ERPNext stores it, so the promise holds exactly where every billed quantity times the rate
+# is a whole number of units: a 6- or 15-minute step and a rate that fits it in every unit tested (rate x 0.1 and
+# rate x 0.25 whole). The assertion is unchanged; the cases where it does not hold are pinned by
+# test_with_the_rule_none_two_groupings_may_differ_by_a_cent and
+# test_with_a_rate_that_does_not_fit_the_step_two_groupings_may_differ_by_a_cent.
+STEP_RULES = [RoundingRule.SIX, RoundingRule.FIFTEEN]
+STEP_RATES = [Decimal("100"), Decimal("100.00"), Decimal("120.00"), Decimal(0)]
+
+
 @pytest.mark.parametrize("unit", UNITS)
-@pytest.mark.parametrize("rule", list(RoundingRule))
+@pytest.mark.parametrize("rule", STEP_RULES)
 @pytest.mark.parametrize("seed", SEEDS)
 def test_every_grouping_yields_the_same_total(seed, rule, unit):
-	entries = generated(seed, rule)
+	entries = generated(seed, rule, STEP_RATES)
 	expected = sum((entry_amount(value, unit) for value in entries), unit * 0)
 	totals = {mode: group_entries(entries, mode, unit).total for mode in Grouping}
 	assert set(totals.values()) == {expected}, totals
@@ -422,10 +568,20 @@ def test_every_entry_lands_on_exactly_one_line_and_nothing_is_lost(seed, rule, m
 		members = [by_reference[reference] for reference in line.entries]
 		# One line, one rate and one item, whatever the mode.
 		assert {value.item for value in members} == {line.item}
-		assert {value.rate for value in members} == {line.rate}
+		# Changed with the invoice draft (T36): the line's rate, quantity and amount were the raw rate, the exact hours
+		# and the sum of the entry amounts; they are now what ERPNext stores (see priced_as_erpnext).
+		assert len({value.rate for value in members}) == 1
 		assert line.seconds == sum(value.seconds for value in members)
-		assert line.quantity == hours(line.seconds)
-		assert line.amount == sum((entry_amount(value, CENT) for value in members), Decimal("0.00"))
+		price = priced_as_erpnext(
+			line.seconds,
+			members[0].rate,
+			unit=CENT,
+			quantity_digits=QUANTITY_DIGITS,
+			method=DEFAULT_ROUNDING_METHOD,
+		)
+		assert (line.quantity, line.rate, line.amount) == (price.quantity, price.rate, price.amount)
+		if rule is not RoundingRule.NONE:
+			assert line.quantity == hours(line.seconds)
 		# Entries within a line are in date order, then by reference.
 		assert members == sorted(members, key=lambda value: (value.date, value.reference))
 		if mode in (Grouping.PROJECT, Grouping.PROJECT_ACTIVITY):

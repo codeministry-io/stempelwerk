@@ -464,6 +464,10 @@ def generated(seed: int) -> list[OpenEntry]:
 	return result
 
 
+# Rates whose product with any multiple of 0.1 h or 0.25 h is a whole number of cents.
+FITTING_RATES = {Decimal("95.00"), Decimal("100.00"), Decimal(0)}
+
+
 def billable(value: OpenEntry) -> bool:
 	return value.state is EntryState.READY and value.seconds > 0 and value.rate is not None
 
@@ -500,8 +504,12 @@ def test_the_invariants_hold_for_every_rule_and_grouping(seed, rule, grouping):
 	else:
 		assert result.report is None
 
-	# The amount shown per entry is what the lines sum to.
-	assert sum((value.amount for value in result.entries), Decimal("0.00")) == result.invoice.total
+	# Changed with the invoice draft (T36): the per-entry amounts summed to the total for every rule and rate. The total
+	# is now the sum of the lines as ERPNext prices them (quantity x rate), so the per-entry sum is pinned only where
+	# every billed quantity times the rate is a whole number of cents: a 6- or 15-minute step and a fitting rate.
+	assert result.invoice.total == sum((line.amount for line in result.invoice.lines), Decimal("0.00"))
+	if rule is not RoundingRule.NONE and all(value.entry.rate in FITTING_RATES for value in result.entries):
+		assert sum((value.amount for value in result.entries), Decimal("0.00")) == result.invoice.total
 	for value in result.entries:
 		assert value.amount == entry_amount_of(value)
 
@@ -624,7 +632,10 @@ def test_the_projection_of_what_was_left_out():
 
 def test_the_projection_writes_decimals_without_an_exponent():
 	result = preview_as_json(preview([open_entry(rate=Decimal("1E+2"))], grouping=Grouping.ENTRY))
-	assert result["lines"][0]["rate"] == "100"
+	# Changed with the invoice draft (T36): the line's rate was the entry's raw rate, "100". It is now the rate as
+	# ERPNext stores it, rounded to the unit, so the exponent case is checked on the entry, which keeps its own rate.
+	assert result["entries"][0]["rate"] == "100"
+	assert result["lines"][0]["rate"] == "100.00"
 	assert result["lines"][0]["date"] == "2026-03-02"
 	assert result["lines"][0]["description"] == "Invented work"
 
