@@ -373,12 +373,17 @@ export function create_store({
 		},
 
 		// The page is shown again, from a Timesheet, a link or the history: its URL is the truth, and the entry that
-		// held the focus takes it back, which also scrolls it into view.
+		// held the focus takes it back, which also scrolls it into view. At another address the page loads that one.
+		// At the same address what it shows may be old all the same, a Timesheet deleted or submitted elsewhere, a
+		// fetch that ran meanwhile: the totals, every page shown and the state of the fetch are read again, the rows
+		// staying in place until the new ones are there, as after a fetch.
 		resume(search) {
 			const key = state.active_entry;
+			const before = state.route;
 			const moved = this.apply_query(search);
 			if (key) request_focus(key);
-			return moved;
+			if (state.route !== before) return moved;
+			return Promise.all([load_overview(), load_list(state.list ? state.list.page : 1), load_fetch()]);
 		},
 
 		// The URL changed without the page changing it (back, forward, a link to the page): it is the truth.

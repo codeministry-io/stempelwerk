@@ -1105,10 +1105,8 @@ describe("the entry that held the focus", () => {
 		expect(state.active_entry).toBeNull();
 		store.set_active("TS-1");
 		expect(state.active_entry).toBe("TS-1");
-		api.calls.length = 0;
 		await store.resume("?period=2026-12");
 		expect(state.focus_request).toEqual({ key: "TS-1" });
-		expect(api.calls).toEqual([]);
 	});
 
 	test("a page shown again at the same address reads the totals, every page shown and the state of the fetch again", async () => {

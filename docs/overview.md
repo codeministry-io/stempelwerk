@@ -171,7 +171,10 @@ takes it, `customer` the name of a Customer or `<none>` for the entries without 
 `unmapped`, `mark_set` and `mark_pending`; all customers and all states are left out. An address without a period
 gets the running month of the site written into it. A value the page does not know falls back to its default, so
 a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed
-on, the browser's back and forward move between views, and the page stores nothing per user.
+on, the browser's back and forward move between views, and the page stores nothing per user. The desk keeps the
+page alive while a person works elsewhere in it; shown again at another address it loads that view, and shown
+again at the same address it reads the totals, every page of the list shown and the fetch status again, the rows
+staying in place until the new ones are there and the focus returning to the entry that held it.
 
 The desk's router copies the query parameters of every address it reads into the global `frappe.route_options`
 (`frappe/public/js/frappe/router.js:210-217` and `800-817` at v16.61.0, `parse` and `set_route_options_from_url`),
