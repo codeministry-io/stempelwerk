@@ -572,6 +572,13 @@ def test_the_menu_of_the_page_is_filled_in_one_place_the_bundle():
 	assert 'FETCH_LOG_DOCTYPE = "Kimai Fetch Log"' in (source / "store.js").read_text(encoding="utf-8")
 
 
+def test_the_bundle_lets_go_of_the_store_when_the_page_goes():
+	# While a fetch is under way the store reads its state again on an interval; a page that is destroyed stops it.
+	bundle = (APP / "public" / "js" / "import" / BUNDLE).read_text(encoding="utf-8")
+	destroy = bundle[bundle.index("\tdestroy() {") :]
+	assert "this.store.stop();" in destroy[: destroy.index("\n\t}")]
+
+
 def test_the_workspace_and_the_sidebar_lead_to_the_page():
 	shortcuts = read_json(WORKSPACE)["shortcuts"]
 	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [

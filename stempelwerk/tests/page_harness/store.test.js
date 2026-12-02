@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { STATUSES, STORE_KEY, create_store, merge_days, page_status } from "../../public/js/import/store.js";
+import {
+	FETCH_POLL_EVERY,
+	FETCH_POLL_FAILURES,
+	STATUSES,
+	STORE_KEY,
+	create_store,
+	merge_days,
+	page_status,
+} from "../../public/js/import/store.js";
 
 const TODAY = { month: "2026-12" };
 const NOW = new Date(2026, 11, 2, 8, 12);
@@ -622,6 +630,182 @@ describe("the mapping form and the live region", () => {
 		const store = create_store({ reactive: (value) => value, api, default_period: () => TODAY });
 		await store.start("");
 		expect(store.state.loaded_at).toBeInstanceOf(Date);
+	});
+});
+
+// The realtime event may never arrive: the socket is down, or the tab slept through it. While a fetch is under way
+// the store reads its state again at a fixed pace, one request at a time, and lets go when it is over.
+describe("a fetch whose result never arrives", () => {
+	const IDLE = { last_run: { name: "FETCH-2", status: "success", counts: { read: 4 }, error: null }, running: false, queued: false, export_mark: true };
+
+	// The intervals the store asked for and the ones it gave back; tick() runs what is still set.
+	function clock() {
+		const set = [];
+		const cleared = [];
+		return {
+			set,
+			cleared,
+			options: {
+				every: (run, pace) => set.push({ run, pace }),
+				stop_every: (id) => cleared.push(id),
+			},
+			running: () => set.map((each, index) => index + 1).filter((id) => !cleared.includes(id)),
+			tick: () => Promise.all(set.filter((each, index) => !cleared.includes(index + 1)).map((each) => each.run())),
+		};
+	}
+
+	function made(answers = {}) {
+		const time = clock();
+		return { time, ...make(answers, { options: time.options }) };
+	}
+
+	test("nothing is read again while no fetch is under way", async () => {
+		const { time, api, start } = made();
+		await start();
+		expect(time.set).toEqual([]);
+		expect(sent(api, "fetch_status")).toHaveLength(1);
+	});
+
+	test("a fetch asked for here is read again at a fixed pace until the server says it is over", async () => {
+		const { time, api, store, state, start } = made();
+		await start();
+		api.answers.fetch_status = () => ok({ last_run: null, running: false, queued: true, export_mark: true });
+		await store.fetch_now();
+		expect(time.set.map((each) => each.pace)).toEqual([FETCH_POLL_EVERY]);
+		expect(FETCH_POLL_EVERY).toBeGreaterThanOrEqual(3000);
+		expect(sent(api, "fetch_status")).toHaveLength(1);
+
+		api.calls.length = 0;
+		await time.tick();
+		expect(sent(api, "fetch_status")).toHaveLength(1);
+		expect(state.fetching).toBe(true);
+		expect(sent(api, "overview")).toHaveLength(0);
+		api.answers.fetch_status = () => ok({ last_run: null, running: true, queued: false, export_mark: true });
+		await time.tick();
+		expect(state.fetching).toBe(true);
+		expect(time.running()).toEqual([1]);
+
+		api.answers.fetch_status = () => ok(IDLE);
+		await time.tick();
+		expect(state.fetching).toBe(false);
+		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(sent(api, "entries")).toHaveLength(1);
+		expect(state.announcement).toBe("The fetch has finished: 4 read. The overview was updated.");
+		expect(time.running()).toEqual([]);
+		expect(time.set).toHaveLength(1);
+	});
+
+	test("a fetch that runs or waits when the page opens is read again too", async () => {
+		const { time, state, start } = made({ fetch_status: () => ok({ last_run: null, running: true, queued: false, export_mark: true }) });
+		await start();
+		expect(state.fetching).toBe(true);
+		expect(time.running()).toEqual([1]);
+	});
+
+	test("the event that does arrive ends the reading, and a run that left another waiting keeps the one interval", async () => {
+		const { time, api, store, start } = made();
+		await start();
+		await store.fetch_now();
+		await store.on_fetch({ last_run: null, running: false, queued: true, export_mark: true });
+		expect(time.set).toHaveLength(1);
+		expect(time.running()).toEqual([1]);
+		await store.on_fetch(IDLE);
+		expect(time.running()).toEqual([]);
+		// A tick that was already on its way asks for nothing.
+		api.calls.length = 0;
+		await time.set[0].run();
+		expect(api.calls).toEqual([]);
+	});
+
+	test("an answer the event has overtaken changes nothing", async () => {
+		const { time, api, store, state, start } = made();
+		await start();
+		await store.fetch_now();
+		const held = deferred();
+		api.answers.fetch_status = () => held.promise;
+		const tick = time.tick();
+		await store.on_fetch(IDLE);
+		api.calls.length = 0;
+		held.resolve(ok({ last_run: { name: "FETCH-OLD", status: "success" }, running: false, queued: false, export_mark: true }));
+		await tick;
+		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(api.calls).toEqual([]);
+	});
+
+	test("one request at a time: a tick while the answer of the one before is on its way asks for nothing", async () => {
+		const { time, api, store, state, start } = made();
+		await start();
+		await store.fetch_now();
+		api.calls.length = 0;
+		const held = deferred();
+		api.answers.fetch_status = () => held.promise;
+		const first = time.tick();
+		await time.tick();
+		expect(sent(api, "fetch_status")).toHaveLength(1);
+		held.resolve(ok(IDLE));
+		await first;
+		expect(state.fetching).toBe(false);
+	});
+
+	test("a fetch the server refuses is not read again", async () => {
+		const { time, store, start } = made({ fetch_now: () => failed("Switched off.") });
+		await start();
+		await store.fetch_now();
+		expect(time.running()).toEqual([]);
+	});
+
+	test("an answer that is stale or fails leaves the fetch under way for the next tick", async () => {
+		const { time, api, store, state, start } = made();
+		await start();
+		await store.fetch_now();
+		api.answers.fetch_status = () => STALE;
+		await time.tick();
+		api.answers.fetch_status = () => failed("Lost.");
+		await time.tick();
+		expect(state).toMatchObject({ fetching: true, fetch_error: null });
+		expect(time.running()).toEqual([1]);
+	});
+
+	test("after too many failures in a row the reading ends and the failure is said, with the way to try again", async () => {
+		const { time, api, store, state, start } = made();
+		await start();
+		await store.fetch_now();
+		api.answers.fetch_status = () => failed("The server could not be reached. Try again.");
+		for (let count = 1; count < FETCH_POLL_FAILURES; count += 1) await time.tick();
+		expect(state.fetching).toBe(true);
+		// An answer in between starts the count anew.
+		api.answers.fetch_status = () => ok({ last_run: null, running: true, queued: false, export_mark: true });
+		await time.tick();
+		api.answers.fetch_status = () => failed("The server could not be reached. Try again.");
+		for (let count = 1; count < FETCH_POLL_FAILURES; count += 1) await time.tick();
+		expect(state.fetching).toBe(true);
+		expect(time.running()).toEqual([1]);
+		await time.tick();
+		expect(state).toMatchObject({
+			fetching: false,
+			fetch_error: "The server could not be reached. Try again.",
+			announcement: "The server could not be reached. Try again.",
+		});
+		expect(time.running()).toEqual([]);
+		expect(FETCH_POLL_FAILURES).toBeGreaterThanOrEqual(3);
+		// Trying again starts a new reading.
+		api.answers.fetch_status = () => ok(IDLE);
+		expect(await store.fetch_now()).toBe(true);
+		expect(time.running()).toEqual([2]);
+	});
+
+	test("the page that goes lets go of the interval, and nothing is set after it", async () => {
+		const { time, store, start } = made();
+		await start();
+		store.stop();
+		expect(time.cleared).toEqual([]);
+		await store.fetch_now();
+		expect(time.running()).toEqual([1]);
+		store.stop();
+		expect(time.running()).toEqual([]);
+		store.stop();
+		expect(time.cleared).toEqual([1]);
 	});
 });
 
