@@ -37,7 +37,7 @@ describe("the part a mapping is for", () => {
 
 	test("a kind the entry does not miss, an unknown kind and no entry give no part", () => {
 		expect(mapping_part(MISSES_PROJECT, "Customer")).toBeNull();
-		expect(mapping_part(MISSES_ALL, "Invoice")).toBeNull();
+		expect(mapping_part(MISSES_ALL, "Company")).toBeNull();
 		expect(mapping_part(null, "Project")).toBeNull();
 		expect(mapping_part({}, "Project")).toBeNull();
 	});

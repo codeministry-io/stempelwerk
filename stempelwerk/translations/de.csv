@@ -290,3 +290,35 @@ Nothing was imported for this period. Fetch the latest entries from Kimai or loo
 Fetch now,Jetzt abrufen
 The import overview could not be loaded.,Die Importübersicht konnte nicht geladen werden.
 "Period, customer and fetch","Zeitraum, Kunde und Abruf"
+Activity Type,Tätigkeitsart
+Applies to all entries of the Kimai activity “{0}” and to future fetches.,Gilt für alle Einträge der Kimai-Tätigkeit „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai customer “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Kunden „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai project “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Projekts „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai user “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Benutzers „{0}“ und für künftige Abrufe.
+Applies to all entries of this Kimai activity and to future fetches.,Gilt für alle Einträge dieser Kimai-Tätigkeit und für künftige Abrufe.
+Applies to all entries of this Kimai customer and to future fetches.,Gilt für alle Einträge dieses Kimai-Kunden und für künftige Abrufe.
+Applies to all entries of this Kimai project and to future fetches.,Gilt für alle Einträge dieses Kimai-Projekts und für künftige Abrufe.
+Applies to all entries of this Kimai user and to future fetches.,Gilt für alle Einträge dieses Kimai-Benutzers und für künftige Abrufe.
+Cancel,Abbrechen
+Choose a value for {0}.,Wählen Sie einen Wert für {0}.
+Employee,Mitarbeiter
+Kimai activity,Kimai-Tätigkeit
+Kimai activity “{0}”,Kimai-Tätigkeit „{0}“
+Kimai customer,Kimai-Kunde
+Kimai customer “{0}”,Kimai-Kunde „{0}“
+Kimai project,Kimai-Projekt
+Kimai project “{0}”,Kimai-Projekt „{0}“
+Kimai user,Kimai-Benutzer
+Kimai user “{0}”,Kimai-Benutzer „{0}“
+Map the {0},{0} zuordnen
+Missing parts,Fehlende Angaben
+Save mapping,Zuordnung speichern
+"The server did not say which Kimai record this is, so it cannot be mapped here. Map it in the Kimai Mapping list.","Der Server hat nicht mitgeteilt, um welchen Kimai-Datensatz es sich handelt, daher lässt er sich hier nicht zuordnen. Ordnen Sie ihn in der Liste der Kimai-Zuordnungen zu."
+Mapping saved.,Zuordnung gespeichert.
+No entry changed.,Kein Eintrag hat sich geändert.
+1 entry is mapped now.,1 Eintrag ist jetzt zugeordnet.
+{0} entries are mapped now.,{0} Einträge sind jetzt zugeordnet.
+1 still misses another mapping.,1 wartet noch auf eine weitere Zuordnung.
+{0} still miss another mapping.,{0} warten noch auf eine weitere Zuordnung.
+{0} could not be changed.,{0} ließen sich nicht ändern.
+"You may not create Kimai Mappings, so you cannot map this value here. Ask a person who may.","Sie dürfen keine Kimai-Zuordnungen anlegen und können diesen Wert daher hier nicht zuordnen. Bitten Sie jemanden, der das darf."

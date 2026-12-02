@@ -22,8 +22,12 @@
 			<template #help></template>
 			<template #totals><StateTotals :layout="layout" /></template>
 			<template #states><States /></template>
-			<!-- The slot `mapping` of the list is the place of the mapping form of the open entry. -->
-			<template #entries><EntryList :layout="layout" /></template>
+			<!-- The list places the mapping form of the open entry: a row below it, a bottom sheet below 768 pixels. -->
+			<template #entries>
+				<EntryList :layout="layout">
+					<template #mapping="{ entry, kind }"><MappingForm :entry="entry" :kind="kind" :layout="layout" /></template>
+				</EntryList>
+			</template>
 		</component>
 	</div>
 </template>
@@ -35,6 +39,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import CustomerFilter from "./components/CustomerFilter.vue";
 import EntryList from "./components/EntryList.vue";
+import MappingForm from "./components/MappingForm.vue";
 import PeriodPicker from "./components/PeriodPicker.vue";
 import StateTotals from "./components/StateTotals.vue";
 import States from "./components/States.vue";

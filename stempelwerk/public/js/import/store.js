@@ -6,6 +6,7 @@
 // Components get the store with `inject(STORE_KEY)` (the bundle provides it on the app) and read `store.state`;
 // they change it only through the store's functions, which keep the URL and the server's answers in step.
 
+import { patch_entries, saved_text } from "./mapping_form.js";
 import {
 	change_period,
 	history_mode,
@@ -81,6 +82,11 @@ export function create_store({ reactive, api, default_period, write_route = () =
 		fetching: false,
 		// The open mapping form: { timesheet, kind }.
 		form: null,
+		// The failure of the last mapping ({ message, type, refusal }), shown in the form, which stays open.
+		form_error: null,
+		saving: false,
+		// The entry the list should move the focus to ({ key }, a new object for every request).
+		focus_request: null,
 		announcement: "",
 	});
 
@@ -175,6 +181,10 @@ export function create_store({ reactive, api, default_period, write_route = () =
 		state.fetch_error = answer.error.message;
 	}
 
+	function request_focus(key) {
+		state.focus_request = { key };
+	}
+
 	function refresh() {
 		return Promise.all([load_overview(), load_list()]);
 	}
@@ -184,6 +194,7 @@ export function create_store({ reactive, api, default_period, write_route = () =
 	function reload(before, after) {
 		show_list(null);
 		state.form = null;
+		state.form_error = null;
 		const moved = route_key(before, OVERVIEW_PARTS) !== route_key(after, OVERVIEW_PARTS);
 		return moved ? refresh() : load_list();
 	}
@@ -212,6 +223,7 @@ export function create_store({ reactive, api, default_period, write_route = () =
 		state,
 		announce,
 		refresh,
+		request_focus,
 
 		// Reads the URL and loads everything once: the overview, the first page, the setup and the last fetch.
 		start(search) {
@@ -288,10 +300,48 @@ export function create_store({ reactive, api, default_period, write_route = () =
 			const chosen = kind || entry.missing[0];
 			if (!entry.missing.includes(chosen)) return false;
 			state.form = { timesheet, kind: chosen };
+			state.form_error = null;
 			return true;
 		},
 		close_form() {
 			state.form = null;
+			state.form_error = null;
+		},
+
+		// Saves a mapping ({ kind, kimai_id, target }) for the open form. The answer names every Timesheet of the
+		// Kimai value with its state now, and the rows shown switch from it, without a fetch from Kimai. The totals
+		// are read again, since only the server adds up. The entries are read again too, for the labels the mapping
+		// brings, which the answer does not carry; not so under the filter of the unmapped entries, where the rows
+		// stay until the filter or the period changes. An answer cut at MAX_AFFECTED switches nothing and reads the
+		// entries again under every filter. A failure stands in the form, which stays open.
+		async save_mapping(values) {
+			const form = state.form;
+			if (!form || state.saving) return false;
+			state.saving = true;
+			state.form_error = null;
+			const asked = route_key(state.route, LIST_PARTS);
+			const answer = await api.map(values);
+			state.saving = false;
+			if (!answer.ok) {
+				const { message, type, refusal } = answer.error;
+				if (state.form === form) state.form_error = { message, type, refusal };
+				return false;
+			}
+			const result = answer.value || {};
+			if (state.form === form) {
+				state.form = null;
+				request_focus(form.timesheet);
+			}
+			announce(saved_text(result));
+			// The page moved on meanwhile: what it reads for the new place is already the state after the mapping.
+			if (route_key(state.route, LIST_PARTS) !== asked) return true;
+			const pages = state.list ? state.list.page : 1;
+			if (state.list && !result.affected_more) {
+				show_list({ ...state.list, entries: patch_entries(state.list.entries, values, result.affected) });
+			}
+			const reread = result.affected_more || state.route.state !== "unmapped";
+			await Promise.all([load_overview(), reread ? load_list(pages) : null]);
+			return true;
 		},
 	};
 }

@@ -4,6 +4,7 @@
 		class="stempelwerk-import__entry"
 		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped' }"
 		:data-key="row.key"
+		tabindex="-1"
 		:data-state="row.state"
 	>
 		<a class="stempelwerk-import__entry-link" :href="row.href">
@@ -40,6 +41,7 @@
 		class="stempelwerk-import__entry stempelwerk-import__row"
 		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped' }"
 		:data-key="row.key"
+		tabindex="-1"
 		:data-state="row.state"
 	>
 		<span role="gridcell" class="stempelwerk-import__cell">{{ row.day }}</span>
@@ -89,6 +91,7 @@
 		class="stempelwerk-import__entry stempelwerk-import__row"
 		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped' }"
 		:data-key="row.key"
+		tabindex="-1"
 		:data-state="row.state"
 	>
 		<span role="gridcell" class="stempelwerk-import__cell">{{ row.day }}</span>

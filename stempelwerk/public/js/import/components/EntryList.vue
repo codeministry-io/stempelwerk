@@ -93,7 +93,7 @@
 // sent it): a row below the entry from 768 pixels, once outside the days below, where the form is a bottom sheet.
 // Without the slot no row is made for it.
 // Each entry is found by data-key (the name of its Timesheet) and data-state on its row.
-import { computed, inject, ref } from "vue";
+import { computed, inject, nextTick, ref, watch } from "vue";
 import {
 	columns,
 	day_groups,
@@ -131,6 +131,18 @@ const open_entry = computed(() => {
 	const form = state.form;
 	return (form && state.list && state.list.entries.find((entry) => entry.timesheet === form.timesheet)) || null;
 });
+
+// The focus the store asks back to a row, after its mapping form closed: the row is found by its key once the
+// list has rendered what changed.
+watch(
+	() => state.focus_request,
+	async (request) => {
+		if (!request) return;
+		await nextTick();
+		const row = [...root.value.querySelectorAll("[data-key]")].find((each) => each.dataset.key === request.key);
+		if (row) row.focus();
+	}
+);
 
 // Moves the focus to the first unmapped entry of the pages shown, on the link to its Timesheet.
 function focus_first_unmapped() {

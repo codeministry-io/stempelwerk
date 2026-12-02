@@ -18,6 +18,8 @@ const ACTIONS = [
 	"refresh",
 	"open_mapping",
 	"close_form",
+	"save_mapping",
+	"request_focus",
 	"announce",
 ];
 
@@ -44,6 +46,9 @@ export function fake_store(state = {}) {
 			fetch_error: null,
 			fetching: false,
 			form: null,
+			form_error: null,
+			saving: false,
+			focus_request: null,
 			announcement: "",
 			...state,
 		}),
