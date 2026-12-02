@@ -186,16 +186,15 @@ guess: it is counted and named in the fetch log with its id and the path of the 
 | An entry deleted in Kimai simply no longer appears in the list. After a complete read, the draft Timesheet of an entry that left the open set is deleted. | `stempelwerk/kimai/fetch_rules.py` (`vanished`) | follows from the filters above | not applicable | read in the source |
 
 An entry that is gone when its export mark should be set is final: nothing is left to mark, so the Timesheet is no
-longer pending, and the case is reported (`stempelwerk/billing/export_rules.py`).
+longer pending, and the case is reported (`stempelwerk/kimai/export_rules.py`).
 
 The reverse does not hold: an entry missing from the list is not always gone. An entry the app marked as exported
-leaves the open set, and when its invoice is cancelled it comes back only once the app has taken the mark back,
-which needs `edit_exported_timesheet` (TimesheetController.php:556) and a reachable Kimai. Until then the Timesheet
-carries "Kimai Export Pending", and the fetch never marks such a freed Timesheet "Gone from Kimai"
-(`remove_vanished` in `stempelwerk/kimai/fetch.py`). The same holds the other way round: a freed Timesheet that a
-person puts on an invoice and submits while the fetch reads the list has its entry exported by that submit, so the
-entry is missing from the list although it is billed; the fetch looks at the invoices again after the read and
-leaves such a Timesheet alone. See [billing.md](billing.md#freed-timesheets).
+after its import leaves the open set by the app's own doing. So the fetch expects an entry in the open set only
+while its Timesheet carries neither the time of the mark ("Exported to Kimai") nor a mark that is still pending
+("Kimai Export Pending"): Kimai may have taken a pending mark while the site could not write that down. Only such an
+unmarked entry that is missing after a complete read counts as gone; its draft is deleted, and a submitted Timesheet
+gets the stale reason "Gone from Kimai" (`marked` in `stempelwerk/kimai/fetch_rules.py`, `remove_vanished` in
+`stempelwerk/kimai/fetch.py`). The fetch decides this from the Timesheet alone.
 
 ## Permissions of the token's user
 

@@ -16,7 +16,6 @@ from stempelwerk.kimai.fetch_rules import (
 	RESOLVED,
 	Collected,
 	Draft,
-	Look,
 	Problem,
 	Refusal,
 	Resolution,
@@ -26,7 +25,6 @@ from stempelwerk.kimai.fetch_rules import (
 	draft_for,
 	hours_of,
 	local_naive,
-	marks_stale,
 	not_saved,
 	query,
 	refusal,
@@ -421,42 +419,6 @@ class TestMarked:
 			assert "bill" not in text
 
 
-FREE = Look(invoiced=False, pending=False)
-STALE_MARKS = (Problem.STALE_GONE, Problem.STALE_CHANGED)
-
-
-class TestMarksStale:
-	"""A freed Timesheet is marked only when it was free before Kimai's open set was read and is still free after."""
-
-	@pytest.mark.parametrize("problem", STALE_MARKS)
-	def test_free_before_and_after_is_marked(self, problem):
-		assert marks_stale(problem, before=FREE, after=FREE)
-
-	@pytest.mark.parametrize("problem", STALE_MARKS)
-	def test_on_an_invoice_before_the_read_is_not_marked(self, problem):
-		assert not marks_stale(problem, before=Look(invoiced=True, pending=False), after=FREE)
-
-	@pytest.mark.parametrize("problem", STALE_MARKS)
-	def test_put_on_an_invoice_during_the_read_is_not_marked(self, problem):
-		assert not marks_stale(problem, before=FREE, after=Look(invoiced=True, pending=False))
-
-	def test_gone_is_not_marked_while_the_release_was_pending_before_the_read(self):
-		assert not marks_stale(Problem.STALE_GONE, before=Look(invoiced=False, pending=True), after=FREE)
-
-	def test_gone_is_not_marked_when_the_flag_is_pending_after_the_read(self):
-		assert not marks_stale(Problem.STALE_GONE, before=FREE, after=Look(invoiced=False, pending=True))
-
-	def test_changed_is_marked_whatever_the_flag(self):
-		# Skipped for a pending flag, it would stay billable with values Kimai no longer has.
-		pending = Look(invoiced=False, pending=True)
-		assert marks_stale(Problem.STALE_CHANGED, before=pending, after=pending)
-
-	@pytest.mark.parametrize("problem", [problem for problem in Problem if problem not in STALE_MARKS])
-	def test_a_problem_that_leaves_no_stale_mark_is_refused(self, problem):
-		with pytest.raises(ValueError, match=problem.value):
-			marks_stale(problem, before=FREE, after=FREE)
-
-
 class TestDetails:
 	def test_a_refused_entry_names_only_its_id_and_the_field(self):
 		error = KimaiRecordError(12, "user.alias", "must be a string, got 'Ada Example'")
@@ -480,7 +442,6 @@ class TestDetails:
 			"mandatory",
 			"validation",
 			"error",
-			"billed_changed",
 			"timesheet_cancelled",
 			"not_removed",
 			"stale_gone",
@@ -682,16 +643,16 @@ def _legacy(references: str) -> str:
 
 
 class TestStale:
-	def test_the_stale_problems_name_the_reason_and_that_the_entry_is_not_billed(self):
+	def test_the_stale_problems_name_the_reason_and_the_submitted_timesheet(self):
 		gone = not_saved(4711, Problem.STALE_GONE)
 		assert (gone.entry_id, gone.reason) == (4711, Reason.NOT_SAVED)
 		assert gone.text.startswith("stale_gone: ")
-		assert "never billed" in gone.text
+		assert "submitted" in gone.text
 		changed_detail = not_saved(4711, Problem.STALE_CHANGED)
 		assert changed_detail.text.startswith("stale_changed: ")
-		assert "never billed" in changed_detail.text
+		assert "submitted" in changed_detail.text
 
 	def test_the_stale_reason_of_a_problem(self):
 		assert fetch_rules.stale_reason(Problem.STALE_GONE) is Stale.GONE
 		assert fetch_rules.stale_reason(Problem.STALE_CHANGED) is Stale.CHANGED
-		assert fetch_rules.stale_reason(Problem.BILLED_CHANGED) is None
+		assert fetch_rules.stale_reason(Problem.OVERLAP) is None

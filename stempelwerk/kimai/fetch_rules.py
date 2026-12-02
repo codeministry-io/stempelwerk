@@ -405,7 +405,6 @@ class Problem(StrEnum):
 	MANDATORY = "mandatory"
 	VALIDATION = "validation"
 	ERROR = "error"
-	BILLED_CHANGED = "billed_changed"
 	CANCELLED = "timesheet_cancelled"
 	NOT_REMOVED = "not_removed"
 	STALE_GONE = "stale_gone"
@@ -419,15 +418,11 @@ PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
 		Problem.MANDATORY: "ERPNext requires a value the entry does not give",
 		Problem.VALIDATION: "ERPNext refused the Timesheet",
 		Problem.ERROR: "unexpected error while saving the Timesheet",
-		Problem.BILLED_CHANGED: "changed in Kimai after it went onto an invoice; the change was not applied",
 		Problem.CANCELLED: "its Timesheet is cancelled and holds the Kimai id",
 		Problem.NOT_REMOVED: "left Kimai's open set, but ERPNext refused to delete its draft",
-		Problem.STALE_GONE: (
-			"left Kimai's open set while its submitted Timesheet is on no invoice; never billed until it is back"
-		),
+		Problem.STALE_GONE: "left Kimai's open set after its Timesheet was submitted; the Timesheet stays as it is",
 		Problem.STALE_CHANGED: (
-			"changed in Kimai or in its mapping while its submitted Timesheet is on no invoice; never billed until it"
-			" matches again"
+			"changed in Kimai or in its mapping after its Timesheet was submitted; the change was not applied"
 		),
 	}
 )
@@ -436,36 +431,20 @@ _STALE = MappingProxyType({Problem.STALE_GONE: Stale.GONE, Problem.STALE_CHANGED
 
 
 def stale_reason(problem: Problem) -> Stale | None:
-	"""The stale reason a problem leaves on a submitted Timesheet that no invoice lists, or None."""
+	"""The stale reason a problem leaves on a submitted Timesheet, or None."""
 	return _STALE.get(problem)
 
 
-@dataclass(frozen=True)
-class Look:
-	"""What one read of the site says about a submitted Timesheet: whether a draft or submitted invoice lists it and
-	whether its export flag is pending."""
+def marked(*, exported_at: object, pending: object) -> bool:
+	"""Whether the absence of a stored Timesheet's entry from Kimai's open set may be the app's own doing, so that it
+	says nothing about the entry: such a Timesheet is neither removed nor marked stale.
 
-	invoiced: bool
-	pending: bool
-
-
-def marks_stale(problem: Problem, *, before: Look, after: Look) -> bool:
-	"""Whether a submitted Timesheet takes the stale mark of `problem`: only when it was free before Kimai's open set
-	was read and is still free after it.
-
-	The look before the read keeps a Timesheet freed by a cancel during the read on its invoice for this run, as its
-	entry may have been exported still when Kimai answered; the look after keeps one that a person put on an invoice
-	during the read off the mark, as its entry may have been exported by that submit. Free means on no invoice; for
-	"gone" its export flag must not be pending either, as a pending release alone keeps an entry out of the open set.
-	A changed Timesheet is marked whatever the flag: left unmarked, it would stay billable with values Kimai no longer
-	has."""
-	if problem not in _STALE:
-		raise ValueError(f"{problem.value} leaves no stale mark")
-	if before.invoiced or after.invoiced:
-		return False
-	if problem is Problem.STALE_GONE:
-		return not (before.pending or after.pending)
-	return True
+	Kimai took the app's mark at some time (`exported_at`, the time kept on the Timesheet), or the mark is still
+	pending after the catch-up of the run (`pending`): Kimai may have taken it while the flag could not be written,
+	or another round may be setting it at this moment. An entry that was deleted in Kimai before its mark is neither:
+	the catch-up clears its flag without a time. Only the Timesheet is asked; what lists it elsewhere in ERPNext is
+	no concern of the fetch."""
+	return bool(exported_at) or bool(pending)
 
 
 def not_saved(entry_id: int, problem: Problem) -> Detail:

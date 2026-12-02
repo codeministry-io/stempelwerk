@@ -1,7 +1,7 @@
 """A second fetch creates nothing new: it finds the Timesheet of each entry by its Kimai id, takes over what changed in
 Kimai while the entry is unbilled, leaves an excluded entry excluded, never touches a submitted Timesheet but reports
 the change, and removes the draft of an entry that left Kimai's open set, but only after a clean read. A submitted
-Timesheet on no invoice is never edited either; it is marked stale instead (test_fetch_freed covers it in full)."""
+Timesheet is never edited; it is marked stale instead (test_fetch_freed covers it in full)."""
 
 import json
 from datetime import timedelta

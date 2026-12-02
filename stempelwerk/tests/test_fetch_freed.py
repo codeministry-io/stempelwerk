@@ -1,8 +1,8 @@
 """A Timesheet that left its invoice stays submitted, as ERPNext offers no way back to a draft: after a run is undone
 or a draft deleted by hand, and after its invoice is cancelled. Such a "freed" Timesheet is billable again, so it must
 never keep data Kimai no longer has. The fetch cannot edit or delete it; it marks it stale with the reason, which
-leaves it out of billing, and clears the mark once Kimai matches it again. A Timesheet that a draft or submitted
-invoice lists is left as it is and a difference only reported. All data is invented."""
+leaves it out of billing, and clears the mark once Kimai matches it again. The fetch looks at the Timesheet alone: one
+that an invoice lists is followed like every submitted one. All data is invented."""
 
 from datetime import timedelta
 from unittest.mock import patch
@@ -92,20 +92,6 @@ class FetchFreedTest(DraftCase):
 
 		self.assertIsNone(self.stale(self.a1))
 
-	def test_a_timesheet_on_a_draft_invoice_is_left_alone(self):
-		self.create()
-		del self.kimai.entries[self.a1]
-		stored = self.kimai.entry(self.a2)
-		self.kimai.update_entry(self.a2, end=stored.begin + timedelta(minutes=20), duration=20 * 60)
-
-		result = self.run_fetch()
-
-		self.assertIsNone(self.stale(self.a1))
-		self.assertIsNone(self.stale(self.a2))
-		[text] = self.details(result, self.a2)
-		self.assertTrue(text.startswith("billed_changed: "))
-		self.assertEqual(result.counters.removed, 0)
-
 	def test_a_timesheet_an_invoice_lists_is_followed_like_every_submitted_one(self):
 		# The fetch looks at the Timesheet alone: whether an invoice lists it changes nothing.
 		self.create()
@@ -186,17 +172,9 @@ class FetchFreedByCancelTest(ExportCase):
 
 
 class FetchFreedTwoSidedTest(ExportCase):
-	"""A freed Timesheet is marked stale only when it was free before Kimai's open set was read and is still free
-	after it: one put on an invoice while Kimai answers is on that invoice, not gone or changed.
-
-	The person's action is injected into the read of the open set, after the fetch took its snapshot of the stored
-	Timesheets. A test keeps one transaction on one connection, so the fetch sees the injected write in any case. In
-	production the person writes on another connection, and the fetch sees the commit only because it ends its
-	read-only transaction after the read of Kimai, so that its second look opens a fresh read view (MariaDB keeps the
-	view of the first read for the whole transaction at REPEATABLE READ). No bench test can show that on one
-	connection; the manual check takes two sessions: hold the fetch in its read of Kimai (a slow Kimai or a breakpoint
-	in KimaiClient.timesheet_pages), submit a draft of a freed Timesheet in the desk meanwhile, let the fetch go on,
-	and find the Timesheet on its invoice without a Stale Reason."""
+	"""What a person does with a Timesheet while Kimai answers changes nothing of what the fetch decides: it reads the
+	Timesheet and Kimai, never the invoices. The person's action is injected into the read of the open set, after the
+	fetch read the stored Timesheets."""
 
 	# The entries stay in Kimai's open set after their import, so that a later fetch reads them again.
 	marks_after_import = False
@@ -257,21 +235,3 @@ class FetchFreedTwoSidedTest(ExportCase):
 		[text] = self.not_saved(result, self.a1)
 		self.assertTrue(text.startswith("stale_gone: "))
 		self.assertIsNone(self.stale(self.a2))
-
-	def test_a_changed_freed_timesheet_put_on_a_draft_during_the_read_is_not_marked_changed(self):
-		frappe.delete_doc("Sales Invoice", self.create(), ignore_permissions=True)
-		self.assertEqual(self.docstatus(self.a1), 1)
-		stored = self.kimai.entry(self.a1)
-		self.kimai.update_entry(self.a1, end=stored.begin + timedelta(minutes=20), duration=20 * 60)
-		hours = self.timesheet(self.a1).time_logs[0].hours
-
-		result = self.fetch_with(self.create)
-
-		[invoice] = self.new_invoices()
-		self.assertEqual(frappe.db.get_value("Sales Invoice", invoice, "docstatus"), 0)
-		self.assertIn(self.name_of(self.a1), self.billed(invoice))
-		self.assertIsNone(self.stale(self.a1))
-		self.assertEqual(self.timesheet(self.a1).time_logs[0].hours, hours)
-		# Now on an invoice, the change is reported as for every Timesheet an invoice lists, not applied.
-		[text] = self.not_saved(result, self.a1)
-		self.assertTrue(text.startswith("billed_changed: "))
