@@ -146,6 +146,30 @@ class InstallTest(IntegrationTestCase):
 				)
 				self.assertIs(frappe.get_attr(f"stempelwerk.install.{hook}"), getattr(install, hook))
 
+	def test_the_page_is_on_the_site_for_the_roles_of_the_contract(self):
+		"""Frappe imports the page from its file on install and migrate; the desk opens it for its roles alone."""
+		from stempelwerk import api_contract
+
+		page = frappe.get_doc("Page", install.PAGE)
+		self.assertEqual((page.title, page.module, page.standard), ("Import overview", install.MODULE, "Yes"))
+		self.assertEqual([row.role for row in page.roles], list(api_contract.PAGE_ROLES))
+		workspace = frappe.get_doc("Workspace", install.WORKSPACE)
+		self.assertEqual([(row.type, row.link_to) for row in workspace.shortcuts], [("Page", install.PAGE)])
+		self.assertEqual(sorted(row.role for row in workspace.roles), sorted(api_contract.PAGE_ROLES))
+		sidebar = frappe.get_doc("Sidebar", install.SIDEBAR)
+		self.assertIn(("Page", install.PAGE), [(item.link_type, item.link_to) for item in sidebar.items])
+
+	def test_a_user_opens_the_page_with_a_role_of_the_contract_and_not_without(self):
+		"""The desk asks Page.is_permitted before it sends the page (frappe/desk/desk_page.py at v16.61.0)."""
+		from stempelwerk import api_contract
+
+		page = frappe.get_doc("Page", install.PAGE)
+		for role in api_contract.PAGE_ROLES:
+			with self.subTest(role=role), mock.patch.object(frappe, "get_roles", return_value=[role]):
+				self.assertTrue(page.is_permitted())
+		with mock.patch.object(frappe, "get_roles", return_value=["Employee"]):
+			self.assertFalse(page.is_permitted())
+
 	def test_the_app_brings_no_role_of_its_own(self):
 		"""The workspace is for the Accounts Manager and the Accounts User of ERPNext."""
 		self.assertEqual(
@@ -343,6 +367,7 @@ class InstallTest(IntegrationTestCase):
 			sorted(doctype.name for doctype in module if doctype.issingle), sorted(install.SINGLES)
 		)
 		self.assertEqual(frappe.db.get_value("Workspace", install.WORKSPACE, "module"), install.MODULE)
+		self.assertEqual(frappe.db.get_value("Page", install.PAGE, "module"), install.MODULE)
 		for doctype, fieldname in install.TRACES:
 			with self.subTest(doctype=doctype):
 				self.assertTrue(frappe.db.has_column(doctype, fieldname))
@@ -391,7 +416,7 @@ class InstallTest(IntegrationTestCase):
 
 	def test_removal_takes_what_users_saved_for_the_views_of_the_app(self):
 		"""Frappe keeps a user's settings per key in __UserSettings and in the cache, which it writes back to the
-		table (frappe/model/utils/user_settings.py at v16.61.0); the list of a DocType saves under the DocType's name."""
+		table (frappe/model/utils/user_settings.py at v16.61.0); the list of a DocType saves under the DocType's name, a page under its own."""
 		from frappe.model.utils.user_settings import (
 			clear_user_settings_cache,
 			sync_user_settings,
@@ -403,9 +428,10 @@ class InstallTest(IntegrationTestCase):
 			self.addCleanup(clear_user_settings_cache, key)
 		update_user_settings(install.MAPPING, {"invented": 1})
 		update_user_settings(install.FETCH_LOG, {"invented": 1})
+		update_user_settings(install.PAGE, {"invented": 1})
 		sync_user_settings()
 		saved = ci.found_user_settings()
-		for key in (install.MAPPING, install.FETCH_LOG):
+		for key in (install.MAPPING, install.FETCH_LOG, install.PAGE):
 			with self.subTest(key=key):
 				self.assertIn(f"table {key}::Administrator", saved)
 				self.assertIn(f"cache {key}::Administrator", saved)

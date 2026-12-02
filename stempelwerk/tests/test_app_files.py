@@ -18,7 +18,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from stempelwerk import hooks
+from stempelwerk import api_contract, hooks
 
 APP = Path(__file__).resolve().parents[1]
 NAME = "stempelwerk"
@@ -381,11 +381,11 @@ def test_the_workspace_shows_every_shortcut_it_defines_and_no_other():
 	assert shown == sorted(shortcut["label"] for shortcut in workspace["shortcuts"])
 
 
-def test_the_workspace_is_for_the_accounting_roles_of_erpnext():
-	# install.py: the app creates no role of its own.
+def test_the_workspace_is_for_the_roles_of_the_import_overview():
+	# install.py: the app creates no role of its own. Whoever may open the page finds the way to it.
 	roles = read_json(WORKSPACE)["roles"]
 	assert all(set(row) == {"role"} for row in roles)
-	assert sorted(row["role"] for row in roles) == ["Accounts Manager", "Accounts User"]
+	assert sorted(row["role"] for row in roles) == sorted(api_contract.PAGE_ROLES)
 
 
 def test_the_sidebar_is_a_standard_sidebar_of_the_module_and_shows_the_icon_in_its_header():
@@ -447,6 +447,138 @@ def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
 	]
 	assert named == [NAME, NAME, NAME]
 	assert {symbol_of(icon) for icon in named} <= included_symbols()
+
+
+# The page "Import overview"
+
+PAGE_NAME = "stempelwerk-import"
+PAGE_TITLE = "Import overview"
+# Frappe imports a standard Page from <module folder>/page/<scrubbed name>/<scrubbed name>.json and the desk loads
+# the script of the same name beside it (load_assets in frappe/core/doctype/page/page.py at v16.61.0).
+PAGE = MODULE_FOLDER / "page" / "stempelwerk_import" / "stempelwerk_import.json"
+PAGE_SCRIPT = PAGE.with_suffix(".js")
+BUNDLE = "import.bundle.js"
+# The fields of the DocType Page at v16.61.0 (frappe/core/doctype/page/page.json), the layout fields left out.
+PAGE_FIELDS = {
+	"system_page",
+	"page_name",
+	"title",
+	"icon",
+	"module",
+	"type",
+	"island",
+	"restrict_to_domain",
+	"standard",
+	"roles",
+	"script",
+	"style",
+	"content",
+}
+
+
+def test_the_page_lies_where_frappe_imports_it_from():
+	page = read_json(PAGE)
+	scrubbed = page["name"].lower().replace("-", "_").replace(" ", "_")
+	assert PAGE.parent.name == PAGE.stem == scrubbed
+	assert PAGE.parent.parent.name == "page"
+	assert PAGE.parents[2] == MODULE_FOLDER
+	assert (PAGE.parent / "__init__.py").is_file()
+	assert (PAGE.parent.parent / "__init__.py").is_file()
+	assert PAGE_SCRIPT.is_file()
+	# The folder holds the document, its script and the marker of the package, and nothing else.
+	assert sorted(path.name for path in PAGE.parent.iterdir() if path.name != "__pycache__") == [
+		"__init__.py",
+		"stempelwerk_import.js",
+		"stempelwerk_import.json",
+	]
+
+
+def test_the_page_is_a_standard_page_of_the_module_for_the_roles_of_the_contract():
+	page = read_json(PAGE)
+	assert set(page) <= DOCUMENT_KEYS | PAGE_FIELDS
+	assert {
+		key: page[key]
+		for key in ("doctype", "name", "page_name", "title", "module", "standard", "system_page")
+	} == {
+		"doctype": "Page",
+		"name": PAGE_NAME,
+		"page_name": PAGE_NAME,
+		"title": PAGE_TITLE,
+		"module": MODULE,
+		"standard": "Yes",
+		"system_page": 0,
+	}
+	# The desk opens the page for exactly the roles the methods behind it answer to.
+	assert all(set(row) == {"role"} for row in page["roles"])
+	assert [row["role"] for row in page["roles"]] == list(api_contract.PAGE_ROLES)
+	# The script comes from the file beside the document; nothing is run or styled from the document itself.
+	assert (page["script"], page["style"], page["content"]) == (None, None, None)
+
+
+def test_the_page_script_hands_the_wrapper_to_the_bundle_and_fails_politely_without_it():
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert f'frappe.pages["{PAGE_NAME}"].on_page_load = function (wrapper) {{' in script
+	assert f'frappe.pages["{PAGE_NAME}"].on_page_show = function (wrapper) {{' in script
+	assert "frappe.ui.make_app_page({" in script
+	assert f'__("{PAGE_TITLE}")' in script
+	assert f'.require("{BUNDLE}")' in script
+	# The bundle is the entry Frappe's build makes of the file of that name under public/js.
+	assert (APP / "public" / "js" / "import" / BUNDLE).is_file()
+	assert "window.stempelwerk.import.Page" in script
+	assert re.search(r"new Page\(\{ wrapper: \w+, page: wrapper\.page \}\)", script)
+	# Shown again, the page reads its address anew.
+	assert re.search(r"on_page_show = function \(wrapper\) \{.*\.show\(\);", script, re.DOTALL)
+	# Without the bundle in the manifest, or when it fails to load or lacks the page, a notice is shown.
+	assert f'manifest["{BUNDLE}"]' in script
+	assert ".catch(unavailable)" in script
+	assert script.count("unavailable()") >= 2
+	# The desk runs page scripts in its global scope: a name declared there would clash on the next load.
+	assert re.findall(r"^(?:const|let|var|function|class)\b", script, re.MULTILINE) == []
+
+
+def test_the_page_script_leaves_the_address_of_the_page_to_the_bundle():
+	# The filters live in the query string, which the bundle writes itself; a route set from here would render the
+	# page anew. The two entries of the menu lead away from the page and are the only routes the script sets.
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert re.findall(r"frappe\.set_route\(([^)]*)\)", script) == [
+		'"List", "Kimai Fetch Log"',
+		'"Form", "Stempelwerk Settings"',
+	]
+	assert "pushState" not in script and "replaceState" not in script
+	assert "route_options" not in script
+
+
+def test_the_menu_of_the_page_leads_to_the_fetch_log_and_for_those_who_may_read_them_to_the_settings():
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert re.findall(r'add_menu_item\(__\("([^"]+)"\)', script) == [
+		"Kimai Fetch Log",
+		"Stempelwerk Settings",
+	]
+	settings = script.index('add_menu_item(__("Stempelwerk Settings")')
+	guard = script.rindex("if (", 0, settings)
+	assert 'frappe.model.can_read("Stempelwerk Settings")' in script[guard:settings]
+	assert script.index('add_menu_item(__("Kimai Fetch Log")') < guard
+
+
+def test_the_workspace_and_the_sidebar_lead_to_the_page():
+	shortcuts = read_json(WORKSPACE)["shortcuts"]
+	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [
+		("Page", PAGE_NAME, PAGE_TITLE)
+	]
+	items = read_json(SIDEBAR)["items"]
+	assert [(item["link_type"], item["link_to"], item["label"]) for item in items] == [
+		("Workspace", "Stempelwerk", "Stempelwerk"),
+		("Page", PAGE_NAME, PAGE_TITLE),
+	]
+	# The rail leads to the sidebar, which leads to the page.
+	(entry,) = read_json(DOCK)["items"]
+	assert (entry["link_type"], entry["link_to"]) == ("Sidebar", read_json(SIDEBAR)["name"])
+
+
+def test_the_removal_knows_the_page_by_its_name():
+	# install.py imports frappe, so its constant is read from the source.
+	source = (APP / "install.py").read_text(encoding="utf-8")
+	assert f'\nPAGE = "{PAGE_NAME}"\n' in source
 
 
 # Nothing of the invoicing flow
