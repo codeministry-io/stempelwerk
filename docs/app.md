@@ -59,6 +59,13 @@ is taken back. The two switches therefore decide a delete together (`release_for
 A Timesheet that carries neither a mark nor a pending one is deleted without a request in every row
 (`stempelwerk/tests/test_export_switches.py`, `stempelwerk/tests/test_export_off_no_writes.py`).
 
+While the mark is unticked, a fetch follows every entry in Kimai's open set as before the mark existed: it creates
+nothing twice, takes over what changed and removes the draft of an entry that left the open set. A Timesheet that
+still carries a pending flag or the time of a mark from the days the mark was ticked loses both once a fetch reads
+its entry in the open set, where Kimai shows it without the mark, and is followed like the others from then on
+(`seen_open` in `stempelwerk/kimai/fetch_rules.py`). A Timesheet whose entry is not in the open set keeps what it
+carries and is never removed: Kimai may hold its mark (`stempelwerk/tests/test_fetch_mark_off.py`).
+
 What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messages in
 `stempelwerk_settings.py`), all reported together, in the order of the form:
 

@@ -534,8 +534,10 @@ class _Writer:
 		if fetch_rules.changed(draft, stored_values(frappe.get_doc("Timesheet", row.name))):
 			self._mark_stale(entry_id, row, fetch_rules.Problem.STALE_CHANGED)
 			return
-		# The references take the digest when they had none; the stale mark goes.
-		values = {LAST_SEEN: self.now, REFERENCES: draft.references, STALE: None}
+		# The references take the digest when they had none; the stale mark goes. A flag or the time of a mark left
+		# from before goes with the mark switched off, as on a draft (`_seen_open`).
+		mark, flags = self._seen_open(row)
+		values = {LAST_SEEN: self.now, REFERENCES: draft.references, STALE: None, **({} if flags else mark)}
 		frappe.db.set_value("Timesheet", row.name, values, update_modified=False)
 		self.tally["unchanged"] += 1
 
@@ -551,19 +553,35 @@ class _Writer:
 		frappe.db.set_value("Timesheet", row.name, STALE, reason.value, update_modified=False)
 		self._refuse(entry_id, problem)
 
+	def _seen_open(self, row) -> tuple[dict, bool]:
+		"""What to write about the mark on a Timesheet whose entry was read in Kimai's open set, and whether that
+		flags it for the mark (fetch_rules.seen_open). `row` is None for an entry that has no Timesheet yet."""
+		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT
+
+		row = row or {}
+		seen = fetch_rules.seen_open(
+			marks=self.marks, pending=row.get(EXPORT_PENDING), exported_at=row.get(EXPORTED_AT)
+		)
+		if seen is fetch_rules.Seen.FLAG:
+			return {EXPORT_PENDING: 1}, True
+		if seen is fetch_rules.Seen.FORGET:
+			return {EXPORT_PENDING: 0, EXPORTED_AT: None}, False
+		return {}, False
+
 	def _save(self, entry_id: int, row, draft) -> str | None:
 		"""Create or update the draft inside its own savepoint; the counter it adds to, or None when refused.
 
 		With the mark switched on, the draft is flagged in the same savepoint: its entry is in Kimai's open set, so
 		Kimai does not show the mark, whatever the Timesheet says. A draft whose flag was set already is left to the
-		catch-up, which tried it at the start of this very run."""
+		catch-up, which tried it at the start of this very run. With the mark switched off, a flag or the time of a
+		mark left from before is taken off the draft instead (`_seen_open`)."""
 		import frappe
 
 		from stempelwerk.kimai import export_rules, fetch_rules
-		from stempelwerk.timesheet_fields import EXPORT_PENDING, LAST_SEEN, REFERENCES
+		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES
 
-		flags = self.marks and not (row and row.get(EXPORT_PENDING))
-		pending = {EXPORT_PENDING: 1} if flags else {}
+		pending, flags = self._seen_open(row)
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
 			if row is None:
