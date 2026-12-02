@@ -110,6 +110,7 @@ def _expected_module_records() -> list[str]:
 	return [
 		f"Workspace {install.WORKSPACE}",
 		f"Sidebar {install.SIDEBAR}",
+		f"Page {install.PAGE}",
 		*(f"Custom Field {name}" for name in _registered_names()),
 	]
 
@@ -312,7 +313,7 @@ KINDS = (
 	Kind(
 		"user settings",
 		found_user_settings,
-		lambda: [f"table {install.MAPPING}::Administrator"],
+		lambda: [f"table {install.MAPPING}::Administrator", f"table {install.PAGE}::Administrator"],
 		used=True,
 	),
 	Kind(
@@ -321,7 +322,7 @@ KINDS = (
 		lambda: [f"{install.FETCH_LOG_SERIES}{now_datetime():%Y}-"],
 		used=True,
 	),
-	# The app brings no role: its workspace is for the Accounts Manager and the Accounts User of ERPNext.
+	# The app brings no role: its workspace and its page are for roles of ERPNext (api_contract.PAGE_ROLES).
 	Kind("roles", _roles, lambda: [], exact=True),
 	Kind("Scheduled Job Types", _scheduled_jobs, _expected_scheduled_jobs, exact=True),
 	Kind("Dock of the app", _docks, _expected_docks, exact=True),
@@ -422,8 +423,9 @@ def make_examples():
 	log = kimai_fetch_log.store(FetchResult(started=moment, finished=moment))
 	frappe.delete_doc(install.FETCH_LOG, log, ignore_permissions=True)
 
-	# What the list of a DocType saves for its user, written from the cache to the table as Frappe does.
+	# What the list of a DocType and a page save for their user, written from the cache to the table as Frappe does.
 	update_user_settings(install.MAPPING, {"invented": 1})
+	update_user_settings(install.PAGE, {"invented": 1})
 	sync_user_settings()
 
 	# The removal runs in another process, so the examples must be in the database before it starts.

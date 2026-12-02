@@ -171,7 +171,7 @@ class InstallTest(IntegrationTestCase):
 			self.assertFalse(page.is_permitted())
 
 	def test_the_app_brings_no_role_of_its_own(self):
-		"""The workspace is for the Accounts Manager and the Accounts User of ERPNext."""
+		"""The workspace and the page are for roles of ERPNext (api_contract.PAGE_ROLES)."""
 		self.assertEqual(
 			frappe.get_all("Role", filters={"name": ["like", f"%{install.APP}%"]}, pluck="name"), []
 		)

@@ -1,6 +1,6 @@
 {
  "charts": [],
- "content": "[]",
+ "content": "[{\"id\":\"stempelwerk-import\",\"type\":\"shortcut\",\"data\":{\"shortcut_name\":\"Import overview\",\"col\":3}}]",
  "creation": "2026-12-01 12:00:00.000000",
  "custom_blocks": [],
  "docstatus": 0,
@@ -12,7 +12,7 @@
  "is_hidden": 0,
  "label": "Stempelwerk",
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-02 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Stempelwerk",
@@ -28,10 +28,24 @@
   },
   {
    "role": "Accounts User"
+  },
+  {
+   "role": "Projects Manager"
+  },
+  {
+   "role": "Projects User"
   }
  ],
  "sequence_id": 32.0,
- "shortcuts": [],
+ "shortcuts": [
+  {
+   "color": "Grey",
+   "doc_view": "",
+   "label": "Import overview",
+   "link_to": "stempelwerk-import",
+   "type": "Page"
+  }
+ ],
  "standard": 1,
  "title": "Stempelwerk",
  "type": "Workspace"
