@@ -14,12 +14,19 @@ as. What the layer below reads and writes is still subject to the permissions of
 layer asks Frappe for them.
 
 Each function delegates to exactly one function of the layer that owns the behaviour and only turns its typed
-result into the plain values of the answer, in the shape stempelwerk.api_contract.METHODS documents."""
+result into the plain values of the answer, in the shape stempelwerk.api_contract.METHODS documents.
+
+Importing this module loads neither stempelwerk.api nor Frappe, so the functions are there for any code of the
+site; calling one needs a site."""
 
 from stempelwerk.api_contract import MappingRequest
 from stempelwerk.kimai import fetch
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import site as mapping_site
+
+# The seam of the overview: its two operations are named here with their parameter, and the read path that answers
+# them is not built yet. Until it is, a call says so instead of answering with something made up.
+_NO_READ_PATH = "the read path of the overview is not built yet"
 
 
 def fetch_now() -> dict:
@@ -30,6 +37,16 @@ def fetch_now() -> dict:
 def fetch_status() -> dict:
 	"""The last fetch run, or None before the first."""
 	return {"last_run": fetch.last_run()}
+
+
+def overview(request) -> dict:
+	"""The totals per state and the customers of a period, for the request the contract read."""
+	raise NotImplementedError(_NO_READ_PATH)
+
+
+def entries(request) -> dict:
+	"""One page of the imported entries of a period, for the request the contract read."""
+	raise NotImplementedError(_NO_READ_PATH)
 
 
 def map(request: MappingRequest) -> dict:
