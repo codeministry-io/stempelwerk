@@ -31,6 +31,9 @@ export function serve({ port = 0, hostname } = {}) {
 			else if (pathname.startsWith("/assets/")) file = path.join(CACHE, pathname);
 			else if (pathname === "/translations/de.csv") file = path.join(TRANSLATIONS, "de.csv");
 			else if (/^\/(desk\.js|fixtures\.js|fixtures\.json|dist\/billing\.js)$/.test(pathname)) file = path.join(HERE, pathname);
+			// fixtures.js takes the reserved route value from the page's own route module, so the two cannot drift;
+			// the browser asks for it relative to the harness, two folders up.
+			else if (pathname === "/public/js/billing/route.js") file = path.join(HERE, "../../public/js/billing/route.js");
 			if (!file || !existsSync(file)) return new Response("not found", { status: 404 });
 			return new Response(await readFile(file), { headers: { "content-type": TYPES[path.extname(file)] || "application/octet-stream" } });
 		},
