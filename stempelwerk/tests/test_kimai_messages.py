@@ -202,3 +202,11 @@ def test_the_reasons_of_a_delete_refused_before_kimai_was_asked_say_when_to_try_
 	assert busy != unavailable
 	assert messages.release_busy_text(marked) == f"[{busy}]"
 	assert messages.release_lock_text(marked) == f"[{unavailable}]"
+
+
+def test_the_reason_of_a_delete_refused_while_the_mark_is_switched_off_names_both_switches():
+	text = messages.release_mark_off_text(identity)
+	assert "switched off in the Stempelwerk Settings" in text
+	assert '"Mark entries as exported after import"' in text
+	assert '"Release the mark when a Timesheet is deleted"' in text
+	assert messages.release_mark_off_text(marked) == f"[{text}]"
