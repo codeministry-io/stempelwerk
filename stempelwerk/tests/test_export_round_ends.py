@@ -12,7 +12,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils.background_jobs import JobTimeoutException
 
-from stempelwerk.kimai import export, export_rules, fetch, fetch_rules
+from stempelwerk.kimai import export, export_rules, fetch
 from stempelwerk.kimai.client import KimaiClient
 from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.tests.mark_case import MarkCase
@@ -44,10 +44,10 @@ class ExportRoundEndsTest(MarkCase):
 		]
 		return list(dict.fromkeys(ids))
 
-	def no_question_about_the_own_entries(self):
-		"""A run that does not ask Kimai who the token's user is, which it does once for a read of five entries or
-		more of one user (fetch_rules.sole_user): the requests counted here are those of the marks."""
-		return patch.object(fetch_rules, "OWN_ONLY_MINIMUM", 1000)
+	def mark_requests(self) -> list:
+		"""The requests that name one entry, the read before a toggle and the toggle itself. A run may also ask Kimai
+		who the token's user is (fetch_rules.sole_user), which is no request of the marks and is not counted."""
+		return [request for request in self.kimai.requests if request.path.startswith("/api/timesheets/")]
 
 	# --- an answer that repeats for every entry ---------------------------------------------------------------------
 
@@ -55,12 +55,11 @@ class ExportRoundEndsTest(MarkCase):
 		ids = self.stored_pending(5)
 		self.kimai.revoke("edit_export_other_timesheet")
 
-		with self.no_question_about_the_own_entries():
-			result = self.run_fetch()
+		result = self.run_fetch()
 
 		# One read and one refused toggle for each of three entries, instead of two requests per pending entry on
 		# every run.
-		self.assertEqual(len(self.entry_requests()), 6)
+		self.assertEqual(len(self.mark_requests()), 6)
 		self.assertEqual(self.asked(), ids[:3])
 		for entry_id in ids:
 			self.assertFalse(self.exported(entry_id))
@@ -157,12 +156,11 @@ class ExportRoundEndsTest(MarkCase):
 		ids = self.stored_pending(export_rules.PERMISSION_REFUSALS + 2)
 		self.kimai.revoke("edit_export_other_timesheet")
 
-		with self.no_question_about_the_own_entries():
-			result = self.run_fetch()
+		result = self.run_fetch()
 
 		asked = ids[: export_rules.PERMISSION_REFUSALS]
 		# One read and one refused toggle per entry asked about, and none for the rest.
-		self.assertEqual(len(self.entry_requests()), 2 * len(asked))
+		self.assertEqual(len(self.mark_requests()), 2 * len(asked))
 		self.assertEqual(self.asked(), asked)
 		for entry_id in ids:
 			self.assertFalse(self.exported(entry_id))
