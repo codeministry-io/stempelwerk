@@ -261,7 +261,14 @@ def _rows(period: Period | None, customer: str | None, names: tuple[str, ...] = 
 		return []
 
 	from stempelwerk.billing.open_entries import period_bounds
-	from stempelwerk.timesheet_fields import EXCLUSION_REASON, KIMAI_ID, MISSING_PART, REFERENCES, STATE
+	from stempelwerk.timesheet_fields import (
+		EXCLUSION_REASON,
+		KIMAI_ID,
+		MISSING_PART,
+		REFERENCES,
+		STALE,
+		STATE,
+	)
 
 	timesheet = frappe.qb.DocType("Timesheet")
 	log = frappe.qb.DocType("Timesheet Detail")
@@ -287,6 +294,8 @@ def _rows(period: Period | None, customer: str | None, names: tuple[str, ...] = 
 			timesheet[MISSING_PART].as_("missing_part"),
 			timesheet[EXCLUSION_REASON].as_("exclusion_reason"),
 			timesheet[REFERENCES].as_("references"),
+			# The fetch's mark on a freed Timesheet that no longer matches Kimai; such a row is never billed.
+			timesheet[STALE].as_("stale_reason"),
 			log.from_time,
 			log.billing_rate,
 			log.project,

@@ -7,7 +7,7 @@ it is returned by the name of its Timesheet, and the Frappe layer reports it.
 
 A row is a mapping with the columns the site selects from a Timesheet and its one time log: name, log, customer,
 employee, employee_name, state, missing_part, exclusion_reason, references, from_time, billing_rate, project,
-project_name, activity_type, description and sales_invoice.
+project_name, activity_type, description, sales_invoice and stale_reason.
 
 No Frappe import, so it is tested completely without a bench.
 """
@@ -21,14 +21,14 @@ from decimal import Decimal
 from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from stempelwerk.billing.preview import EntryState, OpenEntry, Period, UnreadableTimesheet
+from stempelwerk.billing.preview import EntryState, OpenEntry, Period, StaleReason, UnreadableTimesheet
 from stempelwerk.mapping.rules import (
 	PROJECT_OF_OTHER_CUSTOMER,
 	MappingKind,
 	MissingPart,
 	parse_missing_reason,
 )
-from stempelwerk.timesheet_fields import load_references
+from stempelwerk.timesheet_fields import Stale, load_references
 
 # A Currency field of Frappe is a decimal(21,9) column, so no currency can be written finer than nine places.
 MAX_PRECISION = 9
@@ -144,6 +144,20 @@ def _state(value: object) -> EntryState:
 		raise ValueError(f"the state {value!r} is none of the states") from None
 
 
+def _stale(value: object) -> StaleReason | None:
+	# An empty select value is a Timesheet that matches Kimai; anything else must be one of the values the fetch
+	# writes, or the mark cannot be read and the row is never billed (fail closed).
+	if value is None or value == "":
+		return None
+	if not isinstance(value, str):
+		raise TypeError(f"the stale reason is a text, not {type(value).__name__}")
+	try:
+		stored = Stale(value)
+	except ValueError:
+		raise ValueError(f"the stale reason {value!r} is none of the reasons") from None
+	return StaleReason.GONE if stored is Stale.GONE else StaleReason.CHANGED
+
+
 def _begin(value: object) -> datetime.datetime:
 	if not isinstance(value, datetime.datetime) or value.tzinfo is not None:
 		raise TypeError("the from_time of a time log is the naive wall-clock time of the site's zone")
@@ -152,6 +166,7 @@ def _begin(value: object) -> datetime.datetime:
 
 def _entry(row: Mapping, zone: ZoneInfo, item: str, company: str | None = None) -> ReadEntry:
 	state = _part(UnreadableReason.STATE, _state, row["state"])
+	stale = _part(UnreadableReason.STATE, _stale, row["stale_reason"])
 	references = _part(UnreadableReason.REFERENCES, load_references, row["references"])
 	if state is EntryState.READY and row["missing_part"]:
 		raise _Unreadable(UnreadableReason.STATE, "a ready entry names a missing mapping")
@@ -193,6 +208,8 @@ def _entry(row: Mapping, zone: ZoneInfo, item: str, company: str | None = None) 
 		missing_parts=missing_parts,
 		# A Timesheet the fetch gave another company's project (or no company at all) is not the invoice's to bill.
 		other_company=company is not None and row.get("company") != company,
+		# Left out by the preview (LeftOutReason.STALE); the entry stays filed under its customer, so its row names it.
+		stale=stale,
 	)
 	# An entry missing its customer mapping belongs to no customer, also when its project names another customer
 	# than the mapping: then the Timesheet's customer is exactly what is in doubt. That customer is kept apart as
@@ -321,10 +338,11 @@ def read_selection(
 	adds up for a selection. `rows` are the rows of those Timesheets as the site selects them, without a period, and
 	`invoiced` as for read_entries. Every name that is no open entry read with certainty raises NotOpen naming all of
 	them: a Timesheet the site does not hold, one cancelled or not from Kimai (no row), one whose time log is on an
-	invoice, one that cannot be read. A sum over part of a selection would show a figure the person did not ask for."""
+	invoice, one that cannot be read, and one marked stale, whose stored hours are not Kimai's and never billed (the
+	preview's LeftOutReason.STALE). A sum over part of a selection would show a figure the person did not ask for."""
 	_check_choices(zone, item)
 	found, _problems = _open(rows, invoiced, zone, item)
-	by_name = {value.entry.reference: value.entry for value in found}
+	by_name = {value.entry.reference: value.entry for value in found if value.entry.stale is None}
 	wanted = tuple(names)
 	not_open = [name for name in wanted if name not in by_name]
 	if not_open:

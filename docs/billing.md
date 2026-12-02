@@ -270,6 +270,19 @@ export mark still pending), and a cancelled Timesheet holds the unique Kimai id,
 not be created beside it. A Timesheet that a draft or submitted invoice lists is never touched; a difference is
 reported as `billed_changed`.
 
+The billing reader reads the Stale Reason with every row (`stempelwerk/billing/site.py`, `_rows`) and the preview
+leaves a marked entry out with the reason `stale` and `left_out[].stale` set to `gone` or `changed`
+(`LeftOutReason.STALE` in `stempelwerk/billing/preview.py`). Only a person's exclusion is named before it; it comes
+before every reason read from the stored record, because Kimai no longer vouches for that record. It does not block
+its customer: an entry gone from Kimai must not hold up the work Kimai still has, and the overview names it under
+`counts.stale` per customer and `totals.stale`. A selection holding it is refused, and `create_draft` reads the
+mark again under its row locks, refusing with `draft_differs` when a fetch marked a Timesheet after the preview was
+read. Excluding and including a stale Timesheet is allowed, so a person may set it aside.
+
+A description a person edits by hand on a draft Timesheet is no longer taken for a difference from Kimai: the fetch
+compares what Kimai sent last time with what it sends now. A stale Timesheet a person cancels is not fetched again;
+the fetch reports its entry as cancelled (`timesheet_cancelled`).
+
 ## The export mark
 
 The only thing the app writes to Kimai is the export mark (`stempelwerk/billing/export.py`,
@@ -285,6 +298,12 @@ The only thing the app writes to Kimai is the export mark (`stempelwerk/billing/
   Up" and "Export Marks Pending" in the fetch log). A round stops at the first entry that gets no answer at all and
   leaves the rest pending. The person who submitted gets one notice, and the Error Log one entry with Timesheets and
   codes only.
+- **No database lock while Kimai answers:** the pending Timesheets are read without a lock, Kimai is asked, and
+  only then, entry by entry, the invoices are read again under a short lock just before the flag is cleared; the
+  flag is committed at once, so a person submitting or cancelling an invoice never waits for Kimai. If an invoice
+  was submitted or cancelled while Kimai answered, the flag stays set (`state_changed`) and the next round sets the
+  state the invoices ask for now. An entry another round is asking Kimai about at that moment is left to it
+  (`busy`).
 - **An entry deleted in Kimai** is final: nothing is left to mark, so it is no longer pending, and it is reported.
 - **Cancel:** cancelling the invoice takes the mark back the same way.
 - **Credit notes** never change the mark: a credit note may be partial or a price correction, and whether the work
@@ -360,6 +379,8 @@ failure under its own code, and an error with no code is `unexpected_error` (`st
 | `settings_disabled` | fetching is switched off, so no request was sent |
 | `settings_incomplete` | the settings are incomplete, so no request was sent |
 | `entry_gone` | the entry no longer exists in Kimai; final |
+| `state_changed` | an invoice listing the entry was submitted or cancelled while Kimai answered; the next round sets the state asked for now |
+| `busy` | another round was asking Kimai about the entry at that moment, so no request was sent |
 | a code of the client | why Kimai did not take the mark, such as `unreachable` or `export_conflict` ([kimai.md](kimai.md#error-answers)) |
 
 ### Requests of the page

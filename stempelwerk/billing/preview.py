@@ -11,6 +11,11 @@ What is billed, and what is left out, is decided here and nowhere else:
   with certainty is never billed (fail closed); it also blocks the customer, so no draft goes out while part of
   the customer's work still has no home.
 - An excluded entry is left out with the reason it was excluded for.
+- A stale entry, a freed Timesheet the fetch found no longer matching Kimai (OpenEntry.stale), is left out with its
+  own reason. Its stored record is what Kimai no longer vouches for, so it is named before everything read from that
+  record (mapping, company, duration, rate); only a person's exclusion comes first, because it outlasts the mark.
+  It never blocks the customer: an entry gone from Kimai must not hold up the work Kimai still has, and the page
+  names it, so the person sees it. It is billable again once the fetch finds it matching Kimai and clears the mark.
 - A ready entry whose billed duration is zero is left out: there is nothing to bill, and a line of zero hours on an
   invoice only raises questions.
 - A ready entry without a rate (None) is left out with its own reason rather than billed at zero, because a rate
@@ -78,6 +83,16 @@ class LeftOutReason(StrEnum):
 	NO_RATE = "no_rate"
 	# The Timesheet belongs to another company than the invoice: Stempelwerk bills one company, the settings' one.
 	OTHER_COMPANY = "other_company"
+	# A freed Timesheet that no longer matches Kimai (OpenEntry.stale); its stored hours are not billed.
+	STALE = "stale"
+
+
+class StaleReason(StrEnum):
+	"""How a freed Timesheet went stale, as a stable code the page translates; read from the stored select values of
+	timesheet_fields.Stale by open_entries."""
+
+	GONE = "gone"
+	CHANGED = "changed"
 
 
 class CustomerStatus(StrEnum):
@@ -133,11 +148,18 @@ class OpenEntry:
 	missing_parts: tuple[MissingPart, ...] = ()
 	# The Timesheet belongs to another company than the invoice (open_entries.read_entries); never billed.
 	other_company: bool = False
+	# How the fetch found the freed Timesheet no longer matching Kimai, None while it matches; never billed when set.
+	stale: StaleReason | None = None
 
 	def __post_init__(self) -> None:
 		_name("reference", self.reference)
 		if not isinstance(self.other_company, bool):
 			raise TypeError(f"other_company is a bool, not {type(self.other_company).__name__}")
+		# Only the code read in one place, open_entries; a stored text reaching here skipped that reading.
+		if self.stale is not None and not isinstance(self.stale, StaleReason):
+			raise TypeError(
+				f"the stale mark of an entry is a StaleReason or None, not {type(self.stale).__name__}"
+			)
 		if not isinstance(self.begin, datetime.datetime):
 			raise TypeError(f"the begin of an entry is a datetime, not {type(self.begin).__name__}")
 		# A tzinfo that cannot tell its offset leaves the datetime just as naive as no tzinfo at all.
@@ -254,11 +276,15 @@ _BLOCKING = frozenset({LeftOutReason.UNMAPPED, LeftOutReason.OTHER_COMPANY})
 
 
 def _reason(entry: OpenEntry, duration: RoundedDuration) -> LeftOutReason | None:
-	match entry.state:
-		case EntryState.UNMAPPED:
-			return LeftOutReason.UNMAPPED
-		case EntryState.EXCLUDED:
-			return LeftOutReason.EXCLUDED
+	# A person's exclusion outlasts the stale mark, so it is what the page shows while both hold.
+	if entry.state is EntryState.EXCLUDED:
+		return LeftOutReason.EXCLUDED
+	# Before everything read from the stored record, which Kimai no longer vouches for; and not blocking, unlike an
+	# unmapped state or another company the stale record may still carry.
+	if entry.stale is not None:
+		return LeftOutReason.STALE
+	if entry.state is EntryState.UNMAPPED:
+		return LeftOutReason.UNMAPPED
 	# After the states, which leave the entry out anyway; before everything a person could still fix on the entry.
 	if entry.other_company:
 		return LeftOutReason.OTHER_COMPANY
@@ -468,6 +494,7 @@ def preview_as_json(preview: Preview) -> dict:
 	Each left-out entry names its missing kinds under "missing" and the Kimai value of each under "missing_parts"
 	({kind, kimai_id, kimai_name}, the shape of mapping.rules.MissingPart, a kind whose value could not be read left
 	out); "missing_values" lists each of those values once with the number of entries that miss it ("entries").
+	"stale" names how a left-out entry went stale (StaleReason: "gone" or "changed"), None for every other one.
 	"""
 	totals = _duration_json(preview.totals.duration)
 	return {
@@ -494,6 +521,7 @@ def preview_as_json(preview: Preview) -> dict:
 				"missing": [kind.value for kind in value.entry.missing],
 				"missing_parts": [_part_json(part) for part in value.entry.missing_parts],
 				"exclusion_reason": value.entry.exclusion_reason,
+				"stale": None if value.entry.stale is None else value.entry.stale.value,
 				"duration": _duration_json(value.duration),
 			}
 			for value in preview.left_out
@@ -617,6 +645,7 @@ class CustomerRow:
 	conflicts: int = 0
 	unreadable: int = 0
 	other_company: int = 0
+	stale: int = 0
 
 	@property
 	def entries(self) -> int:
@@ -627,6 +656,7 @@ class CustomerRow:
 			+ self.zero_duration
 			+ self.no_rate
 			+ self.other_company
+			+ self.stale
 		)
 
 
@@ -680,6 +710,8 @@ class OverviewTotals:
 	nothing_open: int
 	unmapped: int
 	unreadable: int = 0
+	# The stale entries of the customers: left out, blocking nothing, waiting for Kimai and ERPNext to agree again.
+	stale: int = 0
 
 
 # Blocked customers first, because they need somebody to act; then the ready ones, which can be billed; customers
@@ -722,6 +754,7 @@ class Overview:
 			nothing_open=statuses.count(CustomerStatus.NOTHING_OPEN),
 			unmapped=sum(row.unmapped for row in self.rows) + self.unassigned.entries,
 			unreadable=len(self.unreadable),
+			stale=sum(row.stale for row in self.rows),
 		)
 
 
@@ -754,6 +787,7 @@ def _row(customer: str, preview: Preview, conflicts: int = 0, unreadable: int = 
 		zero_duration=counts[LeftOutReason.ZERO_DURATION],
 		no_rate=counts[LeftOutReason.NO_RATE],
 		other_company=counts[LeftOutReason.OTHER_COMPANY],
+		stale=counts[LeftOutReason.STALE],
 	)
 
 
@@ -914,6 +948,7 @@ def overview_as_json(overview: Overview) -> dict:
 					LeftOutReason.ZERO_DURATION.value: row.zero_duration,
 					LeftOutReason.NO_RATE.value: row.no_rate,
 					LeftOutReason.OTHER_COMPANY.value: row.other_company,
+					LeftOutReason.STALE.value: row.stale,
 				},
 				"blocks": {"conflict": row.conflicts, "unreadable": row.unreadable},
 			}
@@ -936,6 +971,7 @@ def overview_as_json(overview: Overview) -> dict:
 			},
 			"unmapped": totals.unmapped,
 			"unreadable": totals.unreadable,
+			"stale": totals.stale,
 		},
 		"unassigned_counts": {
 			LeftOutReason.UNMAPPED.value: unassigned.entries - unassigned.conflicts,

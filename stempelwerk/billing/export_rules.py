@@ -11,6 +11,9 @@ stempelwerk.billing.export does the reading and writing; this module decides:
 - how one attempt ended (`succeeded`, `failed`, `unattempted`): done, already in that state, entry gone in Kimai
   (nothing left to mark, so not pending, but reported), or pending with the stable code of the reason, to be tried
   again by the next fetch. Only a deleted entry is final; every other failure keeps the obligation (fail closed).
+- whether the pending flag may be cleared once Kimai has answered (`clears_flag`, `rechecked`). Kimai is asked
+  without a row lock held, so an invoice may be submitted or cancelled while it answers; the invoices are read again
+  just before the flag is cleared, and a state that changed meanwhile keeps the flag for the next round.
 - what a round reports (`summarise`, `details`).
 
 A credit note (Sales Invoice with is_return) never changes the mark. ERPNext lets it clear `sales_invoice` on the
@@ -31,6 +34,12 @@ from stempelwerk.timesheet_fields import parse_kimai_id
 # The codes of an attempt that sent no request because the settings allow none at that moment.
 SETTINGS_DISABLED = "settings_disabled"
 SETTINGS_INCOMPLETE = "settings_incomplete"
+
+# The codes of an attempt whose entry is left to the next round: another round was asking Kimai about it at that
+# moment, or an invoice was submitted or cancelled while Kimai answered, so the state Kimai was set to is no longer the
+# one the invoices ask for.
+BUSY = "busy"
+STATE_CHANGED = "state_changed"
 
 # The client's code of an entry deleted in Kimai (stempelwerk.kimai.client.ErrorCode.ENTRY_GONE).
 ENTRY_GONE = "entry_gone"
@@ -139,6 +148,28 @@ def unattempted(target: Target, code: str) -> Attempt:
 def ends_round(attempt: Attempt) -> bool:
 	"""Whether the round stops after this attempt and leaves the remaining targets pending with its code."""
 	return attempt.outcome is Outcome.PENDING and attempt.code in TRANSPORT_CODES
+
+
+def clears_flag(wanted_before: bool, wanted_now: bool, set_to: bool | None) -> bool:
+	"""Whether the pending flag of a Timesheet is cleared after Kimai answered: `wanted_before` is the state the
+	invoices asked for when Kimai was asked, `wanted_now` the state they ask for in the locking read just before the
+	flag is written, `set_to` the state Kimai was set to, or None for an entry deleted in Kimai. Only a state that is
+	still the one Kimai shows is settled; a deleted entry has no mark left to set, whatever the invoices ask for."""
+	if set_to is None:
+		return True
+	return wanted_before == set_to == wanted_now
+
+
+def rechecked(attempt: Attempt, wanted_now: bool) -> Attempt:
+	"""The attempt as it stands once the invoices were read again: unchanged while its flag may be cleared, otherwise
+	pending with STATE_CHANGED and the state now asked for, which the next round sets."""
+	if not attempt.settled:
+		return attempt
+	target = attempt.target
+	set_to = None if attempt.outcome is Outcome.GONE else target.exported
+	if clears_flag(target.exported, wanted_now, set_to):
+		return attempt
+	return Attempt(Target(target.timesheet, target.entry_id, wanted_now), Outcome.PENDING, STATE_CHANGED)
 
 
 @dataclass(frozen=True, slots=True)

@@ -276,11 +276,16 @@ def _lock(names: list[str]) -> dict[str, dict]:
 	log of each. Then check again, with locking reads that see what other requests have committed, that each is still
 	open: not cancelled, its time log on no submitted invoice and on no other draft or submitted invoice. Two people
 	pressing the button at once thus get one draft and one refusal: the second waits for the first to finish and then
-	finds its rows."""
+	finds its rows.
+
+	The stale mark is read again under the same lock: a fetch that marked a Timesheet after the preview was read
+	changed what the preview showed, so the draft is refused as one whose preview no longer holds (DRAFT_DIFFERS),
+	and the stored hours Kimai no longer has are never billed."""
 	import frappe
 	from frappe import _
 
 	from stempelwerk.billing.draft_plan import DraftRefusal
+	from stempelwerk.timesheet_fields import STALE
 
 	timesheet = frappe.qb.DocType("Timesheet")
 	log = frappe.qb.DocType("Timesheet Detail")
@@ -295,6 +300,7 @@ def _lock(names: list[str]) -> dict[str, dict]:
 		.select(
 			timesheet.name.as_("timesheet"),
 			timesheet.docstatus,
+			timesheet[STALE].as_("stale_reason"),
 			log.name.as_("log"),
 			log.from_time,
 			log.to_time,
@@ -336,6 +342,14 @@ def _lock(names: list[str]) -> dict[str, dict]:
 			_("These Timesheets are already on another invoice, so no draft is created: {0}").format(
 				_named(taken)
 			),
+		)
+	marked = sorted(name for name in names if logs[name]["stale_reason"])
+	if marked:
+		_refuse(
+			DraftRefusal.DRAFT_DIFFERS,
+			_(
+				"These Timesheets no longer match Kimai since the preview was read, so no draft is created: {0}"
+			).format(_named(marked)),
 		)
 	return logs
 

@@ -663,3 +663,7 @@ Loading the period…,Zeitraum wird geladen…
 You may not change these Timesheets in ERPNext: {0},Sie dürfen diese Zeiterfassungen in ERPNext nicht ändern: {0}
 You may not read the billing run {0}.,Sie dürfen den Abrechnungslauf {0} nicht lesen.
 The person who started the run may not change a Timesheet of this customer.,"Wer den Lauf gestartet hat, darf eine Zeiterfassung dieses Kunden nicht ändern."
+"These Timesheets no longer match Kimai since the preview was read, so no draft is created: {0}","Diese Zeiterfassungen stimmen seit dem Lesen der Vorschau nicht mehr mit Kimai überein, deshalb wird kein Entwurf erstellt: {0}"
+Not in Kimai any more — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.,"Nicht mehr in Kimai – wird nicht abgerechnet. Sobald Kimai und ERPNext wieder übereinstimmen, wird der Eintrag wieder abgerechnet; sonst stornieren Sie die Zeiterfassung in ERPNext."
+Changed in Kimai after it was freed — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.,"Nach der Freigabe in Kimai geändert – wird nicht abgerechnet. Sobald Kimai und ERPNext wieder übereinstimmen, wird der Eintrag wieder abgerechnet; sonst stornieren Sie die Zeiterfassung in ERPNext."
+No longer matches Kimai — not billed.,Stimmt nicht mehr mit Kimai überein – wird nicht abgerechnet.

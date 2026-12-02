@@ -23,13 +23,23 @@ cannot do keeps its flag, and the next fetch retries it (`catch_up`). In tests, 
 
 The pending flag carries no direction: the job and the fetch derive the state an entry must have from the invoices
 that list its Timesheet when they ask Kimai (export_rules.wanted_exported), so a submit followed by a cancel before
-the job ran simply releases nothing. The rows of the Timesheets are locked while Kimai is asked, so two jobs, or a
-job and the fetch, never decide on the same entry at once.
+the job ran simply releases nothing.
+
+No row lock is held while Kimai answers (two requests of up to 15 seconds each per entry): a person submitting or
+cancelling an invoice updates the same Timesheets and would otherwise wait on the lock until the database gives up
+(innodb_lock_wait_timeout). So `settle` reads what is pending without a lock, asks Kimai, and only then, per entry,
+takes a short locking read of the listing invoices, decides with export_rules.rechecked whether the state Kimai was
+just set to is still the one they ask for, writes the flag and ends the transaction (`_end_entry`). Two rounds, two
+jobs or a job and the fetch, never ask Kimai about the same entry at once: a lock in Frappe's Redis cache per
+Timesheet, taken without waiting and held until the flag is committed, leaves the entry to the round holding it
+(export_rules.BUSY), as two interleaved toggles could leave Kimai in the wrong state with the flag cleared.
 
 A failure never raises: the person's submit has gone through already. It leaves the flag set, writes one Error Log
 naming Timesheets and stable codes only, and sends the person one translated notice; neither carries the token or
 a text of Kimai. Frappe is imported inside the functions, so the pure modules stay importable without a bench.
 """
+
+import contextlib
 
 from stempelwerk.billing import export_rules
 
@@ -39,6 +49,9 @@ JOB_METHOD = "stempelwerk.billing.export.job"
 # (export_rules.ends_round), so only a slow Kimai with many entries comes near it.
 JOB_TIMEOUT = 30 * 60
 ERROR_TITLE = "Stempelwerk export mark"
+# How long the lock of one entry outlives a dead worker: both requests at the client's full timeout and the flag
+# write fit in it with room to spare, so a live round never loses its lock midway.
+ENTRY_LOCK_SECONDS = 120
 
 
 def on_submit(doc, method=None):
@@ -104,7 +117,8 @@ def job(timesheets: list[str], requester: str | None = None) -> None:
 
 
 def catch_up(client) -> tuple[export_rules.Attempt, ...]:
-	"""The fetch's retry of every pending Timesheet, with the fetch's client."""
+	"""The fetch's retry of every pending Timesheet, with the fetch's client. The flag of each entry is committed on
+	its own (`_end_entry`), so the fetch calls this before it writes anything of its own."""
 	import frappe
 
 	from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID
@@ -122,11 +136,6 @@ def settle(names: list[str], client=None) -> tuple[export_rules.Attempt, ...]:
 	"""Ask Kimai for the derived state of each pending Timesheet among `names` and clear the flag of each one that
 	is settled. Without a client, one is built from the settings; settings that allow no request leave every
 	Timesheet pending. Never raises for what Kimai answers."""
-	import frappe
-
-	from stempelwerk.kimai.client import KimaiError
-	from stempelwerk.timesheet_fields import EXPORT_PENDING
-
 	targets = _targets(names)
 	if not targets:
 		return ()
@@ -138,23 +147,117 @@ def settle(names: list[str], client=None) -> tuple[export_rules.Attempt, ...]:
 		if stopped:
 			attempt = export_rules.unattempted(target, stopped)
 		else:
-			try:
-				result = client.set_exported(target.entry_id, target.exported)
-			except KimaiError as error:
-				attempt = export_rules.failed(target, error.code.value)
-			else:
-				attempt = export_rules.succeeded(target, changed=result.changed)
+			attempt = _settle_one(client, target)
 			if export_rules.ends_round(attempt):
 				stopped = attempt.code
-		if attempt.settled:
-			frappe.db.set_value("Timesheet", target.timesheet, EXPORT_PENDING, 0, update_modified=False)
 		attempts.append(attempt)
 	return tuple(attempts)
 
 
+def entry_lock_key(timesheet: str) -> bytes:
+	"""The site's key of the lock that one round holds on a Timesheet while it asks Kimai about its entry."""
+	import frappe
+
+	return frappe.cache.make_key(f"stempelwerk_export_mark|{timesheet}")
+
+
+def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
+	"""Ask Kimai about one entry under its cache lock, then write the flag. The lock is released only after the
+	flag is committed, so the next round reads the flag this one wrote."""
+	import frappe
+
+	from stempelwerk.kimai.client import KimaiError
+
+	lock = frappe.cache.lock(entry_lock_key(target.timesheet), timeout=ENTRY_LOCK_SECONDS, blocking=False)
+	try:
+		acquired = lock.acquire()
+	except Exception:
+		# The cache cannot be reached, so another round asking at this moment cannot be ruled out: the entry waits.
+		# The error class belongs to the Redis client under Frappe's cache, which the app does not import.
+		acquired = False
+	if not acquired:
+		return export_rules.unattempted(target, export_rules.BUSY)
+	try:
+		try:
+			result = client.set_exported(target.entry_id, target.exported)
+		except KimaiError as error:
+			attempt = export_rules.failed(target, error.code.value)
+		else:
+			attempt = export_rules.succeeded(target, changed=result.changed)
+		if attempt.settled:
+			attempt = _write_flag(attempt)
+	finally:
+		# A lock that expired already refuses the release, and so it is free either way.
+		with contextlib.suppress(Exception):
+			lock.release()
+	return attempt
+
+
+def _write_flag(attempt: export_rules.Attempt) -> export_rules.Attempt:
+	"""Re-check the invoices of a settled entry under a short lock and write its flag: cleared while the state Kimai
+	was set to is still the wanted one, set otherwise, also when another round cleared it after this one had read
+	the state it asked Kimai for. Answer the attempt as it stands after the re-check."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import EXPORT_PENDING
+
+	timesheet = attempt.target.timesheet
+	line = frappe.qb.DocType("Sales Invoice Timesheet")
+	invoice = frappe.qb.DocType("Sales Invoice")
+	listed = (
+		frappe.qb.from_(line)
+		.select(line.parent)
+		.distinct()
+		.where(line.parenttype == "Sales Invoice")
+		.where(line.time_sheet == timesheet)
+		.run(pluck=True)
+	)
+	# Only the invoice rows are locked, never their lines: a submit or cancel locks its invoice first
+	# (Document.check_if_latest calls load_doc_before_save, which reads it for_update, frappe/model/document.py:1364
+	# and :1710 at v16.61.0), then its lines and the Timesheets, so the invoice first and the Timesheet after keeps
+	# that order and cannot deadlock with it. A locking read returns the newest committed row, not the snapshot of
+	# the transaction, so a submit or cancel committed while Kimai answered is seen and one still running is waited
+	# for.
+	listings = []
+	if listed:
+		listings = (
+			frappe.qb.from_(invoice)
+			.select(invoice.docstatus, invoice.is_return)
+			.where(invoice.name.isin(sorted(listed)))
+			.for_update()
+			.run()
+		)
+	attempt = export_rules.rechecked(attempt, export_rules.wanted_exported(listings))
+	frappe.db.set_value(
+		"Timesheet", timesheet, EXPORT_PENDING, 0 if attempt.settled else 1, update_modified=False
+	)
+	_end_entry()
+	return attempt
+
+
+def _end_entry() -> None:
+	"""End the transaction after the flag of one entry, so that its row locks last only for that write: InnoDB keeps
+	the lock of a locking read or of an update until the transaction ends, not until the statement does.
+
+	Both callers own a transaction that nothing before this has written to. The job runs in a worker, which commits
+	after it returns (frappe/utils/background_jobs.py:305, execute_job, at v16.61.0). The catch-up comes first in a
+	fetch run, which until then has read the settings and the mappings only and registers the release of its run
+	lock only after the run (stempelwerk/kimai/fetch.py, fetch_and_log); a commit here fires none of the fetch's
+	callbacks and makes durable only flags whose Kimai side is done already, which the fetch keeps on a refused read
+	as well. In a test the job runs inline inside the submit (now=frappe.in_test, frappe/utils/background_jobs.py:152)
+	and the fetch inside the test's transaction, which the test case rolls back afterwards
+	(frappe/tests/classes/integration_test_case.py:72); a commit there would keep the test's data."""
+	import frappe
+
+	if frappe.in_test:
+		return
+	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- ends the row locks of one entry's flag, see the docstring
+
+
 def _targets(names: list[str]) -> tuple[export_rules.Target, ...]:
-	"""The pending Timesheets among `names`, their rows locked until the transaction ends, each with the state the
-	invoices listing it ask for. The lock comes first, so the invoices are read after a cancel waiting on it."""
+	"""The pending Timesheets among `names`, each with the state the invoices listing it ask for, read without a
+	lock: Kimai is asked next, and `_write_flag` reads the invoices again under a short lock before the flag is
+	written, so a state that changes in between is caught there."""
 	import frappe
 
 	from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID
@@ -168,7 +271,6 @@ def _targets(names: list[str]) -> tuple[export_rules.Target, ...]:
 		.where(timesheet.name.isin(sorted(set(names))))
 		.where(timesheet[EXPORT_PENDING] == 1)
 		.where(timesheet.docstatus < 2)
-		.for_update()
 		.run()
 	)
 	if not rows:

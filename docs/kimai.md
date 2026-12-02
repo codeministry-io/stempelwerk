@@ -70,7 +70,9 @@ with markup when it saves the Timesheet (`frappe/model/document.py:3355-3391`, `
 "&" comes back as "&amp;". The Kimai references on the Timesheet therefore carry, from version 2 on, the SHA-256 of
 the description exactly as Kimai sent it (`description_sha256`, `stempelwerk/timesheet_fields.py`), and the fetch
 compares that digest (`fetch_rules.changed`). References without a version (version 1) compare the stored text once;
-the next save or unchanged fetch stores the digest.
+the next save or unchanged fetch stores the digest. A description a person edits by hand on a draft Timesheet is
+therefore no longer taken for a difference from Kimai, since the fetch compares what Kimai sent last time with what it
+sends now; and a stale Timesheet a person cancels is not fetched again, the fetch reports its entry as cancelled.
 
 | Parameter the app sends | Why | Source in Kimai 2.74.0 | Line checked | Status |
 |---|---|---|---|---|

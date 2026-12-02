@@ -20,6 +20,23 @@ const NOTICES = {
 	zero_duration: () => __("No time recorded"),
 };
 
+// How a freed Timesheet went stale (the preview's left_out[].stale), said with what clears it: the entry is never
+// billed with hours Kimai no longer has, and it comes back by itself once both sides agree.
+const STALE = {
+	gone: () => __("Not in Kimai any more — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext."),
+	changed: () => __("Changed in Kimai after it was freed — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext."),
+};
+
+export function stale_text(stale) {
+	return STALE[stale] ? STALE[stale]() : __("No longer matches Kimai — not billed.");
+}
+
+function notice_of(entry, state, missing) {
+	if (state === "unmapped") return missing_text(missing);
+	if (state === "stale") return stale_text(entry.stale);
+	return NOTICES[state] ? NOTICES[state]() : "";
+}
+
 const WEEKDAYS = [
 	() => __("Sun"),
 	() => __("Mon"),
@@ -86,7 +103,7 @@ function row_of(entry, state) {
 		missing,
 		// The Kimai value of each missing kind, which the mapping form needs to save (mapping_form.js).
 		missing_parts: state === "unmapped" ? entry.missing_parts || [] : [],
-		notice: state === "unmapped" ? missing_text(missing) : NOTICES[state] ? NOTICES[state]() : "",
+		notice: notice_of(entry, state, missing),
 		exclusion_reason: entry.exclusion_reason || "",
 	};
 }

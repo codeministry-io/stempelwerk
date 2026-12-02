@@ -441,9 +441,11 @@ def undo(run: str) -> UndoResult:
 			_("You may not delete Sales Invoices, so you cannot undo a billing run."), frappe.PermissionError
 		)
 	_refuse_unknown(run)
+	# As batch_status and retry: a run of a company the user may not read is neither shown nor undone by them.
+	_refuse_unreadable(run)
 	# A run whose worker died is closed first, so that it can be undone instead of being refused as still running.
 	_close_stale()
-	decision = records.undo_decision(run)
+	decision = _undo_for_user(run, records.undo_decision(run))
 	# A submitted invoice, a run still going and a run undone already are states the page shows, not errors.
 	if not decision.allowed:
 		return UndoResult.refused(run, decision.refusal, decision.blocking_invoice)
@@ -452,6 +454,22 @@ def undo(run: str) -> UndoResult:
 		frappe.delete_doc("Sales Invoice", invoice)
 	records.move_state(run, RunState.UNDONE)
 	return UndoResult(run=run, deleted=decision.to_delete, blocked_by=None)
+
+
+def _undo_for_user(run: str, decision):
+	"""The undo decision as the session user may see it (run_rules.undo_for_reader): the blocking invoice is named
+	only when they may read the customer it bills, by the same User Permissions the rows of batch_status follow."""
+	import frappe
+
+	from stempelwerk.billing import site
+	from stempelwerk.billing.run_rules import undo_for_reader
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	if decision.blocking_invoice is None:
+		return decision
+	outcomes = frappe.get_doc(records.DOCTYPE, run).outcomes()
+	customers = {outcome.customer for outcome in outcomes if outcome.invoice == decision.blocking_invoice}
+	return undo_for_reader(decision, outcomes, site.readable_customers(customers))
 
 
 def _summary(record) -> RunSummary:
@@ -481,6 +499,7 @@ def status(run: str) -> RunStatus:
 	import frappe
 
 	from stempelwerk.billing import site
+	from stempelwerk.billing.run_rules import undo_for_reader
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	_refuse_unknown(run)
@@ -493,7 +512,8 @@ def status(run: str) -> RunStatus:
 	return RunStatus(
 		summary=_summary(doc),
 		outcomes=tuple(outcome for outcome in outcomes if outcome.customer in readable),
-		undo=records.undo_decision(run),
+		# The blocking invoice of a customer the user may not read is left unnamed, the reason kept.
+		undo=undo_for_reader(records.undo_decision(run), outcomes, readable),
 		currency=site.currency_of(code),
 	)
 

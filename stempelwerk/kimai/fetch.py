@@ -9,7 +9,9 @@ switched on and the interval they name has passed (settings_rules.is_due). `enqu
 Frappe is imported inside each function, as in stempelwerk.mapping.site, so the pure modules of the package stay
 importable without a bench.
 
-Transactions: nothing here commits. Both runners of Frappe commit after the method returns and roll back when it
+Transactions: nothing here commits, with one exception: the catch-up of pending export marks, which is the first
+write of a run, commits the flag of each entry on its own, so that no row lock is held while Kimai is asked
+(stempelwerk.billing.export). Both runners of Frappe commit after the method returns and roll back when it
 raises (frappe/utils/background_jobs.py:296-305, execute_job, and
 frappe/core/doctype/scheduled_job_type/scheduled_job_type.py:159-163, execute, at v16.61.0), and a test keeps its
 transaction. `run` rolls back what it wrote when something unforeseen stops it, and a refused read writes nothing,

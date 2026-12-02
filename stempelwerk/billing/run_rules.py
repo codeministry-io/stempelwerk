@@ -15,7 +15,7 @@ the desk shows them translated; reason codes and refusals are codes that a calle
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 
@@ -318,3 +318,17 @@ def may_undo(
 		else:
 			return _refused(UndoRefusal.INVOICE_SUBMITTED, row.invoice)
 	return UndoDecision(True, None, None, tuple(to_delete), tuple(gone))
+
+
+def undo_for_reader(
+	decision: UndoDecision, outcomes: Iterable[CustomerOutcome], readable: Iterable[str]
+) -> UndoDecision:
+	"""The decision as a reader of the customers `readable` may see it: the blocking invoice is named only when the
+	reader may read the customer whose row created it, since its name says which customer was billed. The refusal
+	stays, so the reader still learns why the run cannot be undone."""
+	if decision.blocking_invoice is None:
+		return decision
+	visible = set(readable)
+	if any(row.invoice == decision.blocking_invoice and row.customer in visible for row in outcomes):
+		return decision
+	return replace(decision, blocking_invoice=None)
