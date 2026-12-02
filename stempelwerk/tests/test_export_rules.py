@@ -284,3 +284,74 @@ class TestChangedInKimai:
 		assert detail.text.startswith("entry_changed: ")
 		assert "next fetch" in detail.text
 		assert export_rules.locked(attempt).outcome is Outcome.PENDING
+
+
+class TestRoundEnds:
+	"""A round ends early on what would repeat for every entry that follows, and on its time budget: the fetch is a
+	queue job with a timeout, and each entry costs two requests to Kimai."""
+
+	@pytest.mark.parametrize("code", ["permission_missing", "token_refused"])
+	def test_an_answer_that_refuses_the_token_or_its_permission_ends_the_round(self, code):
+		assert export_rules.ends_round(export_rules.failed(FIRST, code))
+
+	@pytest.mark.parametrize(
+		"code", ["export_conflict", "server_error", "not_kimai", "unexpected_error", "locked"]
+	)
+	def test_a_failure_that_concerns_one_entry_does_not_end_the_round(self, code):
+		assert not export_rules.ends_round(export_rules.failed(FIRST, code))
+		assert not export_rules.ends_round(export_rules.failed(FIRST, "entry_gone"))
+
+	def test_an_entry_the_round_did_not_get_to_stays_pending_with_the_code_that_stopped_it(self):
+		left = export_rules.left_pending(SECOND, export_rules.TIME_BUDGET)
+		assert export_rules.TIME_BUDGET == "time_budget"
+		assert (left.target, left.outcome, left.code, left.skipped) == (
+			SECOND,
+			Outcome.PENDING,
+			"time_budget",
+			True,
+		)
+		assert (left.settled, left.marked) == (False, False)
+		assert export_rules.failed(FIRST, "permission_missing").skipped is False
+		assert export_rules.unattempted(FIRST, export_rules.BUSY).skipped is False
+		with pytest.raises(ValueError, match="stable"):
+			export_rules.left_pending(FIRST, "Time Budget")
+
+	def test_the_entries_a_stopped_round_left_are_counted_each_and_reported_once(self):
+		third, fourth = Target("TS-0003", 13), Target("TS-0004", 14)
+		round_ = [
+			export_rules.succeeded(FIRST, changed=True),
+			export_rules.failed(SECOND, "permission_missing"),
+			export_rules.left_pending(third, "permission_missing"),
+			export_rules.left_pending(fourth, "permission_missing"),
+		]
+		assert export_rules.summarise(round_).pending == 3
+		asked, rest = export_rules.details(round_)
+		assert (asked.entry_id, asked.reason) == (12, Reason.EXPORT)
+		assert asked.text.startswith("permission_missing: not yet marked")
+		# One row for all the others: it names no entry, the code that stopped the round, and how many wait.
+		assert (rest.entry_id, rest.reason) == (None, Reason.EXPORT)
+		assert rest.text.startswith("permission_missing: ")
+		assert "2 more" in rest.text
+		assert "next fetch" in rest.text
+
+	def test_a_round_that_ran_out_of_time_before_an_entry_reports_the_rest_in_one_row(self):
+		(only,) = export_rules.details([export_rules.left_pending(FIRST, "time_budget")])
+		assert only.entry_id is None
+		assert only.text.startswith("time_budget: ")
+		assert "1 more" in only.text
+
+	def test_the_round_after_a_stopped_one_starts_behind_the_entry_it_stopped_at(self):
+		third = Target("TS-0003", 13)
+		targets = (FIRST, SECOND, third)
+		# In name order from the entry after the one named, around to it: an entry Kimai refuses every time is then
+		# the last of the next round instead of the first, and the entries behind it get their turn.
+		assert export_rules.resume_after(targets, "TS-0001") == (SECOND, third, FIRST)
+		assert export_rules.resume_after(targets, "TS-0002") == (third, FIRST, SECOND)
+		assert export_rules.resume_after(targets, "TS-0003") == targets
+		# A name that is no target any more still has its place in the order.
+		assert export_rules.resume_after(targets, "TS-00015") == (SECOND, third, FIRST)
+
+	@pytest.mark.parametrize("after", [None, "", 7, "TS-9999"])
+	def test_without_a_place_to_resume_the_round_keeps_the_order_of_the_names(self, after):
+		assert export_rules.resume_after((FIRST, SECOND), after) == (FIRST, SECOND)
+		assert export_rules.resume_after((), after) == ()
