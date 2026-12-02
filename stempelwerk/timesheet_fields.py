@@ -42,7 +42,10 @@ EXCLUSION_REASON = "stempelwerk_exclusion_reason"
 # Why a submitted Timesheet that is on no invoice no longer matches Kimai (Stale); empty while it matches.
 STALE = "stempelwerk_stale_reason"
 LAST_SEEN = "stempelwerk_last_seen"
+# Set when the fetch has stored the Timesheet and the entry is still to be marked as exported in Kimai.
 EXPORT_PENDING = "stempelwerk_export_pending"
+# When Kimai took the export mark the app set after the import; empty on an entry the app has not marked.
+EXPORTED_AT = "stempelwerk_exported_at"
 REFERENCES = "stempelwerk_kimai_references"
 
 
@@ -68,8 +71,8 @@ class Stale(StrEnum):
 # Read-only for people, left behind by duplicate and amend, kept off printouts, and never offered for translation:
 # the values are Kimai data or the words a person typed.
 _COMMON = {"read_only": 1, "no_copy": 1, "print_hide": 1, "translatable": 0}
-# Changed by the app after the invoice is submitted and the Timesheet with it: the fetch still sees an entry whose
-# export mark is pending, and the export mark is settled only then.
+# Changed by the app on a submitted Timesheet as well: the fetch still sees its entry, and an export mark that Kimai
+# did not take at once is settled by a later fetch, whatever a person did with the Timesheet meanwhile.
 _AFTER_SUBMIT = {"allow_on_submit": 1}
 
 # Every label, description and option is written out here, because the translation guard reads them from the source
@@ -136,7 +139,15 @@ _FIELDS = (
 		"fieldname": EXPORT_PENDING,
 		"fieldtype": "Check",
 		"label": "Kimai Export Pending",
-		"description": "Kimai still has to be told about the invoice: that it was submitted, or that it was cancelled and its entries are open again. The next fetch tries again.",
+		"description": "The entry is stored here and still has to be marked as exported in Kimai after the import. The next fetch tries again.",
+		**_COMMON,
+		**_AFTER_SUBMIT,
+	},
+	{
+		"fieldname": EXPORTED_AT,
+		"fieldtype": "Datetime",
+		"label": "Exported to Kimai",
+		"description": "When Kimai took the export mark that Stempelwerk set after the import. Empty while the entry is not marked.",
 		**_COMMON,
 		**_AFTER_SUBMIT,
 	},

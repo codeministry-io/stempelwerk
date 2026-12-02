@@ -219,7 +219,8 @@ fields are read-only, left behind by duplicate and amend, and kept off printouts
 | `stempelwerk_missing_part` | Missing Mapping | Which parts lack a mapping, such as `Project,User`. |
 | `stempelwerk_exclusion_reason` | Exclusion Reason | The reason a person gave for excluding the entry. |
 | `stempelwerk_last_seen` | Last Seen in Kimai | When a fetch last read the entry. |
-| `stempelwerk_export_pending` | Kimai Export Pending | The export mark in Kimai still has to follow the invoices; the next fetch tries again. |
+| `stempelwerk_export_pending` | Kimai Export Pending | The entry is stored and still has to be marked as exported in Kimai after the import; the next fetch tries again. |
+| `stempelwerk_exported_at` | Exported to Kimai | When Kimai took the export mark the app set after the import. Empty while the entry is not marked. |
 | `stempelwerk_kimai_references` | Kimai References | The Kimai ids and names of customer, project, activity and user, and the recorded seconds. |
 
 On **Sales Invoice**, one hidden, read-only field `stempelwerk_rounding_rule` (label "Rounding Rule") after

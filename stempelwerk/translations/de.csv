@@ -49,7 +49,9 @@ Why a person left the entry out of billing.,Warum der Eintrag von der Abrechnung
 Last Seen in Kimai,Zuletzt in Kimai gesehen
 When a fetch from Kimai last returned the entry.,Wann ein Abruf aus Kimai den Eintrag zuletzt geliefert hat.
 Kimai Export Pending,Kimai-Export ausstehend
-"Kimai still has to be told about the invoice: that it was submitted, or that it was cancelled and its entries are open again. The next fetch tries again.","Kimai muss noch über die Rechnung benachrichtigt werden: dass sie gebucht wurde oder dass sie storniert wurde und ihre Einträge wieder offen sind. Der nächste Abruf versucht es erneut."
+"The entry is stored here and still has to be marked as exported in Kimai after the import. The next fetch tries again.","Der Eintrag ist hier gespeichert und muss nach dem Import in Kimai noch als exportiert markiert werden. Der nächste Abruf versucht es erneut."
+Exported to Kimai,In Kimai exportiert
+When Kimai took the export mark that Stempelwerk set after the import. Empty while the entry is not marked.,"Wann Kimai die Exportmarkierung angenommen hat, die Stempelwerk nach dem Import gesetzt hat. Leer, solange der Eintrag nicht markiert ist."
 Kimai References,Kimai-Bezüge
 Kimai Mapping,Kimai-Zuordnung
 "Tells Stempelwerk which customer, project, activity type or employee in ERPNext a customer, project, activity or user of Kimai stands for. Every later fetch from Kimai uses these rows.","Legt fest, für welchen Kunden, welches Projekt, welche Tätigkeitsart oder welchen Mitarbeiter in ERPNext ein Kunde, Projekt, eine Tätigkeit oder ein Benutzer aus Kimai steht. Jeder spätere Abruf aus Kimai verwendet diese Zeilen."
