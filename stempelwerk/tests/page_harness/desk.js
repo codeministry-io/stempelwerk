@@ -251,8 +251,17 @@ const container = document.getElementById("page-stempelwerk-import");
 const elsewhere = document.getElementById("harness-document");
 const home = "/app/stempelwerk-import";
 
+// The desk's router copies the query parameters of the address into frappe.route_options every time it reads a
+// route (frappe/public/js/frappe/router.js:800-817 at v16.61.0, set_route_options_from_url, called by parse,
+// :210-217), before the page is made or shown again.
+function route_options_from_url() {
+	if (!window.frappe.route_options) window.frappe.route_options = {};
+	for (const [key, value] of new URLSearchParams(window.location.search)) window.frappe.route_options[key] = value;
+}
+
 function show_route() {
 	const here = window.location.pathname === home;
+	route_options_from_url();
 	container.hidden = !here;
 	elsewhere.hidden = here;
 	document.getElementById("harness-document-name").textContent = decodeURIComponent(window.location.pathname);
@@ -280,6 +289,7 @@ window.history.replaceState(null, "", `${home}${route.size ? `?${route}` : ""}`)
 const bundle = document.createElement("script");
 bundle.src = "/dist/import.js";
 bundle.onload = () => {
+	route_options_from_url();
 	harness.page = new window.stempelwerk.import.Page({ wrapper: document.getElementById("harness-main"), page });
 	// The desk shows the page once it is made, and the page script names the brand mark then (on_page_show).
 	page.set_title(page.title, "stempelwerk-lg");

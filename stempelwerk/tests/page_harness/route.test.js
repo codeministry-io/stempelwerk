@@ -7,6 +7,7 @@ import {
 	STATES,
 	change_period,
 	default_period,
+	forget_route_options,
 	has_filters,
 	history_mode,
 	is_no_customer,
@@ -245,5 +246,37 @@ describe("changes", () => {
 		expect(has_filters(route({ customer: "A" }))).toBe(true);
 		expect(has_filters(route({ state: "mapped" }))).toBe(true);
 		expect(reset_filters(route({ customer: "A", state: "mapped" }))).toEqual(route());
+	});
+});
+
+// The desk's router copies every query parameter of the address into the global frappe.route_options whenever it
+// reads a route (frappe/public/js/frappe/router.js:210-217 and 800-817 at v16.61.0, parse and
+// set_route_options_from_url; :58-64 for a clicked link), where the next list or new document would take them for
+// its filters or defaults.
+describe("the desk's route options", () => {
+	test("the page's own keys leave them when they hold what the address holds", () => {
+		const options = { period: "2026-12", customer: "CUST-0001", state: "unmapped" };
+		expect(forget_route_options(options, "?period=2026-12&customer=CUST-0001&state=unmapped")).toBe(options);
+		expect(options).toEqual({});
+	});
+
+	test("a key of another view, and a key of the page with another value, stay", () => {
+		const options = { period: "2026-12", customer: "CUST-0002", status: "Open" };
+		forget_route_options(options, "?period=2026-12&customer=CUST-0001");
+		expect(options).toEqual({ customer: "CUST-0002", status: "Open" });
+	});
+
+	test("a key the address does not hold stays, and a key given twice goes by its last value, as the router copies it", () => {
+		const options = { customer: "CUST-0001", state: "mapped" };
+		forget_route_options(options, "period=2026-12&state=all&state=mapped");
+		expect(options).toEqual({ customer: "CUST-0001" });
+	});
+
+	test("without route options, or without an address, nothing happens", () => {
+		expect(forget_route_options(null, "?period=2026-12")).toBeNull();
+		expect(forget_route_options(undefined, "?period=2026-12")).toBeUndefined();
+		const options = { period: "2026-12" };
+		forget_route_options(options, null);
+		expect(options).toEqual({ period: "2026-12" });
 	});
 });

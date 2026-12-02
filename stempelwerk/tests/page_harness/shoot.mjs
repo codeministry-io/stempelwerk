@@ -396,6 +396,10 @@ async function main() {
 					shot_files.push(file);
 				}
 				for (const value of await look_checks(page)) failures.push(`${label}: look: ${value}`);
+				// What the stand-in router copied from the address into frappe.route_options, as the desk's does, the page
+				// has taken out again: left there, the next list of the desk would filter by it.
+				const left = await page.evaluate(() => Object.keys(window.frappe.route_options || {}).filter((key) => ["period", "customer", "state"].includes(key)));
+				if (left.length) failures.push(`${label}: route options: the page left ${left.join(", ")} in frappe.route_options`);
 				if (width < 1200) {
 					const found = await touch_checks(page);
 					if (width === 390) for (const value of found.overflow) failures.push(`${label}: overflow: ${value}`);
