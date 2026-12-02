@@ -166,6 +166,24 @@ and the Timesheet stays. This holds for every delete that runs through Frappe, t
 included, one Timesheet at a time. A delete that goes around Frappe's document deletion, such as ERPNext's deletion
 of all transactions of a company, calls no hook and leaves the marks in Kimai (`stempelwerk/timesheet_events.py`).
 
+## Billing an imported Timesheet
+
+The app bills nothing; ERPNext does, with its own means. A person submits the Timesheet and uses "Create Sales
+Invoice" on it, which calls `make_sales_invoice` (`erpnext/projects/doctype/timesheet/timesheet.py:550-602` at
+v16.61.0) with the customer and the currency of the Timesheet and the item chosen in the dialog
+(`timesheet.js:236-247`). That function refuses a Timesheet without billable hours and takes every billable row
+that is on no invoice yet, with its billing hours and its billing amount; the item line gets the open hours as
+quantity. The invoice can be saved only for a submitted Timesheet (`validate_time_sheets_are_submitted` in
+`erpnext/accounts/doctype/sales_invoice/sales_invoice.py`), and submitting it writes the invoice onto the rows and
+counts the Timesheet as billed.
+
+What the fetch leaves on the Timesheet for this: the one row is billable and holds the hours of the Kimai entry as
+billing hours, the Timesheet names the mapped customer, and the billing rate is left empty, so that ERPNext fills it
+from the Activity Cost of the employee or from the Activity Type (`update_cost` in
+`erpnext/projects/doctype/timesheet_detail/timesheet_detail.py:74-89`). The currency of the Timesheet is the
+default currency of the site, as for a Timesheet made by hand. `stempelwerk/tests/test_erpnext_billing.py` walks
+this path on a site: fetch, submit, pull, save and submit the invoice, without a difference in hours.
+
 ## The fetch log
 
 Every run writes one Kimai Fetch Log record, named `KIMAI-FETCH-<year>-<number>`: Started, Finished, Outcome
