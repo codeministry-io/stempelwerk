@@ -34,6 +34,11 @@ class StempelwerkSettings(Document):
 		# It runs before _save_passwords too (Document._validate, frappe/model/document.py:1066-1076 at v16.61.0), so
 		# api_token still holds what the form sent: the mask of the stored token, a new token or nothing. The rule is
 		# the same for every role that may save the settings, whether it may read the token or not.
+		# The settings are one document, named like their DocType. A save may send another name, and Frappe would
+		# store the token under it (Document._save_passwords, frappe/model/document.py:3412 at v16.61.0), beside the
+		# stored one instead of in its place: the old token would stay and follow to the address of that save.
+		if self.name != self.doctype:
+			frappe.throw(_("The Stempelwerk Settings cannot be saved under another name."))
 		before = self.get_doc_before_save()
 		checked = check(
 			enabled=bool(self.enabled),
