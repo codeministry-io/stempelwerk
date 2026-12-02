@@ -171,6 +171,17 @@ export async function install({ scenario = "ready", lang = "en", delay = 180, fa
 			system_datetime: () => NOW,
 			str_to_user: (day) => (day ? String(day).slice(0, 10).split("-").reverse().join(".") : ""),
 		},
+		// As frappe.dom.set_style (frappe/public/js/frappe/dom.js:95-115 at v16.61.0): the bundle hands its components'
+		// CSS to it before anything else runs (component_styles.js), and it appends a <style> element to <head>.
+		dom: {
+			set_style(text) {
+				if (!text) return undefined;
+				const element = document.createElement("style");
+				element.appendChild(document.createTextNode(text));
+				document.head.appendChild(element);
+				return element;
+			},
+		},
 		ui: {
 			form: { make_control: control },
 			keys: { add_shortcut: (shortcut) => shortcuts.push(shortcut), off: () => {} },

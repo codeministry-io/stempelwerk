@@ -167,9 +167,30 @@ onBeforeUnmount(() => {
 	min-width: 0;
 }
 
+/* The ring design.md asks for ("Barrierefreiheit": 2 px in --primary, 2 px apart) on everything that can hold the
+   focus, a heading focused by script included; the desk's own --focus-default shadow on its controls stays too. */
 .stempelwerk-billing :focus-visible {
 	outline: 2px solid var(--primary);
 	outline-offset: 2px;
+}
+
+/* Below 768 pixels every control of the page is a 44 px touch target (design.md, "Fokus und Touch"); the desk's
+   btn-xs and btn-sm keep their look, only their hit area grows. Wider layouts keep the desk's sizes. */
+.stempelwerk-billing--mobile .btn,
+.stempelwerk-billing--mobile a[href] {
+	display: inline-flex;
+	align-items: center;
+	min-height: 44px;
+}
+
+.stempelwerk-billing--mobile .btn {
+	justify-content: center;
+	min-width: 44px;
+}
+
+.stempelwerk-billing--mobile input.form-control,
+.stempelwerk-billing--mobile select.form-control {
+	min-height: 44px;
 }
 
 .stempelwerk-billing__announcer {

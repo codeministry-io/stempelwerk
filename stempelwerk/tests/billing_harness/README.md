@@ -29,6 +29,10 @@ bun test           # the unit tests, with coverage
 bun build.mjs      # the build check
 ```
 
+To look at the page in your own browser: `bun build.mjs && bun serve.mjs` serves the harness on
+`http://127.0.0.1:8137/` (`HARNESS_PORT` changes the port) until Ctrl+C and prints the `scenario`, `theme` and `lang`
+parameters; it builds nothing and starts no browser, and without `bun fetch_desk_css.mjs` the desk's look is missing.
+
 The Python side of the same contract runs without a bench and without bun, from the root of the repository:
 
 ```bash

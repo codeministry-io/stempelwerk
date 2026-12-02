@@ -182,7 +182,19 @@ function badge_class(row) {
 // A customer opens; the pinned entry opens the entries without a customer as a selection of its own.
 function activate(key) {
 	focus_index.value = Math.max(0, keys.value.indexOf(key));
-	store.select_customer(key);
+	return store.select_customer(key);
+}
+
+// Enter opens the customer and moves the focus to its entries (design.md, "Tastatur"): to the roving row of the
+// entry list once it is there. Below 768 pixels the second level opens with the focus on its heading instead
+// (design.md, "Fokus"), which the mobile layout sets itself.
+async function open_and_enter(key) {
+	await activate(key);
+	if (props.layout === "mobile") return;
+	await nextTick();
+	const page = root.value && root.value.closest(".stempelwerk-billing");
+	const row = page && page.querySelector('[role="row"][tabindex="0"]');
+	if (row) row.focus();
 }
 
 function show_all() {
@@ -198,12 +210,14 @@ function focus_option(index) {
 	});
 }
 
-// ↑/↓, Home and End move the focus, Enter and Space open the focused option (design.md, "Tastatur").
+// ↑/↓, Home and End move the focus, Space opens the focused option, Enter opens it and moves on to its entries
+// (design.md, "Tastatur").
 function on_key(event) {
 	if (!event.target || event.target.getAttribute("role") !== "option") return;
 	if (event.key === "Enter" || event.key === " ") {
 		event.preventDefault();
-		activate(event.target.dataset.key);
+		if (event.key === "Enter") open_and_enter(event.target.dataset.key);
+		else activate(event.target.dataset.key);
 		return;
 	}
 	const target = move_focus(event.key, focus_index.value, keys.value.length);

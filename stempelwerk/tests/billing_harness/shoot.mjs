@@ -11,39 +11,20 @@
 //
 // Exits 1 when any check fails, after writing everything it found.
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { build_page } from "./build.mjs";
 import { SCENARIOS } from "./fixtures.js";
+import { DESK_CSS, serve } from "./serve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SHOTS = path.join(HERE, "shots");
-const CACHE = path.join(HERE, ".cache");
-const TRANSLATIONS = path.resolve(HERE, "../../translations");
 const CHECK = process.argv.includes("--check");
 const ONLY = (process.argv.find((arg) => arg.startsWith("--only=")) || "").slice(7).split(",").filter(Boolean);
 const WIDTHS = [390, 820, 1440];
 const THEMES = CHECK ? ["light"] : ["light", "dark"];
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".css": "text/css", ".csv": "text/csv", ".woff2": "font/woff2" };
-
-// Serves the harness, the cached desk assets under the desk's own paths and the translations; nothing else.
-function serve() {
-	return Bun.serve({
-		port: 0,
-		async fetch(request) {
-			const { pathname } = new URL(request.url);
-			let file;
-			if (pathname === "/" || pathname.startsWith("/app/")) file = path.join(HERE, "index.html");
-			else if (pathname.startsWith("/assets/")) file = path.join(CACHE, pathname);
-			else if (pathname === "/translations/de.csv") file = path.join(TRANSLATIONS, "de.csv");
-			else if (/^\/(desk\.js|fixtures\.js|fixtures\.json|dist\/billing\.js)$/.test(pathname)) file = path.join(HERE, pathname);
-			if (!file || !existsSync(file)) return new Response("not found", { status: 404 });
-			return new Response(await readFile(file), { headers: { "content-type": TYPES[path.extname(file)] || "application/octet-stream" } });
-		},
-	});
-}
 
 // Waits until the page has mounted and no call has been in flight for a while.
 async function settle(page, quiet = 250) {
@@ -91,8 +72,12 @@ async function open(browser, server, { scenario, width, theme, check }) {
 	const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
 	const page = await context.newPage();
 	const errors = [];
-	page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+	// The console names a failed load without its URL; the response and the failed request below name it, so that
+	// console line would only repeat them.
+	page.on("console", (message) => message.type() === "error" && !/^Failed to load resource/.test(message.text()) && errors.push(message.text()));
 	page.on("pageerror", (error) => errors.push(`uncaught: ${error.message}`));
+	page.on("response", (response) => response.status() >= 400 && errors.push(`HTTP ${response.status()} ${response.request().method()} ${response.url()}`));
+	page.on("requestfailed", (request) => errors.push(`request failed: ${request.url()} (${request.failure() ? request.failure().errorText : "no reason"})`));
 	const delay = check ? 20 : 120;
 	await page.goto(`http://${process.env.HARNESS_HOST || "localhost"}:${server.port}/?scenario=${scenario}&theme=${theme}&lang=de&delay=${delay}`);
 	await settle(page);
@@ -124,14 +109,19 @@ const FOCUS = () => {
 	const label = element.labels && element.labels[0] ? element.labels[0].textContent : "";
 	const name = (element.getAttribute("aria-label") || (labelled ? labelled.split(" ").map((id) => document.getElementById(id)?.textContent || "").join(" ") : "") || label || element.value || element.textContent || "").replace(/\s+/g, " ").trim();
 	const style = getComputedStyle(element);
-	const visible = (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2) || style.boxShadow !== "none";
+	const ring = (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2) || style.boxShadow !== "none";
+	// A ring is owed where the browser counts the focus as visible-worthy (:focus-visible, WCAG 2.4.7): always after
+	// a key, also for a heading the page focuses by script after a key. After a click the browser shows none on a
+	// heading focused by script, rightly, and so need not the page. The walk-through uses keys only.
+	const owed = element.matches(":focus-visible");
+	const visible = owed ? ring : true;
 	const box = element.getBoundingClientRect();
 	const at = document.elementFromPoint(Math.min(box.left + box.width / 2, innerWidth - 1), Math.min(box.top + Math.min(box.height / 2, 10), innerHeight - 1));
 	const covered = Boolean(at && !element.contains(at) && !at.contains(element) && !(element.labels && [...element.labels].some((value) => value.contains(at))));
 	const region = element.closest('[role="dialog"], nav, aside, [role="region"], .stempelwerk-billing__toolbar, .stempelwerk-billing__detail');
 	const inside = region ? region.getAttribute("role") || region.tagName.toLowerCase() : "";
 	const extra = { checked: element.getAttribute("aria-checked") || element.getAttribute("aria-selected") || element.getAttribute("aria-pressed") || "", value: element.getAttribute("aria-valuenow") || "" };
-	return { role, name: name.slice(0, 90), visible, covered, inside, ...extra };
+	return { role, name: name.slice(0, 90), visible, owed, covered, inside, ...extra };
 };
 
 async function focus(page) {
@@ -159,8 +149,13 @@ function walk_steps() {
 			expect: (now) => now.role === "option",
 		},
 		{
-			text: "the arrows reach the blocked customer Rheinwerk Bau GmbH",
-			run: (page) => press_until(page, "ArrowDown", named(/Rheinwerk/), 12),
+			// The list puts the pinned entry and the blocked customers first (customer_list.js), and the roving focus
+			// starts on the open customer, which is ready and below them: Home, then down to the blocked one.
+			text: "Home and the arrows reach the blocked customer Rheinwerk Bau GmbH",
+			run: async (page) => {
+				await page.keyboard.press("Home");
+				return press_until(page, "ArrowDown", named(/Rheinwerk/), 12);
+			},
 			expect: named(/Rheinwerk/, "option"),
 		},
 		{
@@ -350,17 +345,18 @@ function keyboard_log(results, errors) {
 	return lines.join("\n");
 }
 
+const failures = [];
+const styled = existsSync(DESK_CSS);
+const scenarios = ONLY.length ? ONLY : Object.keys(SCENARIOS);
+
 async function main() {
+	await mkdir(SHOTS, { recursive: true });
+	if (!CHECK && !styled) throw new Error("the desk stylesheet is not cached: run `bun fetch_desk_css.mjs` first (needs docker)");
 	await build_page();
 	const server = serve();
 	const browser = process.env.CHROMIUM_CDP
 		? await chromium.connectOverCDP(process.env.CHROMIUM_CDP)
 		: await chromium.launch({ executablePath: process.env.CHROMIUM || "/opt/homebrew/bin/chromium", headless: true });
-	const failures = [];
-	await mkdir(SHOTS, { recursive: true });
-	const styled = existsSync(path.join(CACHE, "assets/frappe/dist/css/desk.bundle.css"));
-	if (!CHECK && !styled) throw new Error("the desk stylesheet is not cached: run `bun fetch_desk_css.mjs` first (needs docker)");
-	const scenarios = ONLY.length ? ONLY : Object.keys(SCENARIOS);
 	for (const scenario of scenarios) {
 		for (const width of WIDTHS) {
 			for (const theme of THEMES) {
@@ -390,10 +386,16 @@ async function main() {
 	}
 	await browser.close();
 	server.stop(true);
-	const report = [`${CHECK ? "check" : "shots"}: ${scenarios.length} scenarios × ${WIDTHS.length} widths × ${THEMES.length} themes, ${styled ? "desk stylesheet of Frappe v16.61.0" : "without the desk stylesheet"}`, ...failures];
-	await writeFile(path.join(SHOTS, "report.txt"), `${report.join("\n")}\n`);
-	console.log(report.join("\n"));
-	if (failures.length) process.exit(1);
 }
 
-await main();
+// The report is written however the run ends, so a run that fails early still says why.
+try {
+	await main();
+} catch (error) {
+	failures.push(`harness: stopped early: ${String(error && error.message ? error.message : error).split("\n")[0]}`);
+}
+const report = [`${CHECK ? "check" : "shots"}: ${scenarios.length} scenarios × ${WIDTHS.length} widths × ${THEMES.length} themes, ${styled ? "desk stylesheet of Frappe v16.61.0" : "without the desk stylesheet"}`, ...failures];
+await mkdir(SHOTS, { recursive: true });
+await writeFile(path.join(SHOTS, "report.txt"), `${report.join("\n")}\n`);
+console.log(report.join("\n"));
+process.exit(failures.length ? 1 : 0);
