@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { SETTINGS_ROUTE, SETUP_PROBLEMS, page_state, problem_text, refusal_text } from "../../public/js/import/states.js";
+import { SETTINGS_ROUTE, SETUP_PROBLEMS, next_announcement, page_state, problem_text, refusal_text } from "../../public/js/import/states.js";
 import contract from "./contract.json";
 import { OVERVIEW, OVERVIEW_EMPTY, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
 
@@ -233,5 +233,27 @@ describe("refused for lack of access", () => {
 
 	test("a setup status that failed for another reason does not lock the page", () => {
 		expect(page_state(state({ setup: null, setup_error: { message: "Offline.", type: null } })).kind).toBe("ready");
+	});
+});
+
+// States.vue says each new state of the page through the live region. A state that ends without a sentence of its
+// own takes its sentence with it, unless something else was said meanwhile.
+describe("what the live region says when the state of the page changes", () => {
+	test("a state with a sentence says it", () => {
+		expect(next_announcement("", "", "No entries in December 2026")).toBe("No entries in December 2026");
+		expect(next_announcement("3 more entries loaded.", "Loading the import overview…", "No entries in December 2026")).toBe("No entries in December 2026");
+	});
+
+	test("a state that is over takes its sentence out of the region", () => {
+		expect(next_announcement("No entries in December 2026", "No entries in December 2026", "")).toBe("");
+	});
+
+	test("what was said meanwhile stays", () => {
+		expect(next_announcement("Period: January 2027", "No entries in December 2026", "")).toBeNull();
+		expect(next_announcement("", "No entries in December 2026", "")).toBeNull();
+	});
+
+	test("the first state, with nothing before it and nothing to say, changes nothing", () => {
+		expect(next_announcement("", undefined, "")).toBeNull();
 	});
 });

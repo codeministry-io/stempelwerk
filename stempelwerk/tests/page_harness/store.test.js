@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+	ANNOUNCED_FOR,
 	FETCH_POLL_EVERY,
 	FETCH_POLL_FAILURES,
+	FRESH_FOR,
 	STATUSES,
 	STORE_KEY,
 	create_store,
@@ -536,7 +538,7 @@ describe("fetching", () => {
 
 	test("rows the result brings are new for 600 ms; the rows before it are not", async () => {
 		const timers = [];
-		const { api, store, state, start } = make({}, { options: { later: (run, after) => timers.push([run, after]) } });
+		const { api, store, state, start } = make({}, { options: { later: (run, after) => after === FRESH_FOR && timers.push([run, after]) } });
 		await start();
 		expect(state.fresh).toEqual([]);
 		api.answers.entries = () => ok(page(1, [entry(8), entry(1), entry(9)]));
@@ -555,7 +557,7 @@ describe("fetching", () => {
 
 	test("a result that brings no row, fails to load, or arrives before a list marks nothing new", async () => {
 		const timers = [];
-		const { api, store, state, start } = make({}, { options: { later: (run) => timers.push(run) } });
+		const { api, store, state, start } = make({}, { options: { later: (run, after) => after === FRESH_FOR && timers.push(run) } });
 		await store.on_fetch({ last_run: null });
 		expect(state.fresh).toEqual([]);
 		await start();
@@ -633,6 +635,86 @@ describe("the mapping form and the live region", () => {
 		const store = create_store({ reactive: (value) => value, api, default_period: () => TODAY });
 		await store.start("");
 		expect(store.state.loaded_at).toBeInstanceOf(Date);
+	});
+});
+
+// A sentence in the live region is read out when it changes; left standing, it would be found there long after it
+// stopped being true. So it leaves after a while, and at once when what it spoke of is over.
+describe("the live region lets go of what it said", () => {
+	function made(answers) {
+		const timers = [];
+		const own = make(answers, { options: { later: (run, after) => after === ANNOUNCED_FOR && timers.push(run) } });
+		return { timers, ...own };
+	}
+
+	test("a sentence leaves after a while", () => {
+		const { timers, store, state } = made();
+		store.announce("2 more entries loaded.");
+		expect(state.announcement).toBe("2 more entries loaded.");
+		expect(timers).toHaveLength(1);
+		expect(ANNOUNCED_FOR).toBeGreaterThanOrEqual(5000);
+		timers[0]();
+		expect(state.announcement).toBe("");
+	});
+
+	test("a later sentence takes over: the timer of the one before clears nothing", () => {
+		const { timers, store, state } = made();
+		store.announce("One.");
+		store.announce("Two.");
+		timers[0]();
+		expect(state.announcement).toBe("Two.");
+		timers[1]();
+		expect(state.announcement).toBe("");
+	});
+
+	test("emptying the region sets no timer", () => {
+		const { timers, store, state } = made();
+		store.announce("One.");
+		store.announce("");
+		expect(state.announcement).toBe("");
+		expect(timers).toHaveLength(1);
+		timers[0]();
+		expect(state.announcement).toBe("");
+	});
+
+	test("the result of a fetch leaves like any other sentence", async () => {
+		const { timers, store, state, start } = made();
+		await start();
+		await store.on_fetch({ last_run: null, running: false, queued: false, export_mark: true });
+		expect(state.announcement).toBe("The fetch has finished. The overview was updated.");
+		timers.at(-1)();
+		expect(state.announcement).toBe("");
+	});
+
+	test("another state, customer or period empties the region at once", async () => {
+		const { store, state, start } = made();
+		await start();
+		for (const move of [
+			() => store.set_state("unmapped"),
+			() => store.set_customer("CUST-1"),
+			() => store.shift_period(-1),
+			() => store.apply_query("?period=2026-10"),
+		]) {
+			store.announce("The fetch has finished. The overview was updated.");
+			await move();
+			expect(state.announcement).toBe("");
+		}
+	});
+
+	test("a move that changes nothing leaves the region as it is", async () => {
+		const { store, state, start } = made();
+		await start();
+		store.announce("Period: December 2026");
+		await store.set_state("all");
+		expect(state.announcement).toBe("Period: December 2026");
+	});
+
+	test("a fetch asked for replaces what was said about the one before", async () => {
+		const { store, state, start } = made();
+		await start();
+		store.announce("The fetch has finished. The overview was updated.");
+		await store.fetch_now();
+		expect(state.announcement).toBe("Fetching from Kimai…");
 	});
 });
 
