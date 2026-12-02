@@ -188,6 +188,8 @@ class ExportLockTest(ExportCase):
 
 	def test_an_invoice_locked_at_that_moment_leaves_the_flag_for_the_next_round_without_waiting(self):
 		self.pending_after_a_failed_submit()
+		# The failed submit before wrote its own Error Log; this round must add none.
+		logged = len(self.error_logs())
 
 		def busy_invoice(text):
 			if text.endswith("for update nowait"):
@@ -200,7 +202,7 @@ class ExportLockTest(ExportCase):
 			# Kimai was set already; only the flag waits for the next round, which finds the mark in place.
 			self.assertTrue(self.exported(entry_id))
 			self.assertEqual(self.pending(entry_id), 1)
-		self.assertNotIn(export.ERROR_TITLE, [log.method for log in self.error_logs()])
+		self.assertEqual(len(self.error_logs()), logged)
 
 		self.kimai.requests.clear()
 		self.assert_counted(self.run_fetch(), 2, 0)

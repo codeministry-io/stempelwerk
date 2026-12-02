@@ -251,6 +251,8 @@ class TestUserPermissions(BatchCase):
 		run = self.start()
 		self.work(run)
 		invoices = [row["invoice"] for row in self.rows(run).values()]
+		# Undoing a run needs the right to delete invoices, which an Accounts User alone does not have.
+		frappe.get_doc("User", ONE_CUSTOMER).add_roles("Accounts Manager")
 		frappe.set_user(ONE_CUSTOMER)
 		refused = {"allowed": False, "reason": "not_all_visible", "invoice": None}
 		self.assertEqual(api.batch_status(run=run)["undo"], refused)

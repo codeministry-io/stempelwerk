@@ -140,11 +140,16 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 		self.assertIn(TOKEN_WITH_ADDRESS, str(refused.exception))
 		self.assertNotIn(NEW_SERVER, str(refused.exception))
 		self.assertNotIn(TOKEN, str(refused.exception))
+		# A refused save leaves the document in memory with a new time of change, so each further save starts from
+		# the document read again, as a person's form does after the message.
+		doc = frappe.get_doc(DOCTYPE)
+		doc.kimai_url = BASE_URL
 		frappe.local.lang = "de"
 		self.assert_refused(doc, TOKEN_WITH_ADDRESS_DE)
 		frappe.local.lang = "en"
 
-		doc.api_token = TOKEN
+		doc = frappe.get_doc(DOCTYPE)
+		doc.update({"kimai_url": BASE_URL, "api_token": TOKEN})
 		doc.save()
 		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
 		self.assertEqual(self.saved_address(), BASE_URL)
