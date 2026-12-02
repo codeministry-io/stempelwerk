@@ -224,11 +224,14 @@ def create_run(*, period: Period, rounding: RoundingRule, grouping: Grouping, co
 
 def record_outcome(name: str, outcome: CustomerOutcome):
 	"""Record what the run did for one customer: a new row, or the row of a failed customer replaced on retry.
-	Only a running run takes outcomes, and only for a customer and invoice that exist now."""
+	Only a running run takes outcomes, and only for an invoice that exists now and a customer that exists now or
+	already has a row in this run: a customer deleted since the run failed for it is recorded as having nothing
+	open on a retry, so that the rest of the run can still be retried."""
 	run = _locked(name)
 	if run.state != RunState.RUNNING:
 		frappe.throw(_("A billing run records results only while it is running."), frappe.ValidationError)
-	if not frappe.db.exists("Customer", outcome.customer):
+	recorded = {row.customer for row in run.customers}
+	if outcome.customer not in recorded and not frappe.db.exists("Customer", outcome.customer):
 		frappe.throw(
 			_("{0} {1} does not exist.").format(_("Customer"), frappe.bold(outcome.customer)),
 			frappe.LinkValidationError,
