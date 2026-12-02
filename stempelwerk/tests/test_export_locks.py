@@ -225,6 +225,117 @@ class ExportLockTest(ExportCase):
 		for entry_id in self.billed_entries:
 			self.assertEqual(self.pending(entry_id), 1)
 
+	@contextmanager
+	def first_timesheet_lock_fails(self):
+		"""Let the first wait for a Timesheet row after a request to Kimai end in a lock wait timeout, and every flag
+		write of that entry too, as a second wait for the same row would. Armed only by a request, so a submit's own
+		statements before its job are untouched. Yields the statements of that entry after the failed lock, up to
+		the next request."""
+		sql = frappe.db.sql
+		original = KimaiClient.set_exported
+		state = {"armed": False, "failing": False}
+		after = []
+
+		def failing_sql(query, *args, **kwargs):
+			text = " ".join(str(query).lower().split())
+			if state["failing"]:
+				after.append(text)
+				if text.startswith("update `tabtimesheet`"):
+					raise frappe.QueryTimeoutError("lock wait timeout")
+			if (
+				state["armed"]
+				and "from `tabtimesheet`" in text
+				and "for update" in text
+				and "nowait" not in text
+			):
+				state["armed"], state["failing"] = False, True
+				raise frappe.QueryTimeoutError("lock wait timeout")
+			return sql(query, *args, **kwargs)
+
+		def set_exported(client, entry_id, exported):
+			# The first request arms the failure; the next one ends the failed entry.
+			state["armed"] = not after and not state["failing"]
+			state["failing"] = False
+			return original(client, entry_id, exported)
+
+		with (
+			patch.object(frappe.db, "sql", side_effect=failing_sql),
+			patch.object(KimaiClient, "set_exported", autospec=True, side_effect=set_exported),
+		):
+			yield after
+
+	def test_a_timesheet_row_that_cannot_be_locked_keeps_its_flag_without_a_second_wait(self):
+		self.pending_after_a_failed_submit()
+
+		with self.first_timesheet_lock_fails() as after:
+			attempts = export.catch_up(site.client())
+
+		self.assertEqual(
+			sorted((attempt.settled, attempt.code) for attempt in attempts),
+			[(False, "locked"), (True, "done")],
+		)
+		(left,) = [attempt for attempt in attempts if not attempt.settled]
+		# The flag is 1 already: nothing waits for the row a second time, and the invoices are not read for it.
+		self.assertFalse([text for text in after if text.startswith("update `tabtimesheet`")], after)
+		self.assertFalse([text for text in after if "`tabsales invoice" in text], after)
+		self.assertEqual(self.pending(left.target.entry_id), 1)
+		for entry_id in self.billed_entries:
+			self.assertTrue(self.exported(entry_id))
+
+	def test_a_fetch_whose_flag_lock_times_out_on_one_entry_settles_the_others_and_ends_cleanly(self):
+		self.pending_after_a_failed_submit()
+
+		with self.first_timesheet_lock_fails():
+			result = self.run_fetch()
+
+		self.assert_counted(result, 1, 1)
+		self.assertIn("locked", [detail.text.split(":")[0] for detail in result.details])
+		self.assertEqual(sorted(self.pending(entry_id) for entry_id in self.billed_entries), [0, 1])
+		self.assert_counted(self.run_fetch(), 1, 0)
+
+	def test_a_job_whose_flag_lock_times_out_on_one_entry_finishes_the_round(self):
+		invoice = self.draft()
+
+		with self.first_timesheet_lock_fails():
+			invoice.submit()
+
+		self.assertEqual(invoice.docstatus, 1)
+		self.assertEqual(sorted(self.pending(entry_id) for entry_id in self.billed_entries), [0, 1])
+		for entry_id in self.billed_entries:
+			self.assertTrue(self.exported(entry_id))
+		# Kimai was set; only the flag waits for the next round, so nobody is told of a failure.
+		self.assertEqual(self.notices(), [])
+		self.assertNotIn(export.ERROR_TITLE, [log.method for log in self.error_logs()])
+
+	def test_an_entry_whose_lock_cannot_be_asked_for_is_reported_and_left_pending(self):
+		invoice = self.draft()
+		self.kimai.requests.clear()
+
+		class Unreachable:
+			def acquire(self):
+				raise ConnectionError("the cache cannot be reached")
+
+			def release(self):
+				raise AssertionError("a lock never acquired is never released")
+
+		with patch.object(frappe.cache, "lock", return_value=Unreachable()):
+			invoice.submit()
+
+		# No request without the lock; the person is told and the Error Log names the entries and the code.
+		for entry_id in self.billed_entries:
+			self.assertEqual((self.reads(entry_id), self.toggles(entry_id)), (0, 0))
+			self.assertEqual(self.pending(entry_id), 1)
+		(notice,) = self.notices()
+		self.assertIn("2 time entries", notice["message"])
+		(log,) = [log for log in self.error_logs() if log.method == export.ERROR_TITLE]
+		self.assertIn("lock_unavailable", log.error)
+		for entry_id in self.billed_entries:
+			self.assertIn(self.name_of(entry_id), log.error)
+		self.assert_token_nowhere()
+
+		result = self.run_fetch()
+		self.assert_counted(result, 2, 0)
+
 	def test_an_entry_another_round_is_settling_is_left_pending_without_a_request(self):
 		self.pending_after_a_failed_submit()
 		lock = frappe.cache.lock(export.entry_lock_key(self.name_of(self.a1)), timeout=60, blocking=False)

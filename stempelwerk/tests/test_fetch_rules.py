@@ -155,6 +155,12 @@ class TestRefusal:
 	def test_incomplete_settings_refuse(self, missing):
 		assert self.settings(**missing) is Refusal.INCOMPLETE
 
+	@pytest.mark.parametrize("token", ["invented<token>", "invented*token", "inventedétoken"])
+	def test_a_stored_token_is_never_refused_for_its_characters(self, token):
+		# The character rule guards what a save stores; a token stored earlier is read as it stands, and what the
+		# client sends is guarded by its own check, as it is for "Check Connection" and the export job.
+		assert self.settings(token=token) is None
+
 	def test_the_codes_are_stable_and_fit_the_fetch_log(self):
 		assert [code.value for code in Refusal] == ["fetch_disabled", "settings_incomplete"]
 

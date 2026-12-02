@@ -12,6 +12,7 @@ from stempelwerk.settings_rules import (
 	DUE_TOLERANCE,
 	INTERVAL_LENGTHS,
 	SCHEDULER_STEP,
+	TOKEN_CHARACTERS,
 	Checked,
 	FetchInterval,
 	Problem,
@@ -472,19 +473,49 @@ def test_a_token_with_a_character_no_kimai_token_has_is_refused(token):
 	for stored in ("https://kimai.example.com", None, ""):
 		result = checked(token=token, address="https://other.example.com", stored_address=stored)
 		assert Problem.TOKEN_INVALID in result.problems
-	assert Problem.TOKEN_INVALID in checked(token=token).problems
-	assert Problem.TOKEN_INVALID in checked(enabled=False, token=token).problems
+	saved = "https://kimai.example.com"
+	assert Problem.TOKEN_INVALID in checked(token=token, stored_address=saved).problems
+	assert Problem.TOKEN_INVALID in checked(enabled=False, token=token, stored_address=saved).problems
 
 
-@pytest.mark.parametrize("token", ["invented-token-1234", "abc.DEF_ghi~jkl+mno/pqr=", " padded-token "])
-def test_a_token_of_plain_characters_is_accepted(token):
+@pytest.mark.parametrize("token", ["***<x>", "invented<token>", "invented token", "inventedétoken"])
+def test_a_read_never_refuses_a_stored_token_for_its_characters(token):
+	# Read without a save (before a fetch), the token is the one Frappe stored: the character rule guards what a
+	# save lets through and must not stop every fetch for a token saved earlier; the client checks what it sends.
+	for enabled in (True, False):
+		assert Problem.TOKEN_INVALID not in checked(enabled=enabled, token=token).problems
 	assert checked(token=token).problems == ()
 
 
+@pytest.mark.parametrize(
+	"token",
+	[
+		"invented-token-1234",
+		"abc.DEF_ghi~jkl+mno/pqr=",
+		" padded-token ",
+		# The form of a token Kimai 2.74.0 creates: 25 lowercase hexadecimal digits.
+		"0123456789abcdef012345678",
+	],
+)
+def test_a_token_of_plain_characters_is_accepted(token):
+	assert checked(token=token).problems == ()
+	assert checked(token=token, stored_address="https://kimai.example.com").problems == ()
+
+
+def test_every_character_of_a_kimai_token_is_a_token_character():
+	# Kimai 2.74.0 creates a token as substr(bin2hex(random_bytes(100)), 0, 25) (ProfileController.php:190).
+	assert set("0123456789abcdef") <= TOKEN_CHARACTERS
+
+
+def test_no_character_that_frappes_cleaning_or_the_mask_could_turn_into_asterisks_is_a_token_character():
+	assert not set("<>* \t\r\n\u00a0\"'&") & TOKEN_CHARACTERS
+
+
 def test_the_mask_and_an_empty_token_are_no_invalid_token():
-	assert Problem.TOKEN_INVALID not in checked(token="****").problems
-	assert Problem.TOKEN_INVALID not in checked(enabled=False, token="").problems
-	assert Problem.TOKEN_INVALID not in checked(enabled=False, token=None).problems
+	saved = "https://kimai.example.com"
+	assert Problem.TOKEN_INVALID not in checked(token="****", stored_address=saved).problems
+	assert Problem.TOKEN_INVALID not in checked(enabled=False, token="", stored_address=saved).problems
+	assert Problem.TOKEN_INVALID not in checked(enabled=False, token=None, stored_address=saved).problems
 
 
 def test_a_token_that_is_no_text_counts_as_the_kept_one():

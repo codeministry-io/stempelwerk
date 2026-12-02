@@ -226,6 +226,18 @@ class TestReported:
 		busy = export_rules.unattempted(RELEASE, export_rules.BUSY)
 		assert export_rules.reported([kept[0], busy, *kept[1:]]) == tuple(kept)
 
+	def test_an_entry_whose_lock_could_not_be_asked_for_is_reported(self):
+		# The cache that holds the entry locks could not be reached: no other round is known to be asking Kimai, so
+		# nobody would report the entry if this round did not.
+		unavailable = export_rules.unattempted(MARK, export_rules.LOCK_UNAVAILABLE)
+		assert export_rules.LOCK_UNAVAILABLE == "lock_unavailable"
+		assert export_rules.LOCK_UNAVAILABLE != export_rules.BUSY
+		assert export_rules.reported([unavailable]) == (unavailable,)
+		summary = export_rules.summarise(export_rules.reported([unavailable]))
+		assert (summary.needs_notice, summary.pending) == (True, 1)
+		(detail,) = export_rules.details([unavailable])
+		assert detail.text.startswith("lock_unavailable: not yet marked as exported")
+
 
 class TestLocked:
 	def test_a_settled_attempt_whose_invoices_could_not_be_locked_at_once_stays_pending_and_is_not_reported(
