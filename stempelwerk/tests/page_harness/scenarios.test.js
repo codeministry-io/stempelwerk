@@ -4,6 +4,11 @@ import path from "node:path";
 import contract from "./contract.json";
 import { SCENARIOS } from "./fixtures.js";
 import manifest from "./package.json";
+import { FILES } from "./fetch_desk_css.mjs";
+import { serve } from "./serve.mjs";
+
+const APP = path.resolve(import.meta.dir, "../..");
+const read = (file) => Bun.file(file).text();
 
 const answer = Object.fromEntries(contract.methods.map((method) => [method.name, method.answer]));
 const ACTIONS = ["map", "map_refused", "filter", "shortcuts"];
@@ -77,6 +82,58 @@ describe("the tools of the browser run", () => {
 		expect(manifest.devDependencies["playwright-core"]).toMatch(/^\d+\.\d+\.\d+$/);
 		for (const file of ["shoot.mjs", "fetch_desk_css.mjs", "serve.mjs", "desk.js", "index.html", "stand_in.css"]) {
 			expect(existsSync(path.join(import.meta.dir, file))).toBe(true);
+		}
+	});
+
+	// The desk draws the brand mark before the title: the page script names the symbol of the app's sprite in
+	// Page.set_title, and the style beside it colours and sizes it. The stand-in desk does the same with the same
+	// files, so a screenshot shows the head of the page as the desk draws it.
+	test("the stand-in desk serves the sprite of the app and the style of the page as they are", async () => {
+		const server = serve();
+		try {
+			const get = async (name) => {
+				const response = await fetch(`http://127.0.0.1:${server.port}/${name}`);
+				return [response.status, await response.text()];
+			};
+			expect(await get("assets/stempelwerk/icons/module-icons.svg")).toEqual([200, await read(path.join(APP, "public/icons/module-icons.svg"))]);
+			expect(await get("page/stempelwerk_import.css")).toEqual([200, await read(path.join(APP, "stempelwerk/page/stempelwerk_import/stempelwerk_import.css"))]);
+			// Nothing else of the app is reachable under these paths.
+			expect((await get("assets/stempelwerk/icons/../../hooks.py"))[0]).toBe(404);
+			expect((await get("page/stempelwerk_import.js"))[0]).toBe(404);
+		} finally {
+			server.stop(true);
+		}
+	});
+
+	test("the stand-in desk draws the mark before the title as the page script does", async () => {
+		const script = await read(path.join(APP, "stempelwerk/page/stempelwerk_import/stempelwerk_import.js"));
+		const [, mark] = script.match(/set_title\(wrapper\.page\.title, "([\w-]+)"\)/);
+		const hooks = await read(path.join(APP, "hooks.py"));
+		expect(hooks).toContain('app_include_icons = ["/assets/stempelwerk/icons/module-icons.svg"]');
+		expect(await read(path.join(APP, "public/icons/module-icons.svg"))).toContain(`<symbol id="icon-${mark}"`);
+
+		const desk = await read(path.join(import.meta.dir, "desk.js"));
+		// The page is shown once it is made, and the showing names the mark, as on_page_show does.
+		expect(desk).toContain(`page.set_title(page.title, "${mark}")`);
+		expect(desk).toContain('"/assets/stempelwerk/icons/module-icons.svg"');
+		// The title is the last crumb of the trail in the title area, the mark the icon before its label.
+		expect(desk).toContain('class="es-breadcrumbs__item"');
+		expect(desk).toContain('aria-current="page"');
+		expect(desk).toContain("es-breadcrumbs__label");
+
+		const page = await read(path.join(import.meta.dir, "index.html"));
+		expect(page).toContain('<link rel="stylesheet" href="/page/stempelwerk_import.css" />');
+		expect(page).toContain('id="page-stempelwerk-import"');
+		expect(page).toMatch(/class="flex title-area ellipsis">\s*<nav class="es-breadcrumbs navbar-breadcrumbs"/);
+		expect(page).not.toContain("harness-title");
+	});
+
+	test("the faces of the desk's font the page draws with are fetched with the stylesheet, the italic ones included", () => {
+		const names = FILES.map((file) => path.basename(file.to));
+		expect(names).toEqual(["desk.bundle.css", "InterVariable.woff2", "InterVariable-Italic.woff2", "Inter-Medium.woff2", "Inter-MediumItalic.woff2"]);
+		for (const file of FILES) {
+			expect(file.from.endsWith(path.basename(file.to).replace("desk.bundle.css", "desk.bundle.*.css"))).toBe(true);
+			expect(file.to.startsWith("assets/frappe/")).toBe(true);
 		}
 	});
 
