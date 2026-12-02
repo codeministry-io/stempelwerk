@@ -43,7 +43,9 @@ class FetchFailedRecordTest(MarkCase):
 		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (0, 0))
 		self.assertEqual(self.kimai_timesheets(), 0)
 
-	def test_a_run_whose_record_cannot_be_stored_leaves_a_failed_record_that_does_not_claim_nothing_was_kept(self):
+	def test_a_run_whose_record_cannot_be_stored_leaves_a_failed_record_that_does_not_claim_nothing_was_kept(
+		self,
+	):
 		self.entry()
 		frappe.cache.delete(fetch.lock_key())
 		self.addCleanup(frappe.cache.delete, fetch.lock_key())
@@ -59,7 +61,9 @@ class FetchFailedRecordTest(MarkCase):
 		with patch.object(kimai_fetch_log, "store", side_effect=failing_once):
 			name = fetch.fetch_and_log()
 
-		record = frappe.db.get_value(FETCH_LOG, name, ["outcome", "error_code", "error_message"], as_dict=True)
+		record = frappe.db.get_value(
+			FETCH_LOG, name, ["outcome", "error_code", "error_message"], as_dict=True
+		)
 		self.assertEqual((record.outcome, record.error_code), ("Failed", "unexpected_error"))
 		self.assertNotIn("nothing of it was kept", record.error_message)
 		self.assertIn(KEPT, record.error_message)
