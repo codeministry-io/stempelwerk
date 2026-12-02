@@ -1,0 +1,367 @@
+// Drives the import overview in a real Chromium: index.html with the compiled bundle, the stand-in desk and the
+// invented example data. Uses the system's Chromium through playwright-core (no browser is downloaded): CHROMIUM
+// names it, else /opt/homebrew/bin/chromium.
+//
+//   bun shoot.mjs             every scenario × 390/820/1440 × light/dark, in German, as full-page PNGs in shots/,
+//                             named <scenario>-<width>-<theme>.png, and the keyboard walk at each width in
+//                             shots/keyboard.md. Needs the desk's stylesheet: `bun fetch_desk_css.mjs` first.
+//   bun shoot.mjs --stand-in  the same with the plain stand-in stylesheet, for a look without the desk's own; the
+//                             report and the names of the files say so, and it proves nothing about colours.
+//   bun shoot.mjs --check     no screenshots and no desk stylesheet needed: every scenario at the three widths in
+//                             the light theme, and the keyboard walk.
+//   --only=ready,empty        some scenarios only.
+//
+// Every mode fails on a console error, an uncaught exception, a failed request, horizontal overflow at 390 pixels,
+// a touch target under 44 pixels at 390 and 820, or a step of the keyboard walk that does not land where it
+// should, with a visible focus ring, uncovered. Exits 1 when any check fails, after writing shots/report.txt.
+import { existsSync } from "node:fs";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { build_page } from "./build.mjs";
+import { SCENARIOS } from "./fixtures.js";
+import { DESK_CSS, serve } from "./serve.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const SHOTS = path.join(HERE, "shots");
+const CHECK = process.argv.includes("--check");
+const STAND_IN = process.argv.includes("--stand-in");
+const ONLY = (process.argv.find((arg) => arg.startsWith("--only=")) || "").slice(7).split(",").filter(Boolean);
+const WIDTHS = [390, 820, 1440];
+const THEMES = CHECK ? ["light"] : ["light", "dark"];
+const styled = existsSync(DESK_CSS);
+
+// Waits until the page has mounted and no call has been in flight for a while.
+async function settle(page, quiet = 250) {
+	await page.waitForFunction(() => window.__harness && window.__harness.mounted, null, { timeout: 10000 });
+	let still = 0;
+	const start = Date.now();
+	while (still < quiet && Date.now() - start < 8000) {
+		const pending = await page.evaluate(() => window.__harness.pending);
+		still = pending ? 0 : still + 50;
+		await page.waitForTimeout(50);
+	}
+	// Skeletons show after 300 ms; a state that stays is looked at once they stand.
+	await page.waitForTimeout(340);
+}
+
+// What a person meets on a small screen: anything wider than the window, and touch targets under 44 px.
+async function touch_checks(page) {
+	return page.evaluate(() => {
+		const width = document.documentElement.clientWidth;
+		const visible = (element) => {
+			const style = getComputedStyle(element);
+			const box = element.getBoundingClientRect();
+			return style.visibility !== "hidden" && style.display !== "none" && box.width > 1 && box.height > 1 && style.clip !== "rect(0px, 0px, 0px, 0px)";
+		};
+		const describe = (element) => `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.trim().split(/\s+/).join(".")}` : ""} "${(element.getAttribute("aria-label") || element.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}"`;
+		const wide = [...document.querySelectorAll(".stempelwerk-import *")]
+			.filter(visible)
+			.filter((element) => element.getBoundingClientRect().right > width + 0.5 && !element.closest('[aria-hidden="true"]'))
+			.filter((element, index, all) => !all.some((other) => other !== element && other.contains(element)))
+			.map((element) => `${describe(element)} ends at ${Math.round(element.getBoundingClientRect().right)}`);
+		const overflow = document.documentElement.scrollWidth > width ? [`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${width}`] : [];
+		const targets = [...document.querySelectorAll('.stempelwerk-import button, .stempelwerk-import a[href], .stempelwerk-import input, .stempelwerk-import select, .stempelwerk-import [role="option"]')]
+			.filter(visible)
+			.map((element) => {
+				// Below 768 pixels the first line of an entry is its link, whose area is the whole row (EntryRow.vue).
+				const hit = element.closest("label") || (element.matches(".stempelwerk-import__entry-link") ? element.closest("[data-key]") : element);
+				return { element, height: Math.max(hit.getBoundingClientRect().height, element.getBoundingClientRect().height) };
+			})
+			.filter(({ height }) => height < 43.5)
+			.map(({ element, height }) => `${describe(element)} is ${Math.round(height)} px high`);
+		return { overflow: [...overflow, ...wide], targets };
+	});
+}
+
+async function open(browser, server, { scenario, width, theme, check }) {
+	const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
+	const page = await context.newPage();
+	const errors = [];
+	// The console names a failed load without its URL; the response and the failed request below name it, so that
+	// console line would only repeat them.
+	page.on("console", (message) => message.type() === "error" && !/^Failed to load resource/.test(message.text()) && errors.push(message.text()));
+	page.on("pageerror", (error) => errors.push(`uncaught: ${error.message}`));
+	page.on("response", (response) => response.status() >= 400 && errors.push(`HTTP ${response.status()} ${response.request().method()} ${response.url()}`));
+	page.on("requestfailed", (request) => errors.push(`request failed: ${request.url()} (${request.failure() ? request.failure().errorText : "no reason"})`));
+	await page.goto(`http://127.0.0.1:${server.port}/?scenario=${scenario}&theme=${theme}&lang=de&delay=${check ? 20 : 120}`);
+	await settle(page);
+	return { context, page, errors };
+}
+
+const ROWS = ".stempelwerk-import [data-key]";
+
+// The scenarios that are a state after an action: the page gets there by its own controls.
+async function act(page, action, width) {
+	if (action === "map" || action === "map_refused") {
+		await page.locator(`${ROWS}[data-state="unmapped"] button`).first().click();
+		await page.waitForTimeout(200);
+		if (action === "map_refused") {
+			await page.locator(".stempelwerk-import__mapping input").first().fill("PROJ-0001");
+			await page.keyboard.press("Enter");
+		}
+	} else if (action === "filter") {
+		await page.locator('.stempelwerk-import [data-shortcut="customer-filter"]').click();
+	} else if (action === "shortcuts") {
+		if (width < 768) {
+			await page.locator("#harness-menu-button").click();
+			await page.locator("#harness-menu button").first().click();
+		} else await page.locator('.stempelwerk-import [data-shortcut="help"]').click();
+	}
+	await settle(page, 300);
+}
+
+// --- the keyboard walk --------------------------------------------------------------------------------------------
+
+const FOCUS = () => {
+	const element = document.activeElement;
+	const said = (document.querySelector(".stempelwerk-import__announcer") || {}).textContent || "";
+	const base = { url: location.pathname + location.search, said: said.trim() };
+	if (!element || element === document.body) return { ...base, role: "body", name: "", key: "", state: "", visible: false, covered: false, inside: "" };
+	const tag = element.tagName.toLowerCase();
+	const type = (element.getAttribute("type") || "").toLowerCase();
+	const implicit = { button: "button", a: "link", select: "combobox", textarea: "textbox", li: "listitem", h1: "heading", h2: "heading", h3: "heading" };
+	const role = element.getAttribute("role") || (tag === "input" ? ({ search: "searchbox" }[type] || "textbox") : implicit[tag] || tag);
+	const labelled = element.getAttribute("aria-labelledby");
+	const name = (element.getAttribute("aria-label") || (labelled ? labelled.split(" ").map((id) => document.getElementById(id)?.textContent || "").join(" ") : "") || element.value || element.textContent || "").replace(/\s+/g, " ").trim();
+	const style = getComputedStyle(element);
+	const ring = (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2) || style.boxShadow !== "none";
+	// A ring is owed where the browser counts the focus as visible-worthy (:focus-visible, WCAG 2.4.7): always after
+	// a key. The walk uses keys only.
+	const visible = element.matches(":focus-visible") ? ring : true;
+	const box = element.getBoundingClientRect();
+	const at = document.elementFromPoint(Math.min(box.left + box.width / 2, innerWidth - 1), Math.min(box.top + Math.min(box.height / 2, 10), innerHeight - 1));
+	const covered = Boolean(at && !element.contains(at) && !at.contains(element));
+	const row = element.closest("[data-key]");
+	const region = element.closest('[role="dialog"], [data-region]');
+	const inside = region ? region.dataset.region || region.getAttribute("role") : "";
+	return { ...base, role, name: name.slice(0, 80), key: row ? row.dataset.key : "", own_row: row === element, state: row ? row.dataset.state : "", pressed: element.getAttribute("aria-pressed") || "", visible, covered, inside };
+};
+
+async function focus(page) {
+	return page.evaluate(FOCUS);
+}
+
+async function press(page, key, wait = 120) {
+	await page.keyboard.press(key);
+	await page.waitForTimeout(wait);
+	return focus(page);
+}
+
+const FIRST = "TS-2026-00048";
+const LAST = "TS-2026-00045";
+const on_row = (key) => (now) => now.own_row && now.key === key;
+
+// The same walk at every width: the keys are one table (keyboard.js), only the arrangement differs.
+function walk_steps(width) {
+	return [
+		{
+			text: "Tab from the top of the page reaches its first control, in the toolbar",
+			run: async (page) => {
+				await page.locator("#harness-menu-button").focus();
+				return press(page, "Tab");
+			},
+			expect: (now) => now.role === "button" && now.inside === "toolbar",
+		},
+		{ text: "F6 moves on to the totals per state", run: (page) => press(page, "F6"), expect: (now) => now.inside === "totals" && now.pressed !== "" },
+		{ text: "F6 moves on to the list, onto its first entry", run: (page) => press(page, "F6"), expect: on_row(FIRST) },
+		{ text: "Shift+F6 moves back to the totals", run: (page) => press(page, "Shift+F6"), expect: (now) => now.inside === "totals" },
+		{ text: "F6 comes back to the entry that held the focus", run: (page) => press(page, "F6"), expect: on_row(FIRST) },
+		{ text: "the down arrow moves to the next entry", run: (page) => press(page, "ArrowDown"), expect: on_row("TS-2026-00047") },
+		{ text: "End jumps to the last entry", run: (page) => press(page, "End"), expect: on_row(LAST) },
+		{ text: "Home jumps to the first entry", run: (page) => press(page, "Home"), expect: on_row(FIRST) },
+		{
+			text: "the right arrow moves into the row, onto its first control",
+			run: (page) => press(page, "ArrowRight"),
+			expect: (now) => (now.role === "link" || now.role === "button") && !now.own_row && now.key === FIRST,
+		},
+		{ text: "the left arrow comes back to the row", run: (page) => press(page, "ArrowLeft"), expect: on_row(FIRST) },
+		{ text: "] moves to the next unmapped entry", run: (page) => press(page, "]"), expect: (now) => on_row(LAST)(now) && now.state === "unmapped" },
+		{ text: "[ moves back to the unmapped entry before", run: (page) => press(page, "["), expect: on_row(FIRST) },
+		{
+			text: "Enter opens the Timesheet of the entry",
+			run: (page) => press(page, "Enter", 250),
+			expect: (now) => now.url === `/app/timesheet/${FIRST}`,
+			leaves: true,
+		},
+		{
+			text: "back from the Timesheet the entry holds the focus again",
+			run: async (page) => {
+				await page.goBack();
+				await page.waitForTimeout(300);
+				return focus(page);
+			},
+			expect: on_row(FIRST),
+		},
+		{ text: "M opens the mapping form with the focus in its field", run: (page) => press(page, "m", 350), expect: (now) => now.role === "textbox" && now.inside === "dialog" },
+		{
+			text: "Escape closes the form and the focus returns to the entry",
+			run: (page) => press(page, "Escape", 250),
+			expect: on_row(FIRST),
+		},
+		{
+			text: "M again, the document typed, Enter saves: the entry is mapped without a fetch, holds the focus, and the result is announced",
+			run: async (page) => {
+				await press(page, "m", 350);
+				await page.keyboard.type("PROJ-0001");
+				await page.keyboard.press("Enter");
+				await settle(page);
+				const calls = await page.evaluate(() => window.__harness.calls.map(([name]) => name));
+				return { ...(await focus(page)), fetched: calls.includes("fetch_now") };
+			},
+			expect: (now) => on_row(FIRST)(now) && now.state === "mapped" && /Zuordnung gespeichert/.test(now.said) && !now.fetched,
+		},
+		{
+			text: "/ opens the customer filter with the focus inside it",
+			run: (page) => press(page, "/", 300),
+			expect: (now) => now.inside === "dialog" && (width < 768 ? now.role === "option" : now.role === "searchbox"),
+		},
+		{
+			text: "Escape closes the filter and the focus returns to its button",
+			run: (page) => press(page, "Escape", 250),
+			expect: (now) => now.role === "button" && now.inside === "toolbar",
+		},
+		{
+			text: "Alt+← shows the month before and says so",
+			run: async (page) => {
+				await page.keyboard.press("Alt+ArrowLeft");
+				await settle(page);
+				return focus(page);
+			},
+			expect: (now) => /period=2026-11/.test(now.url) && /Zeitraum: /.test(now.said),
+			unfocused: true,
+		},
+		{
+			text: "Alt+→ comes back to the month",
+			run: async (page) => {
+				await page.keyboard.press("Alt+ArrowRight");
+				await settle(page);
+				return focus(page);
+			},
+			expect: (now) => /period=2026-12/.test(now.url),
+			unfocused: true,
+		},
+		{
+			text: "Alt+R fetches: the result arrives without a reload, brings its entry and is announced",
+			run: async (page) => {
+				await page.keyboard.press("F6");
+				await page.keyboard.press("Alt+r");
+				await page.waitForTimeout(700);
+				await settle(page);
+				const rows = await page.locator(ROWS).count();
+				return { ...(await focus(page)), rows };
+			},
+			expect: (now) => /Der Abruf ist beendet/.test(now.said) && now.rows === 5,
+			unfocused: true,
+		},
+		{
+			text: "? opens the shortcut help with the focus inside it",
+			run: (page) => press(page, "?", 300),
+			expect: (now) => now.inside === "dialog" && now.role === "button",
+		},
+		{
+			text: "Escape closes the help and the focus goes back to where it was",
+			run: (page) => press(page, "Escape", 250),
+			expect: (now) => now.role !== "body" && now.inside !== "dialog",
+		},
+	];
+}
+
+async function walk(browser, server, width, check) {
+	const { context, page, errors } = await open(browser, server, { scenario: "ready", width, theme: "light", check });
+	const results = [];
+	for (const step of walk_steps(width)) {
+		let now;
+		let problem = "";
+		try {
+			now = await step.run(page);
+		} catch (error) {
+			problem = error.message.split("\n")[0];
+			now = await focus(page);
+		}
+		// A step that leaves the page or only reads what was said owes no focus ring on this page.
+		const shown = step.leaves || step.unfocused || (now.visible && !now.covered);
+		const landed = !problem && step.expect(now);
+		const why = problem || (!landed ? "not where expected" : !now.visible ? "no visible focus ring" : now.covered ? "the focus is covered" : "");
+		results.push({ text: step.text, passed: landed && shown, now, why });
+	}
+	await context.close();
+	return { results, errors };
+}
+
+function keyboard_log(walks) {
+	const lines = ["# Keyboard walk", "", "Import overview, light theme, German, scenario `ready`; keys only, the same steps at every width.", ""];
+	for (const { width, results, errors } of walks) {
+		lines.push(`## ${width} px`, "", "| # | Step | Result | Focus (role · name · entry · region) | Announced |", "|---|---|---|---|---|");
+		results.forEach((result, index) => {
+			const now = result.now || {};
+			const clean = (text) => String(text || "").replace(/\|/g, "/");
+			lines.push(`| ${index + 1} | ${result.text} | ${result.passed ? "pass" : `FAIL: ${result.why}`} | ${now.role} · ${clean(now.name)} · ${now.key || "–"} · ${now.inside || "–"} | ${clean(now.said) || "–"} |`);
+		});
+		lines.push("", errors.length ? `Console errors: ${errors.join(" / ")}` : "No console errors.", "");
+	}
+	return lines.join("\n");
+}
+
+const failures = [];
+const scenarios = ONLY.length ? ONLY : Object.keys(SCENARIOS);
+const shot_files = [];
+
+async function main() {
+	await mkdir(SHOTS, { recursive: true });
+	if (!CHECK && !STAND_IN && !styled) throw new Error("the desk stylesheet is not cached: run `bun fetch_desk_css.mjs` first (needs docker), or look with --stand-in");
+	await build_page();
+	const server = serve();
+	const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/opt/homebrew/bin/chromium", headless: true });
+	for (const scenario of scenarios) {
+		for (const width of WIDTHS) {
+			for (const theme of THEMES) {
+				const { context, page, errors } = await open(browser, server, { scenario, width, theme, check: CHECK });
+				const label = `${scenario}-${width}-${theme}`;
+				try {
+					if (SCENARIOS[scenario].action) await act(page, SCENARIOS[scenario].action, width);
+				} catch (error) {
+					failures.push(`${label}: the action ${SCENARIOS[scenario].action} failed: ${error.message.split("\n")[0]}`);
+				}
+				if (!CHECK) {
+					const file = `${label}${styled ? "" : ".stand-in"}.png`;
+					await page.screenshot({ path: path.join(SHOTS, file), fullPage: true });
+					shot_files.push(file);
+				}
+				if (width < 1200) {
+					const found = await touch_checks(page);
+					if (width === 390) for (const value of found.overflow) failures.push(`${label}: overflow: ${value}`);
+					for (const value of found.targets) failures.push(`${label}: touch target: ${value}`);
+				}
+				for (const error of errors) failures.push(`${label}: console: ${error}`);
+				await context.close();
+			}
+		}
+	}
+	if (!ONLY.length || ONLY.includes("ready")) {
+		const walks = [];
+		for (const width of WIDTHS) {
+			const { results, errors } = await walk(browser, server, width, CHECK);
+			walks.push({ width, results, errors });
+			for (const result of results.filter((value) => !value.passed)) failures.push(`keyboard at ${width}: ${result.text}: ${result.why} (${result.now.role} · ${result.now.name} · ${result.now.key})`);
+			for (const error of errors) failures.push(`keyboard at ${width}: console: ${error}`);
+		}
+		await writeFile(path.join(SHOTS, "keyboard.md"), keyboard_log(walks));
+	}
+	await browser.close();
+	server.stop(true);
+}
+
+// The report is written however the run ends, so a run that fails early still says why.
+try {
+	await main();
+} catch (error) {
+	failures.push(`harness: stopped early: ${String(error && error.message ? error.message : error).split("\n")[0]}`);
+}
+const look = styled ? "desk stylesheet of Frappe v16.61.0" : "plain stand-in stylesheet, not the desk's";
+const report = [`${CHECK ? "check" : "shots"}: ${scenarios.length} scenarios × ${WIDTHS.length} widths × ${THEMES.length} themes, ${look}; ${shot_files.length} screenshots`, ...failures];
+await mkdir(SHOTS, { recursive: true });
+await writeFile(path.join(SHOTS, "report.txt"), `${report.join("\n")}\n`);
+console.log(report.join("\n"));
+process.exit(failures.length ? 1 : 0);

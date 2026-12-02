@@ -69,8 +69,9 @@ function fake_api(answers = {}) {
 		overview: () => ok(overview()),
 		entries: (values) => ok(page(values.page, [entry(values.page)])),
 		setup_status: () => ok({ enabled: true, complete: true, ready: true, problems: [], can_open_settings: true }),
-		fetch_status: () => ok({ last_run: { name: "FETCH-1", status: "Success" } }),
+		fetch_status: () => ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }),
 		fetch_now: () => ok({ queued: true, job: "job-1" }),
+		map: () => ok({ mapping: "Project-21", mapped: 0, unmapped: 0, not_saved: 0, affected: [], affected_total: 0, affected_more: false }),
 	};
 	for (const name of Object.keys(defaults)) {
 		api[name] = async (values) => {
@@ -172,7 +173,7 @@ describe("starting", () => {
 		expect(state.overview).toEqual(overview());
 		expect(state.list).toEqual({ ...page(1, [entry(1)]), page_size: undefined });
 		expect(state.setup.ready).toBe(true);
-		expect(state.fetch).toEqual({ name: "FETCH-1", status: "Success" });
+		expect(state.fetch).toEqual({ name: "FETCH-1", status: "success" });
 		expect(state).toMatchObject({ status: "ready", loading: false, list_loading: false, error: null, loaded_at: NOW });
 	});
 
@@ -474,10 +475,11 @@ describe("fetching", () => {
 		await store.load_more();
 		await store.fetch_now();
 		api.calls.length = 0;
-		await store.on_fetch({ last_run: { name: "FETCH-2", status: "Success" } });
+		const run = { name: "FETCH-2", status: "partial", counts: { read: 7, unmapped: 1, export_pending: 2 }, error: null };
+		await store.on_fetch({ last_run: run, running: false, queued: false, export_mark: true });
 		expect(state.fetching).toBe(false);
 		expect(state.fetch_error).toBeNull();
-		expect(state.fetch).toEqual({ name: "FETCH-2", status: "Success" });
+		expect(state.fetch).toEqual(run);
 		expect(sent(api, "overview")).toHaveLength(1);
 		expect(sent(api, "entries").map((values) => [values.state, values.page])).toEqual([
 			["mapped", 1],
@@ -485,14 +487,79 @@ describe("fetching", () => {
 		]);
 		expect(state.list).toMatchObject({ page: 2, total: 150, more: false });
 		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-2"]);
-		expect(state.announcement).toBe("The fetch has finished. The overview was updated.");
+		expect(state.announcement).toBe("The fetch has finished: 7 read, 1 unmapped, 2 marks pending. The overview was updated.");
+	});
+
+	test("a fetch that runs or waits when the page opens is under way without a click", async () => {
+		for (const status of [{ running: true, queued: false }, { running: false, queued: true }]) {
+			const { store, state, start } = make({ fetch_status: () => ok({ last_run: null, export_mark: true, ...status }) });
+			await start();
+			expect(state.fetching).toBe(true);
+			expect(await store.fetch_now()).toBe(false);
+		}
+		const idle = make();
+		await idle.start();
+		expect(idle.state.fetching).toBe(false);
+	});
+
+	test("the state of the fetch says whether the export mark is on, before and after a run", async () => {
+		const { store, state, start } = make({ fetch_status: () => ok({ last_run: null, running: false, queued: false, export_mark: false }) });
+		expect(state.fetch_mark).toBeNull();
+		await start();
+		expect(state.fetch_mark).toBe(false);
+		await store.on_fetch({ last_run: null, running: false, queued: false, export_mark: true });
+		expect(state.fetch_mark).toBe(true);
+		await store.on_fetch({ last_run: null });
+		expect(state.fetch_mark).toBe(true);
+	});
+
+	test("a run that ended while another fetch still waits leaves the fetch under way", async () => {
+		const { store, state, start } = make();
+		await start();
+		await store.fetch_now();
+		await store.on_fetch({ last_run: null, running: false, queued: true, export_mark: true });
+		expect(state.fetching).toBe(true);
+		await store.on_fetch({ last_run: null, running: false, queued: false, export_mark: true });
+		expect(state.fetching).toBe(false);
+	});
+
+	test("rows the result brings are new for 600 ms; the rows before it are not", async () => {
+		const timers = [];
+		const { api, store, state, start } = make({}, { options: { later: (run, after) => timers.push([run, after]) } });
+		await start();
+		expect(state.fresh).toEqual([]);
+		api.answers.entries = () => ok(page(1, [entry(8), entry(1), entry(9)]));
+		await store.on_fetch({ last_run: null });
+		expect(state.fresh).toEqual(["TS-8", "TS-9"]);
+		expect(timers.map(([, after]) => after)).toEqual([600]);
+		// A later result takes over; the timer of the earlier one does not clear its rows.
+		api.answers.entries = () => ok(page(1, [entry(7), entry(8), entry(1), entry(9)]));
+		await store.on_fetch({ last_run: null });
+		expect(state.fresh).toEqual(["TS-7"]);
+		timers[0][0]();
+		expect(state.fresh).toEqual(["TS-7"]);
+		timers[1][0]();
+		expect(state.fresh).toEqual([]);
+	});
+
+	test("a result that brings no row, fails to load, or arrives before a list marks nothing new", async () => {
+		const timers = [];
+		const { api, store, state, start } = make({}, { options: { later: (run) => timers.push(run) } });
+		await store.on_fetch({ last_run: null });
+		expect(state.fresh).toEqual([]);
+		await start();
+		await store.on_fetch({ last_run: null });
+		api.answers.entries = () => failed("Lost.");
+		await store.on_fetch({ last_run: null });
+		expect(state.fresh).toEqual([]);
+		expect(timers).toEqual([]);
 	});
 
 	test("a result without a run keeps the run the page knows", async () => {
 		const { store, state, start } = make();
 		await start();
 		await store.on_fetch(undefined);
-		expect(state.fetch).toEqual({ name: "FETCH-1", status: "Success" });
+		expect(state.fetch).toEqual({ name: "FETCH-1", status: "success" });
 		await store.on_fetch({ last_run: null });
 		expect(state.fetch).toBeNull();
 	});
@@ -545,5 +612,182 @@ describe("the mapping form and the live region", () => {
 		const store = create_store({ reactive: (value) => value, api, default_period: () => TODAY });
 		await store.start("");
 		expect(store.state.loaded_at).toBeInstanceOf(Date);
+	});
+});
+
+describe("saving a mapping", () => {
+	const REQUEST = { kind: "Project", kimai_id: 21, target: "PROJ-0001" };
+	const WAITING = { state: "unmapped", missing: ["Project"], project: { value: null, label: null, kimai: { id: 21, name: "Website" } } };
+	const rows = () => [entry(1, "2026-12-02", WAITING), entry(2, "2026-12-02", WAITING), entry(3, "2026-12-01")];
+	const result = (overrides = {}) => ({
+		mapping: "Project-21",
+		mapped: 2,
+		unmapped: 0,
+		not_saved: 0,
+		affected: [
+			{ timesheet: "TS-1", state: "mapped", missing: [], stale: null },
+			{ timesheet: "TS-2", state: "mapped", missing: [], stale: null },
+		],
+		affected_total: 2,
+		affected_more: false,
+		...overrides,
+	});
+
+	async function opened(answers = {}, search = "") {
+		const made = make({ entries: (values) => ok(page(values.page, rows())), map: () => ok(result()), ...answers }, { search });
+		await made.start();
+		made.store.open_mapping("TS-1");
+		made.api.calls.length = 0;
+		return made;
+	}
+
+	test("sends the request, switches every row of the Kimai value without a fetch and closes the form", async () => {
+		const { api, store, state } = await opened({ entries: (values) => ok(page(values.page, rows())), map: () => ok(result()) }, "?state=unmapped");
+		expect(await store.save_mapping(REQUEST)).toBe(true);
+		expect(sent(api, "map")).toEqual([REQUEST]);
+		expect(sent(api, "fetch_now")).toEqual([]);
+		expect(state.list.entries.map((each) => each.state)).toEqual(["mapped", "mapped", "mapped"]);
+		expect(state.list.entries[1].project.value).toBe("PROJ-0001");
+		expect(state.form).toBeNull();
+		expect(state.saving).toBe(false);
+		expect(state.form_error).toBeNull();
+	});
+
+	test("under the filter of the unmapped entries the rows stay where they are: only the totals are read again", async () => {
+		const { api, store, state } = await opened({}, "?state=unmapped");
+		await store.save_mapping(REQUEST);
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(sent(api, "entries")).toEqual([]);
+		expect(state.list.entries).toHaveLength(3);
+	});
+
+	test("under any other view the pages shown are read again too, for the labels the mapping brings", async () => {
+		const { api, store } = await opened();
+		await store.save_mapping(REQUEST);
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(sent(api, "entries").map((values) => values.page)).toEqual([1]);
+	});
+
+	test("an answer cut at the most rows it names patches nothing and reads the entries again, under every filter", async () => {
+		const cut = () => ok(result({ affected_more: true, affected_total: 800 }));
+		const { api, store, state } = await opened({ map: cut }, "?state=unmapped");
+		const before = state.list.entries;
+		const asked = deferred();
+		api.answers.entries = () => asked.promise;
+		const saving = store.save_mapping(REQUEST);
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(state.list.entries).toBe(before);
+		asked.resolve(ok(page(1, [entry(9)])));
+		await saving;
+		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-9"]);
+	});
+
+	test("the focus is asked back to the row, and the result is said aloud", async () => {
+		const { store, state } = await opened();
+		await store.save_mapping(REQUEST);
+		expect(state.focus_request.key).toBe("TS-1");
+		expect(state.announcement).toBe("Mapping saved. 2 entries are mapped now.");
+		const first = state.focus_request;
+		store.request_focus("TS-1");
+		expect(state.focus_request).not.toBe(first);
+	});
+
+	test("a failure stands in the form, which stays open, and nothing changes", async () => {
+		const refusal = () => failed("Project PROJ-0001 not found.", { type: "ValidationError", refusal: "bad_target" });
+		const { api, store, state } = await opened({ map: refusal });
+		expect(await store.save_mapping(REQUEST)).toBe(false);
+		expect(state.form).toEqual({ timesheet: "TS-1", kind: "Project" });
+		expect(state.form_error).toEqual({ message: "Project PROJ-0001 not found.", type: "ValidationError", refusal: "bad_target" });
+		expect(state.list.entries[0].state).toBe("unmapped");
+		expect(state.saving).toBe(false);
+		expect(sent(api, "overview")).toEqual([]);
+		expect(state.focus_request).toBeNull();
+	});
+
+	test("a user who may not map is refused with the code the form reads", async () => {
+		const { store, state } = await opened({ map: () => failed("Not permitted", { type: "PermissionError", refusal: "not_permitted" }) });
+		await store.save_mapping(REQUEST);
+		expect(state.form_error.refusal).toBe("not_permitted");
+		expect(state.form).not.toBeNull();
+	});
+
+	test("opening, switching the kind and closing clear the failure of the form", async () => {
+		const { store, state } = await opened({ map: () => failed("No.") });
+		await store.save_mapping(REQUEST);
+		store.open_mapping("TS-2");
+		expect(state.form_error).toBeNull();
+		await store.save_mapping(REQUEST);
+		store.close_form();
+		expect(state.form_error).toBeNull();
+	});
+
+	test("nothing is sent without an open form or while a mapping is on its way", async () => {
+		const held = deferred();
+		const { api, store, state } = await opened({ map: () => held.promise });
+		const first = store.save_mapping(REQUEST);
+		expect(state.saving).toBe(true);
+		expect(await store.save_mapping(REQUEST)).toBe(false);
+		held.resolve(ok(result()));
+		await first;
+		expect(sent(api, "map")).toHaveLength(1);
+		expect(await store.save_mapping(REQUEST)).toBe(false);
+	});
+
+	test("a mapping saved after the form was closed still switches the rows, without moving the focus", async () => {
+		const held = deferred();
+		const { store, state } = await opened({ map: () => held.promise }, "?state=unmapped");
+		const saving = store.save_mapping(REQUEST);
+		store.close_form();
+		held.resolve(ok(result()));
+		expect(await saving).toBe(true);
+		expect(state.list.entries[0].state).toBe("mapped");
+		expect(state.focus_request).toBeNull();
+	});
+
+	test("a mapping saved after the page moved on leaves the new list alone", async () => {
+		const held = deferred();
+		const { store, state } = await opened({ map: () => held.promise });
+		const saving = store.save_mapping(REQUEST);
+		const moved = store.set_state("mapped");
+		held.resolve(ok(result()));
+		await Promise.all([saving, moved]);
+		expect(state.route.state).toBe("mapped");
+		expect(state.list.entries).toHaveLength(3);
+	});
+
+	test("a next page on its way when the rows switch is let go", async () => {
+		const held = deferred();
+		const { api, store, state } = await opened({ entries: (values) => ok(page(values.page, rows(), { total: 250 })) }, "?state=unmapped");
+		api.answers.entries = () => held.promise;
+		const more = store.load_more();
+		await store.save_mapping(REQUEST);
+		held.resolve(ok(page(2, [entry(7)], { total: 250 })));
+		expect(await more).toBe(false);
+		expect(state.loading_more).toBe(false);
+	});
+});
+
+describe("the entry that held the focus", () => {
+	test("is kept, and takes the focus back when the page is shown again", async () => {
+		const { api, store, state, start } = make({}, { search: "?period=2026-12" });
+		await start();
+		expect(state.active_entry).toBeNull();
+		store.set_active("TS-1");
+		expect(state.active_entry).toBe("TS-1");
+		api.calls.length = 0;
+		await store.resume("?period=2026-12");
+		expect(state.focus_request).toEqual({ key: "TS-1" });
+		expect(api.calls).toEqual([]);
+	});
+
+	test("a page shown again at another address loads it; without an entry no focus is asked for", async () => {
+		const { api, store, state, start } = make({}, { search: "?period=2026-12" });
+		await start();
+		api.calls.length = 0;
+		await store.resume("?period=2026-11");
+		expect(state.focus_request).toBeNull();
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(state.route.period).toEqual({ month: "2026-11" });
 	});
 });

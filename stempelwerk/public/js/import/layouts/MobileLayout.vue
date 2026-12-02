@@ -4,6 +4,7 @@
 			v-if="keeps.includes('period')"
 			ref="toolbar"
 			class="stempelwerk-import__toolbar stempelwerk-import__toolbar--sticky"
+			data-region="toolbar"
 			:aria-label="__('Period, customer and fetch')"
 		>
 			<slot name="period" />
@@ -63,7 +64,7 @@ onBeforeUnmount(() => stop());
 
 .stempelwerk-import__toolbar--sticky {
 	position: sticky;
-	top: 0;
+	top: var(--stempelwerk-import-head, 0px);
 	z-index: 3;
 	justify-content: space-between;
 	min-height: 52px;

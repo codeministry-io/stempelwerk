@@ -291,3 +291,64 @@ Fetch now,Jetzt abrufen
 The import overview could not be loaded.,Die Importübersicht konnte nicht geladen werden.
 "Period, customer and fetch","Zeitraum, Kunde und Abruf"
 "The import overview cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.","Die Importübersicht kann noch nicht angezeigt werden, weil ihre Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
+Activity Type,Tätigkeitsart
+Applies to all entries of the Kimai activity “{0}” and to future fetches.,Gilt für alle Einträge der Kimai-Tätigkeit „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai customer “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Kunden „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai project “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Projekts „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai user “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Benutzers „{0}“ und für künftige Abrufe.
+Applies to all entries of this Kimai activity and to future fetches.,Gilt für alle Einträge dieser Kimai-Tätigkeit und für künftige Abrufe.
+Applies to all entries of this Kimai customer and to future fetches.,Gilt für alle Einträge dieses Kimai-Kunden und für künftige Abrufe.
+Applies to all entries of this Kimai project and to future fetches.,Gilt für alle Einträge dieses Kimai-Projekts und für künftige Abrufe.
+Applies to all entries of this Kimai user and to future fetches.,Gilt für alle Einträge dieses Kimai-Benutzers und für künftige Abrufe.
+Cancel,Abbrechen
+Choose a value for {0}.,Wählen Sie einen Wert für {0}.
+Employee,Mitarbeiter
+Kimai activity,Kimai-Tätigkeit
+Kimai activity “{0}”,Kimai-Tätigkeit „{0}“
+Kimai customer,Kimai-Kunde
+Kimai customer “{0}”,Kimai-Kunde „{0}“
+Kimai project,Kimai-Projekt
+Kimai project “{0}”,Kimai-Projekt „{0}“
+Kimai user,Kimai-Benutzer
+Kimai user “{0}”,Kimai-Benutzer „{0}“
+Map the {0},{0} zuordnen
+Missing parts,Fehlende Angaben
+Save mapping,Zuordnung speichern
+"The server did not say which Kimai record this is, so it cannot be mapped here. Map it in the Kimai Mapping list.","Der Server hat nicht mitgeteilt, um welchen Kimai-Datensatz es sich handelt, daher lässt er sich hier nicht zuordnen. Ordnen Sie ihn in der Liste der Kimai-Zuordnungen zu."
+Mapping saved.,Zuordnung gespeichert.
+No entry changed.,Kein Eintrag hat sich geändert.
+1 entry is mapped now.,1 Eintrag ist jetzt zugeordnet.
+{0} entries are mapped now.,{0} Einträge sind jetzt zugeordnet.
+1 still misses another mapping.,1 wartet noch auf eine weitere Zuordnung.
+{0} still miss another mapping.,{0} warten noch auf eine weitere Zuordnung.
+{0} could not be changed.,{0} ließen sich nicht ändern.
+"You may not create Kimai Mappings, so you cannot map this value here. Ask a person who may.","Sie dürfen keine Kimai-Zuordnungen anlegen und können diesen Wert daher hier nicht zuordnen. Bitten Sie jemanden, der das darf."
+Fetched {0},Abgerufen {0}
+Fetching from Kimai…,Abruf aus Kimai läuft…
+Nothing has been fetched from Kimai yet.,Aus Kimai wurde noch nichts abgerufen.
+Retry,Erneut
+The last fetch failed.,Der letzte Abruf ist fehlgeschlagen.
+The last fetch failed: {0},Der letzte Abruf ist fehlgeschlagen: {0}
+The state of the fetch is not known yet.,Der Stand des Abrufs ist noch nicht bekannt.
+only the API token's own entries,nur eigene Einträge des API-Tokens
+{0} not saved,{0} nicht gespeichert
+{0} read,{0} gelesen
+{0} unmapped,{0} nicht zugeordnet
+1 mark pending,1 Marke offen
+{0} marks pending,{0} Marken offen
+The fetch has finished: {0}. The overview was updated.,Der Abruf ist beendet: {0}. Die Übersicht wurde aktualisiert.
+Keyboard shortcuts,Tastenkürzel
+Move in the list,In der Liste bewegen
+Move to the next or previous region,Zum nächsten oder vorherigen Bereich wechseln
+Period: {0},Zeitraum: {0}
+Previous or next period,Vorheriger oder nächster Zeitraum
+Show the keyboard shortcuts,Tastenkürzel anzeigen
+Fetch log,Abrufprotokoll
+Map the entry,Eintrag zuordnen
+Move into the controls of the entry and back,In die Bedienelemente des Eintrags und zurück
+Open the Timesheet of the entry,Timesheet des Eintrags öffnen
+Previous or next unmapped entry,Voriger oder nächster nicht zugeordneter Eintrag
+Move to an entry of the list first.,Gehen Sie zuerst auf einen Eintrag der Liste.
+This entry needs no mapping.,Dieser Eintrag braucht keine Zuordnung.
+There is no unmapped entry after this one.,Nach diesem Eintrag gibt es keinen nicht zugeordneten.
+There is no unmapped entry before this one.,Vor diesem Eintrag gibt es keinen nicht zugeordneten.

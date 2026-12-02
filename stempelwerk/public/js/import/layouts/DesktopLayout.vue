@@ -1,6 +1,6 @@
 <template>
 	<div class="stempelwerk-import__desktop">
-		<section v-if="keeps.length" class="stempelwerk-import__toolbar" :aria-label="__('Period, customer and fetch')">
+		<section v-if="keeps.length" class="stempelwerk-import__toolbar" data-region="toolbar" :aria-label="__('Period, customer and fetch')">
 			<slot v-if="keeps.includes('period')" name="period" />
 			<slot v-if="keeps.includes('filter')" name="filter" />
 			<div class="stempelwerk-import__toolbar-fetch">

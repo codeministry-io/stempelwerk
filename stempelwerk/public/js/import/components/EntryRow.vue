@@ -2,8 +2,9 @@
 	<li
 		v-if="layout === 'mobile'"
 		class="stempelwerk-import__entry"
-		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped' }"
+		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped', 'stempelwerk-import__entry--fresh': fresh }"
 		:data-key="row.key"
+		:tabindex="tabstop ? 0 : -1"
 		:data-state="row.state"
 	>
 		<a class="stempelwerk-import__entry-link" :href="row.href">
@@ -38,8 +39,9 @@
 		v-else-if="layout === 'tablet'"
 		role="row"
 		class="stempelwerk-import__entry stempelwerk-import__row"
-		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped' }"
+		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped', 'stempelwerk-import__entry--fresh': fresh }"
 		:data-key="row.key"
+		:tabindex="tabstop ? 0 : -1"
 		:data-state="row.state"
 	>
 		<span role="gridcell" class="stempelwerk-import__cell">{{ row.day }}</span>
@@ -87,8 +89,9 @@
 		v-else
 		role="row"
 		class="stempelwerk-import__entry stempelwerk-import__row"
-		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped' }"
+		:class="{ 'stempelwerk-import__entry--unmapped': row.state === 'unmapped', 'stempelwerk-import__entry--fresh': fresh }"
 		:data-key="row.key"
+		:tabindex="tabstop ? 0 : -1"
 		:data-state="row.state"
 	>
 		<span role="gridcell" class="stempelwerk-import__cell">{{ row.day }}</span>
@@ -152,6 +155,10 @@ defineProps({
 	row: { type: Object, required: true },
 	layout: { type: String, default: null },
 	export_mark: { type: Boolean, default: true },
+	// Whether this entry is the one stop of the Tab key in the list (the roving tabindex of EntryList.vue).
+	tabstop: { type: Boolean, default: false },
+	// Whether the last fetch brought this entry: it glows once.
+	fresh: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(["map"]);
@@ -173,6 +180,22 @@ function part_class(part) {
 /* An unmapped entry: an edge of 3 pixels in orange, always beside the text that says what is missing. */
 .stempelwerk-import__entry--unmapped {
 	box-shadow: inset 3px 0 0 var(--orange-500);
+}
+
+/* The focus ring of a row lies inside it, since the list clips what reaches beyond. */
+.stempelwerk-import.stempelwerk-import .stempelwerk-import__entry:focus-visible {
+	outline-offset: -2px;
+}
+
+/* A row a fetch brought glows once for 600 ms (two and a half long durations, zero when motion is reduced). */
+.stempelwerk-import__entry--fresh {
+	animation: stempelwerk-import-glow calc(var(--stempelwerk-import-duration-long, 240ms) * 2.5) var(--stempelwerk-import-ease, ease-out);
+}
+
+@keyframes stempelwerk-import-glow {
+	from {
+		background: var(--subtle-accent);
+	}
 }
 
 .stempelwerk-import__strong {

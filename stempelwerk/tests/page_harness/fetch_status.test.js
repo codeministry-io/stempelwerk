@@ -1,0 +1,171 @@
+import { describe, expect, test } from "bun:test";
+import { FETCH_LOG_ROUTE, details_href, fetch_announcement, fetch_line } from "../../public/js/import/fetch_status.js";
+import contract from "./contract.json";
+import { FETCH_STATUS, LAST_RUN } from "./fixtures.js";
+
+const relative = (time) => `at ${time}`;
+const WHEN = "Fetched at 2026-12-02 08:00:14";
+const CLEAN = { ...LAST_RUN, status: "success", counts: { ...LAST_RUN.counts, unmapped: 0, export_pending: 0 } };
+
+function line(state = {}) {
+	return fetch_line({ fetch: CLEAN, fetching: false, fetch_error: null, export_mark: true, ...state }, relative);
+}
+
+function run(counts, extra = {}) {
+	return { ...CLEAN, ...extra, counts: { ...CLEAN.counts, ...counts } };
+}
+
+describe("the line of the last fetch", () => {
+	test("a finished run with nothing open: when, what was read, green", () => {
+		expect(line()).toEqual({
+			state: "done",
+			indicator: "green",
+			headline: WHEN,
+			counts: ["214 read"],
+			text: `${WHEN} · 214 read`,
+			details: `${FETCH_LOG_ROUTE}/FETCH-2026-00012`,
+			retry: false,
+			busy: false,
+		});
+	});
+
+	test("the run of the fixtures: unmapped entries and pending marks are counted and turn it orange", () => {
+		const shown = line({ fetch: LAST_RUN });
+		expect(shown.counts).toEqual(["214 read", "3 unmapped", "2 marks pending"]);
+		expect(shown.text).toBe(`${WHEN} · 214 read · 3 unmapped · 2 marks pending`);
+		expect(shown.indicator).toBe("orange");
+	});
+
+	test("one pending mark is written in the singular", () => {
+		expect(line({ fetch: run({ export_pending: 1 }, { status: "partial" }) }).counts).toEqual(["214 read", "1 mark pending"]);
+	});
+
+	test("with the export mark switched off no counter of the mark is shown, whatever the run counted", () => {
+		const shown = line({ fetch: run({ export_pending: 2, marked: 5, export_caught_up: 1 }), export_mark: false });
+		expect(shown.text).not.toContain("mark");
+		expect(shown.counts).toEqual(["214 read"]);
+		expect(shown.indicator).toBe("green");
+	});
+
+	test("the counters of the mark are those the contract names", () => {
+		expect(contract.keys.mark_counts).toContain("export_pending");
+		for (const name of ["read", "unmapped", "refused", "not_saved", "export_pending", "own_only"]) expect(contract.keys.counts).toContain(name);
+	});
+
+	test("entries that were refused or not saved are counted together", () => {
+		const shown = line({ fetch: run({ refused: 1, not_saved: 2 }, { status: "partial" }) });
+		expect(shown.counts).toEqual(["214 read", "3 not saved"]);
+		expect(shown.indicator).toBe("orange");
+	});
+
+	test("a run that read only the API token's own entries says so in orange, though it succeeded", () => {
+		const shown = line({ fetch: run({ own_only: 6 }) });
+		expect(shown.counts).toEqual(["214 read", "only the API token's own entries"]);
+		expect(shown.indicator).toBe("orange");
+	});
+
+	test("a partial run is never green, even when the page can name no reason", () => {
+		expect(line({ fetch: run({}, { status: "partial" }) }).indicator).toBe("orange");
+	});
+
+	test("a run without counts reads as nothing read", () => {
+		expect(line({ fetch: { ...CLEAN, counts: null } }).counts).toEqual(["0 read"]);
+	});
+
+	test("every way a run can end is one the line knows", () => {
+		expect(contract.run_states).toEqual(["success", "partial", "failed"]);
+	});
+});
+
+describe("a fetch under way", () => {
+	test("is blue, says so, and offers neither details nor another try", () => {
+		expect(line({ fetching: true })).toEqual({
+			state: "running",
+			indicator: "blue",
+			headline: "Fetching from Kimai…",
+			counts: [],
+			text: "Fetching from Kimai…",
+			details: null,
+			retry: false,
+			busy: true,
+		});
+	});
+
+	test("wins over a failure and over the run before", () => {
+		expect(line({ fetching: true, fetch_error: "Lost." }).state).toBe("running");
+		expect(line({ fetching: true, fetch: null }).state).toBe("running");
+	});
+
+	test("a run the log shows as not finished is under way as well", () => {
+		const shown = line({ fetch: { ...CLEAN, finished: null } });
+		expect(shown).toMatchObject({ state: "running", indicator: "blue", busy: true, details: `${FETCH_LOG_ROUTE}/FETCH-2026-00012` });
+	});
+});
+
+describe("a fetch that failed", () => {
+	test("a refused request is red with its sentence and can be tried again", () => {
+		expect(line({ fetch_error: "The fetch is switched off." })).toMatchObject({
+			state: "failed",
+			indicator: "red",
+			text: "The fetch is switched off.",
+			counts: [],
+			retry: true,
+			details: null,
+		});
+	});
+
+	test("a failed run names its reason, leads to the log and can be tried again", () => {
+		const failed = { ...CLEAN, status: "failed", error: { code: "unreachable", message: "Kimai did not answer." } };
+		expect(line({ fetch: failed })).toMatchObject({
+			state: "failed",
+			indicator: "red",
+			text: "The last fetch failed: Kimai did not answer.",
+			retry: true,
+			details: `${FETCH_LOG_ROUTE}/FETCH-2026-00012`,
+		});
+		expect(line({ fetch: { ...failed, error: null } }).text).toBe("The last fetch failed.");
+	});
+
+	test("a status the page does not know is shown as a failure: it never looks fine by accident", () => {
+		expect(line({ fetch: { ...CLEAN, status: "Success" } }).state).toBe("failed");
+	});
+});
+
+describe("before any fetch", () => {
+	test("never fetched is a gray line", () => {
+		expect(line({ fetch: null })).toMatchObject({ state: "never", indicator: "gray", text: "Nothing has been fetched from Kimai yet.", details: null, retry: false });
+	});
+
+	test("not read yet is a gray line too", () => {
+		expect(line({ fetch: undefined })).toMatchObject({ state: "unknown", indicator: "gray", text: "The state of the fetch is not known yet." });
+	});
+});
+
+describe("the way to the log", () => {
+	test("leads to the run, or to the list for a run without a name", () => {
+		expect(details_href({ name: "FETCH 1/2" })).toBe("/app/kimai-fetch-log/FETCH%201%2F2");
+		expect(details_href({})).toBe("/app/kimai-fetch-log");
+		expect(details_href(null)).toBe("/app/kimai-fetch-log");
+	});
+});
+
+describe("what is said when a fetch ends", () => {
+	test("the counts of the run, and that the overview follows", () => {
+		expect(fetch_announcement(FETCH_STATUS)).toBe("The fetch has finished: 214 read, 3 unmapped, 2 marks pending. The overview was updated.");
+	});
+
+	test("without the export mark nothing of the mark", () => {
+		expect(fetch_announcement({ ...FETCH_STATUS, export_mark: false })).toBe("The fetch has finished: 214 read, 3 unmapped. The overview was updated.");
+	});
+
+	test("a failed run says why", () => {
+		const failed = { ...FETCH_STATUS, last_run: { ...LAST_RUN, status: "failed", error: { code: "unreachable", message: "Kimai did not answer." } } };
+		expect(fetch_announcement(failed)).toBe("The last fetch failed: Kimai did not answer.");
+	});
+
+	test("an event without a run only says that the overview was updated", () => {
+		for (const payload of [undefined, null, {}, { last_run: null }]) {
+			expect(fetch_announcement(payload)).toBe("The fetch has finished. The overview was updated.");
+		}
+	});
+});

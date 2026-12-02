@@ -6,6 +6,8 @@
 // Components get the store with `inject(STORE_KEY)` (the bundle provides it on the app) and read `store.state`;
 // they change it only through the store's functions, which keep the URL and the server's answers in step.
 
+import { fetch_announcement } from "./fetch_status.js";
+import { patch_entries, saved_text } from "./mapping_form.js";
 import {
 	change_period,
 	history_mode,
@@ -53,7 +55,24 @@ function route_key(route, parts) {
 	return parts.map((part) => (part === "period" ? period_text(route.period) : route[part])).join("|");
 }
 
-export function create_store({ reactive, api, default_period, write_route = () => {}, now = () => new Date() }) {
+// How long a row a fetch brought counts as new, in milliseconds.
+export const FRESH_FOR = 600;
+
+// The keys of the entries that are in the list after a reload and were not before.
+export function fresh_keys(before, after) {
+	if (!before || !after) return [];
+	const known = new Set(before.entries.map((entry) => entry.timesheet));
+	return after.entries.map((entry) => entry.timesheet).filter((key) => !known.has(key));
+}
+
+export function create_store({
+	reactive,
+	api,
+	default_period,
+	write_route = () => {},
+	now = () => new Date(),
+	later = setTimeout,
+}) {
 	const state = reactive({
 		route: parse_query(""),
 		status: "loading",
@@ -78,11 +97,27 @@ export function create_store({ reactive, api, default_period, write_route = () =
 		// The last run of the fetch log: undefined before it was read, null before the first run.
 		fetch: undefined,
 		fetch_error: null,
+		// A fetch is under way: asked for here, or running or queued as the server says.
 		fetching: false,
+		// Whether the export mark is switched on, as the state of the fetch says it; null before it was read.
+		fetch_mark: null,
+		// The keys of the rows the last fetch brought, for FRESH_FOR milliseconds.
+		fresh: [],
 		// The open mapping form: { timesheet, kind }.
 		form: null,
+		// The failure of the last mapping ({ message, type, refusal }), shown in the form, which stays open.
+		form_error: null,
+		saving: false,
+		// The entry the list should move the focus to ({ key }, a new object for every request).
+		focus_request: null,
+		// The entry that held the focus last: the one stop of the Tab key in the list, and where the focus goes back
+		// when the page is shown again.
+		active_entry: null,
 		announcement: "",
 	});
+
+	// Counts the results of a fetch that brought new rows.
+	let results = 0;
 
 	function announce(text) {
 		state.announcement = text;
@@ -164,15 +199,27 @@ export function create_store({ reactive, api, default_period, write_route = () =
 		state.setup_error = { message: answer.error.message, type: answer.error.type };
 	}
 
+	// Takes the fetch_status answer, which the realtime event carries as well: the last run, whether a fetch runs
+	// or waits, and whether the export mark is on. A key the answer lacks leaves what the page knows.
+	function take_fetch(status) {
+		if ("last_run" in status) state.fetch = status.last_run || null;
+		if ("export_mark" in status) state.fetch_mark = Boolean(status.export_mark);
+		state.fetching = Boolean(status.running || status.queued);
+		state.fetch_error = null;
+	}
+
 	async function load_fetch() {
 		const answer = await api.fetch_status();
 		if (answer.stale) return;
 		if (answer.ok) {
-			state.fetch = (answer.value && answer.value.last_run) || null;
-			state.fetch_error = null;
+			take_fetch({ last_run: null, ...answer.value });
 			return;
 		}
 		state.fetch_error = answer.error.message;
+	}
+
+	function request_focus(key) {
+		state.focus_request = { key };
 	}
 
 	function refresh() {
@@ -184,6 +231,7 @@ export function create_store({ reactive, api, default_period, write_route = () =
 	function reload(before, after) {
 		show_list(null);
 		state.form = null;
+		state.form_error = null;
 		const moved = route_key(before, OVERVIEW_PARTS) !== route_key(after, OVERVIEW_PARTS);
 		return moved ? refresh() : load_list();
 	}
@@ -212,11 +260,24 @@ export function create_store({ reactive, api, default_period, write_route = () =
 		state,
 		announce,
 		refresh,
+		request_focus,
+		set_active(key) {
+			state.active_entry = key;
+		},
 
 		// Reads the URL and loads everything once: the overview, the first page, the setup and the last fetch.
 		start(search) {
 			state.route = route_of(search);
 			return Promise.all([load_setup(), load_fetch(), refresh()]);
+		},
+
+		// The page is shown again, from a Timesheet, a link or the history: its URL is the truth, and the entry that
+		// held the focus takes it back, which also scrolls it into view.
+		resume(search) {
+			const key = state.active_entry;
+			const moved = this.apply_query(search);
+			if (key) request_focus(key);
+			return moved;
 		},
 
 		// The URL changed without the page changing it (back, forward, a link to the page): it is the truth.
@@ -270,13 +331,23 @@ export function create_store({ reactive, api, default_period, write_route = () =
 		},
 
 		// The realtime event of a finished fetch, which carries the fetch_status answer of the run: the totals and
-		// every page shown are read again with the same filters, without a reload of the page.
+		// every page shown are read again with the same filters, without a reload of the page. The rows stay in
+		// place until the new ones are there, so focus and scroll hold; rows the run brought count as new for
+		// FRESH_FOR milliseconds. `queued` in the event says that another fetch still waits.
 		async on_fetch(payload) {
-			state.fetching = false;
-			state.fetch_error = null;
-			if (payload && "last_run" in payload) state.fetch = payload.last_run;
-			await Promise.all([load_overview(), load_list(state.list ? state.list.page : 1)]);
-			announce(__("The fetch has finished. The overview was updated."));
+			take_fetch(payload || {});
+			const before = state.list;
+			await Promise.all([load_overview(), load_list(before ? before.page : 1)]);
+			const fresh = state.list === before ? [] : fresh_keys(before, state.list);
+			if (fresh.length) {
+				// A later result takes over; the timer of an earlier one then clears nothing.
+				const mine = (results += 1);
+				state.fresh = fresh;
+				later(() => {
+					if (results === mine) state.fresh = [];
+				}, FRESH_FOR);
+			}
+			announce(fetch_announcement(payload));
 		},
 
 		// Opens the mapping form for an unmapped entry of the list: on the kind given, else on the first kind the
@@ -288,10 +359,48 @@ export function create_store({ reactive, api, default_period, write_route = () =
 			const chosen = kind || entry.missing[0];
 			if (!entry.missing.includes(chosen)) return false;
 			state.form = { timesheet, kind: chosen };
+			state.form_error = null;
 			return true;
 		},
 		close_form() {
 			state.form = null;
+			state.form_error = null;
+		},
+
+		// Saves a mapping ({ kind, kimai_id, target }) for the open form. The answer names every Timesheet of the
+		// Kimai value with its state now, and the rows shown switch from it, without a fetch from Kimai. The totals
+		// are read again, since only the server adds up. The entries are read again too, for the labels the mapping
+		// brings, which the answer does not carry; not so under the filter of the unmapped entries, where the rows
+		// stay until the filter or the period changes. An answer cut at MAX_AFFECTED switches nothing and reads the
+		// entries again under every filter. A failure stands in the form, which stays open.
+		async save_mapping(values) {
+			const form = state.form;
+			if (!form || state.saving) return false;
+			state.saving = true;
+			state.form_error = null;
+			const asked = route_key(state.route, LIST_PARTS);
+			const answer = await api.map(values);
+			state.saving = false;
+			if (!answer.ok) {
+				const { message, type, refusal } = answer.error;
+				if (state.form === form) state.form_error = { message, type, refusal };
+				return false;
+			}
+			const result = answer.value || {};
+			if (state.form === form) {
+				state.form = null;
+				request_focus(form.timesheet);
+			}
+			announce(saved_text(result));
+			// The page moved on meanwhile: what it reads for the new place is already the state after the mapping.
+			if (route_key(state.route, LIST_PARTS) !== asked) return true;
+			const pages = state.list ? state.list.page : 1;
+			if (state.list && !result.affected_more) {
+				show_list({ ...state.list, entries: patch_entries(state.list.entries, values, result.affected) });
+			}
+			const reread = result.affected_more || state.route.state !== "unmapped";
+			await Promise.all([load_overview(), reread ? load_list(pages) : null]);
+			return true;
 		},
 	};
 }

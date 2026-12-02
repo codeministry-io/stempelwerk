@@ -1,0 +1,140 @@
+/* A plain stand-in for the custom properties and the few classes of the desk the import overview uses, served in
+   place of the desk's stylesheet while that is not cached (fetch_desk_css.mjs). The arrangement can be judged with
+   it; it is not Frappe's stylesheet, and colours and type are only near it. */
+:root {
+	--text-color: #1f272e;
+	--text-muted: #6c7680;
+	--card-bg: #fff;
+	--fg-color: #fff;
+	--subtle-fg: #f3f3f3;
+	--subtle-accent: #f0f4ff;
+	--border-color: #e2e6e9;
+	--border-radius: 6px;
+	--border-radius-lg: 10px;
+	--shadow-md: 0 4px 12px rgba(0, 0, 0, 0.12);
+	--primary: #171717;
+	--text-base: 14px;
+	--text-sm: 12px;
+	--text-lg: 16px;
+	--orange-500: #e86c13;
+	--text-on-green: #278f5e;
+	--text-on-orange: #db7706;
+	--text-on-gray: #7c7c7c;
+	--text-on-red: #cc2929;
+	--text-on-blue: #007be0;
+}
+
+[data-theme="dark"] {
+	--text-color: #f8f8f8;
+	--text-muted: #999;
+	--card-bg: #1c1c1c;
+	--fg-color: #0f0f0f;
+	--subtle-fg: #262626;
+	--subtle-accent: #1f2a44;
+	--border-color: #333;
+	--primary: #f8f8f8;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--fg-color);
+	color: var(--text-color);
+	font: 14px/1.4 system-ui, sans-serif;
+}
+
+.page-head {
+	position: sticky;
+	top: 0;
+	z-index: 5;
+	padding: 8px 16px;
+	background: var(--fg-color);
+	border-bottom: 1px solid var(--border-color);
+}
+
+.page-head-content {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.title-text {
+	margin: 0;
+	font-size: 18px;
+}
+
+.page-body {
+	padding: 12px 16px 24px;
+}
+
+.btn {
+	padding: 4px 8px;
+	background: var(--subtle-fg);
+	border: 1px solid transparent;
+	border-radius: var(--border-radius);
+	color: var(--text-color);
+	font: inherit;
+	cursor: pointer;
+}
+
+.btn-xs {
+	padding: 2px 6px;
+	font-size: 12px;
+}
+
+.btn-primary {
+	background: var(--primary);
+	color: var(--fg-color);
+}
+
+.btn[disabled] {
+	opacity: 0.6;
+}
+
+.form-control {
+	width: 100%;
+	padding: 4px 8px;
+	background: var(--subtle-fg);
+	border: 0;
+	border-radius: var(--border-radius);
+	color: inherit;
+	font: inherit;
+}
+
+.indicator::before {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-right: 4px;
+	border-radius: 50%;
+	background: var(--text-muted);
+	content: "";
+}
+
+.indicator.red::before {
+	background: var(--text-on-red);
+}
+
+.indicator.blue::before {
+	background: var(--text-on-blue);
+}
+
+.indicator-pill {
+	padding: 1px 8px;
+	border-radius: 10px;
+	background: var(--subtle-fg);
+	color: var(--text-muted);
+	font-size: 12px;
+}
+
+.text-danger {
+	color: var(--text-on-red);
+}
+
+a {
+	color: inherit;
+}

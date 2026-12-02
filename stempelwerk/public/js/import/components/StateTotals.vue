@@ -1,5 +1,5 @@
 <template>
-	<div class="stempelwerk-import__totals" role="group" :aria-label="__('Entries by state')">
+	<div class="stempelwerk-import__totals" data-region="totals" role="group" :aria-label="__('Entries by state')">
 		<button
 			v-for="tile in tiles"
 			:key="tile.key"

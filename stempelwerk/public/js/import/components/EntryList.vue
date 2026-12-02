@@ -2,6 +2,8 @@
 	<section
 		ref="root"
 		class="stempelwerk-import__list"
+		data-region="list"
+		@focusin="on_focus"
 		:aria-label="__('Imported entries')"
 		:aria-busy="state.list_loading ? 'true' : 'false'"
 	>
@@ -41,7 +43,7 @@
 					<span>{{ group.total }}</span>
 				</h3>
 				<ul class="stempelwerk-import__day-entries">
-					<EntryRow v-for="row in group.rows" :key="row.key" :row="row" layout="mobile" :export_mark="export_mark" @map="store.open_mapping" />
+					<EntryRow v-for="row in group.rows" :key="row.key" :row="row" layout="mobile" :export_mark="export_mark" :fresh="state.fresh.includes(row.key)" :tabstop="row.key === tabstop" @map="store.open_mapping" />
 				</ul>
 			</section>
 			<!-- The mapping form is a bottom sheet here; it stands once, outside the days. -->
@@ -67,7 +69,7 @@
 				>{{ column.label }}</span>
 			</div>
 			<template v-for="row in rows" :key="row.key">
-				<EntryRow :row="row" :layout="layout" :export_mark="export_mark" @map="store.open_mapping" />
+				<EntryRow :row="row" :layout="layout" :export_mark="export_mark" :fresh="state.fresh.includes(row.key)" :tabstop="row.key === tabstop" @map="store.open_mapping" />
 				<!-- The mapping form unfolds as a row of its own below the entry it maps. -->
 				<div v-if="$slots.mapping && open_entry && open_entry.timesheet === row.key" role="row" class="stempelwerk-import__form-row">
 					<div role="gridcell" :aria-colspan="shown_columns.length">
@@ -93,7 +95,7 @@
 // sent it): a row below the entry from 768 pixels, once outside the days below, where the form is a bottom sheet.
 // Without the slot no row is made for it.
 // Each entry is found by data-key (the name of its Timesheet) and data-state on its row.
-import { computed, inject, ref } from "vue";
+import { computed, inject, nextTick, ref, watch } from "vue";
 import {
 	columns,
 	day_groups,
@@ -131,6 +133,31 @@ const open_entry = computed(() => {
 	const form = state.form;
 	return (form && state.list && state.list.entries.find((entry) => entry.timesheet === form.timesheet)) || null;
 });
+
+// The roving tabindex of the list: exactly one entry is a stop of the Tab key, the one that held the focus last,
+// or the first while none did or that one is gone. The arrows move between the entries (keyboard.js).
+const tabstop = computed(() => {
+	const entries = state.list ? state.list.entries : [];
+	const kept = entries.some((entry) => entry.timesheet === state.active_entry);
+	return kept ? state.active_entry : entries.length ? entries[0].timesheet : null;
+});
+
+function on_focus(event) {
+	const row = event.target.closest("[data-key]");
+	if (row) store.set_active(row.dataset.key);
+}
+
+// The focus the store asks back to a row, after its mapping form closed: the row is found by its key once the
+// list has rendered what changed.
+watch(
+	() => state.focus_request,
+	async (request) => {
+		if (!request) return;
+		await nextTick();
+		const row = [...root.value.querySelectorAll("[data-key]")].find((each) => each.dataset.key === request.key);
+		if (row) row.focus();
+	}
+);
 
 // Moves the focus to the first unmapped entry of the pages shown, on the link to its Timesheet.
 function focus_first_unmapped() {
@@ -211,7 +238,7 @@ function focus_first_unmapped() {
 
 .stempelwerk-import__day-head {
 	position: sticky;
-	top: var(--stempelwerk-import-sticky, 0);
+	top: calc(var(--stempelwerk-import-head, 0px) + var(--stempelwerk-import-sticky, 0px));
 	z-index: 2;
 	display: flex;
 	align-items: center;
@@ -238,7 +265,7 @@ function focus_first_unmapped() {
 
 /* A row focused by script or reached by a link scrolls clear of what sticks above it. */
 .stempelwerk-import__entry {
-	scroll-margin-top: calc(var(--stempelwerk-import-sticky, 0px) + 40px);
+	scroll-margin-top: calc(var(--stempelwerk-import-head, 0px) + var(--stempelwerk-import-sticky, 0px) + 40px);
 }
 
 .stempelwerk-import__grid {

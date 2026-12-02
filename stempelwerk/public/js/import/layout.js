@@ -60,3 +60,12 @@ export function card_height(viewport, top) {
 	const measured = Number.isFinite(viewport) && Number.isFinite(top) && viewport > 0 && top >= 0;
 	return measured ? Math.max(CARD.least, viewport - top - CARD.gap) : CARD.least;
 }
+
+// How far below the top of its scroller a sticking part of the page starts so that it clears the head of the
+// desk: the height of that head and its own offset while the head sticks or is fixed itself, nothing while it
+// scrolls away. `style` is the computed style of the head, `height` its measured height.
+export function sticky_offset(style, height) {
+	if (!style || !Number.isFinite(height)) return 0;
+	if (style.position !== "sticky" && style.position !== "fixed") return 0;
+	return Math.round(height + (Number.parseFloat(style.top) || 0));
+}
