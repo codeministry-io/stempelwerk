@@ -244,7 +244,10 @@ What follows for the role of the API token's user, by what the app is set to do:
 
 With "Mark entries as exported after import" unticked the app sends no request that changes an entry, so a token
 that may only read is enough: the first row. A token without the permission of the second row leaves every mark
-pending: the Timesheets are stored all the same, and each fetch reports the marks it could not set. A token without
+pending: the Timesheets are stored all the same, and each fetch reports the marks it could not set. It asks Kimai
+about one entry per round for that, not about each: the first 403 or 401 ends the round, and since the voter decides
+per entry, by its owner, the next round starts behind the entry that was refused
+(`REFUSED_CODES` and `resume_after` in `stempelwerk/kimai/export_rules.py`). A token without
 the permission of the third row can import and mark, but every delete of a marked Timesheet is refused with a
 sentence that names `edit_exported_timesheet`, until the permission is granted or the release is switched off
 (`test_a_token_that_may_not_take_the_mark_back_refuses_the_delete_naming_the_permission` in

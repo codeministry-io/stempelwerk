@@ -36,7 +36,11 @@ class ExportRoundEndsTest(MarkCase):
 
 	def asked(self) -> list[int]:
 		"""The entries Kimai was asked about, each once, in the order of the first request."""
-		ids = [int(request.path.split("/")[3]) for request in self.entry_requests()]
+		ids = [
+			int(request.path.split("/")[3])
+			for request in self.entry_requests()
+			if request.path.startswith("/api/timesheets/")
+		]
 		return list(dict.fromkeys(ids))
 
 	# --- an answer that repeats for every entry ---------------------------------------------------------------------

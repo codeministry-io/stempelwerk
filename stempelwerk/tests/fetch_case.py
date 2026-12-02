@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from stempelwerk.kimai import fetch, site
+from stempelwerk.kimai import export, fetch, site
 from stempelwerk.mapping.rules import document_name
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import BASE_URL, TOKEN, FakeKimai
@@ -31,6 +31,9 @@ class FetchCase(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
 		frappe.set_user("Administrator")
+		# The place a stopped round of marking left for the next one is in the cache, which no rollback empties.
+		frappe.cache.delete_value(export.RESUME_KEY)
+		self.addCleanup(frappe.cache.delete_value, export.RESUME_KEY)
 		self.kimai = FakeKimai(token=TOKEN)
 		hook = patch.object(site, "transport", self.kimai.transport())
 		hook.start()

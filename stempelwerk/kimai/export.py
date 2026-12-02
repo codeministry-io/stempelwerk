@@ -26,7 +26,16 @@ then writes the flag and the time of the mark and ends the transaction (`_write_
 A failure never raises: the Timesheet is stored already. It leaves the flag set and is answered as an attempt with a
 stable code, which the fetch counts and names in its log; no attempt carries the token or a text of Kimai. That holds
 for an error no rule foresaw as well (`_settle_guarded`): it goes to the Error Log, and the round goes on with the
-next entry. Frappe is imported inside the functions, so the pure modules of the package stay importable without a
+next entry. The one exception that does leave a round is the timeout of the queue the fetch runs in
+(stempelwerk.kimai.site.queue_timeout): swallowed, it would let the job run on without a limit.
+
+A round does not ask about every entry at any price. Each entry costs two requests of up to the client's timeout,
+and the fetch is a queue job with a timeout of its own. So a round ends at an answer that is about the token and
+not about the entry, a refused token or a missing permission, as it does at a Kimai that does not answer
+(export_rules.ends_round), and it ends when the time the fetch gives it is up (`deadline`). The entries it did not
+get to stay pending and are reported in one row. The next round starts behind the entry the last one stopped at
+(`_resume_point`), so that the entries at the front of the order cannot keep the others from their turn for good.
+Frappe is imported inside the functions, so the pure modules of the package stay importable without a
 bench.
 
 The mark is taken back in one place: when a Timesheet is deleted (`release_for_delete`, called by the on_trash hook
@@ -34,6 +43,7 @@ in stempelwerk.timesheet_events). There a failure does raise, since the delete i
 """
 
 import contextlib
+import time
 
 from stempelwerk.kimai import export_rules
 
@@ -42,11 +52,20 @@ from stempelwerk.kimai import export_rules
 ENTRY_LOCK_SECONDS = 120
 # The title of the Error Log of an attempt that stopped at an error no rule foresaw.
 ERROR_TITLE = "Stempelwerk export mark"
+# The key in Frappe's cache of the Timesheet the last round stopped at, behind which the next round starts. Lost
+# with the cache, it costs nothing but the order: the next round starts with the first name again.
+RESUME_KEY = "stempelwerk_export_mark_resume"
 
 
-def catch_up(client) -> tuple[export_rules.Attempt, ...]:
+def clock() -> float:
+	"""The clock a deadline of `settle` is read on: seconds that only move forward, whatever the wall clock does."""
+	return time.monotonic()
+
+
+def catch_up(client, *, deadline: float | None = None) -> tuple[export_rules.Attempt, ...]:
 	"""The fetch's retry of every pending Timesheet, with the fetch's client. The flag of each entry is committed on
-	its own (`_end_entry`), so the fetch calls this before it writes anything of its own.
+	its own (`_end_entry`), so the fetch calls this before it writes anything of its own. `deadline` is that of
+	`settle`.
 
 	With the mark switched off nothing is tried and Kimai is not asked (`settle`): the flags stay as they are, and
 	the first fetch after the mark is switched on again catches them up."""
@@ -60,29 +79,78 @@ def catch_up(client) -> tuple[export_rules.Attempt, ...]:
 		pluck="name",
 		order_by="name asc",
 	)
-	return settle(names, client)
+	return settle(names, client, deadline=deadline)
 
 
-def settle(names: list[str], client) -> tuple[export_rules.Attempt, ...]:
+def settle(names: list[str], client, *, deadline: float | None = None) -> tuple[export_rules.Attempt, ...]:
 	"""Mark the Kimai entry of each pending Timesheet among `names` as exported, and clear the flag of each one that
 	is settled. The caller's transaction holds nothing that is not committed: the flag of each entry is committed on
 	its own (`_end_entry`). Never raises for what Kimai answers.
 
 	This is the one way to a request that sets a mark, so the switch of the settings is asked here once more, for
-	the catch-up and for a round alike: switched off, there is no attempt, no request and no change of a flag."""
+	the catch-up and for a round alike: switched off, there is no attempt, no request and no change of a flag.
+
+	The round ends early at an attempt that would repeat for the entries behind it (export_rules.ends_round) and,
+	when `deadline` is given, a reading of `clock`, as soon as the clock has reached it before an entry's turn. An
+	entry whose turn has come is finished, which takes two requests of the client's timeout at most. The entries
+	the round did not get to are answered as left pending, with the code of the stop and without a request. A round
+	that stopped notes the last Timesheet it asked about, and the next round starts behind it; a round that got
+	through forgets the note, so the order is that of the names again."""
 	if not marks_after_import():
 		return ()
+	after = _resume_point()
 	stopped = None
+	last = None
 	attempts = []
-	for target in _targets(names):
+	for target in export_rules.resume_after(_targets(names), after):
+		if stopped is None and deadline is not None and clock() >= deadline:
+			stopped = export_rules.TIME_BUDGET
 		if stopped:
-			attempt = export_rules.unattempted(target, stopped)
+			attempt = export_rules.left_pending(target, stopped)
 		else:
 			attempt = _settle_guarded(client, target)
+			last = target
 			if export_rules.ends_round(attempt):
 				stopped = attempt.code
 		attempts.append(attempt)
+	if stopped and last is not None:
+		_note_resume_point(last.timesheet)
+	elif not stopped and after is not None:
+		_note_resume_point(None)
 	return tuple(attempts)
+
+
+def _resume_point() -> str | None:
+	"""The Timesheet the last round stopped at, or None: after a round that got through, or when the cache cannot
+	be asked, which costs only the order."""
+	import frappe
+
+	from stempelwerk.kimai import site
+
+	try:
+		return frappe.cache.get_value(RESUME_KEY)
+	except site.queue_timeout():
+		raise
+	except Exception:
+		# The error class belongs to the Redis client under Frappe's cache, which the app does not import.
+		return None
+
+
+def _note_resume_point(timesheet: str | None) -> None:
+	import frappe
+
+	from stempelwerk.kimai import site
+
+	try:
+		if timesheet is None:
+			frappe.cache.delete_value(RESUME_KEY)
+		else:
+			frappe.cache.set_value(RESUME_KEY, timesheet)
+	except site.queue_timeout():
+		raise
+	except Exception:
+		# As in `_resume_point`: a note that cannot be written costs only the order of the next round.
+		return
 
 
 def marks_after_import() -> bool:
@@ -241,14 +309,19 @@ def _settle_guarded(client, target: export_rules.Target) -> export_rules.Attempt
 	"""One entry, with whatever no rule foresaw answered as a pending attempt instead of raised.
 
 	The Timesheets of a round are committed before it starts, so an error here must not reach a caller that would
-	take it for a failed run and roll back: the stored Timesheets stay, the flag of this entry stays set whether Kimai
+	take it for a failed run and roll back (the timeout of the queue is the one that must, see below): the stored Timesheets stay, the flag of this entry stays set whether Kimai
 	took the mark or not, and the next round asks Kimai what it shows. Nothing is rolled back here either: the only
 	write of an entry is its flag, sent after Kimai answered. The traceback goes to the Error Log, which never sees
 	the token."""
 	import frappe
 
+	from stempelwerk.kimai import site
+
 	try:
 		return _settle_one(client, target)
+	except site.queue_timeout():
+		# Not an error of this entry: the job's time is up, and the run has to end (site.queue_timeout).
+		raise
 	except Exception:
 		frappe.log_error(title=ERROR_TITLE)
 		return export_rules.failed(target, export_rules.UNEXPECTED)
@@ -260,11 +333,14 @@ def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:
 	held."""
 	import frappe
 
+	from stempelwerk.kimai import site
 	from stempelwerk.kimai.client import KimaiError
 
 	lock = frappe.cache.lock(entry_lock_key(target.timesheet), timeout=ENTRY_LOCK_SECONDS, blocking=False)
 	try:
 		acquired = lock.acquire()
+	except site.queue_timeout():
+		raise
 	except Exception:
 		# The cache cannot be reached, so another round asking at this moment cannot be ruled out: the entry waits.
 		# The error class belongs to the Redis client under Frappe's cache, which the app does not import.

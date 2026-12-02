@@ -185,6 +185,27 @@ after the import, so that Kimai shows which entries are in ERPNext and the next 
   it under Export Marks Pending and names it in a detail row with the reason, and every later fetch tries again
   first and counts what it settled under Export Marks Caught Up. A failure of one entry never fails the run. An
   entry that no longer exists in Kimai has nothing left to mark: its flag is cleared and the case is reported.
+- **A round of marking ends early** instead of asking Kimai about every entry at any price; each entry costs two
+  requests. It ends at a Kimai that does not answer, at an answer that is about the token and not about the entry
+  (the token refused, a permission missing), and when its time is up (below). The entries it did not get to stay
+  pending, are counted under Export Marks Pending and share one detail row that names the reason and how many
+  wait. The next round starts behind the entry the last one stopped at, so an entry Kimai refuses every time, or
+  a few slow ones, do not keep the others from their turn (`settle` in `stempelwerk/kimai/export.py`).
+- **The time a run may mark.** A fetch is a queue job, and Frappe stops a job of the queues it runs in after 300
+  seconds unless the site configures another timeout ([`get_queues_timeout`](https://github.com/frappe/frappe/blob/v16.61.0/frappe/utils/background_jobs.py#L54-L73);
+  "Fetch now" runs in `short`, the scheduler's entry in `default`,
+  [`get_queue_name`](https://github.com/frappe/frappe/blob/v16.61.0/frappe/core/doctype/scheduled_job_type/scheduled_job_type.py#L190-L191)).
+  The app reads that timeout as Frappe does (`job_timeout` in `stempelwerk/kimai/fetch.py`) and gives the marking a
+  share of it, counted from the start of the run: the catch-up of pending marks stops asking at 30 % (90 seconds),
+  the marks of the Timesheets the run stored at 70 % (210 seconds). An entry whose turn came before the deadline is
+  finished, at most two requests of the client's 15 seconds. Reading the open set and writing the Timesheets have
+  no budget of their own.
+- **When the queue stops the run all the same,** it raises its timeout inside the job once
+  ([rq 2.6.1, `rq/timeouts.py`](https://github.com/rq/rq/blob/v2.6.1/rq/timeouts.py#L61-L68), an `Exception`,
+  [lines 6-17](https://github.com/rq/rq/blob/v2.6.1/rq/timeouts.py#L6-L17)). No handler of the fetch takes it for
+  a failure of an entry: the run ends, frees its lock so the next one can start, and leaves a failed record with
+  the code `job_timeout`, which says that Timesheets and marks from before the stop may have been kept. The lock
+  itself expires after 15 minutes, longer than the job may run, for a worker that died without freeing it.
 - **When the entry changed in Kimai meanwhile.** Before it marks an entry, the app holds what Kimai shows against
   what the Timesheet was stored from ([kimai.md](kimai.md#the-export-toggle)). An entry that was edited since is
   not marked, and its Timesheet is not left pending: the entry is still in the open set, so the next read of it

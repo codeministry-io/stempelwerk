@@ -57,6 +57,22 @@ def switch(fieldname: str) -> bool:
 	return settings_rules.switch_on(rows[0][0] if rows else None)
 
 
+def queue_timeout() -> type[Exception]:
+	"""The exception the queue raises inside a job that runs longer than its timeout.
+
+	rq 2.6.1, the version Frappe v16.61.0 pins (pyproject.toml:80), runs a job under a death penalty that raises
+	`JobTimeoutException` once, from the handler of an alarm signal, wherever the job stands at that moment
+	(rq/worker.py:1436-1437, rq/timeouts.py:61-68). It is a subclass of `Exception`
+	(rq/timeouts.py:6-17, `JobTimeoutException(BaseTimeoutException(Exception))`), so every `except Exception` of
+	the fetch would take it for a failure of its own, go on, and leave the job running without a limit until the
+	worker kills its process a minute later (rq/worker.py:1635-1637). Each such handler on the way of a run lets
+	this one pass first. The app imports nothing of rq; Frappe names the class in the module of its queue
+	(frappe/utils/background_jobs.py:22)."""
+	from frappe.utils.background_jobs import JobTimeoutException
+
+	return JobTimeoutException
+
+
 def describe(error: KimaiError) -> str:
 	"""The translated text of `error` for a person, as HTML for the desk, with the helpful part of its detail."""
 	from frappe import _

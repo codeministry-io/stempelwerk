@@ -2,7 +2,9 @@
 each run written to the fetch log.
 
 `run` is the fetch itself: it reads the complete open set of Kimai and keeps one draft Timesheet per entry, and it
-answers a FetchResult instead of raising, so a run is never lost to an exception. `fetch_and_log` wraps it for both
+answers a FetchResult instead of raising, so a run is never lost to an exception. The one exception it lets pass is
+the timeout of the queue (stempelwerk.kimai.site.queue_timeout): `fetch_and_log` then frees the lock and leaves a
+failed record before the runner ends the job (`_timed_out`). `fetch_and_log` wraps it for both
 callers: it takes the site's lock, runs, stores the result in the fetch log and publishes the new fetch status.
 `scheduled` is what the one cron entry in hooks.py calls every 15 minutes; it fetches only when the settings are
 switched on and the interval they name has passed (settings_rules.is_due). `enqueue` queues `job` for "Fetch now".
@@ -55,6 +57,17 @@ LOCK = "stempelwerk_fetch_lock"
 LOCK_SECONDS = 15 * 60
 # The title of the Error Log of an unforeseen failure, the same one `run` uses.
 ERROR_TITLE = "Stempelwerk fetch"
+# How much of the job's timeout (`job_timeout`) the marking may use, counted from the start of the run. The catch-up
+# of pending marks, the first thing a run does, stops asking Kimai at 30 %, so that most of the time is left for
+# reading the open set and writing the Timesheets; the marks of the Timesheets the run stored stop at 70 %. With
+# the 300 seconds Frappe gives a job that is 90 and 210 seconds. An entry whose turn came just before a deadline
+# is finished, two requests of the client's 15 seconds at most, which leaves a minute for the record of the run,
+# its status and the commit. Whatever a round does not get to stays pending for the next run.
+CATCH_UP_SHARE = 0.3
+MARK_SHARE = 0.7
+# The timeout Frappe gives a job that names none, when the site's configuration says nothing else
+# (default_timeout in get_queues_timeout, frappe/utils/background_jobs.py:54-73 at v16.61.0).
+DEFAULT_JOB_TIMEOUT = 300
 
 
 def enqueue() -> FetchQueued:
@@ -180,6 +193,21 @@ def scheduled() -> None:
 		fetch_and_log()
 
 
+def job_timeout() -> int:
+	"""The seconds the queue lets a run of the fetch take, the shorter of its two ways into the queue.
+
+	"Fetch now" is queued in the queue `short` without a timeout of its own (`enqueue`), and the scheduler queues
+	the cron entry in the queue `default`, without one either (frappe/core/doctype/scheduled_job_type/
+	scheduled_job_type.py:71-81 and 190-191 at v16.61.0, enqueue and get_queue_name). A job without a timeout gets
+	that of its queue (frappe/utils/background_jobs.py:168-169), which is 300 seconds for both unless the site's
+	configuration names another under `workers` (get_queues_timeout, lines 54-73). Read here as Frappe reads it,
+	so a site that changes the timeouts changes the budget of the marking with them."""
+	from frappe.utils.background_jobs import get_queues_timeout
+
+	timeouts = get_queues_timeout()
+	return min(timeouts.get(queue) or DEFAULT_JOB_TIMEOUT for queue in ("short", "default"))
+
+
 def job(requester: str | None = None) -> None:
 	"""The queued "Fetch now"; the status of the run goes to the person who asked as well."""
 	fetch_and_log(requester, queued=True)
@@ -192,18 +220,58 @@ def fetch_and_log(requester: str | None = None, *, queued: bool = False) -> str 
 	names until it ends."""
 	import frappe
 
+	from stempelwerk.kimai import site
+
 	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
 	if not lock.acquire():
 		return None
-	result = _run_guarded()
-	# Registered only now: run() may roll back, which would have fired the release mid-run. Exactly one of the two
-	# callbacks runs, as a commit drops the rollback callbacks and a rollback the commit ones
-	# (frappe/database/database.py:1227-1268 at v16.61.0).
-	frappe.db.after_commit.add(lambda: _release(lock))
-	frappe.db.after_rollback.add(lambda: _release(lock))
-	name = _store_guarded(result)
-	_publish(requester, queued=queued)
+	started = datetime.now(UTC)
+	try:
+		result = _run_guarded()
+		# Registered only now: run() may roll back, which would have fired the release mid-run. Exactly one of the
+		# two callbacks runs, as a commit drops the rollback callbacks and a rollback the commit ones
+		# (frappe/database/database.py:1227-1268 at v16.61.0).
+		frappe.db.after_commit.add(lambda: _release(lock))
+		frappe.db.after_rollback.add(lambda: _release(lock))
+		name = _store_guarded(result)
+		_publish(requester, queued=queued)
+	except site.queue_timeout():
+		_timed_out(lock, started)
+		raise
 	return name
+
+
+def _timed_out(lock, started) -> None:
+	"""The end of a run the queue stopped because it ran longer than the job may (site.queue_timeout).
+
+	The marking keeps to a budget inside that time (CATCH_UP_SHARE, MARK_SHARE), so this is the end of a run that
+	was slow elsewhere, reading a large open set from a slow Kimai for instance. The exception is raised once and
+	goes on to the runner, which rolls back and reports the job as failed. Before that, what the run wrote and did
+	not commit is rolled back here, a failed record is written and committed on its own, as the runner's rollback
+	would take it otherwise, and the lock is freed, so the next run does not wait for it to expire. In a test
+	nothing commits. A record that cannot be written is left to the Error Log; the lock is freed all the same."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
+
+	try:
+		frappe.db.rollback()
+		store(
+			_failed(
+				started,
+				"job_timeout",
+				_(
+					"The fetch ran longer than its queue allows and was stopped. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again."
+				),
+			)
+		)
+		if not frappe.in_test:
+			frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the runner rolls back after the timeout, see the docstring
+	except Exception:
+		frappe.log_error(title=ERROR_TITLE)
+	finally:
+		_release(lock)
 
 
 def lock_key() -> bytes:
@@ -225,9 +293,13 @@ def _run_guarded():
 	before it gets there, such as settings that cannot be read, so that such a run still leaves a failed record."""
 	import frappe
 
+	from stempelwerk.kimai import site
+
 	started = datetime.now(UTC)
 	try:
 		return run()
+	except site.queue_timeout():
+		raise
 	except Exception:
 		frappe.db.rollback()
 		frappe.log_error(title=ERROR_TITLE)
@@ -239,10 +311,13 @@ def _store_guarded(result) -> str:
 	its place. A second failure is left to the job runner, which rolls back and logs it."""
 	import frappe
 
+	from stempelwerk.kimai import site
 	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
 
 	try:
 		return store(result)
+	except site.queue_timeout():
+		raise
 	except Exception:
 		frappe.db.rollback()
 		frappe.log_error(title=ERROR_TITLE)
@@ -340,6 +415,9 @@ def run():
 	caught_up: list = []
 	try:
 		result = _run(settings, token, started, caught_up)
+	except site.queue_timeout():
+		# The job's time is up: no result is made of it here, the run ends (`fetch_and_log`, `_timed_out`).
+		raise
 	except Exception:
 		# Something no rule foresaw, such as a lost database connection: what this run wrote and did not commit is
 		# undone, and the run still ends with a result. The traceback goes to the Error Log, which never sees the
@@ -398,13 +476,16 @@ def _run(settings, token, started, caught_up: list):
 
 	start_date = getdate(settings.start_date)
 	exports = ()
+	# The marking of this run keeps to a budget of the job's timeout, counted from here (CATCH_UP_SHARE, MARK_SHARE).
+	begun = export.clock()
+	budget = job_timeout()
 	try:
 		client = site.client()
 		# The export marks Kimai did not take before are caught up first, so the open set read below already reflects
 		# them: an entry marked now has left it, and the stored Timesheets read next say so (`_Stored`). Only after
 		# the whole open set is read is anything written, and what was written is committed before the entries of
 		# the stored drafts are marked in Kimai.
-		exports = export.catch_up(client)
+		exports = export.catch_up(client, deadline=begun + CATCH_UP_SHARE * budget)
 		caught_up.extend(exports)
 		stored = _Stored()
 		collected = fetch_rules.collect(
@@ -431,7 +512,7 @@ def _run(settings, token, started, caught_up: list):
 	for entry in collected.entries:
 		writer.keep(entry)
 	writer.remove_vanished(collected)
-	marks = _mark_stored(client, writer.to_mark)
+	marks = _mark_stored(client, writer.to_mark, deadline=begun + MARK_SHARE * budget)
 	marked = export_rules.summarise(marks)
 	# An entry deleted in Kimai between the read and the mark is named by no detail: its draft has no mark and no
 	# flag, so the next run removes and counts it as every entry that left the open set. Nor is an entry edited in
@@ -455,7 +536,7 @@ def _run(settings, token, started, caught_up: list):
 	return FetchResult(started=started, finished=datetime.now(UTC), counters=counters, details=details)
 
 
-def _mark_stored(client, targets: list):
+def _mark_stored(client, targets: list, *, deadline: float | None = None):
 	"""Mark the entries of the drafts this run stored as exported in Kimai, and answer the attempts.
 
 	The order is what keeps an entry from being marked without a Timesheet: the run wrote each draft with its mark
@@ -464,19 +545,23 @@ def _mark_stored(client, targets: list):
 	(stempelwerk.kimai.export.settle reads the names again and marks only what is flagged). A mark Kimai does not
 	take leaves the flag set on a stored Timesheet, and the next run catches it up.
 
-	Nothing raises once the commit is through. A run that raised here would be rolled back and reported as one of
+	Nothing raises once the commit is through, save the timeout of the queue. `deadline` ends the round when the
+	run's time for marking is up (stempelwerk.kimai.export.settle). A run that raised here would be rolled back and reported as one of
 	which nothing was kept (`run`), although its Timesheets are stored; so an error no rule foresaw goes to the Error
 	Log and every target is answered as pending, which is the safe reading of flags nobody could check: the next run
 	asks Kimai about each of them and toggles nothing that is marked already."""
 	import frappe
 
-	from stempelwerk.kimai import export, export_rules
+	from stempelwerk.kimai import export, export_rules, site
 
 	if not targets:
 		return ()
 	_commit_stored()
 	try:
-		return export.settle([target.timesheet for target in targets], client)
+		return export.settle([target.timesheet for target in targets], client, deadline=deadline)
+	except site.queue_timeout():
+		# The one error that does leave: the job's time is up. The Timesheets are committed, their flags pending.
+		raise
 	except Exception:
 		frappe.log_error(title=ERROR_TITLE)
 		return tuple(export_rules.failed(target, export_rules.UNEXPECTED) for target in targets)
@@ -663,7 +748,7 @@ class _Writer:
 		mark left from before is taken off the draft instead (`_seen_open`)."""
 		import frappe
 
-		from stempelwerk.kimai import export_rules, fetch_rules
+		from stempelwerk.kimai import export_rules, fetch_rules, site
 		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES
 
 		pending, flags = self._seen_open(row)
@@ -692,6 +777,9 @@ class _Writer:
 						update_modified=False,
 					)
 					outcome = "unchanged"
+		except site.queue_timeout():
+			# Not a Timesheet ERPNext refused: the job's time is up, and the run ends.
+			raise
 		except Exception as error:
 			frappe.db.rollback(save_point=_SAVEPOINT)
 			# A refused save leaves its messages behind; they may name people and must not reach a response.
@@ -712,7 +800,7 @@ class _Writer:
 		only to an entry that is expected there."""
 		import frappe
 
-		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.kimai import fetch_rules, site
 		from stempelwerk.timesheet_events import FETCH_REMOVES
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
@@ -731,6 +819,8 @@ class _Writer:
 				frappe.delete_doc(
 					"Timesheet", drafts[kimai_id].name, ignore_permissions=True, flags={FETCH_REMOVES: True}
 				)
+			except site.queue_timeout():
+				raise
 			except Exception:
 				frappe.db.rollback(save_point=_SAVEPOINT)
 				frappe.clear_messages()

@@ -100,7 +100,7 @@ class TestAttempt:
 		# Every further request would wait for the same unreachable Kimai.
 		assert export_rules.ends_round(export_rules.failed(FIRST, code))
 
-	@pytest.mark.parametrize("code", ["permission_missing", "export_conflict", "server_error", "entry_gone"])
+	@pytest.mark.parametrize("code", ["export_conflict", "server_error", "entry_gone"])
 	def test_a_failure_of_one_entry_does_not_end_the_round(self, code):
 		assert not export_rules.ends_round(export_rules.failed(FIRST, code))
 

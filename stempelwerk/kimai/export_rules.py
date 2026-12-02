@@ -12,7 +12,8 @@ stempelwerk.kimai.export does the reading and writing; this module decides:
   not pending: it is in the open set, where the next fetch reads it), or pending with the stable code of the
   reason, to be tried again by the next fetch. Only a deleted entry is final; every other failure keeps the
   obligation (fail closed).
-- whether a round goes on after an attempt (`ends_round`).
+- whether a round goes on after an attempt (`ends_round`), what becomes of the entries a stopped round did not get
+  to (`left_pending`), and where the next round starts (`resume_after`).
 - what a round reports (`summarise`, `details`).
 - whether deleting a Timesheet asks Kimai to take the mark back (`release_target`), and whether a failure of that
   request still leaves the entry without a mark (`released`).
@@ -59,6 +60,15 @@ ENTRY_CHANGED = "entry_changed"
 # The client's codes of a request that got no answer at all: the next request would wait for the same Kimai, so the
 # round stops and leaves the rest pending instead of waiting out one timeout per entry.
 TRANSPORT_CODES = frozenset({"unreachable", "timeout", "tls", "insecure_address"})
+# The client's codes of an answer that is about the token and not about the entry: Kimai does not know the token
+# (401), or its role lacks the permission the call checks (403). The next entry would most likely get the same
+# answer, at two requests each, on every run, inside a queue job with a timeout; so the round stops at the first
+# one. Kimai does decide a permission per entry, by its owner and the teams of the token's user
+# (src/Voter/TimesheetVoter.php:155-163 at 2.74.0), so the entries behind the refused one may well be allowed:
+# the next round starts behind the entry this one stopped at (`resume_after`), and each of them gets its turn.
+REFUSED_CODES = frozenset({"token_refused", "permission_missing"})
+# The code of the entries a round left because its time was up (stempelwerk.kimai.export.settle, `deadline`).
+TIME_BUDGET = "time_budget"
 
 # A stable code, as the client's ErrorCode writes them.
 _CODE = re.compile(r"[a-z][a-z0-9_]{0,63}")
@@ -89,6 +99,8 @@ class Attempt:
 	target: Target
 	outcome: Outcome
 	code: str
+	# The round had stopped before this entry's turn: nothing was asked about it, and the code is that of the stop.
+	skipped: bool = False
 
 	@property
 	def settled(self) -> bool:
@@ -170,13 +182,34 @@ def changed_in_kimai(target: Target) -> Attempt:
 
 
 def unattempted(target: Target, code: str) -> Attempt:
-	"""No request was sent: the round stopped at an unreachable Kimai, or the entry's lock could not be had."""
+	"""No request was sent for this entry although its turn came: its lock could not be had."""
 	return Attempt(target, Outcome.PENDING, _checked(code))
 
 
+def left_pending(target: Target, code: str) -> Attempt:
+	"""An entry the round did not get to, because it had stopped: at an attempt that ends a round (`ends_round`,
+	with that attempt's code) or because its time was up (TIME_BUDGET). No request was sent; the next fetch tries."""
+	return Attempt(target, Outcome.PENDING, _checked(code), skipped=True)
+
+
 def ends_round(attempt: Attempt) -> bool:
-	"""Whether the round stops after this attempt and leaves the remaining targets pending with its code."""
-	return attempt.outcome is Outcome.PENDING and attempt.code in TRANSPORT_CODES
+	"""Whether the round stops after this attempt and leaves the remaining targets pending with its code: Kimai gave
+	no answer at all (TRANSPORT_CODES), or one that is about the token and not about the entry (REFUSED_CODES)."""
+	return attempt.outcome is Outcome.PENDING and attempt.code in TRANSPORT_CODES | REFUSED_CODES
+
+
+def resume_after(targets: Sequence[Target], after: object) -> tuple[Target, ...]:
+	"""The targets in the order a round works them: in name order, starting behind the Timesheet `after`, the one
+	the last round stopped at, and around to it. Without one, in name order from the start.
+
+	A round that stops early would otherwise begin every time with the same entries and never reach the ones
+	behind them: an entry of another person that Kimai refuses to the token would keep the token's own entries,
+	which it may mark, pending for good, and so would a few entries that use up the time budget."""
+	ordered = sorted(targets, key=lambda target: target.timesheet)
+	if not isinstance(after, str):
+		return tuple(ordered)
+	behind = [target for target in ordered if target.timesheet > after]
+	return (*behind, *(target for target in ordered if target.timesheet <= after))
 
 
 def locked(attempt: Attempt) -> Attempt:
@@ -274,9 +307,14 @@ def summarise(attempts: Iterable[Attempt]) -> Summary:
 
 def details(attempts: Iterable[Attempt]) -> tuple[Detail, ...]:
 	"""One detail of the fetch log per entry that is still pending, that is gone in Kimai or that changed there: its
-	id and the stable code, never a text of Kimai, which might echo a request."""
+	id and the stable code, never a text of Kimai, which might echo a request. The entries a stopped round did not
+	ask about share one detail per code, without an id."""
 	found = []
+	left: dict[str, int] = {}
 	for attempt in attempts:
+		if attempt.skipped:
+			left[attempt.code] = left.get(attempt.code, 0) + 1
+			continue
 		if attempt.outcome is Outcome.GONE:
 			text = f"{ENTRY_GONE}: the entry no longer exists in Kimai, so its export mark is settled"
 		elif attempt.outcome is Outcome.CHANGED:
@@ -286,4 +324,8 @@ def details(attempts: Iterable[Attempt]) -> tuple[Detail, ...]:
 		else:
 			continue
 		found.append(Detail(attempt.target.entry_id, Reason.EXPORT, text))
+	# The entries a stopped round did not get to are counted as pending one by one and named in one row.
+	for code, count in left.items():
+		text = f"{code}: the round stopped; {count} more not asked about and still pending; the next fetch tries again"
+		found.append(Detail(None, Reason.EXPORT, text))
 	return tuple(found)

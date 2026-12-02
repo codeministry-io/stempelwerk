@@ -4,6 +4,7 @@ whose mark is pending, and the requests the fake Kimai receives, read back per e
 import frappe
 from frappe.utils import now_datetime
 
+from stempelwerk.kimai import export
 from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
 from stempelwerk.tests.fake_kimai import TOKEN
 from stempelwerk.tests.fetch_case import FetchCase
@@ -29,6 +30,8 @@ class MarkCase(FetchCase):
 			self.assertIsNone(self.exported_at(entry_id))
 			self.assertFalse(self.exported(entry_id))
 		self.kimai.requests.clear()
+		# The refused round noted where it stopped; the tests start from the order of the names.
+		frappe.cache.delete_value(export.RESUME_KEY)
 		return ids
 
 	# --- reading back ---------------------------------------------------------------------------------------------
