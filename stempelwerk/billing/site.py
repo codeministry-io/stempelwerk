@@ -25,8 +25,16 @@ would be wrong for everyone. Callers of stempelwerk.operations answer for who th
 
 from zoneinfo import ZoneInfo
 
+from stempelwerk.api_contract import Currency, SetupStatus
 from stempelwerk.billing.grouping import Grouping
-from stempelwerk.billing.preview import Overview, Period, Preview, build_overview, build_preview
+from stempelwerk.billing.preview import (
+	Overview,
+	Period,
+	Preview,
+	build_overview,
+	build_preview,
+	previous_month,
+)
 from stempelwerk.billing.rounding import RoundingRule
 
 SETTINGS = "Stempelwerk Settings"
@@ -34,29 +42,63 @@ SETTINGS = "Stempelwerk Settings"
 NAMED = 10
 
 
+def default_period() -> Period:
+	"""The period the billing page opens on: the calendar month before the site's today. frappe.utils.today is the
+	date in the zone of the System Settings (frappe/utils/data.py at v16.61.0), so a browser in another zone, or with
+	a wrong clock, never decides which month is billed."""
+	from frappe.utils import getdate, today
+
+	return previous_month(getdate(today()))
+
+
 def overview(period: Period, rule: RoundingRule, grouping: Grouping) -> Overview:
-	"""build_overview over every open entry of the period."""
-	from stempelwerk.billing.open_entries import by_customer
+	"""build_overview over every open entry of the period. A Timesheet that cannot be read does not stop it: the
+	customer its record names is blocked and counts it, and every other customer's row is delivered; the entries and
+	the preview of that customer still refuse, so nothing of it is ever billed (fail closed)."""
+	from stempelwerk.billing.open_entries import sort_out
 
 	reading, unit, zone = _read(period)
-	customers, unassigned = by_customer(reading.entries)
+	found = sort_out(reading.entries)
 	digits, method = pricing()
 	return build_overview(
-		customers,
-		unassigned,
+		found.customers,
+		found.unassigned,
 		rule=rule,
 		grouping=grouping,
 		unit=unit,
 		zone=zone,
 		quantity_digits=digits,
 		method=method,
+		excluded=found.excluded,
+		conflicts=found.conflicts,
+		unreadable=reading.problems,
 	)
 
 
-def entries(customer: str, period: Period, rule: RoundingRule) -> Preview:
+def entries(customer: str | None, period: Period, rule: RoundingRule) -> Preview:
 	"""build_preview over the open entries of one customer in the period, laid out one line per entry; the page
-	shows its entries and left-out entries, not its lines."""
+	shows its entries and left-out entries, not its lines. For None, the entries without a customer: unmapped or
+	excluded, so every one of them is left out and no line is billable."""
+	if customer is None:
+		return _without_customer(period, rule)
 	return _preview(customer, period, rule, Grouping("entry"))
+
+
+def _without_customer(period: Period, rule: RoundingRule) -> Preview:
+	from stempelwerk.billing.open_entries import without_customer
+
+	reading, unit, zone = _read(period)
+	_refuse_unreadable([problem.timesheet for problem in reading.problems if problem.customer is None])
+	digits, method = pricing()
+	return build_preview(
+		without_customer(reading.entries),
+		rule=rule,
+		grouping=Grouping("entry"),
+		unit=unit,
+		zone=zone,
+		quantity_digits=digits,
+		method=method,
+	)
 
 
 def preview(customer: str, period: Period, rule: RoundingRule, grouping: Grouping) -> Preview:
@@ -68,14 +110,17 @@ def _preview(customer: str, period: Period, rule: RoundingRule, grouping: Groupi
 	import frappe
 	from frappe import _
 
-	from stempelwerk.billing.open_entries import of_customer
+	from stempelwerk.billing.open_entries import for_customer
 
 	if not frappe.db.exists("Customer", customer):
 		frappe.throw(_("The customer {0} does not exist.").format(customer), frappe.DoesNotExistError)
 	reading, unit, zone = _read(period, customer)
+	# Every Timesheet read here names this customer: an answer without one of them would look complete, and a draft
+	# made from it would leave work out unnoticed.
+	_refuse_unreadable(reading.unreadable)
 	digits, method = pricing()
 	return build_preview(
-		of_customer(reading.entries, customer),
+		for_customer(reading.entries, customer),
 		rule=rule,
 		grouping=grouping,
 		unit=unit,
@@ -100,8 +145,8 @@ def pricing() -> tuple[int, str | None]:
 
 def _read(period: Period, customer: str | None = None):
 	"""The open entries of the period, of one customer's Timesheets when given, with the unit of the currency and
-	the site's zone. Refuses when a Timesheet among them cannot be read with certainty: an answer without it would
-	look complete, and a draft made from it would leave work out unnoticed (fail closed)."""
+	the site's zone. The Timesheets that cannot be read with certainty are in the reading; each caller decides
+	whether they stop its answer (_refuse_unreadable) or are reported in it (the overview)."""
 	import frappe
 	from frappe import _
 	from frappe.utils import get_system_timezone
@@ -117,17 +162,27 @@ def _read(period: Period, customer: str | None = None):
 	zone = ZoneInfo(get_system_timezone())
 	rows = _rows(period, customer)
 	reading = read_entries(rows, _invoiced(rows), period=period, zone=zone, item=settings.default_item)
-	if reading.unreadable:
-		named = ", ".join(reading.unreadable[:NAMED])
-		if len(reading.unreadable) > NAMED:
-			named = _("{0} and {1} more").format(named, len(reading.unreadable) - NAMED)
-		frappe.throw(
-			_(
-				"These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}"
-			).format(named),
-			title=_("Entries cannot be read"),
-		)
 	return reading, _unit(settings.company), zone
+
+
+def _refuse_unreadable(names) -> None:
+	"""Refuse an answer that holds Timesheets which cannot be read with certainty: without them it would look
+	complete, and a draft made from it would leave work out unnoticed (fail closed)."""
+	import frappe
+	from frappe import _
+
+	names = sorted(names)
+	if not names:
+		return
+	named = ", ".join(names[:NAMED])
+	if len(names) > NAMED:
+		named = _("{0} and {1} more").format(named, len(names) - NAMED)
+	frappe.throw(
+		_(
+			"These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}"
+		).format(named),
+		title=_("Entries cannot be read"),
+	)
 
 
 def _rows(period: Period, customer: str | None) -> list[dict]:
@@ -204,19 +259,109 @@ def _invoiced(rows: list[dict]) -> list[dict]:
 
 
 def _unit(company: str):
-	"""The smallest amount of the company's currency: the site's currency precision when one is set, else the
-	precision of the currency's number format, else of the site's, which is what Frappe rounds a Currency field to
-	(fmt_money and get_currency_precision in frappe/utils/data.py at v16.61.0)."""
+	"""The smallest amount of the company's currency, from _precision."""
 	import frappe
-	from frappe.utils.data import NumberFormat, get_currency_precision, get_number_format
 
 	from stempelwerk.billing.open_entries import unit_of
 
+	return unit_of(_precision(frappe.get_cached_value("Company", company, "default_currency")))
+
+
+def _precision(currency: str | None) -> int:
+	"""The decimal places of a currency: the site's currency precision when one is set, else the precision of the
+	currency's number format, else of the site's, which is what Frappe rounds a Currency field to (fmt_money and
+	get_currency_precision in frappe/utils/data.py at v16.61.0)."""
+	import frappe
+	from frappe.utils.data import NumberFormat, get_currency_precision, get_number_format
+
 	precision = get_currency_precision()
 	if precision is None:
-		currency = frappe.get_cached_value("Company", company, "default_currency")
 		number_format = frappe.db.get_value("Currency", currency, "number_format") if currency else None
 		precision = (
 			NumberFormat.from_string(number_format) if number_format else get_number_format()
 		).precision
-	return unit_of(precision)
+	return precision
+
+
+def currency() -> Currency:
+	"""The currency of the billing page's amounts: the default currency of the company in the settings, the one
+	stempelwerk.billing.drafts gives every draft (_money), not the site's default currency."""
+	import frappe
+	from frappe import _
+
+	company = frappe.get_cached_doc(SETTINGS).company
+	code = frappe.get_cached_value("Company", company, "default_currency") if company else None
+	if not code:
+		frappe.throw(
+			_("The company in the Stempelwerk Settings has no default currency, so no amount can be shown."),
+			title=_("Settings incomplete"),
+		)
+	return currency_of(code)
+
+
+def currency_of(code: str) -> Currency:
+	"""What the page needs to write amounts of a currency, from the Currency DocType at v16.61.0 (symbol,
+	symbol_on_right, number_format), the decimal places by _precision, the same that round the amounts. A currency
+	without a number format of its own is written in the site's, as frappe.boot's sysdefaults give it."""
+	import frappe
+
+	found = frappe.db.get_value(
+		"Currency", code, ["symbol", "symbol_on_right", "number_format"], as_dict=True
+	)
+	found = found or frappe._dict()
+	return Currency(
+		code=code,
+		symbol=found.symbol,
+		symbol_on_right=bool(found.symbol_on_right),
+		precision=_precision(code),
+		number_format=found.number_format or frappe.db.get_default("number_format") or "#,###.##",
+	)
+
+
+def setup_status() -> SetupStatus:
+	"""Whether billing is set up: the settings switched on and holding what billing needs, a selling price list in
+	the company's currency and a fiscal year for today, as drafts.create_draft needs them; and whether the user may
+	open the settings. Cheap reads only. The token is never read: a saved Password field holds asterisks in its own
+	column, the token itself stays in Frappe's encrypted store (__Auth), and only whether the column is empty counts."""
+	import frappe
+	from frappe.utils import today
+
+	from stempelwerk.api_contract import SetupProblem
+
+	settings = frappe.get_cached_doc(SETTINGS)
+	problems: set[SetupProblem] = set()
+	if not settings.enabled:
+		problems.add(SetupProblem.DISABLED)
+	for value, problem in (
+		(settings.kimai_url, SetupProblem.ADDRESS_MISSING),
+		(settings.api_token, SetupProblem.TOKEN_MISSING),
+		(settings.start_date, SetupProblem.START_DATE_MISSING),
+		(settings.company, SetupProblem.COMPANY_MISSING),
+		(settings.default_item, SetupProblem.DEFAULT_ITEM_MISSING),
+	):
+		if not str(value or "").strip():
+			problems.add(problem)
+	company = settings.company
+	code = frappe.get_cached_value("Company", company, "default_currency") if company else None
+	price_list = frappe.db.get_single_value("Selling Settings", "selling_price_list")
+	if not price_list or not frappe.db.exists("Price List", price_list):
+		problems.add(SetupProblem.PRICE_LIST_MISSING)
+	elif code and frappe.db.get_value("Price List", price_list, "currency") != code:
+		problems.add(SetupProblem.PRICE_LIST_CURRENCY)
+	if company and not _has_fiscal_year(today(), company):
+		problems.add(SetupProblem.FISCAL_YEAR_MISSING)
+	return SetupStatus(
+		problems=frozenset(problems), can_open_settings=bool(frappe.has_permission(SETTINGS, "read"))
+	)
+
+
+def _has_fiscal_year(day: str, company: str) -> bool:
+	"""Whether a fiscal year of the company covers the day, as ERPNext finds it when it posts the draft. verbose=0
+	keeps get_fiscal_year from leaving a message for the page (erpnext/accounts/utils.py at v16)."""
+	from erpnext.accounts.utils import FiscalYearError, get_fiscal_year
+
+	try:
+		get_fiscal_year(day, company=company, verbose=0)
+	except FiscalYearError:
+		return False
+	return True

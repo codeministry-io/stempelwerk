@@ -25,8 +25,11 @@ PAGE_ROLES = ("Accounts Manager", "Accounts User")
 # What each kind of call needs beyond a role of the page: a right on the DocType the work lands in, as the site's
 # permissions grant it. So a site that takes the right to create Kimai Mappings from the Accounts User (by default it
 # may read and create, but not write) takes the mapping on the page from them too, and nothing here overrides it.
-NEEDS: MappingProxyType[str, tuple[str, str]] = MappingProxyType(
+# "page" needs a role of the page and nothing more: whether billing is set up is what the page shows everyone who may
+# open it, so that it can say why there is nothing to see.
+NEEDS: MappingProxyType[str, tuple[str, str] | None] = MappingProxyType(
 	{
+		"page": None,
 		"read": ("Timesheet", "read"),
 		"fetch": ("Timesheet", "create"),
 		"change": ("Timesheet", "write"),
@@ -127,7 +130,7 @@ def _template(code: Code) -> str:
 def check_access(need: str) -> None:
 	"""Refuse the current user unless they hold a role of the page and the right NEEDS names for this kind of call.
 	A guest holds neither."""
-	doctype, right = NEEDS[need]
+	right = NEEDS[need]
 	if not set(PAGE_ROLES) & set(frappe.get_roles()):
 		frappe.throw(
 			_(
@@ -135,7 +138,7 @@ def check_access(need: str) -> None:
 			),
 			frappe.PermissionError,
 		)
-	if not frappe.has_permission(doctype, right):
+	if right is not None and not frappe.has_permission(*right):
 		frappe.throw(_refusal(need), frappe.PermissionError)
 
 
@@ -179,10 +182,10 @@ def overview(
 	rule: str | None = None,
 	grouping: str | None = None,
 ) -> dict:
-	"""Every customer with open entries in the period, with the totals."""
+	"""Every customer with open entries in the period, with the totals; no period at all is the site's last month."""
 	check_access("read")
 	with contract():
-		period = api_contract.read_period(month, first, last)
+		period = api_contract.read_period_or_default(month, first, last)
 		chosen_rule = api_contract.read_rule(rule)
 		chosen_grouping = api_contract.read_grouping(grouping)
 	return operations.overview(period, chosen_rule, chosen_grouping)
@@ -196,10 +199,10 @@ def entries(
 	last: str | None = None,
 	rule: str | None = None,
 ) -> dict:
-	"""The open entries of one customer in the period."""
+	"""The open entries of one customer in the period; without a customer, the entries that have none."""
 	check_access("read")
 	with contract():
-		name = api_contract.read_customer(customer)
+		name = api_contract.read_customer_or_unassigned(customer)
 		period = api_contract.read_period(month, first, last)
 		chosen_rule = api_contract.read_rule(rule)
 	return operations.entries(name, period, chosen_rule)
@@ -295,3 +298,35 @@ def undo_batch(run: str | None = None) -> dict:
 	with contract():
 		name = api_contract.read_run(run)
 	return operations.undo_batch(name)
+
+
+@frappe.whitelist(methods=["GET"])
+def batch_status(run: str | None = None) -> dict:
+	"""A billing run read again, with its rows and whether it may be undone or retried."""
+	check_access("read")
+	with contract():
+		name = api_contract.read_run(run)
+	return operations.batch_status(name)
+
+
+@frappe.whitelist(methods=["GET"])
+def batch_runs() -> dict:
+	"""The newest billing runs with their counts."""
+	check_access("read")
+	return operations.batch_runs()
+
+
+@frappe.whitelist(methods=["POST"])
+def retry_batch(run: str | None = None) -> dict:
+	"""Work the failed customers of a run that finished with errors again."""
+	check_access("draft")
+	with contract():
+		name = api_contract.read_run(run)
+	return operations.retry_batch(name)
+
+
+@frappe.whitelist(methods=["GET"])
+def setup_status() -> dict:
+	"""Whether billing is set up, as codes the page translates."""
+	check_access("page")
+	return operations.setup_status()

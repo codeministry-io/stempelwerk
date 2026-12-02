@@ -307,8 +307,10 @@ ERPNext did not accept the invoice draft.,ERPNext hat den Rechnungsentwurf nicht
 ERPNext would store the draft otherwise than the preview shows it.,"ERPNext würde den Entwurf anders speichern, als die Vorschau ihn zeigt."
 The draft stopped at an unexpected error; the Error Log has the details.,Der Entwurf brach mit einem unerwarteten Fehler ab; die Einzelheiten stehen im Fehlerprotokoll.
 The billing run {0} does not exist.,Den Stapellauf {0} gibt es nicht.
-The billing run {0} has been undone already.,Der Stapellauf {0} wurde bereits zurückgenommen.
-"The billing run {0} has not ended yet, so it cannot be undone.",Der Stapellauf {0} ist noch nicht beendet und kann daher nicht zurückgenommen werden.
+Only a billing run that finished with errors can be retried.,"Nur ein Stapellauf, der mit Fehlern beendet wurde, kann wiederholt werden."
+The billing run {0} has no failed customer to retry.,Im Stapellauf {0} ist kein Kunde fehlgeschlagen; es gibt nichts zu wiederholen.
+Billing run not retried,Stapellauf nicht wiederholt
+"The company in the Stempelwerk Settings has no default currency, so no amount can be shown.","Das Unternehmen in den Stempelwerk-Einstellungen hat keine Standardwährung, daher kann kein Betrag angezeigt werden."
 {0} h,{0} h
 Enter the first and the last day.,Geben Sie den ersten und den letzten Tag ein.
 The last day must not be before the first.,Der letzte Tag darf nicht vor dem ersten liegen.

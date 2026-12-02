@@ -19,11 +19,20 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 
 from stempelwerk.billing.grouping import Grouping, parse_grouping
-from stempelwerk.billing.preview import EntryState, Period, calendar_month
+from stempelwerk.billing.preview import EntryState, Period, calendar_month, period_as_json
 from stempelwerk.billing.rounding import RoundingRule, parse_rule
+from stempelwerk.billing.run_rules import (
+	CustomerOutcome,
+	RunState,
+	UndoDecision,
+	UndoRefusal,
+	retry_refusal,
+	totals,
+)
 from stempelwerk.mapping.rules import MappingError, MappingKind, read_kimai_id
 
 # A Frappe document name is at most 140 characters, the length of the name column; a longer one names nothing.
@@ -137,9 +146,25 @@ def read_period(month: object = None, first: object = None, last: object = None)
 	return Period(start, end)
 
 
+def read_period_or_default(month: object = None, first: object = None, last: object = None) -> Period | None:
+	"""The period as read_period reads it, or None when the page sent no part of one: the layer then takes the
+	previous calendar month of the site's today, so no browser clock decides which month is billed. Half a period is
+	still refused as read_period refuses it. Only the overview takes this; every other method needs its period."""
+	if _absent(month) and _absent(first) and _absent(last):
+		return None
+	return read_period(month, first, last)
+
+
 def read_customer(value: object) -> str:
 	"""The name of an ERPNext Customer, without surrounding space; whether it exists is the layer's to check."""
 	return _text(Field.CUSTOMER, value)
+
+
+def read_customer_or_unassigned(value: object) -> str | None:
+	"""A customer as read_customer reads it, or None when the page sent none: the entries whose Kimai customer has no
+	ERPNext customer yet. Only `entries` takes this; a preview or a draft always names its customer, since nothing
+	without a customer is ever priced."""
+	return None if _absent(value) else read_customer(value)
 
 
 def read_reason(value: object) -> str:
@@ -224,7 +249,8 @@ def read_mapping(kind: object, kimai_id: object, target: object) -> MappingReque
 
 # The realtime events the server publishes to the user who started the work (frappe.publish_realtime with user=).
 # The fetch event carries the fetch_status answer of the run once it ends; the batch event carries
-# {"run", "done", "total", "finished"} while the run goes and once it ends.
+# {"run", "done", "total", "finished"} while the run goes and once it ends, and the message after each customer
+# also {"customer", "outcome"}: the customer just handled and its run_rules.Outcome value.
 FETCH_EVENT = "stempelwerk_fetch"
 BATCH_EVENT = "stempelwerk_batch"
 
@@ -232,8 +258,22 @@ PERIOD_ARGUMENTS = (Field.MONTH.value, Field.FIRST.value, Field.LAST.value)
 # The last run of the fetch log, or None before the first run. "counts" holds the numbers the log keeps per run.
 LAST_RUN_KEYS = ("name", "started", "finished", "status", "counts", "error")
 TIMESHEET_KEYS = ("name", "state", "exclusion_reason")
-# The code of the one reason an undo is refused: an invoice of the run has been submitted.
+# The codes of the reasons an undo is refused: an invoice of the run has been submitted, the run has not ended yet,
+# or it has been undone already. The first is the one the undo answered from the start; the others were errors once.
 UNDO_BLOCKED_SUBMITTED = "submitted"
+UNDO_NOT_FINISHED = "not_finished"
+UNDO_ALREADY_UNDONE = "already_undone"
+UNDO_REASONS = (UNDO_BLOCKED_SUBMITTED, UNDO_NOT_FINISHED, UNDO_ALREADY_UNDONE)
+# The keys of a run in batch_status and of each run in batch_runs.
+RUN_KEYS = ("name", "state", "period", "rule", "grouping", "started_by", "started_on", "finished_on")
+RUN_LIST_KEYS = ("name", "state", "period", "started_on", "finished_on", "drafts", "skipped", "failed")
+OUTCOME_KEYS = ("customer", "outcome", "invoice", "reason_code", "reason_text", "amount", "hours", "entries")
+CURRENCY_KEYS = ("code", "symbol", "symbol_on_right", "precision", "number_format")
+# batch_runs answers the newest runs, at most this many: the dialog lists the last few, and the desk's list of
+# Billing Runs holds the rest.
+MAX_RUNS = 20
+# A Currency field of Frappe is a decimal(21,9) column, so no currency is written with more places.
+MAX_PRECISION = 9
 
 
 @dataclass(frozen=True, slots=True)
@@ -263,15 +303,26 @@ METHODS: tuple[Method, ...] = (
 		"overview",
 		"GET",
 		(*PERIOD_ARGUMENTS, Field.RULE.value, Field.GROUPING.value),
-		("period", "rule", "grouping", "unit", "customers", "unassigned", "totals"),
-		"Every customer with open entries in the period: overview_as_json with the period as period_as_json.",
+		(
+			"period",
+			"rule",
+			"grouping",
+			"unit",
+			"customers",
+			"unassigned",
+			"totals",
+			"unassigned_counts",
+			"unreadable",
+			"currency",
+		),
+		"Every customer with open entries: overview_as_json, period, Currency; no period: the site's last month.",
 	),
 	Method(
 		"entries",
 		"GET",
 		(Field.CUSTOMER.value, *PERIOD_ARGUMENTS, Field.RULE.value),
-		("period", "customer", "rule", "entries", "left_out", "counts"),
-		"The open entries of one customer; the lists and counts have the shape of preview_as_json.",
+		("period", "customer", "rule", "entries", "left_out", "counts", "currency"),
+		"The open entries of one customer as preview_as_json has them; no customer: the entries without one.",
 	),
 	Method(
 		"preview",
@@ -290,8 +341,9 @@ METHODS: tuple[Method, ...] = (
 			"totals",
 			"left_out",
 			"counts",
+			"currency",
 		),
-		"The invoice of one customer as the draft would get it: preview_as_json with period and customer.",
+		"The invoice of one customer as the draft would get it: preview_as_json with period, customer, currency.",
 	),
 	Method(
 		"exclude",
@@ -334,7 +386,36 @@ METHODS: tuple[Method, ...] = (
 		"POST",
 		(Field.RUN.value,),
 		("run", "undone", "deleted", "blocked"),
-		"Deletes the drafts of a run, or answers why it cannot: blocked is None or {reason, invoice}.",
+		"Deletes the drafts of a run, or answers why it cannot: blocked is None or UndoResult's {reason, invoice}.",
+	),
+	Method(
+		"batch_status",
+		"GET",
+		(Field.RUN.value,),
+		("run", "totals", "customers", "undo", "retry", "currency"),
+		"One billing run read again: RunStatus, with whether undo and retry are allowed and why not.",
+	),
+	Method(
+		"batch_runs",
+		"GET",
+		(),
+		("runs",),
+		"The newest billing runs, at most MAX_RUNS, newest first, each with RUN_LIST_KEYS.",
+	),
+	Method(
+		"retry_batch",
+		"POST",
+		(Field.RUN.value,),
+		("run",),
+		"Works the failed customers of a run that finished with errors again; progress follows as BATCH_EVENT.",
+		BATCH_EVENT,
+	),
+	Method(
+		"setup_status",
+		"GET",
+		(),
+		("enabled", "complete", "ready", "problems", "can_open_settings"),
+		"Whether billing is set up: SetupStatus, each problem a SetupProblem code; never any part of the token.",
 	),
 )
 
@@ -399,23 +480,236 @@ class BatchStarted:
 		return {"run": self.run}
 
 
+_UNDO_CODES = {
+	UndoRefusal.INVOICE_SUBMITTED: UNDO_BLOCKED_SUBMITTED,
+	UndoRefusal.NOT_FINISHED: UNDO_NOT_FINISHED,
+	UndoRefusal.ALREADY_UNDONE: UNDO_ALREADY_UNDONE,
+}
+
+
+def undo_reason(refusal: UndoRefusal) -> str:
+	"""The code of UNDO_REASONS the page gets for a refusal of run_rules.may_undo."""
+	return _UNDO_CODES[UndoRefusal(refusal)]
+
+
 @dataclass(frozen=True, slots=True)
 class UndoResult:
-	"""The answer of undo_batch: the deleted drafts, or the submitted invoice that locks the run."""
+	"""The answer of undo_batch: the deleted drafts, or why the run cannot be undone. `blocked_by` names the submitted
+	invoice that locks the run; `reason` is a code of UNDO_REASONS, the submitted invoice's when left out with an
+	invoice given. A run still running or undone already is answered, not raised, so the page shows a state."""
 
 	run: str
 	deleted: tuple[str, ...]
 	blocked_by: str | None
+	reason: str | None = None
+
+	def __post_init__(self) -> None:
+		if self.reason is not None and self.reason not in UNDO_REASONS:
+			raise ValueError(f"{self.reason!r} is not a reason an undo is refused for")
+		if self.reason is not None and self.deleted:
+			raise ValueError("a refused undo deletes nothing")
+
+	@classmethod
+	def refused(cls, run: str, refusal: UndoRefusal, invoice: str | None = None) -> UndoResult:
+		return cls(run=run, deleted=(), blocked_by=invoice, reason=undo_reason(refusal))
 
 	def as_json(self) -> dict:
-		blocked = (
-			None
-			if self.blocked_by is None
-			else {"reason": UNDO_BLOCKED_SUBMITTED, "invoice": self.blocked_by}
-		)
+		blocked = None
+		if self.blocked_by is not None or self.reason is not None:
+			blocked = {"reason": self.reason or UNDO_BLOCKED_SUBMITTED, "invoice": self.blocked_by}
 		return {
 			"run": self.run,
-			"undone": self.blocked_by is None,
+			"undone": blocked is None,
 			"deleted": list(self.deleted),
 			"blocked": blocked,
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class Currency:
+	"""The currency the amounts of an answer are in, and what the page needs to write them: the code, the symbol
+	(the code when the currency has none), whether the symbol stands after the amount, the decimal places, and the
+	number format as Frappe writes it ("#.###,##"). The amounts of the answers stay fixed-point text; this only says
+	how to show them, the way frappe.boot's sysdefaults describe the site's own currency."""
+
+	code: str
+	symbol: str | None
+	symbol_on_right: bool
+	precision: int
+	number_format: str
+
+	def __post_init__(self) -> None:
+		if not isinstance(self.code, str) or not self.code.strip():
+			raise ValueError(f"a currency has a code, got {self.code!r}")
+		if isinstance(self.precision, bool) or not isinstance(self.precision, int):
+			raise ValueError(f"the precision of a currency is a whole number, got {self.precision!r}")
+		if not 0 <= self.precision <= MAX_PRECISION:
+			raise ValueError(f"the precision of a currency lies between 0 and {MAX_PRECISION}")
+
+	def as_json(self) -> dict:
+		return {
+			"code": self.code,
+			"symbol": (self.symbol or "").strip() or self.code,
+			"symbol_on_right": bool(self.symbol_on_right),
+			"precision": self.precision,
+			"number_format": self.number_format,
+		}
+
+
+def _decimal(value: Decimal) -> str:
+	# Fixed-point text, as the billing answers write amounts: the page parses it back exactly.
+	return format(value, "f")
+
+
+def _moment(value: datetime.datetime | None) -> str | None:
+	# A Datetime field holds the naive wall-clock time of the site's zone; the page shows it as it is.
+	return None if value is None else value.isoformat()
+
+
+@dataclass(frozen=True, slots=True)
+class RunSummary:
+	"""What batch_status and batch_runs say about a run itself, as its record holds it."""
+
+	name: str
+	state: RunState
+	period: Period
+	rule: RoundingRule
+	grouping: Grouping
+	started_by: str | None
+	started_on: datetime.datetime | None
+	finished_on: datetime.datetime | None
+
+	def as_json(self) -> dict:
+		return {
+			"name": self.name,
+			"state": RunState(self.state).value,
+			"period": period_as_json(self.period),
+			"rule": RoundingRule(self.rule).value,
+			"grouping": Grouping(self.grouping).value,
+			"started_by": self.started_by,
+			"started_on": _moment(self.started_on),
+			"finished_on": _moment(self.finished_on),
+		}
+
+
+def _outcome_json(row: CustomerOutcome) -> dict:
+	return {
+		"customer": row.customer,
+		"outcome": row.outcome.value,
+		"invoice": row.invoice or None,
+		"reason_code": row.reason_code or None,
+		"reason_text": row.reason_text or None,
+		"amount": _decimal(row.amount),
+		"hours": _decimal(row.hours),
+		"entries": row.entries,
+	}
+
+
+@dataclass(frozen=True, slots=True)
+class RunStatus:
+	"""The answer of batch_status: the run, its totals and rows as run_rules derives them, and whether the page may
+	offer undo and retry, each with the code of the reason when not: undo's a code of UNDO_REASONS with the
+	submitted invoice that locks it, retry's a run_rules.RetryRefusal value. Undo is decided by may_undo from the
+	invoices' status of this moment, so the button is disabled with its reason before anyone clicks it."""
+
+	summary: RunSummary
+	outcomes: tuple[CustomerOutcome, ...]
+	undo: UndoDecision
+	currency: Currency
+
+	def as_json(self) -> dict:
+		figures = totals(self.outcomes)
+		retry = retry_refusal(self.summary.state, self.outcomes)
+		return {
+			"run": self.summary.as_json(),
+			"totals": {
+				"customers": figures.customers,
+				"drafts": figures.drafts,
+				"skipped": figures.skipped,
+				"failed": figures.failed,
+				"amount": _decimal(figures.amount),
+				"hours": _decimal(figures.hours),
+				"entries": figures.entries,
+			},
+			"customers": [_outcome_json(row) for row in self.outcomes],
+			"undo": {
+				"allowed": self.undo.allowed,
+				"reason": None if self.undo.refusal is None else undo_reason(self.undo.refusal),
+				"invoice": self.undo.blocking_invoice,
+			},
+			"retry": {"allowed": retry is None, "reason": None if retry is None else retry.value},
+			"currency": self.currency.as_json(),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class RunListRow:
+	"""One run of batch_runs: the run and the counts its record keeps."""
+
+	summary: RunSummary
+	drafts: int
+	skipped: int
+	failed: int
+
+	def as_json(self) -> dict:
+		run = self.summary.as_json()
+		return {
+			**{key: run[key] for key in RUN_LIST_KEYS[:5]},
+			"drafts": self.drafts,
+			"skipped": self.skipped,
+			"failed": self.failed,
+		}
+
+
+def runs_as_json(rows: Iterable[RunListRow]) -> dict:
+	"""The answer of batch_runs, refusing more than MAX_RUNS rows: the layer reads at most that many."""
+	values = [row.as_json() for row in rows]
+	if len(values) > MAX_RUNS:
+		raise ValueError(f"batch_runs answers at most {MAX_RUNS} runs, got {len(values)}")
+	return {"runs": values}
+
+
+class SetupProblem(StrEnum):
+	"""What keeps billing from working, as a stable code the page translates, in the order the page lists them. The
+	first six are the settings', the rest what an invoice needs from ERPNext."""
+
+	DISABLED = "disabled"
+	ADDRESS_MISSING = "address_missing"
+	TOKEN_MISSING = "token_missing"  # noqa: S105 -- a code, not a token
+	START_DATE_MISSING = "start_date_missing"
+	COMPANY_MISSING = "company_missing"
+	DEFAULT_ITEM_MISSING = "default_item_missing"
+	PRICE_LIST_MISSING = "price_list_missing"
+	PRICE_LIST_CURRENCY = "price_list_currency"
+	FISCAL_YEAR_MISSING = "fiscal_year_missing"
+
+
+_INCOMPLETE = frozenset(
+	{
+		SetupProblem.ADDRESS_MISSING,
+		SetupProblem.TOKEN_MISSING,
+		SetupProblem.START_DATE_MISSING,
+		SetupProblem.COMPANY_MISSING,
+		SetupProblem.DEFAULT_ITEM_MISSING,
+	}
+)
+
+
+@dataclass(frozen=True, slots=True)
+class SetupStatus:
+	"""The answer of setup_status: `enabled` and `complete` for the settings (complete: every value billing needs is
+	there, whether fetching is on or not), `ready` when nothing at all is in the way, the problems in the order of
+	SetupProblem, and whether the user may open the settings, so the page links there only for those who can."""
+
+	problems: frozenset[SetupProblem]
+	can_open_settings: bool
+
+	def as_json(self) -> dict:
+		found = {SetupProblem(problem) for problem in self.problems}
+		return {
+			"enabled": SetupProblem.DISABLED not in found,
+			"complete": not found & _INCOMPLETE,
+			"ready": not found,
+			"problems": [problem.value for problem in SetupProblem if problem in found],
+			"can_open_settings": bool(self.can_open_settings),
 		}

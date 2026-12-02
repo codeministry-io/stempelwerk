@@ -555,6 +555,10 @@ class CustomerRow:
 	excluded: int
 	zero_duration: int
 	no_rate: int
+	# What blocks the customer without being one of its entries: entries filed with the unassigned whose project
+	# belongs to another customer while their Timesheet names this one, and Timesheets naming it that cannot be read.
+	conflicts: int = 0
+	unreadable: int = 0
 
 	@property
 	def entries(self) -> int:
@@ -564,6 +568,9 @@ class CustomerRow:
 @dataclass(frozen=True, slots=True)
 class UnassignedRow:
 	"""The entries whose Kimai customer has no ERPNext customer yet: how many, and the seconds recorded on them.
+	`conflicts` counts those among them whose project belongs to another customer than their Timesheet names;
+	`excluded` the excluded entries without a customer and `unreadable` the unreadable Timesheets without one, which
+	are not among the entries but have nowhere else to show.
 
 	There is no amount and no billed duration: nothing unmapped is ever priced, and without a customer there is not
 	even a rate to price it with.
@@ -571,6 +578,29 @@ class UnassignedRow:
 
 	entries: int
 	recorded: int
+	conflicts: int = 0
+	excluded: int = 0
+	unreadable: int = 0
+
+
+# How many unreadable Timesheets the overview names; the totals count all of them, so the page can say how many more.
+MAX_UNREADABLE = 50
+
+
+@dataclass(frozen=True, slots=True)
+class UnreadableTimesheet:
+	"""A Timesheet whose open time log cannot be read with certainty: its name, the customer its record names (None
+	for none), and the stable code of why (open_entries.UnreadableReason). Nothing of it is ever billed."""
+
+	timesheet: str
+	customer: str | None
+	reason: str
+
+	def __post_init__(self) -> None:
+		_name("timesheet", self.timesheet)
+		if self.customer is not None:
+			_name("customer", self.customer)
+		_name("reason", self.reason)
 
 
 @dataclass(frozen=True, slots=True)
@@ -584,6 +614,7 @@ class OverviewTotals:
 	blocked: int
 	nothing_open: int
 	unmapped: int
+	unreadable: int = 0
 
 
 # Blocked customers first, because they need somebody to act; then the ready ones, which can be billed; customers
@@ -613,6 +644,7 @@ class Overview:
 	unit: Decimal
 	rows: tuple[CustomerRow, ...]
 	unassigned: UnassignedRow
+	unreadable: tuple[UnreadableTimesheet, ...] = ()
 
 	@property
 	def totals(self) -> OverviewTotals:
@@ -624,6 +656,7 @@ class Overview:
 			blocked=statuses.count(CustomerStatus.BLOCKED),
 			nothing_open=statuses.count(CustomerStatus.NOTHING_OPEN),
 			unmapped=sum(row.unmapped for row in self.rows) + self.unassigned.entries,
+			unreadable=len(self.unreadable),
 		)
 
 
@@ -639,11 +672,15 @@ def _lacks_customer(entry: OpenEntry) -> bool:
 	return MappingKind.CUSTOMER in entry.missing
 
 
-def _row(customer: str, preview: Preview) -> CustomerRow:
+def _row(customer: str, preview: Preview, conflicts: int = 0, unreadable: int = 0) -> CustomerRow:
 	counts = preview.counts
 	return CustomerRow(
 		customer=customer,
-		status=preview.status,
+		# A conflict or an unreadable Timesheet is work of the customer the preview cannot see; it blocks as an
+		# unmapped entry does, so no draft goes out while part of the customer's work is in doubt.
+		status=CustomerStatus.BLOCKED if conflicts or unreadable else preview.status,
+		conflicts=conflicts,
+		unreadable=unreadable,
 		duration=preview.totals.duration,
 		amount=preview.invoice.total,
 		billed=len(preview.entries),
@@ -664,17 +701,28 @@ def build_overview(
 	zone: ZoneInfo,
 	quantity_digits: int = QUANTITY_DIGITS,
 	method: str | None = DEFAULT_ROUNDING_METHOD,
+	excluded: Iterable[OpenEntry] = (),
+	conflicts: Mapping[str, Iterable[str]] | None = None,
+	unreadable: Iterable[UnreadableTimesheet] = (),
 ) -> Overview:
 	"""The overview of the billing page: one row per ERPNext customer in `entries_by_customer`, computed by calling
 	`build_preview` with that customer's open entries and the same choices, and the entries in `unassigned`, whose
 	customer mapping is still missing, counted apart.
+
+	What no customer's preview holds is shown as well, and never priced: `excluded`, the excluded entries without a
+	customer, counted on the unassigned row; `conflicts`, by customer the references of entries in `unassigned`
+	whose project belongs to another customer while their Timesheet names this one, counted on that customer's row,
+	which they block; `unreadable`, the Timesheets that cannot be read, each blocking the customer it names or
+	counted on the unassigned row. A customer named only there gets a row of its own.
 
 	A customer given with no entries gets a row with nothing open. Rows are ordered blocked, ready, nothing open,
 	each by name ignoring case, then by the exact name, so the result is the same for any order of the input.
 
 	Refused, besides what `build_preview` refuses: anything but a mapping, a blank customer name, the same reference
 	twice anywhere, an entry missing its customer filed under a customer, and an entry in `unassigned` that does not
-	miss its customer. A misfiled entry would leave a row that does not say its customer is blocked.
+	miss its customer. A misfiled entry would leave a row that does not say its customer is blocked. Refused as
+	well: an excluded entry that is not excluded, a conflict that names no entry of `unassigned` or one twice, and
+	anything but an UnreadableTimesheet, or the same Timesheet twice, in `unreadable`.
 	"""
 	# Checked by the same function that checks them for every row, so they are refused even without a customer.
 	build_preview(
@@ -701,11 +749,42 @@ def build_overview(
 		once(entry)
 		without.append(entry)
 
+	kept_apart = 0
+	for entry in excluded:
+		if not isinstance(entry, OpenEntry):
+			raise TypeError(f"an overview is built from OpenEntry values, not {type(entry).__name__}")
+		if entry.state is not EntryState.EXCLUDED:
+			raise ValueError(f"entry {entry.reference} is not excluded")
+		once(entry)
+		kept_apart += 1
+
+	unassigned_references = {entry.reference for entry in without}
+	in_conflict: set[str] = set()
+	conflicting: dict[str, int] = {}
+	for name, references in (conflicts or {}).items():
+		customer = _customer(name)
+		for reference in references:
+			if reference not in unassigned_references or reference in in_conflict:
+				raise ValueError(f"the conflict {reference!r} names no entry of the unassigned, or one twice")
+			in_conflict.add(reference)
+			conflicting[customer] = conflicting.get(customer, 0) + 1
+
+	problems: dict[str, UnreadableTimesheet] = {}
+	blocking: dict[str | None, int] = {}
+	for value in unreadable:
+		if not isinstance(value, UnreadableTimesheet):
+			raise TypeError(f"an unreadable Timesheet is an UnreadableTimesheet, not {type(value).__name__}")
+		if value.timesheet in problems:
+			raise ValueError(f"Timesheet {value.timesheet!r} is unreadable twice")
+		problems[value.timesheet] = value
+		blocking[value.customer] = blocking.get(value.customer, 0) + 1
+
 	rows = []
-	for name, entries in entries_by_customer.items():
+	named = [*entries_by_customer, *conflicting, *(name for name in blocking if name is not None)]
+	for name in dict.fromkeys(named):
 		customer = _customer(name)
 		preview = build_preview(
-			entries,
+			entries_by_customer.get(name, ()),
 			rule=rule,
 			grouping=grouping,
 			unit=unit,
@@ -717,7 +796,7 @@ def build_overview(
 			if _lacks_customer(value.entry):
 				raise ValueError(f"entry {value.entry.reference} has no customer, yet it was filed under one")
 			once(value.entry)
-		rows.append(_row(customer, preview))
+		rows.append(_row(customer, preview, conflicting.get(name, 0), blocking.get(name, 0)))
 
 	rows.sort(key=lambda row: (_STATUS_ORDER[row.status], row.customer.casefold(), row.customer))
 	return Overview(
@@ -725,16 +804,31 @@ def build_overview(
 		grouping=grouping,
 		unit=unit,
 		rows=tuple(rows),
-		unassigned=UnassignedRow(entries=len(without), recorded=sum(entry.seconds for entry in without)),
+		unassigned=UnassignedRow(
+			entries=len(without),
+			recorded=sum(entry.seconds for entry in without),
+			conflicts=len(in_conflict),
+			excluded=kept_apart,
+			unreadable=blocking.get(None, 0),
+		),
+		unreadable=tuple(problems[name] for name in sorted(problems)),
 	)
 
 
 def overview_as_json(overview: Overview) -> dict:
 	"""The overview as plain values for the page, in the same form as `preview_as_json`: Decimals as fixed-point
 	text, durations with their seconds, exact and display hours and clock text. Every row keeps its counts per
-	reason, so a filter chip and the row it filters always show the same numbers."""
+	reason, so a filter chip and the row it filters always show the same numbers.
+
+	What blocks a row without being one of its entries is kept apart from its counts, under "blocks": "conflict",
+	entries filed with the unassigned whose project belongs to another customer while their Timesheet names this one,
+	and "unreadable", its Timesheets that cannot be read. "unassigned_counts" splits the unassigned row by reason:
+	"unmapped" (customer mapping missing) and "conflict" add up to its entries, "excluded" and "unreadable" are the
+	excluded entries and unreadable Timesheets without a customer. "unreadable" names at most MAX_UNREADABLE
+	Timesheets, by name, each with the customer its record names and the code of why; totals.unreadable counts all."""
 	totals = overview.totals
-	recorded = overview.unassigned.recorded
+	unassigned = overview.unassigned
+	recorded = unassigned.recorded
 	return {
 		"rule": overview.rule.value,
 		"grouping": overview.grouping.value,
@@ -754,6 +848,7 @@ def overview_as_json(overview: Overview) -> dict:
 					LeftOutReason.ZERO_DURATION.value: row.zero_duration,
 					LeftOutReason.NO_RATE.value: row.no_rate,
 				},
+				"blocks": {"conflict": row.conflicts, "unreadable": row.unreadable},
 			}
 			for row in overview.rows
 		],
@@ -773,5 +868,16 @@ def overview_as_json(overview: Overview) -> dict:
 				CustomerStatus.NOTHING_OPEN.value: totals.nothing_open,
 			},
 			"unmapped": totals.unmapped,
+			"unreadable": totals.unreadable,
 		},
+		"unassigned_counts": {
+			LeftOutReason.UNMAPPED.value: unassigned.entries - unassigned.conflicts,
+			"conflict": unassigned.conflicts,
+			LeftOutReason.EXCLUDED.value: unassigned.excluded,
+			"unreadable": unassigned.unreadable,
+		},
+		"unreadable": [
+			{"timesheet": value.timesheet, "customer": value.customer, "reason": value.reason}
+			for value in overview.unreadable[:MAX_UNREADABLE]
+		],
 	}

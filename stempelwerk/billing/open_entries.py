@@ -18,38 +18,72 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
+from enum import StrEnum
 from zoneinfo import ZoneInfo
 
-from stempelwerk.billing.preview import EntryState, OpenEntry, Period
-from stempelwerk.mapping.rules import MappingKind, parse_missing_reason
+from stempelwerk.billing.preview import EntryState, OpenEntry, Period, UnreadableTimesheet
+from stempelwerk.mapping.rules import PROJECT_OF_OTHER_CUSTOMER, MappingKind, parse_missing_reason
 from stempelwerk.timesheet_fields import load_references
 
 # A Currency field of Frappe is a decimal(21,9) column, so no currency can be written finer than nine places.
 MAX_PRECISION = 9
 
 
-class UnreadableEntry(ValueError):
-	"""A row that cannot be turned into an open entry with certainty, with the name of its Timesheet."""
+class UnreadableReason(StrEnum):
+	"""Why a Timesheet cannot be read with certainty, as a stable code the page translates."""
 
-	def __init__(self, timesheet: str, why: str):
+	SEVERAL_TIME_LOGS = "several_time_logs"
+	STATE = "state"
+	REFERENCES = "references"
+	BEGIN = "begin"
+	RATE = "rate"
+	CUSTOMER = "customer"
+	RECORD = "record"
+
+
+class UnreadableEntry(ValueError):
+	"""A row that cannot be turned into an open entry with certainty, with the name of its Timesheet and why."""
+
+	def __init__(self, timesheet: str, why: str, reason: UnreadableReason = UnreadableReason.RECORD):
 		super().__init__(f"{timesheet}: {why}")
 		self.timesheet = timesheet
+		self.reason = reason
+
+
+class _Unreadable(ValueError):
+	# One part of a row that is not what the app writes, with the code of that part.
+	def __init__(self, reason: UnreadableReason, why: str):
+		super().__init__(why)
+		self.reason = reason
+
+
+def _part(reason: UnreadableReason, read, *values):
+	try:
+		return read(*values)
+	except (TypeError, ValueError) as error:
+		raise _Unreadable(reason, str(error)) from None
 
 
 @dataclass(frozen=True, slots=True)
 class ReadEntry:
-	"""An open entry and the ERPNext customer it is filed under; None when it has no customer to be filed under."""
+	"""An open entry and the ERPNext customer it is filed under; None when it has no customer to be filed under.
+
+	`conflict` names the customer of the Timesheet when its mapped project belongs to another customer (the missing
+	part mapping.rules.PROJECT_OF_OTHER_CUSTOMER): the entry is filed under no customer, and it blocks this one."""
 
 	customer: str | None
 	entry: OpenEntry
+	conflict: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class Reading:
-	"""The open entries of a period, and the Timesheets whose open time log could not be read, sorted by name."""
+	"""The open entries of a period, and the Timesheets whose open time log could not be read, sorted by name: as
+	names in `unreadable`, and with the customer each names and the code of why in `problems`."""
 
 	entries: tuple[ReadEntry, ...]
 	unreadable: tuple[str, ...]
+	problems: tuple[UnreadableTimesheet, ...] = ()
 
 
 def period_bounds(period: Period) -> tuple[datetime.datetime, datetime.datetime]:
@@ -98,20 +132,33 @@ def rate_of(stored: object) -> Decimal | None:
 	return None if value == 0 else value
 
 
-def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
+def _state(value: object) -> EntryState:
 	try:
-		state = EntryState(row["state"])
+		return EntryState(value)
 	except ValueError:
-		raise ValueError(f"the state {row['state']!r} is none of the states") from None
-	references = load_references(row["references"])
+		raise ValueError(f"the state {value!r} is none of the states") from None
+
+
+def _begin(value: object) -> datetime.datetime:
+	if not isinstance(value, datetime.datetime) or value.tzinfo is not None:
+		raise TypeError("the from_time of a time log is the naive wall-clock time of the site's zone")
+	return value
+
+
+def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
+	state = _part(UnreadableReason.STATE, _state, row["state"])
+	references = _part(UnreadableReason.REFERENCES, load_references, row["references"])
 	if state is EntryState.READY and row["missing_part"]:
-		raise ValueError("a ready entry names a missing mapping")
+		raise _Unreadable(UnreadableReason.STATE, "a ready entry names a missing mapping")
 	# An exclusion is a person's and outlasts the fetch, which still records what it found missing; the excluded
 	# entry is left out for its reason either way, so the missing part is not carried along.
-	missing = parse_missing_reason(row["missing_part"] or "") if state is EntryState.UNMAPPED else ()
-	begin = row["from_time"]
-	if not isinstance(begin, datetime.datetime) or begin.tzinfo is not None:
-		raise TypeError("the from_time of a time log is the naive wall-clock time of the site's zone")
+	missing = (
+		_part(UnreadableReason.STATE, parse_missing_reason, row["missing_part"] or "")
+		if state is EntryState.UNMAPPED
+		else ()
+	)
+	begin = _part(UnreadableReason.BEGIN, _begin, row["from_time"])
+	rate = _part(UnreadableReason.RATE, rate_of, row["billing_rate"])
 	employee_name = row["employee_name"] or ""
 	person = employee_name if row["employee"] and employee_name.strip() else references.user.name
 	# The project's own name, which a person reads, not the name of its record, which a naming series may make;
@@ -127,24 +174,35 @@ def _entry(row: Mapping, zone: ZoneInfo, item: str) -> ReadEntry:
 		item=item,
 		description=row["description"] or "",
 		seconds=references.seconds,
-		rate=rate_of(row["billing_rate"]),
+		rate=rate,
 		state=state,
 		missing=missing,
 		exclusion_reason=(row["exclusion_reason"] or "") if state is EntryState.EXCLUDED else "",
 	)
 	# An entry missing its customer mapping belongs to no customer, also when its project names another customer
-	# than the mapping: then the Timesheet's customer is exactly what is in doubt.
+	# than the mapping: then the Timesheet's customer is exactly what is in doubt. That customer is kept apart as
+	# the one the conflict blocks, so the doubt shows where a person looks for it.
 	customer = None if MappingKind.CUSTOMER in missing else (row["customer"] or None)
 	if customer is None and MappingKind.CUSTOMER not in missing and state is not EntryState.EXCLUDED:
-		raise ValueError("the entry has no customer, yet it does not miss its customer mapping")
-	return ReadEntry(customer, entry)
+		raise _Unreadable(
+			UnreadableReason.CUSTOMER, "the entry has no customer, yet it does not miss its customer mapping"
+		)
+	conflict = (
+		(row["customer"] or None)
+		if state is EntryState.UNMAPPED and row["missing_part"] == PROJECT_OF_OTHER_CUSTOMER
+		else None
+	)
+	return ReadEntry(customer, entry, conflict)
 
 
 def read_entry(row: Mapping, *, zone: ZoneInfo, item: str) -> ReadEntry:
 	"""The open entry of one row, its begin in `zone`, the site's zone, and `item` the item of the settings; an
-	UnreadableEntry naming the Timesheet for anything that is not exactly what the app writes."""
+	UnreadableEntry naming the Timesheet and the code of the part for anything that is not exactly what the app
+	writes, UnreadableReason.RECORD when the parts read but contradict each other."""
 	try:
 		return _entry(row, zone, item)
+	except _Unreadable as error:
+		raise UnreadableEntry(row["name"], str(error), error.reason) from None
 	except (TypeError, ValueError) as error:
 		raise UnreadableEntry(row["name"], str(error)) from None
 
@@ -182,19 +240,71 @@ def read_entries(
 	open_rows = [value for value in rows if not is_invoiced(value, pairs)]
 	logs = Counter(value["name"] for value in open_rows)
 	entries: list[ReadEntry] = []
-	unreadable: set[str] = set()
+	# The customer a Timesheet's record names is all that is known of an unreadable one; it is the customer whose
+	# answer would otherwise look complete, so it is the one blocked (fail closed).
+	problems: dict[str, UnreadableTimesheet] = {}
 	for value in open_rows:
 		if logs[value["name"]] > 1:
-			unreadable.add(value["name"])
-			continue
-		try:
-			found = read_entry(value, zone=zone, item=item)
-		except UnreadableEntry as error:
-			unreadable.add(error.timesheet)
+			reason: UnreadableReason | None = UnreadableReason.SEVERAL_TIME_LOGS
+		else:
+			try:
+				found = read_entry(value, zone=zone, item=item)
+				reason = None
+			except UnreadableEntry as error:
+				reason = error.reason
+		if reason is not None:
+			customer = (
+				value["customer"]
+				if isinstance(value["customer"], str) and value["customer"].strip()
+				else None
+			)
+			problems.setdefault(value["name"], UnreadableTimesheet(value["name"], customer, reason.value))
 			continue
 		if period.contains(found.entry.begin, zone):
 			entries.append(found)
-	return Reading(entries=tuple(entries), unreadable=tuple(sorted(unreadable)))
+	names = tuple(sorted(problems))
+	return Reading(entries=tuple(entries), unreadable=names, problems=tuple(problems[name] for name in names))
+
+
+@dataclass(frozen=True, slots=True)
+class Sorted:
+	"""The entries of a reading as build_overview takes them: by customer; those missing their customer mapping;
+	the excluded ones without a customer, which are shown and never billed; and per customer the references of the
+	entries among the unassigned whose project belongs to another customer than the one their Timesheet names."""
+
+	customers: dict[str, list[OpenEntry]]
+	unassigned: list[OpenEntry]
+	excluded: list[OpenEntry]
+	conflicts: dict[str, list[str]]
+
+
+def sort_out(entries: Iterable[ReadEntry]) -> Sorted:
+	"""The entries sorted for the overview, see Sorted."""
+	values = list(entries)
+	customers, unassigned = by_customer(values)
+	conflicts: dict[str, list[str]] = {}
+	for value in values:
+		if value.conflict is not None:
+			conflicts.setdefault(value.conflict, []).append(value.entry.reference)
+	excluded = [
+		value.entry
+		for value in values
+		if value.customer is None and MappingKind.CUSTOMER not in value.entry.missing
+	]
+	return Sorted(customers, unassigned, excluded, conflicts)
+
+
+def for_customer(entries: Iterable[ReadEntry], customer: str) -> list[OpenEntry]:
+	"""The entries of a customer's preview and draft: those filed under it, and those whose project belongs to
+	another customer while their Timesheet names this one. The latter are unmapped, so they are left out and block
+	the draft, as they block the customer's row of the overview: no draft goes out while its work is in doubt."""
+	return [value.entry for value in entries if customer in (value.customer, value.conflict)]
+
+
+def without_customer(entries: Iterable[ReadEntry]) -> list[OpenEntry]:
+	"""The entries without a customer: those missing their customer mapping and the excluded ones without one.
+	None of them is ever billed; the page lists them to offer the mapping."""
+	return [value.entry for value in entries if value.customer is None]
 
 
 def by_customer(entries: Iterable[ReadEntry]) -> tuple[dict[str, list[OpenEntry]], list[OpenEntry]]:

@@ -91,9 +91,29 @@ def hours(seconds: object) -> Decimal:
 	return (Decimal(_count("seconds", seconds)) / _SECONDS_PER_HOUR).quantize(_HOURS_PLACES).normalize()
 
 
-def progress(run: object, done: object, total: object, finished: object) -> dict:
+def progress(
+	run: object,
+	done: object,
+	total: object,
+	finished: object,
+	customer: object = None,
+	outcome: object = None,
+) -> dict:
 	"""The payload of stempelwerk.api_contract.BATCH_EVENT: the run, how many of its customers are done, how many it
-	has, and whether it has ended."""
+	has, and whether it has ended. The message sent after a customer was handled also names that customer and the
+	outcome recorded for it, so the dialog can show progress per customer without reading the run again; the
+	messages at the start and the end name none, and their keys stay the four above."""
+	payload = _progress(run, done, total, finished)
+	if customer is None and outcome is None:
+		return payload
+	if not isinstance(customer, str) or not customer.strip():
+		raise RunError(f"the progress of a customer names the customer, got {customer!r}")
+	if not (isinstance(outcome, str) and outcome in tuple(Outcome)):
+		raise RunError(f"the progress of a customer names its outcome, got {outcome!r}")
+	return {**payload, "customer": customer, "outcome": Outcome(outcome).value}
+
+
+def _progress(run: object, done: object, total: object, finished: object) -> dict:
 	if not isinstance(run, str) or not run.strip():
 		raise RunError(f"the progress names its run, got {run!r}")
 	for value in (done, total):

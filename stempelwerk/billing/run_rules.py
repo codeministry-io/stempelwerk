@@ -225,6 +225,29 @@ def totals(outcomes: Iterable[CustomerOutcome]) -> Totals:
 	)
 
 
+class RetryRefusal(StrEnum):
+	"""Why a run cannot be retried, as a stable code the page translates."""
+
+	NOT_FINISHED_WITH_ERRORS = "not_finished_with_errors"
+	NOTHING_FAILED = "nothing_failed"
+
+
+def failed_customers(outcomes: Iterable[CustomerOutcome]) -> tuple[str, ...]:
+	"""The customers a retry attempts again: those whose row failed, in the order of the run."""
+	return tuple(row.customer for row in outcomes if row.failed)
+
+
+def retry_refusal(state: object, outcomes: Iterable[CustomerOutcome]) -> RetryRefusal | None:
+	"""Why the run cannot be retried, or None when it can. Only a run that finished with errors moves back to
+	running (ALLOWED_MOVES), and a retry attempts only failed customers, so a run that ended with errors but has no
+	failed row, one closed as dead before its first customer for example, has nothing to retry: a new run bills it."""
+	if read_state(state) is not RunState.FINISHED_WITH_ERRORS:
+		return RetryRefusal.NOT_FINISHED_WITH_ERRORS
+	if not failed_customers(outcomes):
+		return RetryRefusal.NOTHING_FAILED
+	return None
+
+
 class UndoRefusal(StrEnum):
 	NOT_FINISHED = "not_finished"
 	ALREADY_UNDONE = "already_undone"

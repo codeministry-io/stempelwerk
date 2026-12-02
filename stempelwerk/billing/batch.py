@@ -22,7 +22,15 @@ rolls back that customer alone. Frappe's runner commits what is left when the jo
 (execute_job, :296-305), which is the end of the run.
 """
 
-from stempelwerk.api_contract import BATCH_EVENT, BatchStarted, UndoResult
+from stempelwerk.api_contract import (
+	BATCH_EVENT,
+	MAX_RUNS,
+	BatchStarted,
+	RunListRow,
+	RunStatus,
+	RunSummary,
+	UndoResult,
+)
 from stempelwerk.billing.grouping import Grouping
 from stempelwerk.billing.preview import Period
 from stempelwerk.billing.rounding import RoundingRule
@@ -41,7 +49,7 @@ def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarte
 	import frappe
 	from frappe import _
 
-	from stempelwerk.billing import batch_rules, site
+	from stempelwerk.billing import site
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	# The run creates invoices as this user; the page's access check ran already, this is the right the work needs.
@@ -63,6 +71,19 @@ def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarte
 		)
 	frappe.db.get_value("Company", company, "name", for_update=True)
 	_close_stale()
+	_refuse_overlap(period)
+	name = records.create_run(period=period, rounding=rule, grouping=grouping, company=company)
+	_enqueue(name)
+	return BatchStarted(run=name)
+
+
+def _refuse_overlap(period: Period) -> None:
+	"""Refuse when a run of an overlapping period is queued or running; the caller closed the dead ones first."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
 	running = frappe.get_all(
 		records.DOCTYPE,
 		filters={
@@ -81,18 +102,76 @@ def start(period: Period, rule: RoundingRule, grouping: Grouping) -> BatchStarte
 			),
 			title=_("Billing run not started"),
 		)
-	name = records.create_run(period=period, rounding=rule, grouping=grouping, company=company)
-	# After the commit only: the worker must find the run when it starts.
+
+
+def _enqueue(run: str, retry: bool = False) -> None:
+	"""Queue the job of a run, a fresh one or a retry, under the one job id of the run. After the commit only: the
+	worker must find the run in the state the request left it in."""
+	import frappe
+
+	from stempelwerk.billing import batch_rules
+
 	frappe.enqueue(
 		JOB_METHOD,
 		queue="long",
 		timeout=batch_rules.JOB_TIMEOUT,
-		job_id=batch_rules.job_id(name),
+		job_id=batch_rules.job_id(run),
 		deduplicate=True,
 		enqueue_after_commit=True,
-		run=name,
+		run=run,
+		**({"retry": True} if retry else {}),
 	)
-	return BatchStarted(run=name)
+
+
+def retry(run: str) -> BatchStarted:
+	"""Work the failed customers of a run that finished with errors again, each recorded in place of its failed row
+	(run_rules.record). The rules of a start hold: the right to create invoices, the row lock on the run's company,
+	dead runs closed first, no overlapping run queued or running. The run moves back to running in this request, so
+	that from now on a start of an overlapping period sees it and a lost job is found by batch_rules.is_stale as for
+	any running run; the job is the same job, told to retry."""
+	import frappe
+	from frappe import _
+	from frappe.utils import getdate
+
+	from stempelwerk.billing.run_rules import RetryRefusal, retry_refusal
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	if not frappe.has_permission("Sales Invoice", "create"):
+		frappe.throw(
+			_("You may not create Sales Invoices, so you cannot start a billing run."), frappe.PermissionError
+		)
+	_refuse_unknown(run)
+	company = frappe.db.get_value(records.DOCTYPE, run, "company")
+	frappe.db.get_value("Company", company, "name", for_update=True)
+	_close_stale()
+	doc = frappe.get_doc(records.DOCTYPE, run)
+	refusal = retry_refusal(doc.state, doc.outcomes())
+	if refusal is RetryRefusal.NOT_FINISHED_WITH_ERRORS:
+		frappe.throw(
+			_("Only a billing run that finished with errors can be retried."),
+			title=_("Billing run not retried"),
+		)
+	if refusal is RetryRefusal.NOTHING_FAILED:
+		frappe.throw(
+			_("The billing run {0} has no failed customer to retry.").format(frappe.bold(run)),
+			title=_("Billing run not retried"),
+		)
+	_refuse_overlap(Period(getdate(doc.from_date), getdate(doc.to_date)))
+	records.move_state(run, RunState.RUNNING)
+	_enqueue(run, retry=True)
+	return BatchStarted(run=run)
+
+
+def _refuse_unknown(run: str) -> None:
+	import frappe
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	if not frappe.db.exists(records.DOCTYPE, run):
+		frappe.throw(
+			_("The billing run {0} does not exist.").format(frappe.bold(run)), frappe.DoesNotExistError
+		)
 
 
 def _close_stale() -> None:
@@ -127,45 +206,68 @@ def _commit() -> None:
 	frappe.db.commit()  # nosemgrep: frappe-manual-commit -- a run keeps each customer's draft as it is made
 
 
-def job(run: str) -> None:
+def job(run: str, retry: bool = False) -> None:
 	"""The queued run: work the customers of the overview in its order, record each outcome, publish progress, and
-	finish the run in the state its rows call for."""
+	finish the run in the state its rows call for. A retry works only the customers whose row failed, in the order
+	of the run; a failed customer the overview no longer lists has nothing open any more and is recorded so."""
 	import frappe
 	from frappe.utils import getdate
 
 	from stempelwerk.billing import site
+	from stempelwerk.billing.run_rules import failed_customers
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	doc = frappe.get_doc(records.DOCTYPE, run)
-	# Closed as dead meanwhile, or worked already by a job queued twice: nothing more to do.
-	if doc.state != RunState.QUEUED:
+	# Closed as dead meanwhile, or worked already by a job queued twice: nothing more to do. A retry finds its run
+	# running, since the request that queued it moved it there.
+	if doc.state != (RunState.RUNNING if retry else RunState.QUEUED):
 		return
 	period = Period(getdate(doc.from_date), getdate(doc.to_date))
 	rule, grouping = RoundingRule(doc.rounding), Grouping(doc.grouping)
-	records.move_state(run, RunState.RUNNING)
-	_commit()
+	if not retry:
+		records.move_state(run, RunState.RUNNING)
+		_commit()
 	try:
 		rows = site.overview(period, rule, grouping).rows
 	except Exception:
-		# The overview could not be read, so no customer was touched; the run ends with errors and no rows.
+		# The overview could not be read, so no customer was touched; the run ends with errors, its rows as they were.
 		frappe.clear_messages()
 		frappe.log_error(title=ERROR_TITLE)
 		records.move_state(run, RunState.FINISHED_WITH_ERRORS)
 		_publish(run, 0, 0, True, doc.started_by)
 		return
-	total = len(rows)
+	work = [(row.customer, row) for row in rows]
+	if retry:
+		by_customer = {row.customer: row for row in rows}
+		work = [(customer, by_customer.get(customer)) for customer in failed_customers(doc.outcomes())]
+	total = len(work)
 	_publish(run, 0, total, False, doc.started_by)
-	for done, row in enumerate(rows, start=1):
-		_work(run, row, period, rule, grouping)
+	for done, (customer, row) in enumerate(work, start=1):
+		outcome = _gone(run, customer) if row is None else _work(run, row, period, rule, grouping)
 		_commit()
-		_publish(run, done, total, False, doc.started_by)
+		_publish(run, done, total, False, doc.started_by, customer, outcome)
 	records.finish_run(run)
 	_publish(run, total, total, True, doc.started_by)
 
 
-def _work(run: str, row, period: Period, rule: RoundingRule, grouping: Grouping) -> None:
+def _gone(run: str, customer: str):
+	"""A failed customer a retry no longer finds in the overview: its entries were billed or removed meanwhile, so
+	nothing is open for it; recorded so in place of its failed row."""
+	from stempelwerk.billing.run_rules import CustomerOutcome, Outcome, shorten
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	records.record_outcome(
+		run,
+		CustomerOutcome(
+			customer, Outcome.NOTHING_OPEN, reason_text=shorten(_reason(SKIP_REASONS[Outcome.NOTHING_OPEN]))
+		),
+	)
+	return Outcome.NOTHING_OPEN
+
+
+def _work(run: str, row, period: Period, rule: RoundingRule, grouping: Grouping):
 	"""One customer of the overview: skipped by its status, or its draft created and recorded in one savepoint; a
-	refused or failed draft is rolled back alone and recorded with its reason."""
+	refused or failed draft is rolled back alone and recorded with its reason. Answers the outcome recorded."""
 	import frappe
 
 	from stempelwerk.billing import batch_rules, drafts
@@ -186,7 +288,7 @@ def _work(run: str, row, period: Period, rule: RoundingRule, grouping: Grouping)
 		records.record_outcome(
 			run, CustomerOutcome(row.customer, skip, reason_text=shorten(_reason(code)), **left_open)
 		)
-		return
+		return skip
 	frappe.db.savepoint(_SAVEPOINT)
 	try:
 		draft = drafts.create_draft(row.customer, period, rule, grouping)
@@ -211,8 +313,9 @@ def _work(run: str, row, period: Period, rule: RoundingRule, grouping: Grouping)
 				**left_open,
 			),
 		)
-		return
+		return outcome
 	frappe.db.release_savepoint(_SAVEPOINT)
+	return Outcome.DRAFT_CREATED
 
 
 def _reason(code: str) -> str:
@@ -247,17 +350,26 @@ def _reason(code: str) -> str:
 			return _("The draft stopped at an unexpected error; the Error Log has the details.")
 
 
-def _publish(run: str, done: int, total: int, finished: bool, starter: str | None) -> None:
+def _publish(
+	run: str,
+	done: int,
+	total: int,
+	finished: bool,
+	starter: str | None,
+	customer: str | None = None,
+	outcome=None,
+) -> None:
 	"""Send the progress to every user of the billing page and to the person who started the run, as the fetch
 	does: a page open elsewhere would otherwise show a run that never moves. after_commit holds each message until
-	what it reports is committed, so a page that reloads on it reads the stored rows."""
+	what it reports is committed, so a page that reloads on it reads the stored rows. The message after a customer
+	names it and its outcome, so the dialog updates that one row."""
 	import frappe
 	from frappe.utils.user import get_users_with_role
 
 	from stempelwerk.api import PAGE_ROLES
 	from stempelwerk.billing import batch_rules
 
-	message = batch_rules.progress(run, done, total, finished)
+	message = batch_rules.progress(run, done, total, finished, customer, outcome)
 	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
 	if starter and starter != "Guest":
 		users.add(starter)
@@ -275,28 +387,95 @@ def undo(run: str) -> UndoResult:
 	import frappe
 	from frappe import _
 
-	from stempelwerk.billing.run_rules import UndoRefusal
 	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
 
 	if not frappe.has_permission("Sales Invoice", "delete"):
 		frappe.throw(
 			_("You may not delete Sales Invoices, so you cannot undo a billing run."), frappe.PermissionError
 		)
-	if not frappe.db.exists(records.DOCTYPE, run):
-		frappe.throw(
-			_("The billing run {0} does not exist.").format(frappe.bold(run)), frappe.DoesNotExistError
-		)
+	_refuse_unknown(run)
 	decision = records.undo_decision(run)
-	if decision.refusal is UndoRefusal.INVOICE_SUBMITTED:
-		return UndoResult(run=run, deleted=(), blocked_by=decision.blocking_invoice)
-	if decision.refusal is UndoRefusal.ALREADY_UNDONE:
-		frappe.throw(_("The billing run {0} has been undone already.").format(frappe.bold(run)))
+	# A submitted invoice, a run still going and a run undone already are states the page shows, not errors.
 	if not decision.allowed:
-		frappe.throw(
-			_("The billing run {0} has not ended yet, so it cannot be undone.").format(frappe.bold(run))
-		)
+		return UndoResult.refused(run, decision.refusal, decision.blocking_invoice)
 	# An invoice submitted since the decision was read refuses its deletion, and the request rolls back whole.
 	for invoice in decision.to_delete:
 		frappe.delete_doc("Sales Invoice", invoice)
 	records.move_state(run, RunState.UNDONE)
 	return UndoResult(run=run, deleted=decision.to_delete, blocked_by=None)
+
+
+def _summary(record) -> RunSummary:
+	"""What a run says about itself, from its document or a row of frappe.get_all with the same fields."""
+	from frappe.utils import get_datetime, getdate
+
+	# get_datetime of None is the present moment, so an empty field is kept apart.
+	def moment(value):
+		return get_datetime(value) if value else None
+
+	return RunSummary(
+		name=record.name,
+		state=RunState(record.state),
+		period=Period(getdate(record.from_date), getdate(record.to_date)),
+		rule=RoundingRule(record.rounding),
+		grouping=Grouping(record.grouping),
+		started_by=record.started_by or None,
+		started_on=moment(record.started_on),
+		finished_on=moment(record.finished_on),
+	)
+
+
+def status(run: str) -> RunStatus:
+	"""A run read again, with whether it may be undone now, by the same decision undo takes, and the currency of its
+	amounts: the one it was created in, the company's (billing_run.create_run)."""
+	import frappe
+
+	from stempelwerk.billing import site
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	_refuse_unknown(run)
+	doc = frappe.get_doc(records.DOCTYPE, run)
+	code = doc.currency or frappe.get_cached_value("Company", doc.company, "default_currency")
+	return RunStatus(
+		summary=_summary(doc),
+		outcomes=tuple(doc.outcomes()),
+		undo=records.undo_decision(run),
+		currency=site.currency_of(code),
+	)
+
+
+def runs() -> tuple[RunListRow, ...]:
+	"""The newest runs, at most api_contract.MAX_RUNS, newest first, with the counts each record keeps. The page's
+	access check ran already; every run of the site is listed, as the desk lists them to the same roles."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.billing_run import billing_run as records
+
+	found = frappe.get_all(
+		records.DOCTYPE,
+		fields=[
+			"name",
+			"state",
+			"from_date",
+			"to_date",
+			"rounding",
+			"grouping",
+			"started_by",
+			"started_on",
+			"finished_on",
+			"drafts_count",
+			"skipped_count",
+			"failed_count",
+		],
+		order_by="creation desc, name desc",
+		limit=MAX_RUNS,
+	)
+	return tuple(
+		RunListRow(
+			_summary(row),
+			drafts=row.drafts_count or 0,
+			skipped=row.skipped_count or 0,
+			failed=row.failed_count or 0,
+		)
+		for row in found
+	)
