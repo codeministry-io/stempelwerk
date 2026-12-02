@@ -156,6 +156,9 @@ Security reports go the way [SECURITY.md](SECURITY.md) describes.
 - [docs/billing.md](docs/billing.md): the billing page, rounding and grouping with examples, drafts, the activity
   report, billing runs, the export mark and every refusal code.
 - [docs/development.md](docs/development.md): the layers, the checks and the rebuilt Kimai of the tests.
+- [docs/architecture.html](docs/architecture.html): an interactive overview of the parts and how an hour gets from
+  Kimai to an invoice draft; download it and open it in a browser. Its source is
+  [docs/architecture.archify.json](docs/architecture.archify.json).
 
 The sources about ERPNext and Frappe are cited in the comments of the code at v16.61.0.
 
