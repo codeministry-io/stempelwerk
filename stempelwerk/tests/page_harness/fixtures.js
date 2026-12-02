@@ -160,3 +160,18 @@ export const LAST_RUN = {
 	counts: {},
 	error: null,
 };
+
+// The answer of a mapping of the Kimai project 21: the draft that waited for it and the submitted Timesheet of
+// the same project, which is outdated now.
+export const MAP_RESULT = {
+	mapping: "Project-21",
+	mapped: 1,
+	unmapped: 0,
+	not_saved: 1,
+	affected: [
+		{ timesheet: "TS-2026-00046", state: "mapped", missing: [], stale: "changed" },
+		{ timesheet: "TS-2026-00048", state: "mapped", missing: [], stale: null },
+	],
+	affected_total: 2,
+	affected_more: false,
+};
