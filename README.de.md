@@ -6,11 +6,12 @@ markiert ihn in Kimai als exportiert und zeigt auf einer eigenen Seite, was impo
 den Bordmitteln von ERPNext.
 
 > **Status: im Aufbau, noch nicht einsatzfähig.** Abruf, Zuordnung, die Exportmarke nach dem Import samt Rücknahme
-> beim Löschen einer Zeiterfassung und die Serverseite der Importübersicht sind gebaut und getestet, gegen ein
-> nachgebautes Kimai nach dem Quellcode von Kimai 2.74.0 und in der CI auf einer Instanz mit Frappe und ERPNext
-> v16.61.0 und erfundenen Daten. **Gegen ein echtes Kimai und ein produktives ERPNext ist Stempelwerk noch nie
-> gelaufen,** und die Seite „Importübersicht“ ist noch nicht im Browser geprüft. Es ist noch keine Version
-> erschienen. Bitte nicht auf einer Instanz mit echten Daten installieren.
+> beim Löschen einer Zeiterfassung und die Importübersicht sind gebaut und getestet, gegen ein nachgebautes Kimai
+> nach dem Quellcode von Kimai 2.74.0 und in der CI auf einer Instanz mit Frappe und ERPNext v16.61.0 und
+> erfundenen Daten. Die Seite „Importübersicht“ läuft im Browser auf einem nachgebauten Desk mit dem Stylesheet des
+> echten, in drei Breiten, hell und dunkel und allein mit der Tastatur; in einem laufenden Desk hat sie noch
+> niemand benutzt. **Gegen ein echtes Kimai und ein produktives ERPNext ist Stempelwerk noch nie gelaufen.** Es ist
+> noch keine Version erschienen. Bitte nicht auf einer Instanz mit echten Daten installieren.
 
 ## Das Wichtigste
 

@@ -18,9 +18,13 @@ are in [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md) and a
    controllers, the hooks, the installer (`stempelwerk/install.py`), the functions callers use without the page
    (`stempelwerk/operations.py`) and the whitelisted methods of the page (`stempelwerk/api.py`). `operations.py`
    itself imports neither Frappe nor `api.py`; the `site.py` modules import Frappe only inside their functions.
-3. **The page.** The import overview is a set of Vue components under `stempelwerk/public/js/import/`, built by
-   Frappe's own build from `import.bundle.js`. The decisions of each component live in a plain module beside it, so
-   they are tested without a DOM. What the page shows is described in [overview.md](overview.md).
+3. **The page.** The desk page `stempelwerk-import` is a document with a short script and a style under
+   `stempelwerk/stempelwerk/page/stempelwerk_import/`: the script makes the frame of the page, names the brand mark
+   before the title and hands the element and the page object to the bundle. The interface is a set of Vue
+   components under `stempelwerk/public/js/import/`, built by Frappe's own build from `import.bundle.js`. The
+   decisions of each component live in a plain module beside it (the route, the store, the keyboard, the menu, the
+   states and one per component), so they are tested without a DOM. What the page shows is described in
+   [overview.md](overview.md#what-the-page-shows).
 
 `stempelwerk/tests/test_boundary.py` reads the syntax tree of every module and fails when a pure module imports
 Frappe or a module of the Frappe layer.
@@ -58,21 +62,40 @@ does not import it and Frappe does not build it. Its `README.md` lists every fil
   renderer and a stand-in store; `fixtures.js` holds invented example answers in the shapes of the contract.
 - `build.mjs` compiles and bundles the page the way Frappe's build does and checks what the bundle defines.
 - `index.html`, `desk.js` and `serve.mjs` show the compiled bundle in a browser on a stand-in desk that answers
-  from the fixtures.
+  from the fixtures, keeps what a mapping and a fetch change, and draws the head of the page with the app's own
+  icon sprite and page style.
+- `fetch_desk_css.mjs` reads the desk's real stylesheet and the faces of its font out of Frappe's official image,
+  pinned by digest, into `.cache/`; `shoot.mjs` drives the page in the Chromium of the machine. Neither `.cache/`
+  nor `shots/` is committed.
 
 With [bun](https://bun.sh) 1.4.4:
 
 ```sh
 cd stempelwerk/tests/page_harness
 bun install --frozen-lockfile
-bun test
-bun build.mjs
+bun test                                        # the unit tests, with coverage
+bun build.mjs                                   # the build check
+bun fetch_desk_css.mjs                          # once: the desk's stylesheet into .cache/ (needs docker)
+CHROMIUM=/usr/bin/google-chrome bun shoot.mjs   # the browser run: screenshots and the keyboard walk into shots/
 ```
 
 `bun test` fails below 100 % of lines and functions of the page's plain modules (`bunfig.toml`); the components
 themselves are rendered, not counted. `bun build.mjs && bun serve.mjs` serves the harness on
 `http://127.0.0.1:8137/` to look at the page in a browser. esbuild and Vue are pinned to the versions Frappe
-v16.61.0 builds with. No CI job runs the harness today; it runs locally.
+v16.61.0 builds with.
+
+The browser run takes every scenario of `fixtures.js` at 390, 820 and 1440 pixels in the light and the dark theme,
+in German, as a screenshot, and walks the page with the keyboard alone at each width in both themes
+(`shots/keyboard.md`). It fails on a console error, a failed request, horizontal overflow at 390 pixels, a touch
+target under 44 pixels below 1200, a flaw of the look it can measure (a dot that is not round, a pill cut by its
+cell, a fetch status of more than two lines, a date over two lines, a line cut without a title that says it whole)
+and on a step of the walk that does not land where it should with a focus ring that stands out from its ground.
+`bun shoot.mjs --check` runs the checks without screenshots and without the desk's stylesheet. The run proves the
+page on a stand-in desk, not inside a running desk.
+
+In CI, the workflow `.github/workflows/app.yml` runs the unit tests and the build check in the job "Import
+overview without bench" and the browser run in the job "Import overview in a browser", which keeps `shots/` as an
+artifact.
 
 ### Tests with a bench
 

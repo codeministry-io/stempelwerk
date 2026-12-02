@@ -303,8 +303,9 @@ the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_cont
 also needs a right on the DocType the work lands in, as the site grants it: reading needs read on Timesheet,
 "Fetch now" needs create on Timesheet, and mapping needs create on Kimai Mapping. Which of the four roles can read,
 fetch and map with the permissions ERPNext ships, and how User Permissions narrow what a user sees, is described in
-[overview.md](overview.md#who-may-do-what). The workspace "Stempelwerk" is shown to the Accounts Manager and the
-Accounts User (`stempelwerk/stempelwerk/workspace/stempelwerk/stempelwerk.json`).
+[overview.md](overview.md#who-may-do-what). The workspace "Stempelwerk" is shown to the same four roles and holds
+one shortcut, to the import overview (`stempelwerk/stempelwerk/workspace/stempelwerk/stempelwerk.json`); the
+sidebar of the app links the workspace and the page.
 
 The Timesheets themselves are ERPNext documents: who may open, submit, cancel or delete one follows ERPNext's
 permissions on Timesheet, which the app does not change.

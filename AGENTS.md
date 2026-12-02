@@ -38,6 +38,14 @@ that still lack a mapping. The app creates no invoice: a person bills a Timeshee
   the pure modules to a site and import Frappe only inside their functions. The workspace, the sidebar and the entry
   on the rail of the desk are files under `stempelwerk/stempelwerk/workspace/`, `stempelwerk/stempelwerk/sidebar/`
   and `stempelwerk/dock/`.
+- **The page.** The import overview is the desk page `stempelwerk-import`. Its document, a short script and a
+  style lie under `stempelwerk/stempelwerk/page/stempelwerk_import/`; the script makes the frame of the page, names
+  the brand mark before the title and hands over to the bundle `stempelwerk/public/js/import/import.bundle.js`,
+  which Frappe's own build makes from the Vue components and plain modules beside it. The bundle alone writes the
+  address of the page and fills the menu of its head. `stempelwerk/tests/page_harness/` tests the plain modules at
+  100 % of lines and functions with bun, renders the components, checks the build and drives the page in a browser
+  on a stand-in desk; its `README.md` lists the files and the commands, and the workflow runs it in the jobs
+  "Import overview without bench" and "Import overview in a browser".
 - **Tests with a bench.** Every other `test_*.py` under `stempelwerk/tests/` needs a site. The workflow
   `.github/workflows/app.yml` builds a bench with Frappe and ERPNext at a pinned release tag, installs the app,
   migrates twice, runs `bench --site test_site run-tests --app stempelwerk`, removes the app and checks with
@@ -88,10 +96,10 @@ that still lack a mapping. The app creates no invoice: a person bills a Timeshee
    version as a comment; Frappe, ERPNext and the semgrep rules in CI at a fixed tag or commit. A new dependency
    needs a reason in the pull request.
 11. **Sources, not memory.** Every assumption about the Kimai API or about Frappe and ERPNext is backed by their
-    documentation or their source at a named version, such as Kimai 2.74.0 or Frappe v16.61.0. Until the
-    documentation under `docs/` exists, the evidence sits in the docstring or comment next to the code that relies
-    on it, as in `stempelwerk/kimai/client.py` and `stempelwerk/tests/fake_kimai.py`. Where something could not be
-    checked, the comment says so.
+    documentation or their source at a named version, such as Kimai 2.74.0 or Frappe v16.61.0. The evidence is
+    written down under `docs/` (`docs/kimai.md` for the Kimai API) and named in the docstring or comment next to
+    the code that relies on it, as in `stempelwerk/kimai/client.py` and `stempelwerk/tests/fake_kimai.py`. Where
+    something could not be checked, the comment says so.
 12. **English in code and documentation.** Code, comments, commits, documentation, issues and pull requests are in
     English. Texts of the user interface are English in the source, each with a German row in
     `stempelwerk/translations/de.csv`.
@@ -106,6 +114,12 @@ that still lack a mapping. The app creates no invoice: a person bills a Timeshee
   `[tool.pytest.ini_options]` in `pyproject.toml`; without that entry plain pytest never collects it. Then the
   module, and its dotted name in `source` under `[tool.coverage.run]`. From then on `test_boundary.py` holds it to
   the rules of a pure module, and the coverage gate to 100 %.
+- **Change the page.** Write the test in `stempelwerk/tests/page_harness/` first: a decision belongs in the plain
+  module beside its component and is tested there, what a component shows in a state is asserted on its rendered
+  HTML, and what only a browser shows is a check or a step of `shoot.mjs`. Then `bun test`, `bun build.mjs` and
+  the browser run, as `docs/development.md` describes. When the contract of the page changes, write
+  `contract.json` again from `stempelwerk.api_contract.describe()`; `stempelwerk/tests/test_page_harness.py` holds
+  the copy to the contract.
 - **Add a text of the user interface.** Write it in English in the source: `_()` in Python, `__()` in JavaScript, a
   label or description in a DocType JSON or a field definition. Add its row `English,German` to
   `stempelwerk/translations/de.csv`. A name that stays the same in German still gets a row with both columns equal.

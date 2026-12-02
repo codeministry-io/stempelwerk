@@ -8,10 +8,11 @@ Timesheets stays with ERPNext.
 [Deutsch: README.de.md](README.de.md)
 
 > **Status: under construction, not ready for use.** The fetch from Kimai, the mapping, the export mark after the
-> import with its release when a Timesheet is deleted, and the server side of the import overview are built and
-> tested: without a bench against an in-memory Kimai that follows the source of Kimai 2.74.0, and in CI on a site
-> with Frappe and ERPNext v16.61.0 and invented data. **Stempelwerk has never run against a real Kimai or a
-> productive ERPNext,** and the page "Import overview" has not yet been checked in a browser. No version has been
+> import with its release when a Timesheet is deleted, and the import overview are built and tested: without a
+> bench against an in-memory Kimai that follows the source of Kimai 2.74.0, and in CI on a site with Frappe and
+> ERPNext v16.61.0 and invented data. The page "Import overview" is driven in a browser on a stand-in desk with
+> the desk's stylesheet, at three widths in both themes and with the keyboard alone; nobody has used it inside a
+> running desk yet. **Stempelwerk has never run against a real Kimai or a productive ERPNext.** No version has been
 > released. Do not install it on a site with real data.
 
 ## Essentials
@@ -125,9 +126,9 @@ ERPNext must be installed on the site first; the app declares it as a required a
    ERPNext record it stands for, or use "Map" on an unmapped entry on the import overview.
 4. **Fetch.** Wait for the scheduled fetch, or use "Fetch now" on the import overview. The Kimai Fetch Log shows
    what each run did.
-5. **Import overview.** Open to the Accounts Manager, the Accounts User, the Projects Manager and the Projects
-   User, as far as the role may read Timesheets. Choose the period and, if wanted, a customer, and map what is
-   listed as unmapped.
+5. **Import overview.** Reached from the workspace "Stempelwerk" or at `/app/stempelwerk-import`, and open to the
+   Accounts Manager, the Accounts User, the Projects Manager and the Projects User, as far as the role may read
+   Timesheets. Choose the period and, if wanted, a customer and a state, and map what is listed as unmapped.
 6. **Bill with ERPNext.** Submit a mapped Timesheet and use "Create Sales Invoice" on it.
 
 ## Removing the app
