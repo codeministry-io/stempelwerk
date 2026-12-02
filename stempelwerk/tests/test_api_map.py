@@ -51,7 +51,7 @@ class TestApiMap(FetchCase):
 			answer = self.map_new_project()
 
 		self.assertEqual(answer, {"mapping": document_name("Project", self.kimai_new_project), "mapped": 1})
-		self.assert_state(self.waiting, "Ready")
+		self.assert_state(self.waiting, "Mapped")
 		self.assertEqual(self.timesheet(self.waiting).time_logs[0].project, self.project)
 		self.assertEqual(self.timesheet(self.waiting).customer, self.customer)
 

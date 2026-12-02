@@ -38,7 +38,7 @@ class ExportAfterImportTest(FetchCase):
 
 		self.assertIsNone(result.error_code)
 		self.assertEqual(self.stored_entries(), [*mapped, unmapped])
-		self.assertEqual(self.timesheet(mapped[0]).get(STATE), State.READY)
+		self.assertEqual(self.timesheet(mapped[0]).get(STATE), State.MAPPED)
 		self.assertEqual(self.timesheet(unmapped).get(STATE), State.UNMAPPED)
 		self.assertEqual(self.unmarked(), [])
 

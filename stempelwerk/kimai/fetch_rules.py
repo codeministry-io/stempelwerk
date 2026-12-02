@@ -70,7 +70,6 @@ def refusal(
 	token: str | None,
 	start_date: object,
 	company: str | None,
-	default_item: str | None,
 	interval: object,
 ) -> Refusal | None:
 	"""Whether the saved settings let a run start. The settings form already refuses incomplete switched-on
@@ -83,7 +82,6 @@ def refusal(
 		address=address,
 		token=token,
 		start_date=start_date,
-		default_item=default_item,
 		interval=interval,
 	)
 	if checked.problems or not (company or "").strip():
@@ -136,7 +134,7 @@ def hours_of(seconds: int) -> float:
 @dataclass(frozen=True, slots=True)
 class Collected:
 	"""What the pages of a run held: the finished entries in the order read, each id once, the refusals of the
-	parser, and the running entries that turned up although the query excludes them."""
+	parser, and the running entries that turned up although the query leaves them out."""
 
 	entries: tuple[KimaiEntry, ...]
 	refused: tuple[KimaiRecordError, ...]
@@ -248,19 +246,11 @@ def resolution_for(
 	settings_company: str | None,
 	project_company: str | None,
 	project_customer: str | None,
-	kept_state: str | None,
 ) -> Resolution:
-	"""The resolution of a mapping result. `kept_state` is the state stored on the Timesheet, if it has one: a
-	person's exclusion stays, every other state is decided anew; the targets and the missing part of an excluded
-	Timesheet still follow the mapping, so taking it back in later finds it current. The company is the project's,
-	else the settings' (plan, open point "company of the invoice")."""
+	"""The resolution of a mapping result: the state is decided anew from the mapping every time. The company is
+	the project's, else the settings'."""
 	conflict = result.mapped and project_conflicts(result, project_customer)
-	if kept_state == State.EXCLUDED:
-		state = State.EXCLUDED
-	elif conflict or not result.mapped:
-		state = State.UNMAPPED
-	else:
-		state = State.READY
+	state = State.UNMAPPED if conflict or not result.mapped else State.MAPPED
 	return Resolution(
 		employee=result.employee,
 		customer=result.customer,
@@ -280,7 +270,6 @@ def draft_for(
 	settings_company: str | None,
 	project_company: str | None,
 	project_customer: str | None,
-	kept_state: str | None,
 ) -> Draft:
 	"""The Timesheet of a finished entry: its resolution (see resolution_for) and what Kimai says of the entry."""
 	references = references_of(entry)
@@ -289,7 +278,6 @@ def draft_for(
 		settings_company=settings_company,
 		project_company=project_company,
 		project_customer=project_customer,
-		kept_state=kept_state,
 	)
 	from_time = local_naive(entry.begin, zone)
 	return Draft(

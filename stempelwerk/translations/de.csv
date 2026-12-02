@@ -1,6 +1,6 @@
 Stempelwerk,Stempelwerk
 Stempelwerk Settings,Stempelwerk-Einstellungen
-"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and what invoice drafts are created with.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und womit Rechnungsentwürfe erstellt werden."
+"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and which company the Timesheets belong to.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und zu welchem Unternehmen die Timesheets gehören."
 Connection to Kimai,Verbindung zu Kimai
 Fetch time entries from Kimai,Zeiteinträge aus Kimai abrufen
 "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.","Wenn angehakt, ruft Stempelwerk abgeschlossene Zeiteinträge im unten gewählten Abstand aus Kimai ab. Lassen Sie den Haken weg, solange Sie diese Einstellungen noch ausfüllen."
@@ -16,36 +16,30 @@ Every 6 hours,Alle 6 Stunden
 Daily,Täglich
 How often Stempelwerk fetches new and changed time entries from Kimai.,Wie oft Stempelwerk neue und geänderte Zeiteinträge aus Kimai abruft.
 Start date,Startdatum
-"Time entries that began before this day are never fetched. Set it to the day you start billing from ERPNext, so that time already billed in your previous system does not come back.","Zeiteinträge, die vor diesem Tag begonnen haben, werden nie abgerufen. Setzen Sie hier den Tag, ab dem Sie aus ERPNext abrechnen, damit bereits im bisherigen System abgerechnete Zeit nicht noch einmal auftaucht."
-Invoice drafts,Rechnungsentwürfe
+"Time entries that began before this day are never fetched. Set it to the day you start working with ERPNext, so that time already settled in your previous system does not come back.","Zeiteinträge, die vor diesem Tag begonnen haben, werden nie abgerufen. Setzen Sie hier den Tag, ab dem Sie mit ERPNext arbeiten, damit bereits im bisherigen System erledigte Zeit nicht noch einmal auftaucht."
+Timesheets,Zeiterfassungen
 Company,Unternehmen
-The company invoice drafts are created for when the project of a time entry names no company.,"Das Unternehmen, für das Rechnungsentwürfe erstellt werden, wenn das Projekt eines Zeiteintrags kein Unternehmen nennt."
-Default invoice item,Standardartikel für Rechnungen
-"The item the hours are billed with on an invoice draft, for example a service item for consulting.","Der Artikel, mit dem die Stunden auf einem Rechnungsentwurf berechnet werden, zum Beispiel ein Dienstleistungsartikel für Beratung."
+The company a Timesheet belongs to when the project of its time entry names no company.,"Das Unternehmen, zu dem ein Timesheet gehört, wenn das Projekt seines Zeiteintrags kein Unternehmen nennt."
 Employees,Mitarbeiter
 Users must be mapped to employees,Benutzer müssen Mitarbeitern zugeordnet sein
-"When ticked, a time entry is billed only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to bill the entries of users without an employee as well.","Wenn angehakt, wird ein Zeiteintrag erst abgerechnet, wenn sein Kimai-Benutzer einem Mitarbeiter in ERPNext zugeordnet ist; bis dahin wartet er als nicht zugeordnet. Entfernen Sie den Haken, um auch die Einträge von Benutzern ohne Mitarbeiter abzurechnen."
+"When ticked, a time entry counts as mapped only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to accept the entries of users without an employee as well.","Wenn angehakt, gilt ein Zeiteintrag erst als zugeordnet, wenn sein Kimai-Benutzer einem Mitarbeiter in ERPNext zugeordnet ist; bis dahin wartet er als nicht zugeordnet. Entfernen Sie den Haken, um auch die Einträge von Benutzern ohne Mitarbeiter anzunehmen."
 Enter the Kimai address before you switch fetching on.,"Bitte geben Sie die Kimai-Adresse ein, bevor Sie den Abruf einschalten."
 "The Kimai address is not a complete web address. Enter it the way you open Kimai in the browser, for example https://kimai.example.com.","Die Kimai-Adresse ist keine vollständige Webadresse. Geben Sie sie so ein, wie Sie Kimai im Browser öffnen, zum Beispiel https://kimai.example.com."
 Enter the API token before you switch fetching on.,"Bitte geben Sie das API-Token ein, bevor Sie den Abruf einschalten."
 Choose how often Stempelwerk fetches from Kimai.,"Bitte wählen Sie, wie oft Stempelwerk aus Kimai abruft."
 "Enter the start date before you switch fetching on, so that no time entry from before it is fetched.","Bitte geben Sie das Startdatum ein, bevor Sie den Abruf einschalten, damit kein Zeiteintrag von davor abgerufen wird."
-Choose the default invoice item before you switch fetching on.,"Bitte wählen Sie den Standardartikel für Rechnungen, bevor Sie den Abruf einschalten."
 Kimai ID,Kimai-ID
 The ID of the time entry in Kimai. Empty on a Timesheet that does not come from Kimai.,"Die ID des Zeiteintrags in Kimai. Bleibt leer bei einer Zeiterfassung, die nicht aus Kimai stammt."
-Billing State,Abrechnungsstand
-Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excluded: a person left the entry out of billing.,Nicht zugeordnet: Für einen Wert aus Kimai fehlt noch die Zuordnung. Bereit: Der Eintrag kann abgerechnet werden. Ausgeschlossen: Jemand hat den Eintrag von der Abrechnung ausgenommen.
+Mapping State,Zuordnungsstand
+"Unmapped: a Kimai value has no mapping yet. Mapped: customer, project, activity type and employee are known.","Nicht zugeordnet: Für einen Wert aus Kimai fehlt noch die Zuordnung. Zugeordnet: Kunde, Projekt, Tätigkeitsart und Mitarbeiter sind bekannt."
 Unmapped,Nicht zugeordnet
-Ready,Bereit
-Excluded,Ausgeschlossen
+Mapped,Zugeordnet
 Stale Reason,Abweichung von Kimai
-"Set on a submitted Timesheet that no invoice lists and that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. Such a Timesheet is never billed; the fetch clears the reason once Kimai matches it again.","Gesetzt auf einem gebuchten Timesheet, das auf keiner Rechnung steht und nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Ein solches Timesheet wird nie abgerechnet; der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
+"Set on a submitted Timesheet that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. The fetch clears the reason once Kimai matches it again.","Gesetzt auf einem gebuchten Timesheet, das nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
 Gone from Kimai,Nicht mehr in Kimai
 Changed,Geändert
 Missing Mapping,Fehlende Zuordnung
 "The kinds of Kimai values without a mapping, such as Project,User. Empty when nothing is missing.","Die Arten von Kimai-Werten ohne Zuordnung, etwa Project,User. Leer, wenn nichts fehlt."
-Exclusion Reason,Ausschlussgrund
-Why a person left the entry out of billing.,Warum der Eintrag von der Abrechnung ausgenommen wurde.
 Last Seen in Kimai,Zuletzt in Kimai gesehen
 When a fetch from Kimai last returned the entry.,Wann ein Abruf aus Kimai den Eintrag zuletzt geliefert hat.
 Kimai Export Pending,Kimai-Export ausstehend

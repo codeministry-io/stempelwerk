@@ -1,6 +1,6 @@
 """A mapping applies the moment it is saved: every open draft that waits for exactly that Kimai value is resolved again
 from the references stored on it, without asking Kimai, and a changed or deleted row sends the drafts that used it
-back. Submitted Timesheets are never touched, an exclusion stays, and the next fetch finds nothing left to change.
+back. Submitted Timesheets are never touched, and the next fetch finds nothing left to change.
 All data is invented."""
 
 from unittest.mock import patch
@@ -13,7 +13,7 @@ from stempelwerk.mapping import site as mapping_site
 from stempelwerk.mapping.rules import PROJECT_OF_OTHER_CUSTOMER, MappingKind, document_name
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fetch_case import FetchCase
-from stempelwerk.timesheet_fields import EXCLUSION_REASON, MISSING_PART, STATE, State
+from stempelwerk.timesheet_fields import MISSING_PART, STATE, State
 
 CLERK = "kimai-mapping-site-clerk@example.com"
 
@@ -53,7 +53,7 @@ class MappingSiteTest(FetchCase):
 
 	# --- saving a mapping -----------------------------------------------------------------------------------------
 
-	def test_saving_a_mapping_makes_the_waiting_entries_ready_without_another_fetch(self):
+	def test_saving_a_mapping_makes_the_waiting_entries_mapped_without_another_fetch(self):
 		self.unmap("Project", self.kimai_project)
 		training = self.kimai.add_activity("Invented Training")
 		first = self.entry()
@@ -68,7 +68,7 @@ class MappingSiteTest(FetchCase):
 		self.assertEqual(result.mapping, document_name("Project", self.kimai_project))
 		self.assertEqual(result.mapped, 2)
 		for entry_id in (first, second):
-			doc = self.assert_state(entry_id, State.READY)
+			doc = self.assert_state(entry_id, State.MAPPED)
 			self.assertEqual(doc.customer, self.customer)
 			self.assertEqual(doc.employee, self.employee)
 			self.assertEqual(doc.time_logs[0].project, self.project)
@@ -92,10 +92,10 @@ class MappingSiteTest(FetchCase):
 			(counters.created, counters.updated, counters.unchanged, counters.unmapped, counters.not_saved),
 			(0, 0, 2, 0, 0),
 		)
-		self.assert_state(first, State.READY)
-		self.assert_state(second, State.READY)
+		self.assert_state(first, State.MAPPED)
+		self.assert_state(second, State.MAPPED)
 
-	def test_a_project_of_another_customer_does_not_make_the_entry_ready(self):
+	def test_a_project_of_another_customer_does_not_make_the_entry_mapped(self):
 		other_customer = site_data.customer(name="Mapping Site Other Customer")
 		foreign_project = site_data.project(name="Mapping Site Foreign Project", customer=other_customer)
 		self.unmap("Project", self.kimai_project)
@@ -116,10 +116,10 @@ class MappingSiteTest(FetchCase):
 		result = self.save("Project", self.kimai_project, second_project)
 
 		self.assertEqual(result.mapping, document_name("Project", self.kimai_project))
-		# It was ready before and is ready still: the change made no entry newly mapped.
+		# It was mapped before and is mapped still: the change made no entry newly mapped.
 		self.assertEqual(result.mapped, 0)
 		self.assertEqual(frappe.db.get_value("Kimai Mapping", result.mapping, "target"), second_project)
-		doc = self.assert_state(entry_id, State.READY)
+		doc = self.assert_state(entry_id, State.MAPPED)
 		self.assertEqual(doc.time_logs[0].project, second_project)
 
 	def test_an_accounts_user_may_create_a_mapping_but_not_change_one(self):
@@ -131,7 +131,7 @@ class MappingSiteTest(FetchCase):
 
 		self.save("Project", self.kimai_project, self.project)
 
-		self.assert_state(entry_id, State.READY)
+		self.assert_state(entry_id, State.MAPPED)
 		with self.assertRaises(frappe.PermissionError):
 			self.save("Project", self.kimai_project, second_project)
 		frappe.set_user("Administrator")
@@ -146,7 +146,7 @@ class MappingSiteTest(FetchCase):
 
 		self.map("Activity", self.kimai_activity, self.activity_type)
 
-		doc = self.assert_state(entry_id, State.READY)
+		doc = self.assert_state(entry_id, State.MAPPED)
 		self.assertEqual(doc.time_logs[0].activity_type, self.activity_type)
 
 	def test_changing_the_target_in_the_desk_moves_the_drafts(self):
@@ -158,14 +158,14 @@ class MappingSiteTest(FetchCase):
 		row.target = second_type
 		row.save()
 
-		doc = self.assert_state(entry_id, State.READY)
+		doc = self.assert_state(entry_id, State.MAPPED)
 		self.assertEqual(doc.time_logs[0].activity_type, second_type)
 
-	def test_deleting_a_mapping_sends_ready_drafts_back_to_unmapped(self):
+	def test_deleting_a_mapping_sends_mapped_drafts_back_to_unmapped(self):
 		first = self.entry()
 		second = self.entry()
 		self.run_fetch()
-		self.assert_state(first, State.READY)
+		self.assert_state(first, State.MAPPED)
 
 		self.unmap_quietly("Project", self.kimai_project)
 
@@ -189,23 +189,5 @@ class MappingSiteTest(FetchCase):
 		doc = self.timesheet(entry_id)
 		self.assertEqual(doc.docstatus, 1)
 		self.assertEqual(doc.modified, before.modified)
-		self.assertEqual(doc.get(STATE), State.READY)
+		self.assertEqual(doc.get(STATE), State.MAPPED)
 		self.assertEqual(doc.time_logs[0].project, self.project)
-
-	def test_an_excluded_draft_stays_excluded_and_keeps_its_reason(self):
-		self.unmap("Project", self.kimai_project)
-		entry_id = self.entry()
-		self.run_fetch()
-		name = self.timesheet(entry_id).name
-		frappe.db.set_value(
-			"Timesheet", name, {STATE: State.EXCLUDED.value, EXCLUSION_REASON: "Invented goodwill"}
-		)
-
-		result = self.save("Project", self.kimai_project, self.project)
-
-		self.assertEqual(result.mapped, 0)
-		doc = self.assert_state(entry_id, State.EXCLUDED)
-		self.assertEqual(doc.get(EXCLUSION_REASON), "Invented goodwill")
-		# The targets follow the mapping, so taking the entry back in finds them current.
-		self.assertEqual(doc.time_logs[0].project, self.project)
-		self.assertEqual(self.run_fetch().counters.unchanged, 1)

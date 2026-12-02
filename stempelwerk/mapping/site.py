@@ -8,10 +8,9 @@ What "applied" means: every open draft whose stored Kimai references name the Ki
 again from those references, by the same pure decisions the fetch makes (stempelwerk.kimai.fetch_rules), and
 written with the same function (stempelwerk.kimai.fetch.write_resolution). Kimai is not asked. Open is a draft
 Timesheet with a Kimai id; a submitted Timesheet is never edited, only marked stale when the mapping no longer
-gives what it holds, and a cancelled one is never touched. A person's exclusion stays with its reason, while the
-targets of the excluded draft still follow the mapping, so taking it back in later finds them current. Kimai Mapping
-calls apply_mapping itself after a row is inserted, after its target changed and after it is deleted, so a row
-edited in the desk behaves as one saved from the billing page.
+gives what it holds, and a cancelled one is never touched. Kimai Mapping calls apply_mapping itself after a row is
+inserted, after its target changed and after it is deleted, so a row edited in the desk behaves as one saved from
+the page.
 
 Transactions: nothing here commits. Each draft is written inside a savepoint of its own, as in the fetch, so one
 Timesheet ERPNext refuses stays as it was and is counted, and the others are kept."""
@@ -30,9 +29,9 @@ _SAVEPOINT = "stempelwerk_apply_mapping"
 @dataclass(frozen=True, slots=True)
 class Applied:
 	"""What applying one mapping row did to the open drafts whose references name its Kimai thing: how many became
-	Ready by it, how many are Unmapped after it, and how many ERPNext refused to save, which stay as they were."""
+	Mapped by it, how many are Unmapped after it, and how many ERPNext refused to save, which stay as they were."""
 
-	ready: int
+	mapped: int
 	unmapped: int
 	not_saved: int
 
@@ -77,7 +76,7 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 		fields=["name", "docstatus", KIMAI_ID, REFERENCES],
 		order_by="name asc",
 	)
-	ready = unmapped = not_saved = 0
+	mapped = unmapped = not_saved = 0
 	for row in drafts:
 		try:
 			entry_id = parse_kimai_id(row[KIMAI_ID])
@@ -99,7 +98,6 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 			settings_company=settings.company,
 			project_company=project_company,
 			project_customer=project_customer,
-			kept_state=before,
 		)
 		if row.docstatus == 1:
 			if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):
@@ -120,16 +118,16 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 				not_saved += 1
 				continue
 			frappe.db.release_savepoint(_SAVEPOINT)
-		if resolution.state is State.READY and before != State.READY:
-			ready += 1
+		if resolution.state is State.MAPPED and before != State.MAPPED:
+			mapped += 1
 		elif resolution.state is State.UNMAPPED:
 			unmapped += 1
-	return Applied(ready=ready, unmapped=unmapped, not_saved=not_saved)
+	return Applied(mapped=mapped, unmapped=unmapped, not_saved=not_saved)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:
 	"""Save the Kimai Mapping record of the request and apply it to every open entry of the same Kimai thing, so
-	those entries become billable without a new fetch; answer the record and how many entries became Ready by it.
+	those entries are resolved without a new fetch; answer the record and how many entries became Mapped by it.
 
 	A row for the kind and Kimai id that exists already gets the new target. That is a change of the record, so it
 	asks for the right to write, which the DocType gives Accounts Manager and System Manager but not Accounts User:
@@ -158,4 +156,4 @@ def save_mapping(request: MappingRequest) -> MapResult:
 	# The controller applied the row when its target was set; an unchanged row is applied here, which also heals a
 	# draft a fetch wrote while the row was being saved.
 	applied = doc.flags.get(APPLIED_FLAG) or apply_mapping(request.kind, request.kimai_id)
-	return MapResult(mapping=doc.name, mapped=applied.ready)
+	return MapResult(mapping=doc.name, mapped=applied.mapped)

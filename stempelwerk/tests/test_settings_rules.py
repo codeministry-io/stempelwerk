@@ -36,7 +36,6 @@ COMPLETE = {
 	"address": "https://kimai.example.com",
 	"token": "invented-token-1234",
 	"start_date": "2026-01-01",
-	"default_item": "Consulting",
 	"interval": "Hourly",
 }
 
@@ -86,9 +85,7 @@ def test_complete_settings_pass_with_the_address_kept():
 
 
 def test_switched_off_settings_may_be_empty_so_they_can_be_filled_in_steps():
-	result = check(
-		enabled=False, address=None, token=None, start_date=None, default_item=None, interval="Daily"
-	)
+	result = check(enabled=False, address=None, token=None, start_date=None, interval="Daily")
 	assert result == Checked(address="", problems=())
 
 
@@ -106,8 +103,6 @@ def test_switched_off_settings_may_be_empty_so_they_can_be_filled_in_steps():
 		("token", " \t", Problem.TOKEN_MISSING),
 		("start_date", None, Problem.START_DATE_MISSING),
 		("start_date", "", Problem.START_DATE_MISSING),
-		("default_item", None, Problem.DEFAULT_ITEM_MISSING),
-		("default_item", "", Problem.DEFAULT_ITEM_MISSING),
 	],
 )
 def test_each_required_value_is_named_when_it_is_missing(field, value, problem):
@@ -115,13 +110,12 @@ def test_each_required_value_is_named_when_it_is_missing(field, value, problem):
 
 
 def test_every_missing_value_is_named_in_the_order_of_the_form():
-	result = checked(address="", token="", start_date=None, default_item=None, interval="x")
+	result = checked(address="", token="", start_date=None, interval="x")
 	assert result.problems == (
 		Problem.ADDRESS_MISSING,
 		Problem.TOKEN_MISSING,
 		Problem.INTERVAL_UNKNOWN,
 		Problem.START_DATE_MISSING,
-		Problem.DEFAULT_ITEM_MISSING,
 	)
 
 
@@ -198,7 +192,6 @@ def test_the_problems_are_stable_strings_for_the_controller_and_the_log():
 		"token_invalid",
 		"interval_unknown",
 		"start_date_missing",
-		"default_item_missing",
 	}
 
 
@@ -228,7 +221,6 @@ def test_the_fields_are_the_settings_of_the_feature_in_the_order_of_the_form(doc
 		("fetch_interval", "Select", "\n".join(interval.value for interval in FetchInterval)),
 		("start_date", "Date", None),
 		("company", "Link", "Company"),
-		("default_item", "Link", "Item"),
 		("require_employee_mapping", "Check", None),
 	]
 	assert doctype["field_order"] == [field["fieldname"] for field in doctype["fields"]]
@@ -245,7 +237,7 @@ def test_the_defaults_are_off_hourly_today_and_mapping_required(doctype):
 def test_the_form_marks_what_the_rules_require_once_fetching_is_on(doctype):
 	fields = fields_of(doctype)
 	required = {name for name, field in fields.items() if field.get("mandatory_depends_on")}
-	assert required == {"kimai_url", "api_token", "start_date", "default_item"}
+	assert required == {"kimai_url", "api_token", "start_date"}
 	assert {fields[name]["mandatory_depends_on"] for name in required} == {"eval:doc.enabled"}
 	assert fields["fetch_interval"]["reqd"] == 1
 

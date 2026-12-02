@@ -608,4 +608,4 @@ def test_collect_reads_the_field_definitions_of_python_modules(tmp_path):
 
 def test_the_collector_sees_the_labels_of_the_timesheet_fields(found):
 	assert any(place.startswith("stempelwerk/timesheet_fields.py:") for place in found["Kimai ID", None])
-	assert ("Excluded", None) in found
+	assert ("Mapped", None) in found

@@ -21,7 +21,6 @@ class StempelwerkSettings(Document):
 
 		api_token: DF.Password | None
 		company: DF.Link | None
-		default_item: DF.Link | None
 		enabled: DF.Check
 		fetch_interval: DF.Literal["Every 15 minutes", "Hourly", "Every 6 hours", "Daily"]
 		kimai_url: DF.Data | None
@@ -45,7 +44,6 @@ class StempelwerkSettings(Document):
 			address=self.kimai_url,
 			token=self.api_token,
 			start_date=self.start_date,
-			default_item=self.default_item,
 			interval=self.fetch_interval,
 			stored_address=before.kimai_url if before else None,
 		)
@@ -90,8 +88,6 @@ def _message(problem: Problem) -> str:
 			return _(
 				"Enter the start date before you switch fetching on, so that no time entry from before it is fetched."
 			)
-		case Problem.DEFAULT_ITEM_MISSING:
-			return _("Choose the default invoice item before you switch fetching on.")
 
 
 @frappe.whitelist(methods=["POST"])

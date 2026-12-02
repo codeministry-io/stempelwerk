@@ -49,7 +49,6 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 				"kimai_url": None,
 				"api_token": None,
 				"fetch_interval": "Hourly",
-				"default_item": None,
 				"company": None,
 				**values,
 			}
@@ -330,7 +329,6 @@ class CheckConnectionTest(IntegrationTestCase):
 				"kimai_url": BASE_URL,
 				"api_token": TOKEN,
 				"fetch_interval": "Hourly",
-				"default_item": None,
 				"company": None,
 				**values,
 			}
