@@ -193,6 +193,7 @@ def test_the_problems_are_stable_strings_for_the_controller_and_the_log():
 		"address_insecure",
 		"token_missing",
 		"new_address_needs_token",
+		"stored_token_needs_address",
 		"interval_unknown",
 		"start_date_missing",
 		"default_item_missing",
@@ -429,9 +430,26 @@ def test_a_first_address_with_a_typed_token_is_accepted():
 
 def test_a_kept_token_never_follows_to_an_address_after_an_empty_one():
 	# Emptying the address first and naming another server in a second save must not carry the stored token
-	# along: the token was stored for a server, and an empty address is none.
-	for stored in (None, ""):
-		assert checked(token="****", stored_address=stored).problems == (Problem.NEW_ADDRESS_NEEDS_TOKEN,)
+	# along: the token was stored for a server, and an empty address is none. No server was stored, so the
+	# problem is its own and does not speak of another server.
+	for stored in (None, "", "   "):
+		assert checked(token="****", stored_address=stored).problems == (Problem.STORED_TOKEN_NEEDS_ADDRESS,)
+
+
+def test_a_first_setup_in_two_saves_needs_the_token_again_with_the_address():
+	# The token saved first while switched off, the address entered in a later save: the stored token was saved
+	# for no address, so it is not sent to the one named now, whether fetching is switched on with it or not.
+	for enabled in (True, False):
+		result = checked(enabled=enabled, token="********", stored_address=None)
+		assert result.problems == (Problem.STORED_TOKEN_NEEDS_ADDRESS,)
+		assert Problem.NEW_ADDRESS_NEEDS_TOKEN not in result.problems
+
+
+def test_a_stored_server_with_the_kept_token_is_still_named_as_another_server():
+	result = checked(
+		token="****", address="https://other.example.com", stored_address="https://kimai.example.com"
+	)
+	assert result.problems == (Problem.NEW_ADDRESS_NEEDS_TOKEN,)
 
 
 def test_a_token_that_is_no_text_counts_as_the_kept_one():
@@ -457,3 +475,7 @@ def test_an_emptied_address_with_the_kept_token_is_no_new_server():
 def test_the_new_server_problem_follows_the_token_in_the_order_of_the_form():
 	members = list(Problem)
 	assert members.index(Problem.NEW_ADDRESS_NEEDS_TOKEN) == members.index(Problem.TOKEN_MISSING) + 1
+	assert (
+		members.index(Problem.STORED_TOKEN_NEEDS_ADDRESS)
+		== members.index(Problem.NEW_ADDRESS_NEEDS_TOKEN) + 1
+	)

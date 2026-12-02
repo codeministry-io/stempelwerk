@@ -132,6 +132,17 @@ describe("EntryList", () => {
 		);
 	});
 
+	test("entries the user may not see are a notice above the rows, and never read as an empty customer", async () => {
+		const notice = "further entries of this customer are not visible to you";
+		const only_hidden = await render(EntryList, { store: store_with({ entries: { entries: [], left_out: [], counts: { hidden: 2 } } }) });
+		expect(only_hidden).toContain(`2 ${notice}`);
+		expect(only_hidden).not.toContain("This customer has no open entries in the period.");
+		const with_rows = await render(EntryList, { store: store_with({ entries: { entries: [READY], left_out: [], counts: { hidden: 3 } } }) });
+		expect(with_rows).toContain(`3 ${notice}`);
+		expect(with_rows.indexOf(notice)).toBeLessThan(with_rows.indexOf('role="grid"'));
+		expect(await render(EntryList, { store: store_with({}) })).not.toContain(notice);
+	});
+
 	test("the mapping form opens below the row it maps", async () => {
 		const html = await render(EntryList, { store: store_with({ form: { kind: "map", reference: "TS-0001", part: "Project" } }) });
 		expect(html).toContain("Map the Kimai project");

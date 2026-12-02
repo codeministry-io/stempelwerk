@@ -1,5 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { entry_view, header_state, prune, selection_summary, stale_text, toggle, toggle_all } from "../../public/js/billing/entry_list.js";
+import { reactive } from "vue";
+import {
+	entry_view,
+	extend_range,
+	header_state,
+	prune,
+	selection_summary,
+	stale_text,
+	toggle,
+	toggle_all,
+} from "../../public/js/billing/entry_list.js";
+import { selection_key, selection_line } from "../../public/js/billing/selection_total.js";
+import { create_store } from "../../public/js/billing/store.js";
 import { create_server, SCENARIOS } from "./fixtures.js";
 import fixtures from "./fixtures.json";
 
@@ -90,5 +102,110 @@ describe("stale entries", () => {
 		expect(view.rows[0].notice).toBe("Belongs to another company than the invoice — not billed.");
 		expect(view.first_other_company).toBe("TS-1");
 		expect(entry_view({ entries: [], left_out: [] }).first_other_company).toBe(null);
+	});
+});
+
+// Shift+Arrow walks every row, so a stale row's text can be read, while a selection holds only selectable rows: a
+// range runs over the selectable rows between its anchor and the focus, and never anchors on a stale row.
+describe("a range across a stale row", () => {
+	const keys = ["TS-A", "TS-S", "TS-B", "TS-C"];
+	const selectable = ["TS-A", "TS-B", "TS-C"];
+
+	test("extending down over a stale row keeps the anchor and the range", () => {
+		const first = extend_range({ selection: ["TS-A"], anchor: "TS-A" }, "TS-A", 1, keys, selectable);
+		expect(first).toEqual({ model: { selection: ["TS-A"], anchor: "TS-A" }, focus: "TS-S" });
+		const second = extend_range(first.model, first.focus, 1, keys, selectable);
+		expect(second).toEqual({ model: { selection: ["TS-A", "TS-B"], anchor: "TS-A" }, focus: "TS-B" });
+		const third = extend_range(second.model, second.focus, 1, keys, selectable);
+		expect(third).toEqual({ model: { selection: ["TS-A", "TS-B", "TS-C"], anchor: "TS-A" }, focus: "TS-C" });
+	});
+
+	test("extending up over a stale row reaches the selectable row beyond it", () => {
+		const first = extend_range({ selection: [], anchor: null }, "TS-B", -1, keys, selectable);
+		expect(first).toEqual({ model: { selection: ["TS-B"], anchor: "TS-B" }, focus: "TS-S" });
+		const second = extend_range(first.model, first.focus, -1, keys, selectable);
+		expect(second).toEqual({ model: { selection: ["TS-A", "TS-B"], anchor: "TS-B" }, focus: "TS-A" });
+	});
+
+	test("starting on a stale row anchors on the first selectable row reached", () => {
+		const first = extend_range({ selection: [], anchor: null }, "TS-S", 1, keys, selectable);
+		expect(first).toEqual({ model: { selection: ["TS-B"], anchor: "TS-B" }, focus: "TS-B" });
+		// From a stale row onto a stale row nothing is selected, and the anchor stays empty.
+		const stale_only = extend_range({ selection: [], anchor: null }, "TS-X", 1, ["TS-X", "TS-Y"], []);
+		expect(stale_only).toEqual({ model: { selection: [], anchor: null }, focus: "TS-Y" });
+	});
+
+	test("an anchor that is no longer in the list gives way to the focused row", () => {
+		const moved = extend_range({ selection: ["TS-Z"], anchor: "TS-Z" }, "TS-B", 1, keys, selectable);
+		expect(moved).toEqual({ model: { selection: ["TS-B", "TS-C"], anchor: "TS-B" }, focus: "TS-C" });
+	});
+
+	test("past the first or the last row nothing changes", () => {
+		expect(extend_range({ selection: [], anchor: null }, "TS-C", 1, keys, selectable)).toBe(null);
+		expect(extend_range({ selection: [], anchor: null }, "TS-A", -1, keys, selectable)).toBe(null);
+	});
+
+	test("a click on a stale row leaves the anchor where it was", () => {
+		expect(toggle({ selection: ["TS-A"], anchor: "TS-A" }, "TS-S", selectable)).toEqual({ selection: ["TS-A"], anchor: "TS-A" });
+	});
+});
+
+// An entry both excluded and stale stays in the excluded group, selectable so "Take back in" works, and says both
+// facts: why it was excluded, and that it stays unbilled after it is taken back in until Kimai and ERPNext agree.
+describe("an excluded entry that is stale too", () => {
+	const entry = (stale) => ({
+		reference: "TS-7",
+		begin: "2026-11-27T09:00:00+01:00",
+		date: "2026-11-27",
+		reason: "excluded",
+		exclusion_reason: "Goodwill",
+		stale,
+		duration: null,
+	});
+
+	test("shows its exclusion with its reason and its stale sentence, and can be taken back in", () => {
+		const view = entry_view({ entries: [], left_out: [entry("gone")] });
+		const [row] = view.excluded;
+		expect(row).toMatchObject({ state: "excluded", selectable: true, exclusion_reason: "Goodwill" });
+		expect(row.notice).toBe(stale_text("gone", true));
+		expect(row.notice).toContain("Not in Kimai any more");
+		expect(row.notice).toContain("even once taken back in");
+		expect(view.selectable).toEqual(["TS-7"]);
+		expect(selection_summary(["TS-7"], view)).toMatchObject({ include: ["TS-7"] });
+	});
+
+	test("each reason has its sentence, an unknown one a general one, and an excluded entry that is not stale none", () => {
+		expect(entry_view({ entries: [], left_out: [entry("changed")] }).excluded[0].notice).toContain("Changed in Kimai after it was freed");
+		expect(stale_text("other", true)).toContain("even once taken back in");
+		expect(entry_view({ entries: [], left_out: [entry(null)] }).excluded[0].notice).toBe("");
+	});
+});
+
+// The server may refuse to add a selection up; the bar then says so instead of showing the count alone in silence.
+describe("a selection without a total", () => {
+	test("a refused answer for the current selection is said; one for another selection is not", () => {
+		const key = selection_key(["TS-1", "TS-2"], "none");
+		const failed = { key, value: null, failed: true };
+		expect(selection_line(2, failed, key)).toBe("2 selected · no total available for this selection");
+		expect(selection_line(3, failed, "other")).toBe("3 selected");
+		expect(selection_line(2, { key, value: null }, key)).toBe("2 selected");
+	});
+
+	test("the store marks a refused answer, and neither one on its way nor a stale one", async () => {
+		const answers = [];
+		const api = { selection_total: () => new Promise((resolve) => answers.push(resolve)) };
+		const store = create_store({ reactive, api, settings: {} });
+		store.select({ selection: ["TS-1"], anchor: "TS-1" });
+		const refused = store.load_selection_total();
+		expect(store.state.selection_total.failed).toBeFalsy();
+		answers[0]({ ok: false, error: { message: "No." } });
+		await refused;
+		expect(store.state.selection_total).toEqual({ key: selection_key(["TS-1"], store.state.route.rule), value: null, failed: true });
+
+		store.select({ selection: ["TS-2"], anchor: "TS-2" });
+		const stale = store.load_selection_total();
+		answers[1]({ ok: false, stale: true });
+		await stale;
+		expect(store.state.selection_total.failed).toBeFalsy();
 	});
 });

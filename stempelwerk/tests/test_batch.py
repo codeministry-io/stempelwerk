@@ -128,9 +128,16 @@ class TestBatch(BatchCase):
 		)
 		calls = [call for call in self.publish.call_args_list if call.args[:1] == (api_contract.BATCH_EVENT,)]
 		self.assertTrue(all(call.kwargs.get("after_commit") is True for call in calls))
-		# The messages name customers, so they go to the person who started the run alone, not to every user of the
-		# page, who may not be allowed to read those customers (test_user_permissions).
-		self.assertEqual({call.kwargs["user"] for call in calls}, {"Administrator"})
+		# The messages naming customers go to the person who started the run, who is the one the job runs as here;
+		# any other user of the page gets the same event with the counts alone (test_user_permissions).
+		others = {call.kwargs["user"] for call in calls} - {"Administrator"}
+		self.assertTrue(
+			all(
+				tuple(call.args[1]) == ("run", "done", "total", "finished")
+				for call in calls
+				if call.kwargs["user"] in others
+			)
+		)
 
 	def test_a_second_start_while_a_run_is_queued_or_running_is_refused(self):
 		first = self.start()
@@ -342,3 +349,30 @@ class TestBatchRefusals(BatchCase):
 		self.assertEqual(row["reason_text"], sentences[DraftRefusal.NO_REPORT])
 		# A refusal the app names is no unexpected error, so nothing goes to the Error Log.
 		log.assert_not_called()
+
+	def test_start_retry_and_undo_lock_the_company_row_before_they_close_dead_runs(self):
+		order = []
+		lock = patch.object(batch, "_lock_company", side_effect=lambda company: order.append("company"))
+		close = patch.object(batch, "_close_stale", side_effect=lambda: order.append("dead runs"))
+		with lock, close:
+			run = self.start()
+		self.assertEqual(order, ["company", "dead runs"])
+		order.clear()
+		# The run is still queued, so the retry is refused, after both locks were taken in the one order.
+		with lock, close, self.assertRaises(frappe.ValidationError):
+			batch.retry(run)
+		frappe.clear_messages()
+		self.assertEqual(order, ["company", "dead runs"])
+		order.clear()
+		with lock, close:
+			batch.undo(run)
+		self.assertEqual(order, ["company", "dead runs"])
+
+	def test_a_run_whose_company_is_gone_or_empty_is_read_undone_and_retried_by_no_one(self):
+		run = self.start()
+		for company in ("Invented Company That Was Deleted", ""):
+			frappe.db.set_value(DOCTYPE, run, "company", company, update_modified=False)
+			for call in (api.batch_status, api.undo_batch, api.retry_batch):
+				with self.assertRaises(frappe.PermissionError, msg=f"{call.__name__} {company!r}"):
+					call(run=run)
+				frappe.clear_messages()

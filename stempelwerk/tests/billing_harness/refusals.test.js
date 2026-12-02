@@ -17,6 +17,7 @@ describe("the refusal codes", () => {
 			"draft_differs",
 			"other_company",
 			"not_permitted",
+			"hidden_entries",
 		]);
 		expect(CHANGE_REFUSALS).toEqual([
 			"no_reason",

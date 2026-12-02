@@ -646,6 +646,7 @@ def test_the_projection_of_the_example():
 		"no_rate": 1,
 		"other_company": 0,
 		"stale": 0,
+		"hidden": 0,
 	}
 
 

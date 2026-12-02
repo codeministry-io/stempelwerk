@@ -75,6 +75,7 @@ LOGISTICS = "Muster Logistik AG"
 MEDIA = "Nordlicht Medien KG"
 BUILDING = "Rheinwerk Bau GmbH"
 CLINICS = "Sonnental Kliniken gGmbH"
+WOODWORKS = "Waldblick Schreinerei GmbH"
 QUIET = ("Alpenblick Hotels GmbH", "Fischer & Söhne OHG", "Kanzlei Weber Partner mbB")
 
 HALL = MissingPart(MappingKind.PROJECT, 4711, "Neubau Halle 3")
@@ -97,6 +98,7 @@ def entry(
 	missing: tuple[MissingPart, ...] = (),
 	reason: str = "",
 	stale: StaleReason | None = None,
+	other_company: bool = False,
 ) -> OpenEntry:
 	hour, minute = (int(part) for part in start.split(":"))
 	return OpenEntry(
@@ -114,6 +116,23 @@ def entry(
 		missing_parts=missing,
 		exclusion_reason=reason,
 		stale=stale,
+		other_company=other_company,
+	)
+
+
+def abroad() -> OpenEntry:
+	"""An entry of the blocked clinics whose Timesheet belongs to another company than the one Stempelwerk bills."""
+	return entry(
+		503,
+		20,
+		"10:00",
+		45,
+		"Erika Musterfrau",
+		"Patientenportal",
+		"Beratung",
+		"Abstimmung mit der Schwestergesellschaft",
+		"110.00",
+		other_company=True,
 	)
 
 
@@ -409,7 +428,9 @@ def customers(world: str) -> dict[str, list[OpenEntry]]:
 		LOGISTICS: logistics,
 		MEDIA: media,
 		BUILDING: building(world == "mapped"),
-		CLINICS: clinics,
+		CLINICS: [*clinics, abroad()],
+		# Every open entry of this customer is hidden from the user by a User Permission: only their number is known.
+		WOODWORKS: [],
 		**{name: [] for name in QUIET},
 	}
 	if world == "empty":
@@ -455,6 +476,8 @@ def unassigned() -> list[OpenEntry]:
 
 UNREADABLE = (UnreadableTimesheet("TS-2026-00502", CLINICS, "several_time_logs"),)
 CONFLICTS = {CLINICS: ["TS-2026-00498"]}
+# The open Timesheets the user may not read, by customer: all that the page learns of them is how many there are.
+HIDDEN = {WOODWORKS: 3}
 WORLDS = ("base", "mapped", "drafted", "batched", "empty")
 
 
@@ -470,15 +493,16 @@ def overview(world: str, rule: RoundingRule) -> dict:
 		zone=ZONE,
 		conflicts=None if empty else CONFLICTS,
 		unreadable=() if empty else UNREADABLE,
+		hidden=None if empty else HIDDEN,
 	)
 	return overview_as_json(result)
 
 
-def previews(entries: list[OpenEntry]) -> dict:
+def previews(entries: list[OpenEntry], hidden: int = 0) -> dict:
 	return {
 		rule.value: {
 			grouping.value: preview_as_json(
-				build_preview(entries, rule=rule, grouping=grouping, unit=CENT, zone=ZONE)
+				build_preview(entries, rule=rule, grouping=grouping, unit=CENT, zone=ZONE, hidden=hidden)
 			)
 			for grouping in Grouping
 		}
@@ -599,6 +623,7 @@ def build() -> dict:
 			MEDIA: {"base": previews(customers("base")[MEDIA])},
 			BUILDING: {"base": previews(building(False)), "mapped": previews(building(True))},
 			CLINICS: {"base": previews(customers("base")[CLINICS])},
+			WOODWORKS: {"base": previews([], HIDDEN[WOODWORKS])},
 		},
 		"nothing_open": previews([]),
 		"unassigned": previews(unassigned()),

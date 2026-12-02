@@ -348,6 +348,7 @@ def test_the_refusal_codes_keep_their_values():
 		"not_finished",
 		"already_undone",
 		"invoice_submitted",
+		"not_all_visible",
 	]
 
 
@@ -363,21 +364,37 @@ def test_an_unknown_document_status_stops_the_decision(status):
 		may_undo(RunState.FINISHED, [drafted(invoice="SINV-1")], {"SINV-1": status})
 
 
-def test_the_blocking_invoice_is_named_only_to_a_reader_of_its_customer():
+def test_a_run_may_be_undone_only_by_a_reader_of_every_customer_it_made_a_draft_for():
+	rows = [
+		drafted("A Example", invoice="SINV-1"),
+		blocked("C Example"),
+		drafted("B Example", invoice="SINV-2"),
+	]
+	allowed = may_undo(RunState.FINISHED, rows, {"SINV-1": 0, "SINV-2": 0})
+	assert run_rules.undo_for_reader(allowed, rows, {"A Example", "B Example"}) == allowed
+	# A customer without a draft does not count: the undo deletes nothing of it.
+	assert run_rules.undo_for_reader(allowed, rows, {"A Example", "B Example", "D Example"}) == allowed
+	# The undo would delete a draft the reader may not see, and the dialog would count only theirs.
+	hidden = UndoDecision(False, UndoRefusal.NOT_ALL_VISIBLE, None, (), ())
+	assert run_rules.undo_for_reader(allowed, rows, {"A Example"}) == hidden
+	assert run_rules.undo_for_reader(allowed, rows, set()) == hidden
+
+
+def test_a_submitted_invoice_is_named_to_a_reader_of_every_customer_and_to_no_one_else():
 	rows = [drafted("A Example", invoice="SINV-1"), drafted("B Example", invoice="SINV-2")]
 	decision = may_undo(RunState.FINISHED, rows, {"SINV-1": 0, "SINV-2": 1})
 	assert run_rules.undo_for_reader(decision, rows, {"A Example", "B Example"}) == decision
-	# The refusal and its reason stay; only the name of an invoice of a customer the reader may not see goes.
-	assert run_rules.undo_for_reader(decision, rows, {"A Example"}) == UndoDecision(
-		False, UndoRefusal.INVOICE_SUBMITTED, None, (), ()
+	# Neither the invoice nor that one was submitted is told to a reader of only some customers.
+	assert run_rules.undo_for_reader(decision, rows, {"B Example"}) == UndoDecision(
+		False, UndoRefusal.NOT_ALL_VISIBLE, None, (), ()
 	)
 
 
-def test_a_decision_without_a_blocking_invoice_is_kept_for_every_reader():
+def test_a_run_not_finished_or_undone_says_so_to_every_reader():
 	rows = [drafted("A Example", invoice="SINV-1")]
-	allowed = may_undo(RunState.FINISHED, rows, {"SINV-1": 0})
+	running = may_undo(RunState.RUNNING, rows, {"SINV-1": 0})
 	undone = may_undo(RunState.UNDONE, rows, {"SINV-1": 0})
-	assert run_rules.undo_for_reader(allowed, rows, set()) == allowed
+	assert run_rules.undo_for_reader(running, rows, set()) == running
 	assert run_rules.undo_for_reader(undone, rows, set()) == undone
 
 
@@ -392,9 +409,31 @@ def test_only_a_run_finished_with_errors_and_with_a_failed_row_may_be_retried():
 	assert run_rules.retry_refusal("Finished with errors", [blocked()]) is RetryRefusal.NOTHING_FAILED
 	for state in (RunState.QUEUED, RunState.RUNNING, RunState.FINISHED, RunState.UNDONE):
 		assert run_rules.retry_refusal(state, [failed()]) is RetryRefusal.NOT_FINISHED_WITH_ERRORS
-	assert [refusal.value for refusal in RetryRefusal] == ["not_finished_with_errors", "nothing_failed"]
+	assert [refusal.value for refusal in RetryRefusal] == [
+		"not_finished_with_errors",
+		"nothing_failed",
+		"not_all_visible",
+	]
 	with pytest.raises(RunError):
 		run_rules.retry_refusal("Lost", [])
+
+
+def test_a_retry_is_refused_while_a_failed_customer_is_hidden_from_the_person_retrying():
+	rows = [failed("Failing A"), drafted()]
+	assert run_rules.retry_refusal(RunState.FINISHED_WITH_ERRORS, rows, hidden=0) is None
+	assert (
+		run_rules.retry_refusal(RunState.FINISHED_WITH_ERRORS, rows, hidden=1) is RetryRefusal.NOT_ALL_VISIBLE
+	)
+	# Every failed row hidden: the reader sees none, yet the run has failed customers, so it is not "nothing failed".
+	assert (
+		run_rules.retry_refusal(RunState.FINISHED_WITH_ERRORS, [drafted()], hidden=2)
+		is RetryRefusal.NOT_ALL_VISIBLE
+	)
+	# The state comes first: a run that did not finish with errors is refused for that whatever is hidden.
+	assert run_rules.retry_refusal(RunState.FINISHED, rows, hidden=1) is RetryRefusal.NOT_FINISHED_WITH_ERRORS
+	for hidden in (-1, True, 1.0):
+		with pytest.raises(RunError):
+			run_rules.retry_refusal(RunState.FINISHED_WITH_ERRORS, rows, hidden=hidden)
 
 
 def test_the_module_imports_nothing_of_frappe():

@@ -204,3 +204,42 @@ class TestDetails:
 
 	def test_settled_entries_need_no_detail(self):
 		assert export_rules.details([export_rules.succeeded(MARK, changed=False)]) == ()
+
+
+class TestReported:
+	def test_an_entry_left_only_because_another_round_holds_it_is_not_reported(self):
+		# The round holding the entry's lock is asking Kimai about it at that moment; the entry stays pending and is
+		# counted by the fetch, but nobody is told that Kimai could not be updated.
+		busy = export_rules.unattempted(MARK, export_rules.BUSY)
+		assert export_rules.reported([busy]) == ()
+		assert not export_rules.summarise(export_rules.reported([busy])).needs_notice
+		assert export_rules.summarise([busy]).pending == 1
+
+	def test_every_other_outcome_is_reported_in_its_order(self):
+		kept = [
+			export_rules.failed(MARK, "forbidden"),
+			export_rules.unattempted(RELEASE, export_rules.SETTINGS_DISABLED),
+			export_rules.failed(RELEASE, export_rules.ENTRY_GONE),
+			export_rules.succeeded(MARK, changed=True),
+			Attempt(RELEASE, Outcome.PENDING, export_rules.STATE_CHANGED),
+		]
+		busy = export_rules.unattempted(RELEASE, export_rules.BUSY)
+		assert export_rules.reported([kept[0], busy, *kept[1:]]) == tuple(kept)
+
+
+class TestLocked:
+	def test_a_settled_attempt_whose_invoices_could_not_be_locked_at_once_stays_pending_and_is_not_reported(
+		self,
+	):
+		for settled in (
+			export_rules.succeeded(MARK, changed=True),
+			export_rules.failed(RELEASE, export_rules.ENTRY_GONE),
+		):
+			left = export_rules.locked(settled)
+			assert (left.target, left.outcome, left.code) == (
+				settled.target,
+				Outcome.PENDING,
+				export_rules.LOCKED,
+			)
+			assert export_rules.reported([left]) == ()
+			assert export_rules.summarise([left]).pending == 1

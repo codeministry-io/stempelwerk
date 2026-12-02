@@ -357,7 +357,7 @@ def test_the_entries_alone_may_leave_out_the_customer_for_the_entries_without_on
 
 
 def test_an_undo_still_running_or_undone_already_is_an_answer_with_its_own_reason():
-	assert contract.UNDO_REASONS == ("submitted", "not_finished", "already_undone")
+	assert contract.UNDO_REASONS == ("submitted", "not_finished", "already_undone", "not_all_visible")
 	running = contract.UndoResult.refused("SW-RUN-0001", UndoRefusal.NOT_FINISHED)
 	assert running.as_json() == {
 		"run": "SW-RUN-0001",
@@ -500,6 +500,28 @@ def test_a_run_that_cannot_be_undone_or_retried_says_why_before_anyone_clicks():
 	assert answer["undo"] == {"allowed": False, "reason": "not_finished", "invoice": None}
 	assert answer["run"]["finished_on"] is None
 	assert Decimal(answer["totals"]["amount"]) == 0
+
+
+def test_a_run_whose_customers_are_not_all_visible_offers_neither_undo_nor_retry():
+	hidden = UndoDecision(False, UndoRefusal.NOT_ALL_VISIBLE, None, (), ())
+	answer = contract.RunStatus(
+		summary(RunState.FINISHED_WITH_ERRORS), ROWS[:1], hidden, EURO, hidden_failed=1
+	).as_json()
+	assert answer["undo"] == {"allowed": False, "reason": "not_all_visible", "invoice": None}
+	assert answer["retry"] == {"allowed": False, "reason": "not_all_visible"}
+	assert tuple(answer) == answer_of("batch_status")
+	assert "not_all_visible" in contract.UNDO_REASONS
+	assert contract.undo_reason(UndoRefusal.NOT_ALL_VISIBLE) == "not_all_visible"
+
+
+def test_an_undo_refused_for_hidden_customers_names_no_invoice_and_deletes_nothing():
+	answer = contract.UndoResult.refused("SW-RUN-2026-00001", UndoRefusal.NOT_ALL_VISIBLE).as_json()
+	assert answer == {
+		"run": "SW-RUN-2026-00001",
+		"undone": False,
+		"deleted": [],
+		"blocked": {"reason": "not_all_visible", "invoice": None},
+	}
 
 
 def test_the_last_runs_are_listed_with_their_counts_and_bounded():

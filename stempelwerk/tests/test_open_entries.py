@@ -14,6 +14,7 @@ from stempelwerk.billing.open_entries import (
 	UnreadableEntry,
 	UnreadableReason,
 	by_customer,
+	count_hidden,
 	for_customer,
 	is_invoiced,
 	of_customer,
@@ -486,6 +487,27 @@ def test_a_selection_refuses_every_name_that_is_not_an_open_entry_read_with_cert
 	assert isinstance(caught.value, ValueError)
 
 
+def test_a_selection_takes_an_excluded_entry_whatever_its_stale_mark_but_no_other_stale_entry():
+	rows = [
+		row(
+			name="TS-0001",
+			state="Excluded",
+			exclusion_reason="Invented reason",
+			stale_reason="Gone from Kimai",
+		),
+		row(name="TS-0002", log="log-0002", stale_reason="Changed"),
+		row(name="TS-0003", log="log-0003"),
+	]
+	# An excluded entry is shown as excluded and offered to be taken back in, so it is added up as every excluded
+	# entry is: its recorded seconds, rounded by the rule. The page bills none of it either way.
+	found = read_selection(rows, [], ("TS-0001", "TS-0003"), zone=ZONE, item=ITEM)
+	assert [(entry.reference, entry.seconds) for entry in found] == [("TS-0001", 3000), ("TS-0003", 3000)]
+	assert found[0].stale is StaleReason.GONE
+	with pytest.raises(NotOpen) as caught:
+		read_selection(rows, [], ("TS-0001", "TS-0002"), zone=ZONE, item=ITEM)
+	assert caught.value.names == ("TS-0002",)
+
+
 def test_a_selection_refuses_choices_that_were_not_made_as_reading_does():
 	with pytest.raises(TypeError, match="zone"):
 		read_selection([row()], [], ("TS-0001",), zone="Europe/Berlin", item=ITEM)
@@ -566,3 +588,34 @@ def test_a_selection_refuses_a_stale_entry_since_its_stored_hours_are_not_kimais
 	assert [value.reference for value in read_selection(rows, [], ["TS-0002"], zone=ZONE, item=ITEM)] == [
 		"TS-0002"
 	]
+
+
+# --- Timesheets the user may not read ---------------------------------------------------------------------------
+
+
+def test_the_hidden_open_timesheets_are_counted_once_each_by_the_customer_their_record_names():
+	rows = [
+		row(name="TS-0001"),
+		# Hidden, two open time logs: one Timesheet, counted once.
+		row(name="TS-0002", log="log-0002"),
+		row(name="TS-0002", log="log-0003"),
+		row(name="TS-0003", log="log-0004", customer="Other Example"),
+		# Hidden and without a customer, or a blank one: counted with the unassigned.
+		row(name="TS-0004", log="log-0005", customer=None),
+		row(name="TS-0005", log="log-0006", customer=" "),
+		# Hidden, of a customer the user may not read: attributed to no one and not counted.
+		row(name="TS-0006", log="log-0007", customer="Secret Example"),
+		# Hidden but no longer open: on an invoice by its own column or by an invoice's table.
+		row(name="TS-0007", log="log-0008", sales_invoice="ACC-SINV-2026-00001"),
+		row(name="TS-0008", log="log-0009"),
+	]
+	invoiced = [{"time_sheet": "TS-0008", "timesheet_detail": None}]
+	readable = {"TS-0001"}
+	customers = {"Example Customer", "Other Example"}
+	assert count_hidden(rows, invoiced, readable, customers) == {
+		"Example Customer": 1,
+		"Other Example": 1,
+		None: 2,
+	}
+	assert count_hidden(rows, invoiced, {value["name"] for value in rows}, customers) == {}
+	assert count_hidden([], [], (), ()) == {}

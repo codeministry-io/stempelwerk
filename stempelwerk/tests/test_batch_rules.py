@@ -88,6 +88,7 @@ def test_the_failure_codes_are_every_refusal_that_is_no_skip():
 		DraftRefusal.NOTHING_BILLABLE,
 		DraftRefusal.NO_RATE,
 		DraftRefusal.OTHER_COMPANY,
+		DraftRefusal.HIDDEN_ENTRIES,
 	}
 	assert frozenset(code.value for code in DraftRefusal if code not in skips) == FAILURE_CODES
 
@@ -269,3 +270,21 @@ def test_the_refusal_for_another_company_is_a_skip_under_its_own_code():
 		"Example Customer", Outcome.BLOCKED, reason_code="other_company", reason_text="x"
 	)
 	assert outcome.reason_code == "other_company"
+
+
+def test_a_customer_with_entries_hidden_from_the_runner_is_skipped_with_that_code_first():
+	assert batch_rules.skip_code(Outcome.BLOCKED, 0, hidden=1) == "hidden_entries"
+	assert batch_rules.skip_code(Outcome.BLOCKED, 2, hidden=1) == "hidden_entries"
+	assert batch_rules.skip_code(Outcome.BLOCKED, 2, hidden=0) == "other_company"
+	assert batch_rules.skip_code(Outcome.NOTHING_OPEN, 0, hidden=1) == SKIP_REASONS[Outcome.NOTHING_OPEN]
+	with pytest.raises(RunError):
+		batch_rules.skip_code(Outcome.BLOCKED, 0, hidden=-1)
+
+
+def test_the_refusal_for_hidden_entries_is_a_skip_under_its_own_code():
+	assert classify(DraftRefusal.HIDDEN_ENTRIES.value) == (Outcome.BLOCKED, "hidden_entries")
+	assert DraftRefusal.HIDDEN_ENTRIES.value not in batch_rules.FAILURE_CODES
+	outcome = CustomerOutcome(
+		"Example Customer", Outcome.BLOCKED, reason_code="hidden_entries", reason_text="x"
+	)
+	assert outcome.reason_code == "hidden_entries"

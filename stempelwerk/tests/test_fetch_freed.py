@@ -5,13 +5,16 @@ leaves it out of billing, and clears the mark once Kimai matches it again. A Tim
 invoice lists is left as it is and a difference only reported. All data is invented."""
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import frappe
 
+from stempelwerk.kimai.client import KimaiClient
 from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.mapping.site import apply_mapping
 from stempelwerk.tests import site_data
 from stempelwerk.tests.draft_case import DraftCase
+from stempelwerk.tests.export_case import ExportCase
 from stempelwerk.timesheet_fields import STALE, Stale
 
 
@@ -108,3 +111,82 @@ class FetchFreedTest(DraftCase):
 
 		self.assertEqual(self.stale(self.a1), Stale.CHANGED)
 		self.assertEqual(self.timesheet(self.a1).time_logs[0].activity_type, self.activity_type)
+
+
+class FetchFreedPendingTest(ExportCase):
+	"""A Timesheet freed by a cancel whose release in Kimai is still pending is not gone from Kimai: its entry is still
+	exported there, so it is missing from the open set only until the app's own release goes through."""
+
+	def stale(self, entry_id: int):
+		return self.timesheet(entry_id).get(STALE) or None
+
+	def cancelled_with_the_release_refused(self):
+		invoice = self.submitted()
+		self.kimai.revoke("edit_export_other_timesheet")
+		invoice.cancel()
+		for entry_id in self.billed_entries:
+			self.assertTrue(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 1)
+		return invoice
+
+	def test_a_freed_timesheet_waiting_for_its_release_is_not_marked_gone_and_is_billable_once_released(self):
+		self.cancelled_with_the_release_refused()
+
+		waiting = self.run_fetch()
+
+		for entry_id in self.billed_entries:
+			self.assertIsNone(self.stale(entry_id))
+			self.assertEqual(self.pending(entry_id), 1)
+		self.assertEqual((waiting.counters.export_caught_up, waiting.counters.export_pending), (0, 2))
+		self.assertFalse([d for d in waiting.details if d.reason is Reason.NOT_SAVED])
+
+		self.kimai.grant("edit_export_other_timesheet")
+		released = self.run_fetch()
+
+		self.assertEqual((released.counters.export_caught_up, released.counters.export_pending), (2, 0))
+		for entry_id in self.billed_entries:
+			self.assertFalse(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 0)
+			self.assertIsNone(self.stale(entry_id))
+		names = sorted(self.name_of(entry_id) for entry_id in self.billed_entries)
+		self.assertEqual(self.billed(self.create()), names)
+
+	def test_a_freed_timesheet_without_a_pending_release_whose_entry_left_kimai_is_still_marked_gone(self):
+		self.submitted().cancel()
+		self.assertEqual(self.pending(self.a1), 0)
+		del self.kimai.entries[self.a1]
+
+		self.run_fetch()
+
+		self.assertEqual(self.stale(self.a1), Stale.GONE)
+		self.assertIsNone(self.stale(self.a2))
+
+	def test_a_timesheet_freed_after_the_read_is_left_to_the_next_run(self):
+		# The cancel and its release land after the open set was read: the entries were exported when Kimai answered,
+		# so this run cannot tell them from gone ones and leaves them; the next run reads them open again.
+		invoice = self.submitted()
+		count = KimaiClient.timesheet_count
+		cancelled = []
+
+		def timesheet_count(client, query=None):
+			if not cancelled:
+				cancelled.append(True)
+				invoice.cancel()
+			return count(client, query)
+
+		with patch.object(KimaiClient, "timesheet_count", autospec=True, side_effect=timesheet_count):
+			during = self.run_fetch()
+
+		self.assertEqual(invoice.docstatus, 2)
+		for entry_id in self.billed_entries:
+			self.assertFalse(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 0)
+			self.assertIsNone(self.stale(entry_id))
+		self.assertFalse([d for d in during.details if d.reason is Reason.NOT_SAVED])
+
+		self.run_fetch()
+
+		for entry_id in self.billed_entries:
+			self.assertIsNone(self.stale(entry_id))
+		names = sorted(self.name_of(entry_id) for entry_id in self.billed_entries)
+		self.assertEqual(self.billed(self.create()), names)

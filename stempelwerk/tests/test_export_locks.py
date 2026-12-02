@@ -129,6 +129,100 @@ class ExportLockTest(ExportCase):
 		for entry_id in self.billed_entries:
 			self.assertEqual(self.pending(entry_id), 0)
 
+	def recorded_flag_writes(self, fail_on=None):
+		"""Settle the pending entries with every statement recorded, and answer the attempts and, per entry, the
+		statements from its request to the end of its flag write. `fail_on(query)` may raise in place of a statement."""
+		events = []
+		sql = frappe.db.sql
+		original = KimaiClient.set_exported
+
+		def recording_sql(query, *args, **kwargs):
+			text = " ".join(str(query).lower().split())
+			events.append(text)
+			if fail_on is not None:
+				fail_on(text)
+			return sql(query, *args, **kwargs)
+
+		def set_exported(client, entry_id, exported):
+			events.append(f"kimai {entry_id}")
+			return original(client, entry_id, exported)
+
+		client = site.client()
+		with (
+			patch.object(frappe.db, "sql", side_effect=recording_sql),
+			patch.object(KimaiClient, "set_exported", autospec=True, side_effect=set_exported),
+		):
+			attempts = export.catch_up(client)
+		starts = [index for index, event in enumerate(events) if event.startswith("kimai ")]
+		return attempts, [
+			events[start:end] for start, end in zip(starts, [*starts[1:], len(events)], strict=True)
+		]
+
+	def test_the_timesheet_is_locked_before_the_invoices_that_list_it_and_those_are_never_waited_for(self):
+		self.pending_after_a_failed_submit()
+
+		attempts, per_entry = self.recorded_flag_writes()
+
+		self.assertEqual([attempt.settled for attempt in attempts], [True, True])
+		for statements in per_entry:
+			locks = [index for index, text in enumerate(statements) if "for update" in text]
+			self.assertEqual(len(locks), 2, statements)
+			timesheet, invoices = (statements[index] for index in locks)
+			# The one Timesheet row first, as create_draft and exclude/include take it, waiting if need be.
+			self.assertIn("from `tabtimesheet`", timesheet)
+			self.assertNotIn("nowait", timesheet)
+			# Then the invoices that list it, together with their lines, never waited for.
+			self.assertIn("`tabsales invoice timesheet`", invoices)
+			self.assertIn("`tabsales invoice`", invoices)
+			self.assertTrue(invoices.endswith("for update nowait"), invoices)
+			# No other statement reads the invoices or their lines: none is a snapshot read.
+			other = [text for index, text in enumerate(statements) if index not in locks]
+			self.assertFalse([text for text in other if "`tabsales invoice" in text], other)
+			# The flag is written after both locks.
+			(update,) = [
+				index for index, text in enumerate(statements) if text.startswith("update `tabtimesheet`")
+			]
+			self.assertGreater(update, locks[1])
+		for entry_id in self.billed_entries:
+			self.assertEqual(self.pending(entry_id), 0)
+
+	def test_an_invoice_locked_at_that_moment_leaves_the_flag_for_the_next_round_without_waiting(self):
+		self.pending_after_a_failed_submit()
+
+		def busy_invoice(text):
+			if text.endswith("for update nowait"):
+				raise frappe.QueryTimeoutError("lock wait timeout")
+
+		attempts, _statements = self.recorded_flag_writes(busy_invoice)
+
+		self.assertEqual([(attempt.settled, attempt.code) for attempt in attempts], [(False, "locked")] * 2)
+		for entry_id in self.billed_entries:
+			# Kimai was set already; only the flag waits for the next round, which finds the mark in place.
+			self.assertTrue(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 1)
+		self.assertNotIn(export.ERROR_TITLE, [log.method for log in self.error_logs()])
+
+		self.kimai.requests.clear()
+		self.assert_counted(self.run_fetch(), 2, 0)
+		for entry_id in self.billed_entries:
+			self.assertEqual(self.toggles(entry_id), 0)
+			self.assertEqual(self.pending(entry_id), 0)
+
+	def test_a_row_changed_since_the_read_of_the_round_also_leaves_the_flag_set(self):
+		# With snapshot isolation (innodb_snapshot_isolation, on by default since MariaDB 11.6), a locking read of a
+		# row changed after the transaction's first read fails, and Frappe raises it as a deadlock.
+		self.pending_after_a_failed_submit()
+
+		def changed_row(text):
+			if text.endswith("for update nowait"):
+				raise frappe.QueryDeadlockError("record has changed since last read")
+
+		attempts, _statements = self.recorded_flag_writes(changed_row)
+
+		self.assertEqual([attempt.code for attempt in attempts], ["locked", "locked"])
+		for entry_id in self.billed_entries:
+			self.assertEqual(self.pending(entry_id), 1)
+
 	def test_an_entry_another_round_is_settling_is_left_pending_without_a_request(self):
 		self.pending_after_a_failed_submit()
 		lock = frappe.cache.lock(export.entry_lock_key(self.name_of(self.a1)), timeout=60, blocking=False)
@@ -146,6 +240,53 @@ class ExportLockTest(ExportCase):
 		self.assert_counted(self.run_fetch(), 1, 0)
 		self.assertEqual(self.pending(self.a1), 0)
 		self.assertTrue(self.exported(self.a1))
+
+	def test_a_job_that_finds_the_entries_held_by_another_round_writes_no_error_and_sends_no_notice(self):
+		invoice = self.draft()
+		locks = [
+			frappe.cache.lock(export.entry_lock_key(self.name_of(entry_id)), timeout=60, blocking=False)
+			for entry_id in self.billed_entries
+		]
+		for lock in locks:
+			self.assertTrue(lock.acquire())
+		try:
+			invoice.submit()
+		finally:
+			for lock in locks:
+				lock.release()
+
+		# The other round is asking Kimai about them; they stay pending for it or for the next fetch, without an
+		# error and without telling the person that Kimai was not updated.
+		for entry_id in self.billed_entries:
+			self.assertEqual((self.reads(entry_id), self.toggles(entry_id)), (0, 0))
+			self.assertEqual(self.pending(entry_id), 1)
+		self.assertEqual(self.notices(), [])
+		self.assertNotIn(export.ERROR_TITLE, [log.method for log in self.error_logs()])
+
+		result = self.run_fetch()
+		self.assert_counted(result, 2, 0)
+		for entry_id in self.billed_entries:
+			self.assertTrue(self.exported(entry_id))
+
+	def test_a_job_with_one_entry_held_and_one_refused_reports_only_the_refused_one(self):
+		invoice = self.draft()
+		self.kimai.requests.clear()
+		lock = frappe.cache.lock(export.entry_lock_key(self.name_of(self.a1)), timeout=60, blocking=False)
+		self.assertTrue(lock.acquire())
+		self.kimai.revoke("edit_export_other_timesheet")
+		try:
+			invoice.submit()
+		finally:
+			lock.release()
+
+		self.assertEqual((self.pending(self.a1), self.pending(self.a2)), (1, 1))
+		(notice,) = self.notices()
+		self.assertIn("1 time entries", notice["message"])
+		(log,) = [log for log in self.error_logs() if log.method == export.ERROR_TITLE]
+		self.assertIn(self.name_of(self.a2), log.error)
+		self.assertNotIn(self.name_of(self.a1), log.error)
+		self.assertNotIn("busy", log.error)
+		self.assert_token_nowhere()
 
 	def test_the_fetch_settles_pending_entries_and_its_log_counts_them(self):
 		self.pending_after_a_failed_submit()

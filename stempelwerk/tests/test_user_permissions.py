@@ -1,6 +1,9 @@
 """The billing page shows and changes only what the calling user may read or write in ERPNext. An Accounts User
-restricted by a User Permission to one Customer, and one restricted to one Company, each against two customers with
-open entries; an Accounts User without any User Permission sees both, as before. All users and data are invented.
+restricted by a User Permission to one Customer, one restricted to one Company and one restricted to one Employee,
+as ERPNext restricts every user linked to an employee, each against two customers with open entries; an Accounts
+User without any User Permission sees both, as before. What a user may not read stays invisible in detail, but a
+customer the user may read with open entries they may not is blocked by their count, so nothing incomplete is
+billed. All users and data are invented.
 
 The second company is written straight into the columns of the other customer's project and Timesheet, as
 test_other_company does: a User Permission on the test company hides every Timesheet whose company is another one,
@@ -10,14 +13,19 @@ from unittest.mock import patch
 
 import frappe
 
-from stempelwerk import api, api_contract
-from stempelwerk.billing import drafts
+from stempelwerk import api
+from stempelwerk.billing import batch, drafts
+from stempelwerk.billing.run_rules import Outcome, RunState
 from stempelwerk.stempelwerk.doctype.billing_run.billing_run import DOCTYPE
+from stempelwerk.tests import site_data
 from stempelwerk.tests.batch_case import PERIOD, BatchCase
 
 ONE_CUSTOMER = "stempelwerk-one-customer@example.com"
 ONE_COMPANY = "stempelwerk-one-company@example.com"
 UNRESTRICTED = "stempelwerk-accounts-user@example.com"
+ONE_EMPLOYEE = "stempelwerk-one-employee@example.com"
+SECOND_EMPLOYEE = "Second Invented"
+BATCH_KEYS = ("run", "done", "total", "finished")
 OTHER_COMPANY = "Other Invented Company Ltd"
 REASON = "Invented reason"
 # entries takes no grouping: it lists the entries, and only the preview groups them into lines.
@@ -27,10 +35,11 @@ ENTRIES = {"month": PERIOD["month"], "rule": PERIOD["rule"]}
 class TestUserPermissions(BatchCase):
 	def setUp(self):
 		super().setUp()
-		for email in (ONE_CUSTOMER, ONE_COMPANY, UNRESTRICTED):
+		for email in (ONE_CUSTOMER, ONE_COMPANY, UNRESTRICTED, ONE_EMPLOYEE):
 			self.accounts_user(email)
 		self.restrict(ONE_CUSTOMER, "Customer", self.customer)
 		self.restrict(ONE_COMPANY, "Company", self.company)
+		self.restrict(ONE_EMPLOYEE, "Employee", self.employee)
 		self.addCleanup(frappe.set_user, "Administrator")
 
 	# --- ground -----------------------------------------------------------------------------------------------------
@@ -70,6 +79,20 @@ class TestUserPermissions(BatchCase):
 			"Timesheet", self.name_of(self.b1), "company", OTHER_COMPANY, update_modified=False
 		)
 
+	def give_a2_to_another_employee(self) -> None:
+		# Written into the column, as move_other_customer_to_another_company does: the entry stays the same customer's.
+		other = site_data.employee(SECOND_EMPLOYEE)
+		frappe.db.set_value("Timesheet", self.name_of(self.a2), "employee", other, update_modified=False)
+
+	def fail_every_draft(self) -> str:
+		"""A run, started and worked as the Administrator, whose every customer failed."""
+		run = self.start()
+		with patch.object(drafts, "create_draft", side_effect=RuntimeError("invented failure")):
+			self.work(run)
+		frappe.clear_messages()
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.FINISHED_WITH_ERRORS)
+		return run
+
 	def customers(self) -> set[str]:
 		return {row["customer"] for row in api.overview(**PERIOD)["customers"]}
 
@@ -95,6 +118,9 @@ class TestUserPermissions(BatchCase):
 		row = next(row for row in everything["customers"] if row["customer"] == self.customer)
 		self.assertEqual(answer["customers"], [row])
 		self.assertNotEqual(answer["totals"], everything["totals"])
+		# The other customer may not be read as a Customer: its Timesheet is attributed to no one and counted nowhere.
+		self.assertEqual(answer["totals"]["hidden"], 0)
+		self.assertEqual(answer["unassigned_counts"]["hidden"], 0)
 
 	def test_a_user_restricted_to_one_customer_is_refused_the_other_customers_entries_and_preview(self):
 		frappe.set_user(ONE_CUSTOMER)
@@ -108,12 +134,24 @@ class TestUserPermissions(BatchCase):
 				call(**request)
 			frappe.clear_messages()
 
-	def test_a_user_restricted_to_one_company_sees_no_timesheet_of_another(self):
+	def test_a_user_restricted_to_one_company_sees_no_timesheet_of_another_and_the_customer_blocked(self):
 		self.move_other_customer_to_another_company()
 		frappe.set_user(ONE_COMPANY)
-		self.assertEqual(self.customers(), {self.customer})
-		self.assertEqual(api.entries(customer=self.other_customer, **ENTRIES)["entries"], [])
-		self.assertEqual(api.preview(**self.request(self.other_customer))["lines"], [])
+		# The other customer may be read as a Customer, only its Timesheet of another company may not: it is listed,
+		# blocked by the count of that Timesheet, and nothing else of it is shown.
+		row = next(
+			row for row in api.overview(**PERIOD)["customers"] if row["customer"] == self.other_customer
+		)
+		self.assertEqual(
+			(row["status"], row["counts"]["hidden"], row["counts"]["entries"]), ("blocked", 1, 0)
+		)
+		entries = api.entries(customer=self.other_customer, **ENTRIES)
+		self.assertEqual((entries["entries"], entries["counts"]["hidden"]), ([], 1))
+		preview = api.preview(**self.request(self.other_customer))
+		self.assertEqual(
+			(preview["lines"], preview["status"], preview["counts"]["hidden"]), ([], "blocked", 1)
+		)
+		self.assertNotIn(self.name_of(self.b1), str(row) + str(entries) + str(preview))
 
 	def test_the_selection_total_refuses_a_timesheet_the_user_may_not_read(self):
 		frappe.set_user(ONE_CUSTOMER)
@@ -122,6 +160,33 @@ class TestUserPermissions(BatchCase):
 		with self.assertRaises(frappe.ValidationError):
 			api.selection_total(timesheets=[self.name_of(self.a1), self.name_of(self.b1)], rule="15")
 		frappe.clear_messages()
+
+	def test_a_user_restricted_to_one_employee_sees_the_customer_blocked_by_the_other_employees_entry(self):
+		self.give_a2_to_another_employee()
+		frappe.set_user(ONE_EMPLOYEE)
+		answer = api.overview(**PERIOD)
+		row = next(row for row in answer["customers"] if row["customer"] == self.customer)
+		self.assertEqual(
+			(row["status"], row["counts"]["hidden"], row["counts"]["entries"]), ("blocked", 1, 1)
+		)
+		self.assertEqual(answer["totals"]["hidden"], 1)
+		preview = api.preview(**self.request(self.customer))
+		self.assertEqual((preview["status"], preview["counts"]["hidden"]), ("blocked", 1))
+		entries = api.entries(customer=self.customer, **ENTRIES)
+		self.assertEqual(
+			([value["reference"] for value in entries["entries"]], entries["counts"]["hidden"]),
+			([self.name_of(self.a1)], 1),
+		)
+		# The count is all that is said of the hidden Timesheet.
+		self.assertNotIn(self.name_of(self.a2), str(answer) + str(preview) + str(entries))
+		before = self.new_invoices()
+		self.assert_refused("hidden_entries")
+		self.assertEqual(self.new_invoices(), before)
+		self.assertEqual(self.docstatus(self.a1), 0)
+		# Someone who may read every entry sees the customer ready, as before.
+		frappe.set_user(UNRESTRICTED)
+		row = next(row for row in api.overview(**PERIOD)["customers"] if row["customer"] == self.customer)
+		self.assertEqual((row["status"], row["counts"]["hidden"]), ("ready", 0))
 
 	# --- writes -----------------------------------------------------------------------------------------------------
 
@@ -159,12 +224,69 @@ class TestUserPermissions(BatchCase):
 		run = self.start()
 		self.work(run)
 		self.assertEqual(set(self.rows(run)), {self.customer})
-		users = {
-			call.kwargs.get("user")
-			for call in self.publish.call_args_list
-			if call.args[:1] == (api_contract.BATCH_EVENT,)
-		}
-		self.assertEqual(users, {ONE_CUSTOMER})
+		# The messages naming a customer go to the starter alone; every other user of the page gets the counts only.
+		self.assertTrue(any("customer" in message for message in self.events(ONE_CUSTOMER)))
+		for user in (UNRESTRICTED, ONE_COMPANY):
+			self.assertTrue(self.events(user))
+			self.assertTrue(all(tuple(message) == BATCH_KEYS for message in self.events(user)))
+
+	def test_a_run_skips_a_customer_with_entries_hidden_from_its_starter(self):
+		self.give_a2_to_another_employee()
+		frappe.set_user(ONE_EMPLOYEE)
+		run = self.start()
+		self.work(run)
+		rows = self.rows(run)
+		self.assertEqual(
+			(
+				rows[self.customer]["outcome"],
+				rows[self.customer]["reason_code"],
+				rows[self.customer]["invoice"],
+			),
+			(Outcome.BLOCKED, "hidden_entries", None),
+		)
+		self.assertEqual(rows[self.other_customer]["outcome"], Outcome.DRAFT_CREATED)
+		self.assertEqual(self.docstatus(self.a1), 0)
+
+	def test_a_run_with_a_draft_of_a_customer_the_user_may_not_read_is_not_undone_by_them(self):
+		run = self.start()
+		self.work(run)
+		invoices = [row["invoice"] for row in self.rows(run).values()]
+		frappe.set_user(ONE_CUSTOMER)
+		refused = {"allowed": False, "reason": "not_all_visible", "invoice": None}
+		self.assertEqual(api.batch_status(run=run)["undo"], refused)
+		answer = api.undo_batch(run=run)
+		self.assertEqual(
+			(answer["undone"], answer["deleted"], answer["blocked"]),
+			(False, [], {"reason": "not_all_visible", "invoice": None}),
+		)
+		frappe.set_user("Administrator")
+		self.assertTrue(all(frappe.db.exists("Sales Invoice", invoice) for invoice in invoices))
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.FINISHED)
+		frappe.set_user(UNRESTRICTED)
+		self.assertTrue(api.batch_status(run=run)["undo"]["allowed"])
+
+	def test_a_run_with_a_failed_customer_the_user_may_not_read_is_not_retried_by_them(self):
+		run = self.fail_every_draft()
+		frappe.set_user(ONE_CUSTOMER)
+		self.assertEqual(api.batch_status(run=run)["retry"], {"allowed": False, "reason": "not_all_visible"})
+		with self.assertRaises(frappe.PermissionError):
+			api.retry_batch(run=run)
+		frappe.clear_messages()
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.FINISHED_WITH_ERRORS)
+		frappe.set_user(UNRESTRICTED)
+		self.assertEqual(api.batch_status(run=run)["retry"], {"allowed": True, "reason": None})
+
+	def test_a_retry_by_another_user_reports_to_them_and_the_starter_and_the_counts_to_the_rest(self):
+		run = self.fail_every_draft()
+		frappe.set_user(UNRESTRICTED)
+		api.retry_batch(run=run)
+		self.publish.reset_mock()
+		batch.job(run=run, retry=True)
+		for user in (UNRESTRICTED, "Administrator"):
+			self.assertTrue(any("customer" in message for message in self.events(user)), user)
+		for user in (ONE_CUSTOMER, ONE_COMPANY):
+			self.assertTrue(self.events(user), user)
+			self.assertTrue(all(tuple(message) == BATCH_KEYS for message in self.events(user)), user)
 
 	def test_a_run_shows_only_the_rows_of_customers_the_user_may_read(self):
 		run = self.start()

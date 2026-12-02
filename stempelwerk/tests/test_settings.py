@@ -22,6 +22,11 @@ ADDRESS_MISSING_DE = "Bitte geben Sie die Kimai-Adresse ein, bevor Sie den Abruf
 READER = "stempelwerk-settings-reader@example.com"
 NEW_SERVER = "The Kimai address now points to another server."
 NEW_SERVER_DE = "Die Kimai-Adresse zeigt jetzt auf einen anderen Server."
+TOKEN_WITH_ADDRESS = (
+	"Enter the API token again together with the address: a stored token is only used for the address it was "
+	"saved with."
+)
+TOKEN_WITH_ADDRESS_DE = "Geben Sie das API-Token zusammen mit der Adresse erneut ein:"
 TOKEN_REFUSED_DE = (
 	"Kimai hat das API-Token abgelehnt. Prüfen Sie, ob es vollständig kopiert wurde und nicht abgelaufen ist "
 	"oder gelöscht wurde."
@@ -119,9 +124,31 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 		doc.save()
 		doc = frappe.get_doc(DOCTYPE)
 		doc.kimai_url = "https://attacker.example.com"
-		self.assert_refused(doc, NEW_SERVER)
+		self.assert_refused(doc, TOKEN_WITH_ADDRESS)
 		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
 		self.assertFalse(self.saved_address())
+
+	def test_a_first_setup_in_two_saves_asks_for_the_token_with_the_address_and_then_saves(self):
+		# The token saved first while switched off, the address entered later: no server was ever stored, so the
+		# person reads that the token goes with the address, not that the address moved to another server.
+		self.settings(api_token=TOKEN).save()
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		doc = frappe.get_doc(DOCTYPE)
+		doc.kimai_url = BASE_URL
+		with self.assertRaises(frappe.ValidationError) as refused:
+			doc.save()
+		self.assertIn(TOKEN_WITH_ADDRESS, str(refused.exception))
+		self.assertNotIn(NEW_SERVER, str(refused.exception))
+		self.assertNotIn(TOKEN, str(refused.exception))
+		frappe.local.lang = "de"
+		self.assert_refused(doc, TOKEN_WITH_ADDRESS_DE)
+		frappe.local.lang = "en"
+
+		doc.api_token = TOKEN
+		doc.save()
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		self.assertEqual(self.saved_address(), BASE_URL)
+		self.assertEqual(frappe.get_doc(DOCTYPE).get_password("api_token"), TOKEN)
 
 	def test_another_port_or_scheme_is_another_server(self):
 		for address in ("https://kimai.example.com:8443", "http://localhost:8001"):

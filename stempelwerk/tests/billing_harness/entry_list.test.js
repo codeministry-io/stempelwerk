@@ -160,7 +160,9 @@ describe("selection", () => {
 		expect(toggle({ selection: ["e"], anchor: "d" }, "b", order, true)).toEqual({ selection: ["b", "c", "d", "e"], anchor: "d" });
 		// Without an anchor in the list the shift click is a plain click.
 		expect(toggle({ selection: [], anchor: "x" }, "b", order, true)).toEqual({ selection: ["b"], anchor: "b" });
-		expect(toggle({ selection: [], anchor: null }, "z", order, true)).toEqual({ selection: [], anchor: "z" });
+		// A key outside the order selects nothing and never becomes the anchor, so a later range still has its start.
+		expect(toggle({ selection: [], anchor: null }, "z", order, true)).toEqual({ selection: [], anchor: null });
+		expect(toggle({ selection: ["b"], anchor: "b" }, "z", order)).toEqual({ selection: ["b"], anchor: "b" });
 	});
 
 	test("the header checkbox has three states and selects all or none", () => {

@@ -110,7 +110,19 @@ def test_the_refusal_codes_are_stable():
 		"no_report",
 		"other_company",
 		"not_permitted",
+		"hidden_entries",
 	]
+
+
+def test_entries_hidden_from_the_user_refuse_the_draft_before_anything_else():
+	other_company = dataclasses.replace(READY[0], reference="TS-0009", other_company=True)
+	assert refusal(preview(READY, hidden=1)) is DraftRefusal.HIDDEN_ENTRIES
+	assert (
+		refusal(preview([*READY, other_company, unmapped("TS-0010")], hidden=3))
+		is DraftRefusal.HIDDEN_ENTRIES
+	)
+	assert refusal(preview([], hidden=1)) is DraftRefusal.HIDDEN_ENTRIES
+	assert refusal(preview(READY, hidden=0)) is None
 
 
 def test_a_ready_customer_may_get_a_draft():

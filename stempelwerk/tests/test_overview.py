@@ -31,6 +31,7 @@ from stempelwerk.billing.preview import (
 	calendar_month,
 	overview_as_json,
 	period_as_json,
+	preview_as_json,
 	previous_month,
 )
 from stempelwerk.billing.rounding import RoundedDuration, RoundingRule
@@ -328,7 +329,13 @@ def test_conflicts_excluded_entries_and_unreadable_timesheets_are_shown_and_neve
 	)
 	assert [value.timesheet for value in result.unreadable] == ["TS-0051", "TS-0052", "TS-0053"]
 	plain = overview_as_json(result)
-	assert plain["unassigned_counts"] == {"unmapped": 2, "conflict": 1, "excluded": 1, "unreadable": 1}
+	assert plain["unassigned_counts"] == {
+		"unmapped": 2,
+		"conflict": 1,
+		"excluded": 1,
+		"unreadable": 1,
+		"hidden": 0,
+	}
 	assert plain["unreadable"][0] == {"timesheet": "TS-0051", "customer": None, "reason": "state"}
 	assert plain["totals"]["unreadable"] == 3
 	assert plain["totals"]["unmapped"] == 4
@@ -595,6 +602,7 @@ def test_the_projection_of_the_example():
 		"no_rate": 1,
 		"other_company": 0,
 		"stale": 0,
+		"hidden": 0,
 	}
 	assert alpha["duration"]["billed"] == 9000
 	assert alpha["duration"]["billed_hours"] == "2.5"
@@ -646,3 +654,72 @@ def test_the_projection_loses_no_customer_amount_or_count(seed):
 def test_the_projection_states_no_amount_for_entries_without_a_customer():
 	# Nothing unmapped is ever priced, so there is no amount to show, not even zero.
 	assert "amount" not in overview_as_json(overview(*example()))["unassigned"]
+
+
+# --- entries hidden from the user -------------------------------------------------------------------------------
+
+CHOICES = {"rule": RoundingRule.FIFTEEN, "grouping": Grouping.PROJECT, "unit": CENT, "zone": BERLIN}
+
+
+def test_hidden_entries_block_a_preview_and_are_counted_without_a_word_about_them():
+	value = build_preview([open_entry("TS-0001")], hidden=2, **CHOICES)
+	assert value.hidden == 2
+	assert value.status is CustomerStatus.BLOCKED
+	answer = preview_as_json(value)
+	assert answer["status"] == "blocked"
+	assert answer["counts"]["hidden"] == 2
+	# What the user may read is still shown and priced; only the draft is refused (draft_plan.refusal).
+	assert answer["counts"]["billed"] == 1
+	assert answer["entries"][0]["reference"] == "TS-0001"
+	assert preview_as_json(build_preview([open_entry("TS-0001")], **CHOICES))["counts"]["hidden"] == 0
+	assert build_preview([], hidden=1, **CHOICES).status is CustomerStatus.BLOCKED
+
+
+@pytest.mark.parametrize("hidden", [-1, True, 1.0, "1", None])
+def test_a_preview_takes_a_whole_number_of_hidden_entries_of_at_least_zero(hidden):
+	with pytest.raises((TypeError, ValueError), match="hidden"):
+		build_preview([], hidden=hidden, **CHOICES)
+
+
+def test_a_customer_with_entries_hidden_from_the_user_is_blocked_and_counts_them():
+	result = build_overview(
+		{ALPHA: [open_entry("TS-0001")], BETA: [open_entry("TS-0002")]},
+		[no_customer("TS-0003")],
+		hidden={ALPHA: 2, GAMMA: 1, None: 3},
+		**CHOICES,
+	)
+	rows = {row.customer: row for row in result.rows}
+	assert (rows[ALPHA].status, rows[ALPHA].hidden, rows[ALPHA].entries) == (CustomerStatus.BLOCKED, 2, 1)
+	assert (rows[BETA].status, rows[BETA].hidden) == (CustomerStatus.READY, 0)
+	# A customer the user may read but none of whose entries: listed, blocked, nothing of it priced.
+	assert (rows[GAMMA].status, rows[GAMMA].hidden, rows[GAMMA].entries) == (CustomerStatus.BLOCKED, 1, 0)
+	assert rows[GAMMA].amount == 0
+	assert result.unassigned.hidden == 3
+	assert (result.totals.hidden, result.totals.blocked, result.totals.ready) == (6, 2, 1)
+	answer = overview_as_json(result)
+	by_name = {row["customer"]: row for row in answer["customers"]}
+	assert (by_name[ALPHA]["status"], by_name[ALPHA]["counts"]["hidden"]) == ("blocked", 2)
+	assert by_name[BETA]["counts"]["hidden"] == 0
+	assert by_name[GAMMA]["counts"]["hidden"] == 1
+	assert answer["totals"]["hidden"] == 6
+	assert answer["unassigned_counts"]["hidden"] == 3
+	# The amount of what is visible stays as it is: the hidden entries are counted, never priced.
+	alone = overview_as_json(overview({ALPHA: [open_entry("TS-0001")]}))["customers"][0]
+	assert by_name[ALPHA]["amount"] == alone["amount"]
+	assert by_name[ALPHA]["counts"]["entries"] == alone["counts"]["entries"]
+
+
+def test_without_hidden_entries_every_count_of_them_is_zero():
+	answer = overview_as_json(overview({ALPHA: [open_entry("TS-0001")]}))
+	assert answer["customers"][0]["counts"]["hidden"] == 0
+	assert answer["totals"]["hidden"] == 0
+	assert answer["unassigned_counts"]["hidden"] == 0
+	assert answer["customers"][0]["status"] == "ready"
+
+
+@pytest.mark.parametrize(
+	"hidden", [{ALPHA: 0}, {ALPHA: -1}, {ALPHA: True}, {ALPHA: 1.0}, {" ": 1}, {None: 0}, [ALPHA]]
+)
+def test_hidden_entries_are_counted_by_customer_in_whole_numbers_above_zero(hidden):
+	with pytest.raises((TypeError, ValueError)):
+		build_overview({}, [], hidden=hidden, **CHOICES)
