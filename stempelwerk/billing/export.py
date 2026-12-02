@@ -164,9 +164,9 @@ def _targets(names: list[str]) -> tuple[export_rules.Target, ...]:
 	timesheet = frappe.qb.DocType("Timesheet")
 	rows = (
 		frappe.qb.from_(timesheet)
-		.select(timesheet.name, timesheet.field(KIMAI_ID))
+		.select(timesheet.name, timesheet[KIMAI_ID])
 		.where(timesheet.name.isin(sorted(set(names))))
-		.where(timesheet.field(EXPORT_PENDING) == 1)
+		.where(timesheet[EXPORT_PENDING] == 1)
 		.where(timesheet.docstatus < 2)
 		.for_update()
 		.run()
