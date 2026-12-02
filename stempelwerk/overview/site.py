@@ -40,12 +40,11 @@ _TITLES = {
 
 def export_mark_on() -> bool:
 	"""Whether the export mark is switched on: the answer of stempelwerk.kimai.export.marks_after_import, which
-	reads the switch of the settings. An app without that switch sets no mark anyone could switch, so the page hides
-	what belongs to it."""
+	reads the switch "Mark entries as exported after import" of the settings. Switched off, the app sets no mark, so
+	the page hides what belongs to it; the marks the Timesheets hold are counted either way."""
 	from stempelwerk.kimai import export
 
-	switch = getattr(export, "marks_after_import", None)
-	return bool(switch()) if callable(switch) else False
+	return export.marks_after_import()
 
 
 def overview(request: OverviewRequest) -> Overview:

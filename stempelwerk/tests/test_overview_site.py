@@ -8,13 +8,11 @@ begin is around noon at +01:00, so the day of an entry is the same in every time
 import json
 import re
 from datetime import date, datetime
-from unittest.mock import patch
 
 import frappe
 from frappe.permissions import add_user_permission
 
 from stempelwerk import api, api_contract, operations
-from stempelwerk.kimai import export
 from stempelwerk.overview import site as overview_site
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fetch_case import FetchCase
@@ -236,20 +234,50 @@ class OverviewTest(OverviewCase):
 	# --- the export mark ------------------------------------------------------------------------------------------
 
 	def test_the_overview_says_whether_the_export_mark_is_switched_on(self):
-		for switched_on in (True, False):
-			with patch.object(export, "marks_after_import", create=True, new=lambda on=switched_on: on):
-				self.assertIs(overview_site.export_mark_on(), switched_on)
-				self.assertIs(self.overview()["export_mark"], switched_on)
+		self.assertIs(overview_site.export_mark_on(), True)
+		self.assertIs(self.overview()["export_mark"], True)
 
-	def test_without_the_switch_the_export_mark_counts_as_off(self):
-		with patch.object(export, "marks_after_import", create=True, new=None):
-			self.assertIs(overview_site.export_mark_on(), False)
-			self.assertIs(self.overview()["export_mark"], False)
+		self.settings(mark_after_import=0)
+
+		self.assertIs(overview_site.export_mark_on(), False)
+		self.assertIs(self.overview()["export_mark"], False)
+
+		self.settings(mark_after_import=1)
+
+		self.assertIs(self.overview()["export_mark"], True)
 
 	def test_the_marks_are_counted_and_filtered_whether_the_export_mark_is_switched_on_or_not(self):
-		with patch.object(export, "marks_after_import", create=True, new=lambda: False):
-			self.assertEqual(self.overview()["totals"]["mark_set"]["entries"], 3)
-			self.assertEqual(self.ids(self.entries(state="mark_pending")), [self.second])
+		def marks() -> tuple:
+			totals = self.overview()["totals"]
+			return (
+				totals["mark_set"],
+				totals["mark_pending"],
+				self.ids(self.entries(state="mark_set")),
+				self.ids(self.entries(state="mark_pending")),
+			)
+
+		# What the Timesheets hold: three marks with the time they were set, and one that is pending.
+		november = {KIMAI_ID: ["is", "set"], "start_date": ["between", ["2026-11-01", "2026-11-30"]]}
+		held = (
+			frappe.db.count("Timesheet", {**november, EXPORTED_AT: ["is", "set"]}),
+			frappe.db.count("Timesheet", {**november, EXPORT_PENDING: 1}),
+		)
+		self.assertEqual(held, (3, 1))
+		switched_on = marks()
+		self.assertEqual(
+			switched_on,
+			(
+				{"entries": 3, "hours": 2.0},
+				{"entries": 1, "hours": 0.5},
+				[self.no_customer, self.no_project, self.first],
+				[self.second],
+			),
+		)
+
+		self.settings(mark_after_import=0)
+
+		self.assertIs(self.overview()["export_mark"], False)
+		self.assertEqual(marks(), switched_on)
 
 	# --- the entries ----------------------------------------------------------------------------------------------
 
