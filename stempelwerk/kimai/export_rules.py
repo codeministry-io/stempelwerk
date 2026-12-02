@@ -32,6 +32,10 @@ LOCK_UNAVAILABLE = "lock_unavailable"
 # moment the flag was to be written: Kimai took the mark, and the next round only confirms it and writes the flag.
 LOCKED = "locked"
 
+# The code of an attempt that something no rule foresaw stopped, before or after Kimai was asked: the flag stays set,
+# and the next round finds out what Kimai shows.
+UNEXPECTED = "unexpected_error"
+
 # The client's code of an entry deleted in Kimai (stempelwerk.kimai.client.ErrorCode.ENTRY_GONE).
 ENTRY_GONE = "entry_gone"
 # The client's codes of a request that got no answer at all: the next request would wait for the same Kimai, so the
@@ -105,8 +109,9 @@ def succeeded(target: Target, *, changed: bool) -> Attempt:
 
 
 def failed(target: Target, code: str) -> Attempt:
-	"""The client raised KimaiError with this code. A deleted entry has no mark left to set; anything else, a lost
-	connection, a server error, a missing permission or a mark someone toggled at the same moment, is tried again."""
+	"""The attempt failed with this code, the client's when it raised KimaiError. A deleted entry has no mark left to
+	set; anything else, a lost connection, a server error, a missing permission, a mark someone toggled at the same
+	moment or an error no rule foresaw (UNEXPECTED), is tried again."""
 	if _checked(code) == ENTRY_GONE:
 		return Attempt(target, Outcome.GONE, ENTRY_GONE)
 	return Attempt(target, Outcome.PENDING, code)

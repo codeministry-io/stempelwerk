@@ -20,8 +20,10 @@ what is pending without a lock, reads each entry once more when its turn comes (
 then writes the flag and the time of the mark and ends the transaction (`_write_flag`, `_end_entry`).
 
 A failure never raises: the Timesheet is stored already. It leaves the flag set and is answered as an attempt with a
-stable code, which the fetch counts and names in its log; no attempt carries the token or a text of Kimai. Frappe is
-imported inside the functions, so the pure modules of the package stay importable without a bench.
+stable code, which the fetch counts and names in its log; no attempt carries the token or a text of Kimai. That holds
+for an error no rule foresaw as well (`_settle_guarded`): it goes to the Error Log, and the round goes on with the
+next entry. Frappe is imported inside the functions, so the pure modules of the package stay importable without a
+bench.
 """
 
 import contextlib
@@ -31,6 +33,8 @@ from stempelwerk.kimai import export_rules
 # How long the lock of one entry outlives a dead worker: both requests at the client's full timeout and the flag
 # write fit in it with room to spare, so a live round never loses its lock midway.
 ENTRY_LOCK_SECONDS = 120
+# The title of the Error Log of an attempt that stopped at an error no rule foresaw.
+ERROR_TITLE = "Stempelwerk export mark"
 
 
 def catch_up(client) -> tuple[export_rules.Attempt, ...]:
@@ -59,7 +63,7 @@ def settle(names: list[str], client) -> tuple[export_rules.Attempt, ...]:
 		if stopped:
 			attempt = export_rules.unattempted(target, stopped)
 		else:
-			attempt = _settle_one(client, target)
+			attempt = _settle_guarded(client, target)
 			if export_rules.ends_round(attempt):
 				stopped = attempt.code
 		attempts.append(attempt)
@@ -71,6 +75,23 @@ def entry_lock_key(timesheet: str) -> bytes:
 	import frappe
 
 	return frappe.cache.make_key(f"stempelwerk_export_mark|{timesheet}")
+
+
+def _settle_guarded(client, target: export_rules.Target) -> export_rules.Attempt:
+	"""One entry, with whatever no rule foresaw answered as a pending attempt instead of raised.
+
+	The Timesheets of a round are committed before it starts, so an error here must not reach a caller that would
+	take it for a failed run and roll back: the stored Timesheets stay, the flag of this entry stays set whether Kimai
+	took the mark or not, and the next round asks Kimai what it shows. Nothing is rolled back here either: the only
+	write of an entry is its flag, sent after Kimai answered. The traceback goes to the Error Log, which never sees
+	the token."""
+	import frappe
+
+	try:
+		return _settle_one(client, target)
+	except Exception:
+		frappe.log_error(title=ERROR_TITLE)
+		return export_rules.failed(target, export_rules.UNEXPECTED)
 
 
 def _settle_one(client, target: export_rules.Target) -> export_rules.Attempt:

@@ -15,7 +15,8 @@ write of a run, commits the flag of each entry on its own, so that no row lock i
 read but written nothing since the catch-up, so it commits nothing: the second look at the invoices that follows
 then reads in a fresh read view (`_end_read`). And once every Timesheet of the run is written, the run commits them
 before it marks their entries as exported in Kimai (`_commit_stored`): Kimai cannot be rolled back, so an entry is
-marked only for a Timesheet that is durably stored. Both runners of Frappe commit after the method returns and roll back when it
+marked only for a Timesheet that is durably stored, and from that commit on the run neither raises nor rolls back
+(`_mark_stored`). Both runners of Frappe commit after the method returns and roll back when it
 raises (frappe/utils/background_jobs.py:296-305, execute_job, and
 frappe/core/doctype/scheduled_job_type/scheduled_job_type.py:159-163, execute, at v16.61.0), and a test keeps its
 transaction. `run` rolls back what it wrote when something unforeseen stops it, and a refused read writes nothing,
@@ -391,20 +392,31 @@ def _run(settings, token, started):
 	return FetchResult(started=started, finished=datetime.now(UTC), counters=counters, details=details)
 
 
-def _mark_stored(client, names: list[str]):
+def _mark_stored(client, targets: list):
 	"""Mark the entries of the drafts this run stored as exported in Kimai, and answer the attempts.
 
 	The order is what keeps an entry from being marked without a Timesheet: the run wrote each draft with its mark
 	flagged as pending inside the draft's own savepoint, so a draft ERPNext refused carries no flag and is not among
-	`names`; the transaction is committed (`_commit_stored`); and only then is Kimai asked, through the flag
+	`targets`; the transaction is committed (`_commit_stored`); and only then is Kimai asked, through the flag
 	(stempelwerk.kimai.export.settle reads the names again and marks only what is flagged). A mark Kimai does not
-	take leaves the flag set on a stored Timesheet, and the next run catches it up."""
-	from stempelwerk.kimai import export
+	take leaves the flag set on a stored Timesheet, and the next run catches it up.
 
-	if not names:
+	Nothing raises once the commit is through. A run that raised here would be rolled back and reported as one of
+	which nothing was kept (`run`), although its Timesheets are stored; so an error no rule foresaw goes to the Error
+	Log and every target is answered as pending, which is the safe reading of flags nobody could check: the next run
+	asks Kimai about each of them and toggles nothing that is marked already."""
+	import frappe
+
+	from stempelwerk.kimai import export, export_rules
+
+	if not targets:
 		return ()
 	_commit_stored()
-	return export.settle(names, client)
+	try:
+		return export.settle([target.timesheet for target in targets], client)
+	except Exception:
+		frappe.log_error(title=ERROR_TITLE)
+		return tuple(export_rules.failed(target, export_rules.UNEXPECTED) for target in targets)
 
 
 def _commit_stored() -> None:
@@ -539,7 +551,7 @@ class _Writer:
 		self.after = after
 		# Whether a stored draft is flagged for its mark in Kimai, and the drafts this run flagged.
 		self.marks = marks
-		self.to_mark: list[str] = []
+		self.to_mark: list = []
 
 	def _project(self, project: str | None) -> tuple[str | None, str | None]:
 		"""The customer and the company of a mapped project, read once per run."""
@@ -656,7 +668,7 @@ class _Writer:
 		catch-up, which tried it at the start of this very run."""
 		import frappe
 
-		from stempelwerk.kimai import fetch_rules
+		from stempelwerk.kimai import export_rules, fetch_rules
 		from stempelwerk.timesheet_fields import EXPORT_PENDING, LAST_SEEN, REFERENCES
 
 		flags = self.marks and not (row and row.get(EXPORT_PENDING))
@@ -694,7 +706,7 @@ class _Writer:
 			return None
 		frappe.db.release_savepoint(_SAVEPOINT)
 		if flags:
-			self.to_mark.append(doc.name)
+			self.to_mark.append(export_rules.Target(doc.name, entry_id))
 		return outcome
 
 	def remove_vanished(self, collected):
