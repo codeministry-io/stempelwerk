@@ -120,6 +120,13 @@ date ([kimai.md](kimai.md#the-timesheet-query)). Each becomes one draft Timeshee
 Kimai ID on the next run. After a complete read, the draft of an entry that has left that set is deleted. A change
 in Kimai to an entry that is already on an invoice is not applied and is reported.
 
+Deleting an imported Timesheet in ERPNext takes the export mark of its entry back in Kimai first, so the next run
+imports the entry again ([kimai.md](kimai.md#the-export-toggle)). When Kimai cannot be reached or refuses, for
+instance because the role of the token's user lacks `edit_exported_timesheet`, the delete is refused with the reason
+and the Timesheet stays. This holds for every delete that runs through Frappe, the bulk delete of the list view
+included, one Timesheet at a time. A delete that goes around Frappe's document deletion, such as ERPNext's deletion
+of all transactions of a company, calls no hook and leaves the marks in Kimai (`stempelwerk/timesheet_events.py`).
+
 ## The fetch log
 
 Every run writes one Kimai Fetch Log record, named `KIMAI-FETCH-<year>-<number>`: Started, Finished, Outcome
