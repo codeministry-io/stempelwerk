@@ -183,6 +183,11 @@ window.frappe = {
 };
 window.get_number_format = () => window.frappe.boot.sysdefaults.number_format;
 window.get_number_format_info = () => (query.lang === "de" ? { decimal_str: ",", group_sep: "." } : { decimal_str: ".", group_sep: "," });
+// The desk carries moment in the user's language, and the page names a month with it (period_picker.js, desk_names):
+// the one call the page makes, moment("YYYY-MM", "YYYY-MM").format("MMMM YYYY").
+window.moment = (month) => ({
+	format: () => new Intl.DateTimeFormat(query.lang, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`)),
+});
 // The desk says a time in words; the site's clock stands at 08:12 and the last run of the fixtures ended at 08:00.
 window.prettyDate = () => (query.lang === "de" ? "vor 12 Minuten" : "12 minutes ago");
 

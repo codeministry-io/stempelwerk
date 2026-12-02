@@ -3,8 +3,9 @@
 // names it, else /opt/homebrew/bin/chromium.
 //
 //   bun shoot.mjs             every scenario × 390/820/1440 × light/dark, in German, as full-page PNGs in shots/,
-//                             named <scenario>-<width>-<theme>.png, and the keyboard walk at each width in
-//                             shots/keyboard.md. Needs the desk's stylesheet: `bun fetch_desk_css.mjs` first.
+//                             named <scenario>-<width>-<theme>.png, and the keyboard walk at each width in both
+//                             themes in shots/keyboard.md. Needs the desk's stylesheet: `bun fetch_desk_css.mjs`
+//                             first.
 //   bun shoot.mjs --stand-in  the same with the plain stand-in stylesheet, for a look without the desk's own; the
 //                             report and the names of the files say so, and it proves nothing about colours.
 //   bun shoot.mjs --check     no screenshots and no desk stylesheet needed: every scenario at the three widths in
@@ -12,8 +13,9 @@
 //   --only=ready,empty        some scenarios only.
 //
 // Every mode fails on a console error, an uncaught exception, a failed request, horizontal overflow at 390 pixels,
-// a touch target under 44 pixels at 390 and 820, or a step of the keyboard walk that does not land where it
-// should, with a visible focus ring, uncovered. Exits 1 when any check fails, after writing shots/report.txt.
+// a touch target under 44 pixels at 390 and 820, a flaw of the look that can be measured (look_checks), or a step
+// of the keyboard walk that does not land where it should, with a focus ring that stands out from its ground,
+// uncovered. Exits 1 when any check fails, after writing shots/report.txt.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -75,6 +77,55 @@ async function touch_checks(page) {
 	});
 }
 
+// What the eye would catch and a measure can hold, at every width and in both themes: a dot that is not round, a
+// pill cut by its cell, a fetch status of more than two lines, a date broken over two lines, and a line of a row or
+// the name of a tile cut by an ellipsis with no title that says it whole.
+async function look_checks(page) {
+	return page.evaluate(() => {
+		const root = document.querySelector(".stempelwerk-import");
+		if (!root) return [];
+		const found = [];
+		const said = (element) => `"${(element.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40)}"`;
+		const visible = (element) => {
+			const box = element.getBoundingClientRect();
+			return box.width > 1 && box.height > 1 && getComputedStyle(element).visibility !== "hidden";
+		};
+		for (const element of root.querySelectorAll(".indicator, .indicator-pill")) {
+			if (!visible(element) && !element.matches(".indicator")) continue;
+			const dot = getComputedStyle(element, "::before");
+			if (dot.content === "none" || dot.display === "none") continue;
+			const [wide, high] = [parseFloat(dot.width), parseFloat(dot.height)];
+			if (Math.abs(wide - high) > 0.5) found.push(`the dot of ${said(element.parentElement)} is ${wide} × ${high} pixels`);
+		}
+		for (const pill of root.querySelectorAll(".indicator-pill")) {
+			if (!visible(pill)) {
+				found.push(`the pill ${said(pill)} has no room`);
+				continue;
+			}
+			const box = pill.getBoundingClientRect();
+			for (let around = pill.parentElement; around && around !== root; around = around.parentElement) {
+				if (getComputedStyle(around).overflowX === "visible") continue;
+				const frame = around.getBoundingClientRect();
+				if (box.right > frame.right + 0.5 || box.left < frame.left - 0.5) found.push(`the pill ${said(pill)} is cut by ${said(around)}`);
+			}
+		}
+		const status = root.querySelector(".stempelwerk-import__fetch-status");
+		if (status && visible(status)) {
+			const lines = Math.round(status.getBoundingClientRect().height / parseFloat(getComputedStyle(status).lineHeight));
+			if (lines > 2) found.push(`the fetch status takes ${lines} lines`);
+		}
+		for (const cell of root.querySelectorAll('[role="row"][data-key] > [role="gridcell"]:first-child')) {
+			const lines = Math.round(cell.getBoundingClientRect().height / parseFloat(getComputedStyle(cell).lineHeight));
+			if (lines > 1) found.push(`the date ${said(cell)} breaks over ${lines} lines`);
+		}
+		for (const line of root.querySelectorAll(".stempelwerk-import__line, .stempelwerk-import__tile-label > span:last-child")) {
+			if (!visible(line) || line.scrollWidth <= line.clientWidth + 1) continue;
+			if (!line.closest("[title]")) found.push(`${said(line)} is cut and no title says it whole`);
+		}
+		return [...new Set(found)];
+	});
+}
+
 async function open(browser, server, { scenario, width, theme, check }) {
 	const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, reducedMotion: "reduce" });
 	const page = await context.newPage();
@@ -126,7 +177,22 @@ const FOCUS = () => {
 	const labelled = element.getAttribute("aria-labelledby");
 	const name = (element.getAttribute("aria-label") || (labelled ? labelled.split(" ").map((id) => document.getElementById(id)?.textContent || "").join(" ") : "") || element.value || element.textContent || "").replace(/\s+/g, " ").trim();
 	const style = getComputedStyle(element);
-	const ring = (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2) || style.boxShadow !== "none";
+	const outlined = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2;
+	// The ring has to stand out from the ground it lies on, 3:1 at least (WCAG 1.4.11): the first background that
+	// is not see-through, from the element outwards.
+	const parts = (colour) => (colour.match(/[\d.]+/g) || []).map(Number);
+	const light = ([red, green, blue]) => [red, green, blue].map((value) => value / 255).map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
+	let ground = [255, 255, 255];
+	for (let around = element; around; around = around.parentElement) {
+		const colour = parts(getComputedStyle(around).backgroundColor);
+		if (colour.length >= 3 && (colour.length < 4 || colour[3] > 0.5)) {
+			ground = colour;
+			break;
+		}
+	}
+	const [brighter, darker] = [light(parts(style.outlineColor)), light(ground)].sort((one, other) => other - one);
+	const contrast = (brighter + 0.05) / (darker + 0.05);
+	const ring = outlined ? contrast >= 3 : style.boxShadow !== "none";
 	// A ring is owed where the browser counts the focus as visible-worthy (:focus-visible, WCAG 2.4.7): always after
 	// a key. The walk uses keys only.
 	const visible = element.matches(":focus-visible") ? ring : true;
@@ -268,8 +334,8 @@ function walk_steps(width) {
 	];
 }
 
-async function walk(browser, server, width, check) {
-	const { context, page, errors } = await open(browser, server, { scenario: "ready", width, theme: "light", check });
+async function walk(browser, server, width, theme, check) {
+	const { context, page, errors } = await open(browser, server, { scenario: "ready", width, theme, check });
 	const results = [];
 	for (const step of walk_steps(width)) {
 		let now;
@@ -283,7 +349,7 @@ async function walk(browser, server, width, check) {
 		// A step that leaves the page or only reads what was said owes no focus ring on this page.
 		const shown = step.leaves || step.unfocused || (now.visible && !now.covered);
 		const landed = !problem && step.expect(now);
-		const why = problem || (!landed ? "not where expected" : !now.visible ? "no visible focus ring" : now.covered ? "the focus is covered" : "");
+		const why = problem || (!landed ? "not where expected" : !now.visible ? "no focus ring that stands out from its ground" : now.covered ? "the focus is covered" : "");
 		results.push({ text: step.text, passed: landed && shown, now, why });
 	}
 	await context.close();
@@ -291,9 +357,9 @@ async function walk(browser, server, width, check) {
 }
 
 function keyboard_log(walks) {
-	const lines = ["# Keyboard walk", "", "Import overview, light theme, German, scenario `ready`; keys only, the same steps at every width.", ""];
-	for (const { width, results, errors } of walks) {
-		lines.push(`## ${width} px`, "", "| # | Step | Result | Focus (role · name · entry · region) | Announced |", "|---|---|---|---|---|");
+	const lines = ["# Keyboard walk", "", "Import overview, German, scenario `ready`; keys only, the same steps at every width and in both themes.", ""];
+	for (const { width, theme, results, errors } of walks) {
+		lines.push(`## ${width} px, ${theme}`, "", "| # | Step | Result | Focus (role · name · entry · region) | Announced |", "|---|---|---|---|---|");
 		results.forEach((result, index) => {
 			const now = result.now || {};
 			const clean = (text) => String(text || "").replace(/\|/g, "/");
@@ -329,6 +395,7 @@ async function main() {
 					await page.screenshot({ path: path.join(SHOTS, file), fullPage: true });
 					shot_files.push(file);
 				}
+				for (const value of await look_checks(page)) failures.push(`${label}: look: ${value}`);
 				if (width < 1200) {
 					const found = await touch_checks(page);
 					if (width === 390) for (const value of found.overflow) failures.push(`${label}: overflow: ${value}`);
@@ -341,11 +408,14 @@ async function main() {
 	}
 	if (!ONLY.length || ONLY.includes("ready")) {
 		const walks = [];
+		// The walk is the same in both themes; what differs is whether the focus ring can be seen.
 		for (const width of WIDTHS) {
-			const { results, errors } = await walk(browser, server, width, CHECK);
-			walks.push({ width, results, errors });
-			for (const result of results.filter((value) => !value.passed)) failures.push(`keyboard at ${width}: ${result.text}: ${result.why} (${result.now.role} · ${result.now.name} · ${result.now.key})`);
-			for (const error of errors) failures.push(`keyboard at ${width}: console: ${error}`);
+			for (const theme of ["light", "dark"]) {
+				const { results, errors } = await walk(browser, server, width, theme, CHECK);
+				walks.push({ width, theme, results, errors });
+				for (const result of results.filter((value) => !value.passed)) failures.push(`keyboard at ${width} ${theme}: ${result.text}: ${result.why} (${result.now.role} · ${result.now.name} · ${result.now.key})`);
+				for (const error of errors) failures.push(`keyboard at ${width} ${theme}: console: ${error}`);
+			}
 		}
 		await writeFile(path.join(SHOTS, "keyboard.md"), keyboard_log(walks));
 	}

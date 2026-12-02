@@ -271,11 +271,14 @@ describe("an empty list", () => {
 });
 
 describe("the grid", () => {
-	test("the head and every row share the widths of the design", () => {
+	// The widths of the design, but for two columns the browser run showed too narrow for their German text in the
+	// desk's font: the date from 768 pixels ("Mi 02.12." broke over two lines in 64) and the export mark from 1200
+	// ("beim nächsten Abruf" was cut in 112).
+	test("the head and every row share their widths, wide enough for what stands in them", () => {
 		expect(grid_template(columns("desktop", true))).toBe(
-			"80px 136px 168px minmax(200px, 1fr) 136px 64px 160px 112px 128px 88px"
+			"80px 136px 168px minmax(200px, 1fr) 136px 64px 160px 144px 128px 88px"
 		);
 		expect(grid_template(columns("desktop", false))).toBe("80px 136px 168px minmax(200px, 1fr) 136px 64px 160px 128px 88px");
-		expect(grid_template(columns("tablet", true))).toBe("64px minmax(0, 1fr) 56px 160px 44px");
+		expect(grid_template(columns("tablet", true))).toBe("72px minmax(0, 1fr) 56px 160px 44px");
 	});
 });

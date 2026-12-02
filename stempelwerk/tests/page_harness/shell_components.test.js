@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import path from "node:path";
 import { defineComponent, h } from "vue";
 import Import from "../../public/js/import/Import.vue";
 import States from "../../public/js/import/components/States.vue";
@@ -200,5 +201,30 @@ describe("Import, the shell", () => {
 
 	test("what the store announces is the text of the live region", async () => {
 		expect(await page("mobile", { announcement: "2 more entries loaded." })).toMatch(/aria-live="polite"[^>]*>\s*2 more entries loaded\.\s*</);
+	});
+});
+
+// The desk defines --primary once, as the dark ink of its light theme, and keeps it in the dark theme, where a ring
+// or a border in it cannot be told from the page. What marks the focus and what is pressed therefore takes an
+// accent of the page that follows the theme: the desk's primary in light, the desk's strongest ink in dark.
+describe("the accent of the focus ring and of what is pressed", () => {
+	const SOURCE = path.resolve(import.meta.dir, "../../public/js/import");
+	const read = (name) => Bun.file(path.join(SOURCE, name)).text();
+
+	test("is defined once, per theme, from the desk's own properties", async () => {
+		const css = (await read("Import.vue")).replace(/\/\*[\s\S]*?\*\//g, "");
+		expect(css).toMatch(/\.stempelwerk-import \{[^}]*--stempelwerk-import-accent: var\(--primary\);/);
+		expect(css).toMatch(/\[data-theme="dark"\] \.stempelwerk-import \{\s*--stempelwerk-import-accent: var\(--ink-gray-9, var\(--text-color\)\);\s*\}/);
+		expect(css).toContain("outline: 2px solid var(--stempelwerk-import-accent);");
+		expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+	});
+
+	test("nothing of the page takes the desk's primary directly", async () => {
+		const files = [...new Bun.Glob("**/*.vue").scanSync(SOURCE)].sort();
+		expect(files.length).toBeGreaterThan(10);
+		for (const name of files) {
+			const uses = (await read(name)).split("var(--primary)").length - 1;
+			expect([name, uses]).toEqual([name, name === "Import.vue" ? 1 : 0]);
+		}
 	});
 });

@@ -78,6 +78,25 @@ describe("EntryRow", () => {
 		if (layout === "desktop") expect(count_of(html, 'role="gridcell"')).toBe(9);
 	});
 
+	// A line of a row is one line and ends in an ellipsis when its cell is too narrow; a pill at its end would be
+	// the first thing cut. So from 768 pixels the pill stands below the line, as wide as its word.
+	test.each([["tablet"], ["desktop"]])("at the %p width the pill of an outdated Timesheet stands on a line of its own", async (layout) => {
+		const html = (await one(STALE, layout)).replace(/<!--[\s\S]*?-->/g, "");
+		const pill = entry_row(STALE, { export_mark: true, locale: "de" }).stale_text;
+		expect(html).toContain(`</span><span class="indicator-pill gray">${pill}</span></span>`);
+		expect(count_of(html, pill)).toBe(1);
+	});
+
+	test("from 768 pixels a line that may be cut says itself whole in a title", async () => {
+		const row = entry_row(UNMAPPED, { export_mark: true, locale: "de" });
+		const tablet = await one(UNMAPPED, "tablet");
+		expect(tablet).toContain(`<span class="stempelwerk-import__line" title="${[row.missing_text, row.kimai_value].filter(Boolean).join(" · ").replace(/"/g, "&quot;")}">`);
+		const pending = entry_row(PENDING, { export_mark: true, locale: "de" });
+		const desktop = await one(PENDING, "desktop");
+		expect(pending.mark_hint).toBeTruthy();
+		expect(desktop).toContain(`title="${pending.mark_hint}">${pending.mark_hint}</span>`);
+	});
+
 	test.each(LAYOUTS.map((layout) => [layout]))("at the %p width an outdated Timesheet carries the gray pill", async (layout) => {
 		const html = await one(STALE, layout);
 		expect(html).toContain("indicator-pill gray");
