@@ -140,7 +140,6 @@ A fetch log record cannot be changed.,Ein Datensatz des Abrufprotokolls lässt s
 "Withheld, because the text contained the API token.","Zurückgehalten, weil der Text das API-Token enthielt."
 Fetching from Kimai is not available yet.,Der Abruf aus Kimai ist noch nicht verfügbar.
 Not available yet,Noch nicht verfügbar
-Reading open entries from the site is not available yet.,Das Lesen offener Einträge aus der Site ist noch nicht verfügbar.
 Creating invoice drafts is not available yet.,Das Erstellen von Rechnungsentwürfen ist noch nicht verfügbar.
 Excluding and including entries is not available yet.,Das Ausschließen und Wiederaufnehmen von Einträgen ist noch nicht verfügbar.
 Billing runs are not available yet.,Stapelläufe sind noch nicht verfügbar.
@@ -234,3 +233,11 @@ This text was withheld because it contained the API token.,"Dieser Text wurde zu
 Fetching from Kimai is switched off in the Stempelwerk Settings.,Der Abruf aus Kimai ist in den Stempelwerk-Einstellungen ausgeschaltet.
 "The Stempelwerk Settings are incomplete: fetching needs the Kimai address, the API token, the start date, the company and the default item.","Die Stempelwerk-Einstellungen sind unvollständig: Der Abruf braucht die Kimai-Adresse, das API-Token, das Startdatum, das Unternehmen und den Standardartikel."
 A Kimai Mapping record breaks the rules of the mapping; correct it before fetching.,Ein Kimai-Zuordnungsdatensatz verstößt gegen die Regeln der Zuordnung; korrigieren Sie ihn vor dem Abruf.
+Billing,Abrechnung
+The billing page cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.,"Die Abrechnungsseite kann noch nicht angezeigt werden, weil ihre Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
+The customer {0} does not exist.,Den Kunden {0} gibt es nicht.
+Set the company and the default item in the Stempelwerk Settings before billing.,Legen Sie vor der Abrechnung das Unternehmen und den Standardartikel in den Stempelwerk-Einstellungen fest.
+Settings incomplete,Einstellungen unvollständig
+{0} and {1} more,{0} und {1} weitere
+"These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}","Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen, daher wird nichts abgerechnet, bis sie korrigiert oder gelöscht sind: {0}"
+Entries cannot be read,Einträge können nicht gelesen werden
