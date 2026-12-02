@@ -38,6 +38,10 @@ DESK_PROPERTIES = frozenset(
 		"--text-base",
 		"--text-sm",
 		"--text-lg",
+		# The orange edge of an unmapped entry and the green of a created draft (design.md, "Status-Vokabular"):
+		# the desk's palette colours, which its dark theme redefines, always beside a text that says the same.
+		"--orange-500",
+		"--green-500",
 	}
 )
 

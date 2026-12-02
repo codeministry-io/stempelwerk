@@ -97,6 +97,7 @@ testpaths = [
   "stempelwerk/tests/test_draft_plan.py",
   "stempelwerk/tests/test_export_rules.py",
   "stempelwerk/tests/test_batch_rules.py",
+  "stempelwerk/tests/test_report_files.py",
 ]
 addopts = "--strict-markers"
 
@@ -123,6 +124,7 @@ source = [
   "stempelwerk.billing.draft_plan",
   "stempelwerk.billing.export_rules",
   "stempelwerk.billing.batch_rules",
+  "stempelwerk.invoice_fields",
 ]
 branch = true
 

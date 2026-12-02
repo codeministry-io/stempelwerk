@@ -21,7 +21,8 @@ class TestDrafts(DraftCase):
 		preview = self.preview()
 		answer = api.create_draft(**self.request())
 
-		self.assertIsNone(answer["report"])
+		# The activity report hangs on the draft; test_report_pdf checks the file itself.
+		self.assertTrue(answer["report"].startswith("/private/files/"))
 		self.assertEqual(self.new_invoices(), [answer["invoice"]])
 		invoice = frappe.get_doc("Sales Invoice", answer["invoice"])
 		self.assertEqual(

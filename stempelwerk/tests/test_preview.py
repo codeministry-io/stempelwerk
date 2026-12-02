@@ -21,10 +21,11 @@ from stempelwerk.billing.preview import (
 	OpenEntry,
 	Preview,
 	PreviewEntry,
+	billed_entries,
 	build_preview,
 	preview_as_json,
 )
-from stempelwerk.billing.report import ActivityReport
+from stempelwerk.billing.report import ActivityReport, build_report
 from stempelwerk.billing.rounding import RoundedDuration, RoundingRule, hours
 from stempelwerk.mapping.rules import MappingKind
 
@@ -319,6 +320,22 @@ def test_the_example_attaches_a_report_over_exactly_the_billed_entries():
 	assert isinstance(result.report, ActivityReport)
 	assert [row.reference for row in result.report.rows] == ["TS-0001", "TS-0002", "TS-0003"]
 	assert result.report.totals.billed == result.invoice.seconds == 165 * MINUTE
+
+
+@pytest.mark.parametrize("rule", list(RoundingRule))
+def test_the_billed_entries_read_back_build_the_report_the_preview_attached(rule):
+	"""The print format rebuilds the report from the stored Timesheets and the stored rule; it must be the very
+	report the draft was made from."""
+	ready = example()[:3]
+	result = preview(ready, rule=rule)
+	assert build_report(billed_entries(reversed(ready), rule), BERLIN) == result.report
+
+
+def test_the_billed_entries_take_open_entries_and_a_parsed_rule():
+	with pytest.raises(TypeError):
+		billed_entries([open_entry()], "15")
+	with pytest.raises(TypeError):
+		billed_entries(["TS-0001"], RoundingRule.FIFTEEN)
 
 
 def test_an_unmapped_entry_blocks_the_customer_but_never_reaches_a_line():

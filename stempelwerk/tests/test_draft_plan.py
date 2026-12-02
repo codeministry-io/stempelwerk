@@ -102,6 +102,8 @@ def test_the_refusal_codes_are_stable():
 		"price_list_currency",
 		"invoice_refused",
 		"draft_differs",
+		"report_differs",
+		"no_report",
 	]
 
 

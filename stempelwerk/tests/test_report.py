@@ -12,13 +12,18 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from stempelwerk.billing.grouping import erpnext_quantity
 from stempelwerk.billing.report import (
 	ActivityReport,
 	BilledEntry,
+	InvoiceDifferences,
 	ProjectSubtotal,
 	ReportRow,
 	ReportTotals,
 	build_report,
+	hours_places,
+	invoice_differences,
+	report_view,
 )
 from stempelwerk.billing.rounding import RoundedDuration, RoundingRule, hours, round_entry, total
 
@@ -437,3 +442,165 @@ def test_the_report_and_its_parts_are_immutable():
 	]:
 		with pytest.raises(dataclasses.FrozenInstanceError):
 			setattr(value, name, None)
+
+
+# --- the report against the invoice ----------------------------------------------------------------------------
+#
+# The draft keeps the report only when every item line of the invoice states exactly the hours of the report's rows
+# on that line, cut as ERPNext cuts a quantity. A line is compared, not the grand total, because ERPNext rounds each
+# line's quantity on its own: two unrounded entries of 50 minutes are 0.833 h each, 1.666 h on two lines, while the
+# exact total of 6000 s is 1.667 h.
+
+
+def line_of(
+	report: ActivityReport, references: list[str], places: int = 3
+) -> tuple[Decimal, tuple[str, ...]]:
+	"""The quantity ERPNext stores for a line of these rows, as the invoice carries it."""
+	seconds = sum(row.billed for row in report.rows if row.reference in references)
+	return erpnext_quantity(seconds, places, None), tuple(references)
+
+
+def test_a_report_whose_lines_equal_the_invoice_has_no_differences():
+	report = build_report(MONTH, BERLIN)
+	lines = [line_of(report, ["TS-0001", "TS-0003", "TS-0005"]), line_of(report, ["TS-0002", "TS-0004"])]
+	found = invoice_differences(report, lines, quantity_digits=3, method=None)
+	assert found == InvoiceDifferences(lines=(), references=())
+	assert not found
+
+
+@pytest.mark.parametrize("rule", list(RoundingRule))
+def test_one_line_per_entry_or_one_line_for_all_has_no_differences_under_every_rule(rule):
+	values = [entry(f"TS-{n:04d}", at(2026, 11, n + 1), recorded=50 * MINUTE, rule=rule) for n in range(3)]
+	report = build_report(values, BERLIN)
+	per_entry = [line_of(report, [value.reference]) for value in values]
+	one_line = [line_of(report, [value.reference for value in values])]
+	assert not invoice_differences(report, per_entry, quantity_digits=3, method=None)
+	assert not invoice_differences(report, one_line, quantity_digits=3, method=None)
+
+
+def test_the_unrounded_rule_is_compared_line_by_line_and_not_by_the_exact_total():
+	values = [
+		entry(f"TS-{n:04d}", at(2026, 11, n), recorded=50 * MINUTE, rule=RoundingRule.NONE) for n in (1, 2)
+	]
+	report = build_report(values, BERLIN)
+	lines = [(Decimal("0.833"), ("TS-0001",)), (Decimal("0.833"), ("TS-0002",))]
+	assert not invoice_differences(report, lines, quantity_digits=3, method=None)
+	assert report.totals.billed_hours != sum(quantity for quantity, _references in lines)
+
+
+def test_a_line_with_other_hours_than_its_rows_is_named_by_its_number():
+	report = build_report(MONTH, BERLIN)
+	good = line_of(report, ["TS-0001", "TS-0003", "TS-0005"])
+	quantity, references = line_of(report, ["TS-0002", "TS-0004"])
+	found = invoice_differences(
+		report, [good, (quantity + Decimal("0.25"), references)], quantity_digits=3, method=None
+	)
+	assert found == InvoiceDifferences(lines=(2,), references=())
+	assert found
+
+
+def test_an_entry_on_no_line_on_two_lines_or_only_on_a_line_is_named():
+	report = build_report(MONTH, BERLIN)
+	lines = [
+		line_of(report, ["TS-0001", "TS-0003"]),
+		line_of(report, ["TS-0003", "TS-0002", "TS-0004"]),
+		(Decimal(0), ("TS-0099",)),
+	]
+	found = invoice_differences(report, lines, quantity_digits=3, method=None)
+	# TS-0005 is on no line, TS-0003 on two, TS-0099 on a line but not on the report.
+	assert found.references == ("TS-0003", "TS-0005", "TS-0099")
+	assert found.lines == ()
+
+
+def test_the_differences_take_a_report_and_quantities_as_decimals():
+	report = build_report(MONTH, BERLIN)
+	with pytest.raises(TypeError):
+		invoice_differences(list(MONTH), [], quantity_digits=3, method=None)
+	with pytest.raises(TypeError):
+		invoice_differences(report, [(1.5, ("TS-0001",))], quantity_digits=3, method=None)
+
+
+# --- what the print format shows ---------------------------------------------------------------------------------
+
+
+def day_text(value: date) -> str:
+	return value.strftime("%d.%m.%Y")
+
+
+def hours_text(value: Decimal) -> str:
+	return f"{value:.{hours_places(value)}f}".replace(".", ",")
+
+
+def view_of(report, invoice_hours: Decimal = Decimal("6.25")) -> dict:
+	return report_view(
+		report,
+		first=date(2026, 11, 1),
+		last=date(2026, 11, 30),
+		invoice_hours=invoice_hours,
+		format_date=day_text,
+		format_hours=hours_text,
+	)
+
+
+def test_the_view_lists_every_row_in_order_with_the_billed_duration_and_the_full_description():
+	marked = entry("TS-0006", at(2026, 11, 9), description="<script>alert(1)</script>\r\nsecond line")
+	report = build_report([*MONTH, marked], BERLIN)
+	view = view_of(report)
+	assert [row["reference"] for row in view["rows"]] == [row.reference for row in report.rows]
+	first = view["rows"][0]
+	assert first == {
+		"reference": "TS-0001",
+		"date": "02.11.2026",
+		"person": "Ada Example",
+		"project": "Lighthouse Portal",
+		"activity": "Development",
+		"description": "Built the login form",
+		"duration": "1:15",
+	}
+	# The text reaches the template as it is, never escaped here and never cut; the template escapes it.
+	assert view["rows"][-1]["description"] == "<script>alert(1)</script>\nsecond line"
+	# Only what the customer pays for: the billed duration, no recorded one beside it.
+	assert all(set(row) == set(first) for row in view["rows"])
+
+
+def test_the_view_states_the_period_billed_and_the_total_with_the_hours_of_the_invoice():
+	report = build_report(MONTH, BERLIN)
+	view = view_of(report, invoice_hours=Decimal("4.6"))
+	assert view["period"] == {"first": "01.11.2026", "last": "30.11.2026"}
+	assert view["total"] == {"entries": 5, "duration": report.totals.billed_text, "hours": "4,60"}
+
+
+def test_the_view_has_subtotals_only_for_more_than_one_project():
+	report = build_report(MONTH, BERLIN)
+	assert view_of(report)["subtotals"] == [
+		{"project": subtotal.project, "entries": subtotal.entries, "duration": subtotal.totals.billed_text}
+		for subtotal in report.subtotals
+	]
+	single = build_report([value for value in MONTH if value.project == "Lighthouse Portal"], BERLIN)
+	assert view_of(single)["subtotals"] == []
+
+
+def test_the_view_takes_a_report_only():
+	with pytest.raises(TypeError):
+		view_of(list(MONTH))
+
+
+@pytest.mark.parametrize(
+	("value", "places"),
+	[
+		(Decimal("2.25"), 2),
+		(Decimal("2.250"), 2),
+		(Decimal("0.833"), 3),
+		(Decimal(4), 2),
+		(Decimal(100), 2),
+		(Decimal(0), 2),
+	],
+)
+def test_hours_show_two_places_or_as_many_as_the_quantity_carries(value, places):
+	assert hours_places(value) == places
+
+
+@pytest.mark.parametrize("value", [2.25, "2.25", Decimal("NaN"), Decimal("Infinity")])
+def test_hours_places_take_a_finite_decimal(value):
+	with pytest.raises((TypeError, ValueError)):
+		hours_places(value)
