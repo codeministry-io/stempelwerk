@@ -15,6 +15,7 @@
 				<span v-if="summary.figures.rounding">{{ __("{0} rounding", [summary.figures.rounding]) }}</span>
 				<strong class="stempelwerk-billing__figures-amount">{{ summary.figures.amount }}</strong>
 			</p>
+			<p v-if="summary.figures && summary.figures.stale" class="stempelwerk-billing__figures-note">{{ summary.figures.stale }}</p>
 			<div class="stempelwerk-billing__summary-actions">
 				<button
 					type="button"
@@ -29,7 +30,7 @@
 				<span v-if="summary.reason" :id="reason_id" class="stempelwerk-billing__summary-reason" :role="summary.state === 'error' ? 'alert' : undefined">
 					{{ summary.reason }}
 				</span>
-				<button v-if="summary.code === 'blocked' && first_unmapped" type="button" class="btn btn-link btn-sm" @click="go_to_first">
+				<button v-if="first_target" type="button" class="btn btn-link btn-sm" @click="go_to_first">
 					{{ __("Go to the first") }}
 				</button>
 			</div>
@@ -46,7 +47,7 @@ import { entry_source, entry_view } from "../entry_list.js";
 import { currency_numbers } from "../format.js";
 import { is_unassigned } from "../route.js";
 import { STORE_KEY } from "../store.js";
-import { button_label, sentence_parts, summary_state } from "../summary_bar.js";
+import { button_label, first_blocking, sentence_parts, summary_state } from "../summary_bar.js";
 
 const props = defineProps({ layout: { type: String, default: null } });
 
@@ -66,10 +67,11 @@ const summary = computed(() =>
 	)
 );
 const can_create = computed(() => summary.value.state === "ready" || summary.value.state === "error");
-const first_unmapped = computed(() => entry_view(entry_source(state)).first_unmapped);
+// The first entry that stands for the block: an unmapped one, or one of another company (summary_bar.js).
+const first_target = computed(() => first_blocking(summary.value.code, entry_view(entry_source(state))));
 
 function go_to_first() {
-	const key = first_unmapped.value;
+	const key = first_target.value;
 	// Below the three columns the entries are a tab of their own and are opened first.
 	if (state.route.tab === "preview" && props.layout !== "desktop") store.switch_tab("entries");
 	store.request_focus(key);
@@ -124,6 +126,13 @@ watch(
 .stempelwerk-billing__figures-amount {
 	margin-left: auto;
 	font-size: var(--text-lg);
+}
+
+/* Why the total is below the list: stale entries are listed but not billed. */
+.stempelwerk-billing__figures-note {
+	margin: 0;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
 }
 
 .stempelwerk-billing__summary-actions {

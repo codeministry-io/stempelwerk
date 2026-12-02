@@ -46,18 +46,18 @@
 					✕
 				</button>
 			</div>
-			<div v-else class="stempelwerk-billing__list-head">
+			<div v-else-if="view.selectable.length" class="stempelwerk-billing__list-head">
 				<button
 					type="button"
 					role="checkbox"
 					class="stempelwerk-billing__checkbox"
 					:aria-checked="{ none: 'false', some: 'mixed', all: 'true' }[head]"
 					:aria-label="__('Select all entries')"
-					@click="store.select(toggle_all(model, view.keys))"
+					@click="store.select(toggle_all(model, view.selectable))"
 				>
 					<span class="stempelwerk-billing__checkbox-box" aria-hidden="true"></span>
 				</button>
-				<span>{{ __("All ({0})", [view.keys.length]) }}</span>
+				<span>{{ __("All ({0})", [view.selectable.length]) }}</span>
 			</div>
 
 			<div
@@ -162,7 +162,7 @@ const view = computed(() => entry_view(answer.value));
 const model = computed(() => ({ selection: state.selection || [], anchor: state.anchor || null }));
 const selected = computed(() => new Set(model.value.selection));
 const summary = computed(() => selection_summary(model.value.selection, view.value));
-const head = computed(() => header_state(model.value.selection, view.value.keys));
+const head = computed(() => header_state(model.value.selection, view.value.selectable));
 // The keys the focus can move over: the excluded group only while it is open.
 const order = computed(() => [...view.value.rows.map((row) => row.key), ...(excluded_open.value ? view.value.excluded.map((row) => row.key) : [])]);
 const focused = ref(null);
@@ -179,7 +179,7 @@ watch(
 	order,
 	(keys) => {
 		if (!keys.includes(focused.value)) focused.value = keys[0] || null;
-		const kept = prune(model.value, view.value.keys);
+		const kept = prune(model.value, view.value.selectable);
 		if (kept.selection.length !== model.value.selection.length) store.select(kept);
 	},
 	{ immediate: true }
@@ -229,9 +229,11 @@ async function include_row(key) {
 	if (await store.include([key])) focus_row(key);
 }
 
+// Selecting acts on the selectable keys only (entry_list.js, entry_view): Space on a stale row, which has no
+// checkbox, moves nothing into the selection, so the action bar and the server's sum never see it.
 function toggle_row(key, range) {
 	focused.value = key;
-	store.select(toggle(model.value, key, view.value.keys, range));
+	store.select(toggle(model.value, key, view.value.selectable, range));
 }
 
 // Where the focus stood when the exclusion opened, in the order of that moment. By the time the server confirmed it,
@@ -267,13 +269,13 @@ function on_key(event) {
 	if (command) {
 		event.preventDefault();
 		if (command === "toggle") toggle_row(focused.value, event.shiftKey);
-		else if (command === "all") store.select(toggle_all(model.value, view.value.keys));
+		else if (command === "all") store.select(toggle_all(model.value, view.value.selectable));
 		else if (command === "clear") store.clear_selection();
 		else {
 			const next = keys[index + (command === "extend_down" ? 1 : -1)];
 			if (!next) return;
 			if (!model.value.anchor) store.select({ ...model.value, anchor: focused.value });
-			store.select(toggle(model.value, next, view.value.keys, true));
+			store.select(toggle(model.value, next, view.value.selectable, true));
 			focus_row(next);
 		}
 		return;

@@ -3,12 +3,13 @@
 		role="row"
 		class="stempelwerk-billing__entry"
 		:class="`stempelwerk-billing__entry--${row.state}`"
-		:aria-selected="selected ? 'true' : 'false'"
+		:aria-selected="row.selectable ? (selected ? 'true' : 'false') : undefined"
 		:tabindex="focusable ? 0 : -1"
 		:data-key="row.key"
 	>
 		<span role="gridcell" class="stempelwerk-billing__entry-check">
 			<button
+				v-if="row.selectable"
 				type="button"
 				role="checkbox"
 				class="stempelwerk-billing__checkbox"
@@ -28,6 +29,7 @@
 			<span v-if="row.state === 'excluded'" class="indicator-pill gray stempelwerk-billing__entry-reason">
 				{{ __("Excluded: {0}", [row.exclusion_reason]) }}
 			</span>
+			<span v-if="row.state === 'stale'" class="indicator-pill gray stempelwerk-billing__entry-reason">{{ __("Not billed") }}</span>
 		</span>
 		<span role="gridcell" class="stempelwerk-billing__entry-durations">
 			<span class="stempelwerk-billing__entry-billed" :aria-label="__('Billed {0}', [row.billed])">{{ row.billed }}</span>
@@ -45,7 +47,8 @@
 				tabindex="-1"
 				@click="emit('include')"
 			>{{ __("Take back in") }}</button>
-			<template v-else>
+			<!-- A stale row has nothing to act on: it clears itself once Kimai and ERPNext agree. -->
+			<template v-else-if="row.selectable">
 				<button
 					v-if="row.state === 'unmapped'"
 					type="button"
@@ -130,12 +133,21 @@ function choose(action) {
 	border-left-color: var(--orange-500);
 }
 
-.stempelwerk-billing__entry--excluded {
+/* Excluded and stale rows are left out and not billed: muted, the billed duration struck through, always with
+   their sentence or pill as text beside it. */
+.stempelwerk-billing__entry--excluded,
+.stempelwerk-billing__entry--stale {
 	color: var(--text-muted);
 }
 
-.stempelwerk-billing__entry--excluded .stempelwerk-billing__entry-billed {
+.stempelwerk-billing__entry--excluded .stempelwerk-billing__entry-billed,
+.stempelwerk-billing__entry--stale .stempelwerk-billing__entry-billed {
 	text-decoration: line-through;
+}
+
+/* An entry of another company blocks the draft like an unmapped one, so it carries the same edge with its text. */
+.stempelwerk-billing__entry--other_company {
+	border-left-color: var(--orange-500);
 }
 
 .stempelwerk-billing__entry-check {

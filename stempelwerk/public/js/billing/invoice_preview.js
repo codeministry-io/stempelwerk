@@ -1,7 +1,7 @@
 // The rows and the footer of the invoice preview from the server's preview answer (preview_as_json): one row per
-// invoice line with its position, quantity in hours, rate and amount, then the net total, the rounding difference
-// and the note that the activity report is attached. Every number is the server's, only written in the site's
-// format by format.js.
+// invoice line with its position, quantity in hours, rate and amount, then the net total, the rounding
+// difference, the note that the activity report is attached and the line on stale entries. Every number is the
+// server's, only written in the site's format by format.js.
 
 import { day_text } from "./entry_list.js";
 import { currency_text, decimal_text, hours_text } from "./format.js";
@@ -31,8 +31,16 @@ export function report_text(count) {
 		: __("The activity report (PDF, {0} entries) is attached.", [count]);
 }
 
+// Why the total is lower than the list: the stale entries are listed but never billed (preview counts.stale).
+export function stale_note(count) {
+	if (!count) return "";
+	return count === 1
+		? __("1 entry is not billed because it no longer matches Kimai.")
+		: __("{0} entries are not billed because they no longer match Kimai.", [count]);
+}
+
 export function preview_view(preview, numbers) {
-	if (!preview) return { rows: [], total: "", rounding: "", report: "", empty: true };
+	if (!preview) return { rows: [], total: "", rounding: "", report: "", stale: "", empty: true };
 	const lines = preview.lines || [];
 	return {
 		rows: lines.map((line, index) => ({
@@ -46,6 +54,7 @@ export function preview_view(preview, numbers) {
 		total: currency_text(preview.total, numbers),
 		rounding: rounding_text(preview.totals, numbers),
 		report: report_text((preview.counts || {}).billed),
+		stale: stale_note((preview.counts || {}).stale),
 		empty: !lines.length,
 	};
 }

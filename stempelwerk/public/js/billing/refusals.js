@@ -15,6 +15,9 @@ const DRAFT = {
 	price_list_currency: () => __("The currency of the price list differs from that of the customer."),
 	invoice_refused: () => __("ERPNext refused the invoice."),
 	draft_differs: () => __("ERPNext stored the invoice otherwise than the preview showed it, so it was not kept."),
+	other_company: () => __("Some entries belong to another company than the one Stempelwerk bills."),
+	// The same code as exclude's and include's not_permitted, so one sentence fits a draft and each refused Timesheet.
+	not_permitted: () => __("ERPNext does not permit you to change these Timesheets."),
 };
 
 const CHANGE = {
@@ -58,15 +61,25 @@ function unmapped_text(count) {
 	return count === 1 ? __("1 entry is not mapped yet.") : __("{0} entries are not mapped yet.", [count]);
 }
 
+function other_company_text(count) {
+	return count === 1
+		? __("1 entry belongs to another company than the invoice.")
+		: __("{0} entries belong to another company than the invoice.", [count]);
+}
+
 function no_rate_text(count) {
 	return count === 1 ? __("1 entry has no rate in ERPNext.") : __("{0} entries have no rate in ERPNext.", [count]);
 }
 
 // Why the preview cannot become a draft, in the order the server refuses: { code, count, text }, or null when
 // nothing in the preview stands in the way. Without a preview the page does not know and lets the server decide.
+// Another company comes first: nothing of it may ever go out, whatever else is wrong. Stale entries never block.
 export function draft_block(preview) {
 	if (!preview) return null;
 	const counts = preview.counts || {};
+	if (counts.other_company) {
+		return { code: "other_company", count: counts.other_company, text: other_company_text(counts.other_company) };
+	}
 	if (preview.status === "blocked" || counts.unmapped) {
 		return { code: "blocked", count: counts.unmapped || 0, text: unmapped_text(counts.unmapped) };
 	}

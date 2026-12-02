@@ -29,6 +29,9 @@ export const SCENARIOS = {
 	batch_running: { batch: "running", action: "batch" },
 	batch_errors: { batch: "finished_with_errors", action: "batch" },
 	draft_created: { customer: "Beispiel Maschinenbau GmbH", action: "draft" },
+	// The ready scenario opens the first ready customer; this one opens the customer whose list holds a stale entry
+	// of each kind beside an excluded one, so the screenshots show those rows and the line under the totals.
+	stale_entries: { customer: "Muster Logistik AG" },
 };
 
 const ERRORS = {

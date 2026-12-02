@@ -3,7 +3,7 @@
 // nothing to bill), busy, refused by the server, or done with the links to the draft and its report.
 
 import { currency_text, hours_text } from "./format.js";
-import { signed_hours } from "./invoice_preview.js";
+import { signed_hours, stale_note } from "./invoice_preview.js";
 import { draft_block, error_text } from "./refusals.js";
 
 function figures_of(preview, numbers) {
@@ -12,6 +12,7 @@ function figures_of(preview, numbers) {
 		hours: hours_text(totals.billed_hours_display, numbers),
 		rounding: totals.difference ? signed_hours(totals.difference_hours_display, numbers) : "",
 		amount: currency_text(preview.total, numbers),
+		stale: stale_note((preview.counts || {}).stale),
 	};
 }
 
@@ -44,6 +45,14 @@ export function summary_state(state, numbers) {
 	if (!preview) return { ...result, state: "waiting", reason: __("Waiting for the preview…") };
 	const block = draft_block(preview);
 	return block ? { ...result, state: "blocked", code: block.code, reason: block.text } : result;
+}
+
+// The entry "Go to the first" beside a block leads to (entry_list.js entry_view), by the code of the block; null
+// for a block no entry of the list stands for.
+export function first_blocking(code, view) {
+	if (code === "blocked") return view.first_unmapped;
+	if (code === "other_company") return view.first_other_company;
+	return null;
 }
 
 export function button_label(state) {

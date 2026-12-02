@@ -18,6 +18,7 @@ const MISSING = {
 const NOTICES = {
 	no_rate: () => __("No rate in ERPNext"),
 	zero_duration: () => __("No time recorded"),
+	other_company: () => __("Belongs to another company than the invoice — not billed."),
 };
 
 // How a freed Timesheet went stale (the preview's left_out[].stale), said with what clears it: the entry is never
@@ -105,6 +106,9 @@ function row_of(entry, state) {
 		missing_parts: state === "unmapped" ? entry.missing_parts || [] : [],
 		notice: notice_of(entry, state, missing),
 		exclusion_reason: entry.exclusion_reason || "",
+		// A stale entry has nothing the list can do with it: it is never billed, it clears itself once Kimai and
+		// ERPNext agree, and the server refuses to add it up. An excluded one stays selectable for "Take back in".
+		selectable: state !== "stale",
 	};
 }
 
@@ -125,8 +129,10 @@ function unmapped_banner(rows) {
 // What the list shows for an answer:
 // - rows: billed entries and those left out for a reason other than an exclusion, in the order of their begin;
 // - excluded: the excluded entries, for the collapsed group at the end of the list;
-// - keys: every entry in the order shown, the order of ranges and of the header checkbox;
-// - unmapped, first_unmapped and banner: for the notice above the list and its "Go to the first".
+// - keys: every entry in the order shown;
+// - selectable: the keys a selection can hold, the order of ranges and of the header checkbox;
+// - unmapped, first_unmapped and banner: for the notice above the list and its "Go to the first";
+// - first_other_company: where the summary bar's "Go to the first" leads when another company blocks the draft.
 export function entry_view(answer) {
 	const billed = (answer && answer.entries) || [];
 	const left_out = (answer && answer.left_out) || [];
@@ -136,13 +142,17 @@ export function entry_view(answer) {
 	].sort(chronological);
 	const excluded = left_out.filter((entry) => entry.reason === "excluded").map((entry) => row_of(entry, "excluded"));
 	const unmapped = rows.filter((row) => row.state === "unmapped");
+	const other_company = rows.find((row) => row.state === "other_company");
+	const shown = [...rows, ...excluded];
 	return {
 		rows,
 		excluded,
-		keys: [...rows, ...excluded].map((row) => row.key),
+		keys: shown.map((row) => row.key),
+		selectable: shown.filter((row) => row.selectable).map((row) => row.key),
 		unmapped: unmapped.length,
 		first_unmapped: unmapped.length ? unmapped[0].key : null,
 		banner: unmapped.length ? unmapped_banner(unmapped) : "",
+		first_other_company: other_company ? other_company.key : null,
 	};
 }
 

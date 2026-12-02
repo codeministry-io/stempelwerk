@@ -33,27 +33,38 @@ const STATUSES = {
 const ORDER = ["blocked", "ready"];
 
 // What holds a blocked customer up, each reason with its count: its own unmapped entries and those without a
-// rate (counts), and what blocks it without being one of its entries (blocks): entries booked on a project of
-// another customer and Timesheets that cannot be read (stempelwerk.billing.preview.overview_as_json).
+// rate and those of another company than the invoice (counts), and what blocks it without being one of its entries
+// (blocks): entries booked on a project of another customer and Timesheets that cannot be read
+// (stempelwerk.billing.preview.overview_as_json).
 function blocked_reasons(row) {
 	const counts = row.counts || {};
 	const blocks = row.blocks || {};
 	const reasons = [];
 	if (counts.unmapped) reasons.push(__("{0} unmapped", [counts.unmapped]));
 	if (counts.no_rate) reasons.push(__("{0} without a rate", [counts.no_rate]));
+	if (counts.other_company) {
+		reasons.push(
+			counts.other_company === 1
+				? __("1 entry of another company")
+				: __("{0} entries of another company", [counts.other_company])
+		);
+	}
 	if (blocks.conflict) reasons.push(__("{0} on a project of another customer", [blocks.conflict]));
 	if (blocks.unreadable) reasons.push(__("{0} unreadable", [blocks.unreadable]));
 	return reasons;
 }
 
 // The indicator and the text of a row's status; a blocked row says why, as text and never by its colour alone. A
-// status the page does not know is grey and named as it came.
+// status the page does not know is grey and named as it came. Stale entries are named after the status but are no
+// reason: they never block, so a ready customer stays ready, and the billing run's list of reasons leaves them out.
 export function status_badge(row) {
 	const known = STATUSES[row.status];
 	if (!known) return { indicator: "gray", label: row.status, text: row.status, reasons: [] };
 	const label = known.label();
 	const reasons = row.status === "blocked" ? blocked_reasons(row) : [];
-	const text = reasons.length ? __("Blocked: {0}", [reasons.join(" · ")]) : label;
+	const status = reasons.length ? __("Blocked: {0}", [reasons.join(" · ")]) : label;
+	const stale = row.counts && row.counts.stale;
+	const text = stale ? [status, __("{0} not billed: no longer matching Kimai", [stale])].join(" · ") : status;
 	return { indicator: known.indicator, label, text, reasons };
 }
 

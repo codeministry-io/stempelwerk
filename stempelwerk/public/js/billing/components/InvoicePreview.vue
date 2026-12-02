@@ -48,6 +48,7 @@
 		<footer v-if="state.preview" class="stempelwerk-billing__invoice-foot">
 			<p v-if="view.rounding">{{ view.rounding }}</p>
 			<p v-if="view.report">{{ view.report }}</p>
+			<p v-if="view.stale">{{ view.stale }}</p>
 			<p>{{ __("Rates from ERPNext") }}</p>
 		</footer>
 	</article>

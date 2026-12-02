@@ -8,5 +8,6 @@ root = "."
 # at 100 %, and what only a browser shows (focus, clicks, the desk's controls) is checked in one.
 coverage = true
 coverageSkipTestFiles = true
-coveragePathIgnorePatterns = ["setup.js", "render.js", "**/*.vue"]
+# fixtures.js is the harness's stand-in server, tooling like setup.js and render.js, not a module of the page.
+coveragePathIgnorePatterns = ["setup.js", "render.js", "fixtures.js", "**/*.vue"]
 coverageThreshold = { lines = 1.0, functions = 1.0 }

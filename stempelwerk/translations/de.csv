@@ -667,3 +667,14 @@ The person who started the run may not change a Timesheet of this customer.,"Wer
 Not in Kimai any more — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.,"Nicht mehr in Kimai – wird nicht abgerechnet. Sobald Kimai und ERPNext wieder übereinstimmen, wird der Eintrag wieder abgerechnet; sonst stornieren Sie die Zeiterfassung in ERPNext."
 Changed in Kimai after it was freed — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.,"Nach der Freigabe in Kimai geändert – wird nicht abgerechnet. Sobald Kimai und ERPNext wieder übereinstimmen, wird der Eintrag wieder abgerechnet; sonst stornieren Sie die Zeiterfassung in ERPNext."
 No longer matches Kimai — not billed.,Stimmt nicht mehr mit Kimai überein – wird nicht abgerechnet.
+Belongs to another company than the invoice — not billed.,Gehört zu einem anderen Unternehmen als die Rechnung – wird nicht abgerechnet.
+1 entry of another company,1 Eintrag eines anderen Unternehmens
+{0} entries of another company,{0} Einträge eines anderen Unternehmens
+{0} not billed: no longer matching Kimai,{0} nicht abgerechnet: stimmen nicht mehr mit Kimai überein
+1 entry is not billed because it no longer matches Kimai.,"1 Eintrag wird nicht abgerechnet, weil er nicht mehr mit Kimai übereinstimmt."
+{0} entries are not billed because they no longer match Kimai.,"{0} Einträge werden nicht abgerechnet, weil sie nicht mehr mit Kimai übereinstimmen."
+Some entries belong to another company than the one Stempelwerk bills.,"Einige Einträge gehören zu einem anderen Unternehmen als dem, für das Stempelwerk abrechnet."
+ERPNext does not permit you to change these Timesheets.,"ERPNext erlaubt Ihnen nicht, diese Zeiterfassungen zu ändern."
+1 entry belongs to another company than the invoice.,1 Eintrag gehört zu einem anderen Unternehmen als die Rechnung.
+{0} entries belong to another company than the invoice.,{0} Einträge gehören zu einem anderen Unternehmen als die Rechnung.
+Not billed,Nicht abgerechnet

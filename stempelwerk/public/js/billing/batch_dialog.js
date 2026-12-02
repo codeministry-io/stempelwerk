@@ -49,6 +49,9 @@ const REASONS = {
 	invoice_refused: () => __("ERPNext did not accept the invoice draft."),
 	draft_differs: () => __("ERPNext would store the draft otherwise than the preview shows it."),
 	report_differs: () => __("The activity report read back from the draft does not match the preview."),
+	other_company: () => __("Some entries belong to another company than the invoice."),
+	no_report: () => __("The activity report could not be made, so the draft was not kept."),
+	not_permitted: () => __("The person who started the run may not change a Timesheet of this customer."),
 };
 
 const UNDO_REASONS = {
