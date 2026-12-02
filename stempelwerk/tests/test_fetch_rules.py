@@ -12,18 +12,24 @@ from stempelwerk.kimai import fetch_rules
 from stempelwerk.kimai.fetch_result import Detail, Reason
 from stempelwerk.kimai.fetch_rules import (
 	COMPARED,
+	RESOLVED,
 	Collected,
 	Draft,
 	Problem,
 	Refusal,
+	Resolution,
 	changed,
 	collect,
+	concerns,
 	draft_for,
 	hours_of,
 	local_naive,
 	not_saved,
 	query,
 	refusal,
+	resolution_changed,
+	resolution_for,
+	resolve_stored,
 	running_query,
 	unreadable,
 	vanished,
@@ -41,9 +47,11 @@ from stempelwerk.mapping.rules import (
 	PROJECT_OF_OTHER_CUSTOMER,
 	MappingKind,
 	MappingResult,
+	MappingTable,
 	MissingPart,
+	resolve,
 )
-from stempelwerk.timesheet_fields import State, load_references
+from stempelwerk.timesheet_fields import State, load_references, references_of
 
 PLUS_ONE = timezone(timedelta(hours=1))
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -385,3 +393,138 @@ class TestDetails:
 
 	def test_every_text_is_written_down_once(self):
 		assert set(fetch_rules.PROBLEM_TEXTS) == set(Problem)
+
+
+# Re-resolving a stored Timesheet when a mapping row changes
+
+# The rows of the invented entry above: Kimai customer 12, project 31, activity 5 and user 7.
+FULL_ROWS = (
+	("Customer", 12, "Invented Customer Ltd"),
+	("Project", 31, "PROJ-0031"),
+	("Activity", 5, "Consulting"),
+	("User", 7, "HR-EMP-00007"),
+)
+
+
+def table_without(*kinds: str) -> MappingTable:
+	return MappingTable.from_rows(row for row in FULL_ROWS if row[0] not in kinds)
+
+
+def resolution(**changes) -> Resolution:
+	values = {
+		"settings_company": "Invented Company",
+		"project_company": None,
+		"project_customer": "Invented Customer Ltd",
+		"kept_state": None,
+	}
+	values.update(changes)
+	result = values.pop("result", mapped())
+	return resolution_for(result, **values)
+
+
+class TestResolution:
+	def test_the_draft_of_an_entry_carries_exactly_its_resolution(self):
+		cases = [
+			{},
+			{"project_company": "Project Company"},
+			{"project_customer": "Another Customer"},
+			{"kept_state": "Excluded"},
+			{
+				"result": mapped(
+					activity_type=None, missing=(MissingPart(MappingKind.ACTIVITY, 5, "Invented"),)
+				)
+			},
+		]
+		for case in cases:
+			made = draft(**case)
+			resolved = resolution(**case)
+			assert {name: getattr(made, name) for name in RESOLVED} == {
+				name: getattr(resolved, name) for name in RESOLVED
+			}
+
+	def test_a_mapped_result_is_ready_with_every_target(self):
+		assert resolution() == Resolution(
+			employee="HR-EMP-00007",
+			customer="Invented Customer Ltd",
+			company="Invented Company",
+			state=State.READY,
+			missing_part="",
+			activity_type="Consulting",
+			project="PROJ-0031",
+		)
+
+	def test_a_missing_part_keeps_it_unmapped_with_the_shorter_reason(self):
+		missing = (MissingPart(MappingKind.USER, 7, "Ada Example"),)
+		made = resolution(result=mapped(employee=None, missing=missing))
+		assert (made.state, made.missing_part, made.employee) == (State.UNMAPPED, "User", None)
+
+	def test_a_project_of_another_customer_is_not_ready(self):
+		made = resolution(project_customer="Another Customer")
+		assert (made.state, made.missing_part) == (State.UNMAPPED, PROJECT_OF_OTHER_CUSTOMER)
+
+	def test_an_excluded_entry_stays_excluded_and_its_targets_follow_the_mapping(self):
+		made = resolution(result=mapped(project="PROJ-0032"), kept_state="Excluded")
+		assert (made.state, made.missing_part, made.project) == (State.EXCLUDED, "", "PROJ-0032")
+
+
+class TestStoredReferences:
+	@pytest.mark.parametrize(
+		"unmapped", [(), ("Project",), ("Project", "Activity"), ("Customer", "Project", "Activity", "User")]
+	)
+	@pytest.mark.parametrize("required", [True, False])
+	def test_stored_references_resolve_as_the_entry_itself(self, unmapped, required):
+		the_entry = entry()
+		table = table_without(*unmapped)
+		assert resolve_stored(
+			the_entry.id, references_of(the_entry), table, employee_required=required
+		) == resolve(the_entry, table, employee_required=required)
+
+	def test_a_stored_unmapped_part_is_named_with_its_kimai_id_and_name(self):
+		result = resolve_stored(4711, references_of(entry()), table_without("User"), employee_required=True)
+		assert result.missing == (MissingPart(MappingKind.USER, 7, "Ada Example"),)
+		assert (result.entry_id, result.employee) == (4711, None)
+
+	@pytest.mark.parametrize(
+		("kind", "kimai_id", "expected"),
+		[
+			("Customer", 12, True),
+			("Project", 31, True),
+			("Activity", 5, True),
+			(MappingKind.USER, 7, True),
+			("Project", 12, False),
+			("Customer", 31, False),
+			("Activity", 6, False),
+		],
+	)
+	def test_a_mapping_row_concerns_the_references_that_name_its_kind_and_id(self, kind, kimai_id, expected):
+		assert concerns(references_of(entry()), kind, kimai_id) is expected
+
+	def test_a_row_of_an_unknown_kind_is_refused(self):
+		with pytest.raises(ValueError):
+			concerns(references_of(entry()), "Employee", 7)
+
+
+class TestResolutionChanged:
+	@staticmethod
+	def stored(made: Resolution, **changes) -> dict:
+		values = {name: getattr(made, name) for name in RESOLVED}
+		values["state"] = made.state.value
+		values.update(changes)
+		return values
+
+	def test_the_same_values_are_unchanged_also_when_the_database_gives_null(self):
+		made = resolution(result=mapped(employee=None))
+		assert not resolution_changed(made, self.stored(made, employee=None))
+		assert not resolution_changed(made, self.stored(made, employee=""))
+
+	@pytest.mark.parametrize("name", RESOLVED)
+	def test_each_resolved_value_counts(self, name):
+		made = resolution()
+		assert resolution_changed(made, self.stored(made, **{name: "Something else"}))
+
+	def test_values_outside_the_resolution_do_not_count(self):
+		made = resolution()
+		assert not resolution_changed(made, self.stored(made, description="Another text", from_time=None))
+
+	def test_the_resolved_values_are_compared_by_the_fetch_as_well(self):
+		assert set(RESOLVED) <= set(COMPARED)

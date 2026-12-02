@@ -26,6 +26,7 @@ from stempelwerk.mapping.rules import (
 	project_conflicts,
 	read_kimai_id,
 	resolve,
+	resolve_parts,
 	target_doctype,
 )
 
@@ -369,6 +370,39 @@ def test_reading_back_refuses_anything_this_module_does_not_write(text):
 	# The field filters what may be billed; a value from elsewhere is refused rather than read loosely.
 	with pytest.raises(MappingError, match="missing part"):
 		parse_missing_reason(text)
+
+
+# --- resolving the parts of a stored entry ------------------------------------------------------------------------
+
+PARTS = {
+	# Deliberately not in the order of the kinds: the result is ordered by the kinds, never by the caller.
+	MappingKind.USER: (USER_ID, "Ada Beispiel"),
+	MappingKind.ACTIVITY: (ACTIVITY_ID, "Workshop"),
+	MappingKind.CUSTOMER: (CUSTOMER_ID, "Kesselbach Werkzeuge"),
+	MappingKind.PROJECT: (PROJECT_ID, "Order Portal"),
+}
+
+
+@pytest.mark.parametrize("unmapped", [(), ("Project",), ("User", "Customer"), tuple(MappingKind)])
+@pytest.mark.parametrize("required", [True, False])
+def test_resolving_the_parts_gives_what_resolving_the_entry_gives(unmapped, required):
+	table = table_without(*unmapped)
+
+	assert resolve_parts(4711, PARTS, table, employee_required=required) == resolve(
+		entry(), table, employee_required=required
+	)
+
+
+@pytest.mark.parametrize(
+	"parts",
+	[
+		{MappingKind.CUSTOMER: (CUSTOMER_ID, "Kesselbach Werkzeuge")},
+		{**PARTS, "Employee": (USER_ID, "Ada Beispiel")},
+	],
+)
+def test_resolving_the_parts_refuses_a_missing_or_unknown_kind(parts):
+	with pytest.raises(MappingError, match="every kind"):
+		resolve_parts(4711, parts, table_without(), employee_required=True)
 
 
 # --- what a new mapping completes ---------------------------------------------------------------------------------

@@ -83,11 +83,13 @@ class FetchUnmappedTest(FetchCase):
 		self.assertFalse(doc.employee)
 		self.assertEqual(result.counters.unmapped, 0)
 
-	def test_the_entry_becomes_ready_on_the_next_run_after_the_mapping_was_added(self):
+	def test_the_entry_is_ready_after_the_mapping_was_added_and_the_next_run_keeps_it_so(self):
 		self.unmap("Activity", self.kimai_activity)
 		entry_id = self.entry()
 		self.run_fetch()
 		self.assertEqual(self.timesheet(entry_id).get(STATE), State.UNMAPPED)
+		# Saving the row resolves the waiting draft at once (stempelwerk.mapping.site.apply_mapping), so the next run
+		# finds it as it would write it.
 		self.map("Activity", self.kimai_activity, self.activity_type)
 
 		result = self.run_fetch()
@@ -96,7 +98,7 @@ class FetchUnmappedTest(FetchCase):
 		self.assertEqual(doc.get(STATE), State.READY)
 		self.assertFalse(doc.get(MISSING_PART))
 		self.assertEqual(doc.time_logs[0].activity_type, self.activity_type)
-		self.assertEqual((result.counters.updated, result.counters.unmapped), (1, 0))
+		self.assertEqual((result.counters.unchanged, result.counters.unmapped), (1, 0))
 
 	def test_a_project_of_another_customer_is_not_ready(self):
 		other_customer = site_data.customer(name="Fetch Test Other Customer")
