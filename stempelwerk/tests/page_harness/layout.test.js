@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import { BREAKPOINTS, LAYOUTS, layout_class, layout_for, layout_traits, watch_width } from "../../public/js/import/layout.js";
+import {
+	BREAKPOINTS,
+	LAYOUTS,
+	card_height,
+	layout_class,
+	layout_for,
+	layout_traits,
+	watch_height,
+	watch_width,
+} from "../../public/js/import/layout.js";
 
 test("each layout is one column and differs in how it shows the same regions", () => {
 	expect(LAYOUTS).toEqual(["mobile", "tablet", "desktop"]);
@@ -77,3 +86,39 @@ test("without a ResizeObserver the width is measured once", () => {
 	stop();
 	expect(widths).toEqual([390]);
 });
+
+test("the height of an element is measured at once and again on every resize", () => {
+	const heights = [];
+	let observer;
+	class FakeObserver {
+		constructor(callback) {
+			this.callback = callback;
+			observer = this;
+		}
+		observe() {}
+		disconnect() {
+			this.connected = false;
+		}
+	}
+	const target = { getBoundingClientRect: () => ({ height: 52 }) };
+	const stop = watch_height(target, (height) => heights.push(height), FakeObserver);
+	observer.callback([{ contentRect: { height: 96 } }]);
+	stop();
+	expect(heights).toEqual([52, 96]);
+	expect(observer.connected).toBe(false);
+	watch_height(target, (height) => heights.push(height), undefined)();
+	expect(heights).toEqual([52, 96, 52]);
+});
+
+test("from 1200 pixels the card of the list reaches to 24 pixels above the bottom of the window, at least 560 high", () => {
+	expect(card_height(900, 180)).toBe(696);
+	expect(card_height(700, 180)).toBe(560);
+	expect(card_height(1200, 0)).toBe(1176);
+});
+
+test.each([[Number.NaN, 180], [900, undefined], [0, 0], [900, -1]])(
+	"a window or a place that was not measured (%p, %p) gives the least height",
+	(viewport, top) => {
+		expect(card_height(viewport, top)).toBe(560);
+	}
+);
