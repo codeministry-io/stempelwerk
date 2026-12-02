@@ -139,7 +139,6 @@ Only the fetch from Kimai writes a fetch log record.,Nur der Abruf aus Kimai sch
 A fetch log record cannot be changed.,Ein Datensatz des Abrufprotokolls lässt sich nicht ändern.
 "Withheld, because the text contained the API token.","Zurückgehalten, weil der Text das API-Token enthielt."
 Not available yet,Noch nicht verfügbar
-Creating invoice drafts is not available yet.,Das Erstellen von Rechnungsentwürfen ist noch nicht verfügbar.
 Excluding and including entries is not available yet.,Das Ausschließen und Wiederaufnehmen von Einträgen ist noch nicht verfügbar.
 Billing runs are not available yet.,Stapelläufe sind noch nicht verfügbar.
 "You may not read Timesheets, so the billing page has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen die Abrechnungsseite nichts zeigen."
@@ -268,3 +267,16 @@ The summary bar follows in a later step.,Die Summenleiste folgt in einem später
 Choose a customer from the list.,Wählen Sie einen Kunden aus der Liste.
 Preview,Vorschau
 {0} to {1},{0} bis {1}
+No draft created,Kein Entwurf erstellt
+The customer {0} has entries without a mapping in this period. Map them before creating a draft.,"Der Kunde {0} hat in diesem Zeitraum Einträge ohne Zuordnung. Ordnen Sie sie zu, bevor Sie einen Entwurf erstellen."
+"These Timesheets have no rate in ERPNext, so no draft is created until they have one: {0}","Diese Zeiterfassungen haben in ERPNext keinen Satz, daher wird kein Entwurf erstellt, bis sie einen haben: {0}"
+The customer {0} has nothing to bill in this period.,Der Kunde {0} hat in diesem Zeitraum nichts abzurechnen.
+"No fiscal year covers today, {0}, the posting date of the draft. Create the fiscal year in Accounting first.","Kein Geschäftsjahr umfasst den heutigen Tag, {0}, das Buchungsdatum des Entwurfs. Legen Sie das Geschäftsjahr zuerst in der Buchhaltung an."
+The company {0} has no default currency. Set it before creating a draft.,"Das Unternehmen {0} hat keine Standardwährung. Legen Sie sie fest, bevor Sie einen Entwurf erstellen."
+There is no selling price list. Set one in the Selling Settings or on the customer before creating a draft.,"Es gibt keine Verkaufspreisliste. Legen Sie eine in den Vertriebseinstellungen oder beim Kunden fest, bevor Sie einen Entwurf erstellen."
+"The selling price list {0} is in {1}, but the company {2} bills in {3}.","Die Verkaufspreisliste {0} lautet auf {1}, das Unternehmen {2} rechnet aber in {3} ab."
+"These Timesheets are already on another invoice, so no draft is created: {0}","Diese Zeiterfassungen stehen bereits auf einer anderen Rechnung, daher wird kein Entwurf erstellt: {0}"
+"The Timesheet {0} cannot be submitted, so no draft is created: {1}","Die Zeiterfassung {0} kann nicht gebucht werden, daher wird kein Entwurf erstellt: {1}"
+Time billed from {0} to {1}.,Abgerechnete Zeit vom {0} bis {1}.
+ERPNext did not accept the invoice draft: {0},ERPNext hat den Rechnungsentwurf nicht angenommen: {0}
+"ERPNext would store these lines otherwise than the preview shows them, so no draft is created: {0}","ERPNext würde diese Zeilen anders speichern, als die Vorschau sie zeigt, daher wird kein Entwurf erstellt: {0}"

@@ -40,7 +40,17 @@ def overview(period: Period, rule: RoundingRule, grouping: Grouping) -> Overview
 
 	reading, unit, zone = _read(period)
 	customers, unassigned = by_customer(reading.entries)
-	return build_overview(customers, unassigned, rule=rule, grouping=grouping, unit=unit, zone=zone)
+	digits, method = pricing()
+	return build_overview(
+		customers,
+		unassigned,
+		rule=rule,
+		grouping=grouping,
+		unit=unit,
+		zone=zone,
+		quantity_digits=digits,
+		method=method,
+	)
 
 
 def entries(customer: str, period: Period, rule: RoundingRule) -> Preview:
@@ -63,9 +73,29 @@ def _preview(customer: str, period: Period, rule: RoundingRule, grouping: Groupi
 	if not frappe.db.exists("Customer", customer):
 		frappe.throw(_("The customer {0} does not exist.").format(customer), frappe.DoesNotExistError)
 	reading, unit, zone = _read(period, customer)
+	digits, method = pricing()
 	return build_preview(
-		of_customer(reading.entries, customer), rule=rule, grouping=grouping, unit=unit, zone=zone
+		of_customer(reading.entries, customer),
+		rule=rule,
+		grouping=grouping,
+		unit=unit,
+		zone=zone,
+		quantity_digits=digits,
+		method=method,
 	)
+
+
+def pricing() -> tuple[int, str | None]:
+	"""The precision ERPNext stores a Sales Invoice item's quantity with on this site, and the site's rounding
+	method: what the lines are priced with, so the preview equals the draft. The precision is the one
+	`item.precision("qty")` gives in calculate_item_values (erpnext/controllers/taxes_and_totals.py:271 at v16.61.0),
+	found the same way (get_field_precision, frappe/model/meta.py:939, with a Property Setter of the site applied
+	through the meta); the method is the one frappe.utils.data.rounded reads (:1246)."""
+	import frappe
+	from frappe.model.meta import get_field_precision
+
+	field = frappe.get_meta("Sales Invoice Item").get_field("qty")
+	return get_field_precision(field), frappe.get_system_settings("rounding_method") or None
 
 
 def _read(period: Period, customer: str | None = None):

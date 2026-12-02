@@ -37,6 +37,8 @@ from enum import StrEnum
 from zoneinfo import ZoneInfo
 
 from stempelwerk.billing.grouping import (
+	DEFAULT_ROUNDING_METHOD,
+	QUANTITY_DIGITS,
 	BillableEntry,
 	Grouping,
 	InvoiceLine,
@@ -205,6 +207,9 @@ class Preview:
 	totals: ReportTotals
 	report: ActivityReport | None
 	left_out: tuple[LeftOutEntry, ...]
+	# The precision and rounding method the lines were priced with, so the draft prices its Timesheet rows the same.
+	quantity_digits: int = QUANTITY_DIGITS
+	method: str | None = DEFAULT_ROUNDING_METHOD
 
 	@property
 	def status(self) -> CustomerStatus:
@@ -269,9 +274,12 @@ def build_preview(
 	grouping: Grouping,
 	unit: Decimal,
 	zone: ZoneInfo,
+	quantity_digits: int = QUANTITY_DIGITS,
+	method: str | None = DEFAULT_ROUNDING_METHOD,
 ) -> Preview:
 	"""The preview of one customer's open entries under `rule` and `grouping`, with amounts in multiples of `unit`
-	and dates taken in `zone`, the site's time zone.
+	and dates taken in `zone`, the site's time zone. The lines are priced as ERPNext prices them, with the quantity
+	digits and rounding method of the site (see grouping.priced_as_erpnext); each entry keeps its exact amount.
 
 	The result is the same for any order of the entries. Refused: a rule or grouping that was not parsed, anything
 	but a real zone, anything but an `OpenEntry`, and the same reference twice in any states, because one Timesheet
@@ -304,8 +312,9 @@ def build_preview(
 			left_out.append(LeftOutEntry(value, begin, begin.date(), duration, reason))
 
 	billable = [_billable(entry, date, duration) for entry, _begin, date, duration in billed]
-	invoice = group_entries(billable, grouping, unit)
-	# The amount per entry is the one the lines are summed from, so the page's per-entry figures add up to the total.
+	invoice = group_entries(billable, grouping, unit, quantity_digits=quantity_digits, method=method)
+	# The exact amount of each entry. It adds up to the total wherever the total is grouping-independent (see the
+	# module docstring of grouping); otherwise the lines, priced as ERPNext prices them, are what is billed.
 	priced = tuple(
 		PreviewEntry(entry, begin, date, duration, entry_amount(line_entry, unit))
 		for (entry, begin, date, duration), line_entry in zip(billed, billable, strict=True)
@@ -322,6 +331,8 @@ def build_preview(
 		totals=ReportTotals(total(value.duration for value in priced)),
 		report=report,
 		left_out=tuple(left_out),
+		quantity_digits=quantity_digits,
+		method=method,
 	)
 
 
@@ -638,6 +649,8 @@ def build_overview(
 	grouping: Grouping,
 	unit: Decimal,
 	zone: ZoneInfo,
+	quantity_digits: int = QUANTITY_DIGITS,
+	method: str | None = DEFAULT_ROUNDING_METHOD,
 ) -> Overview:
 	"""The overview of the billing page: one row per ERPNext customer in `entries_by_customer`, computed by calling
 	`build_preview` with that customer's open entries and the same choices, and the entries in `unassigned`, whose
@@ -651,7 +664,9 @@ def build_overview(
 	miss its customer. A misfiled entry would leave a row that does not say its customer is blocked.
 	"""
 	# Checked by the same function that checks them for every row, so they are refused even without a customer.
-	build_preview((), rule=rule, grouping=grouping, unit=unit, zone=zone)
+	build_preview(
+		(), rule=rule, grouping=grouping, unit=unit, zone=zone, quantity_digits=quantity_digits, method=method
+	)
 	if not isinstance(entries_by_customer, Mapping):
 		raise TypeError(
 			f"the entries by customer are a mapping from name to entries, not {type(entries_by_customer).__name__}"
@@ -676,7 +691,15 @@ def build_overview(
 	rows = []
 	for name, entries in entries_by_customer.items():
 		customer = _customer(name)
-		preview = build_preview(entries, rule=rule, grouping=grouping, unit=unit, zone=zone)
+		preview = build_preview(
+			entries,
+			rule=rule,
+			grouping=grouping,
+			unit=unit,
+			zone=zone,
+			quantity_digits=quantity_digits,
+			method=method,
+		)
 		for value in (*preview.entries, *preview.left_out):
 			if _lacks_customer(value.entry):
 				raise ValueError(f"entry {value.entry.reference} has no customer, yet it was filed under one")
