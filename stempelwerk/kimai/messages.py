@@ -187,6 +187,17 @@ def release_lock_text(_: Translate) -> str:
 	)
 
 
+def release_mark_off_text(_: Translate) -> str:
+	"""The reason when the mark is switched off in the settings while the release on delete is switched on: the app
+	then changes no time entry in Kimai, so the mark stays, and the Timesheet with it. Both ways out are named by
+	the labels of the settings."""
+	return _(
+		"Marking entries as exported is switched off in the Stempelwerk Settings, so Stempelwerk changes no time "
+		'entry in Kimai. Switch "Mark entries as exported after import" on to take the mark back, or switch '
+		'"Release the mark when a Timesheet is deleted" off to delete the Timesheet and leave its entry marked.'
+	)
+
+
 def access_lines(access: Access, _: Translate) -> list[str]:
 	"""The sentences of "Check Connection" about the permissions of the API token, one per permission."""
 	return [all_entries_text(access.all_entries, _), export_mark_text(_)]

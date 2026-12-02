@@ -42,7 +42,10 @@ ERROR_TITLE = "Stempelwerk export mark"
 
 def catch_up(client) -> tuple[export_rules.Attempt, ...]:
 	"""The fetch's retry of every pending Timesheet, with the fetch's client. The flag of each entry is committed on
-	its own (`_end_entry`), so the fetch calls this before it writes anything of its own."""
+	its own (`_end_entry`), so the fetch calls this before it writes anything of its own.
+
+	With the mark switched off nothing is tried and Kimai is not asked (`settle`): the flags stay as they are, and
+	the first fetch after the mark is switched on again catches them up."""
 	import frappe
 
 	from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID
@@ -59,7 +62,12 @@ def catch_up(client) -> tuple[export_rules.Attempt, ...]:
 def settle(names: list[str], client) -> tuple[export_rules.Attempt, ...]:
 	"""Mark the Kimai entry of each pending Timesheet among `names` as exported, and clear the flag of each one that
 	is settled. The caller's transaction holds nothing that is not committed: the flag of each entry is committed on
-	its own (`_end_entry`). Never raises for what Kimai answers."""
+	its own (`_end_entry`). Never raises for what Kimai answers.
+
+	This is the one way to a request that sets a mark, so the switch of the settings is asked here once more, for
+	the catch-up and for a round alike: switched off, there is no attempt, no request and no change of a flag."""
+	if not marks_after_import():
+		return ()
 	stopped = None
 	attempts = []
 	for target in _targets(names):
@@ -110,6 +118,12 @@ def release_for_delete(doc) -> None:
 	instance, leaves a Timesheet whose entry is back in Kimai's open set: the next fetch finds both and marks the
 	entry again.
 
+	The two switches of the settings decide together. With the release switched off, the Timesheet is deleted
+	without a request and its entry stays marked. With the release on and the mark off, a Timesheet that carries a
+	mark or a pending one is not deleted and Kimai is not asked: switched off, the mark means that the app changes
+	no time entry in Kimai, and the release switched on means that no Timesheet goes while its entry stays marked.
+	A Timesheet that carries neither is deleted without a request, whatever the switches say.
+
 	Nothing is written and nothing is committed here. Kimai is asked while the row lock of the delete is held, two
 	requests of up to the client's timeout each; a round that wants to write the flag of this Timesheet meanwhile
 	answers export_rules.LOCKED and tries again."""
@@ -131,7 +145,10 @@ def release_for_delete(doc) -> None:
 	)
 	if target is None:
 		return
-	reason = _release(target)
+	# With the mark switched off the app changes no time entry in Kimai, and taking a mark back is such a change.
+	# The release is switched on, so the Timesheet is not deleted with its entry left marked either: the delete
+	# waits for one of the two switches, and Kimai is not asked.
+	reason = _release(target) if marks_after_import() else messages.release_mark_off_text(_)
 	if reason is not None:
 		frappe.throw(messages.release_refused_text(reason, _), title=messages.release_title(_))
 

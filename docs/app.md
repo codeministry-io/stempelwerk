@@ -46,6 +46,19 @@ site whose settings were saved before a switch existed the app reads the missing
 writes it as ticked (`ensure_switches` in `stempelwerk/install.py`), leaving a switch that was saved, ticked or
 not, as it is.
 
+With "Mark entries as exported after import" unticked the app sends Kimai no request that changes a time entry:
+a fetch sets no mark and catches up none that is pending (`settle` in `stempelwerk/kimai/export.py`), and no mark
+is taken back. The two switches therefore decide a delete together (`release_for_delete`):
+
+| Mark | Release | Deleting a Timesheet that carries a mark of the app, or a pending one |
+|---|---|---|
+| on | on | The mark is taken back in Kimai first; when that fails, the delete is refused with the reason. |
+| on or off | off | The Timesheet is deleted without a request; its entry stays marked in Kimai. |
+| off | on | The delete is refused without a request, and the message names both switches as the ways out. |
+
+A Timesheet that carries neither a mark nor a pending one is deleted without a request in every row
+(`stempelwerk/tests/test_export_switches.py`, `stempelwerk/tests/test_export_off_no_writes.py`).
+
 What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messages in
 `stempelwerk_settings.py`), all reported together, in the order of the form:
 
