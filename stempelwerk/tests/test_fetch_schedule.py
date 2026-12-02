@@ -1,0 +1,172 @@
+"""The scheduled fetch on a real site: it runs only when fetching is switched on and a run is due, one run at a time,
+and every run it makes leaves exactly one record in the fetch log, the failed run included.
+
+The fetch never commits; the job runner does (stempelwerk.kimai.fetch). A test therefore keeps everything in its
+transaction, and the lock of the run, which is released only when that transaction ends, is freed after each test."""
+
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
+import frappe
+
+from stempelwerk import hooks
+from stempelwerk.kimai import fetch
+from stempelwerk.kimai.client import ErrorCode
+from stempelwerk.kimai.fetch_result import FetchResult
+from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import DETAIL, DOCTYPE, store
+from stempelwerk.tests.fake_kimai import TOKEN
+from stempelwerk.tests.fetch_case import FetchCase
+
+CRON = "*/15 * * * *"
+WRONG_TOKEN = "invented-wrong-token-9d41c2"
+LOG_FIELDS = [
+	"name",
+	"outcome",
+	"entries_read",
+	"timesheets_created",
+	"skipped_running",
+	"unmapped",
+	"error_code",
+	"error_message",
+]
+
+
+class FetchScheduleTest(FetchCase):
+	def setUp(self):
+		super().setUp()
+		publish = patch("frappe.publish_realtime")
+		self.publish = publish.start()
+		self.addCleanup(publish.stop)
+		self.addCleanup(self.free_lock)
+		# Records a former run left on the site would decide whether a run is due; the deletion is rolled back.
+		frappe.db.delete(DETAIL, {"parenttype": DOCTYPE})
+		frappe.db.delete(DOCTYPE)
+
+	def free_lock(self):
+		frappe.cache.delete(fetch.lock_key())
+
+	def records(self) -> list[dict]:
+		return frappe.get_all(DOCTYPE, fields=LOG_FIELDS, order_by="creation asc")
+
+	def earlier_run(self, ago: timedelta) -> str:
+		started = datetime.now(UTC) - ago
+		return store(FetchResult(started=started, finished=started + timedelta(seconds=5)))
+
+	# --- when the scheduler does nothing --------------------------------------------------------------------------
+
+	def test_nothing_happens_while_fetching_is_switched_off(self):
+		self.settings(enabled=0)
+		self.entry()
+
+		fetch.scheduled()
+
+		self.assertEqual(self.records(), [])
+		self.assertEqual(self.kimai_timesheets(), 0)
+		self.publish.assert_not_called()
+
+	def test_nothing_happens_while_no_run_is_due(self):
+		earlier = self.earlier_run(timedelta(minutes=20))
+		self.entry()
+
+		fetch.scheduled()
+
+		self.assertEqual([record.name for record in self.records()], [earlier])
+		self.assertEqual(self.kimai_timesheets(), 0)
+		self.publish.assert_not_called()
+
+	# --- when a run is due ----------------------------------------------------------------------------------------
+
+	def test_the_first_run_fetches_and_writes_one_record_with_its_counters(self):
+		finished = self.entry()
+		self.entry(running=True)
+
+		fetch.scheduled()
+
+		(record,) = self.records()
+		self.assertEqual(record.outcome, "Success")
+		self.assertEqual(
+			(record.entries_read, record.timesheets_created, record.skipped_running, record.unmapped),
+			(1, 1, 1, 0),
+		)
+		self.assertIsNone(record.error_code)
+		self.assertTrue(self.has_timesheet(finished))
+		self.publish.assert_called()
+
+	def test_a_run_is_made_once_the_interval_has_passed(self):
+		earlier = self.earlier_run(timedelta(hours=1, minutes=1))
+		self.entry()
+
+		fetch.scheduled()
+
+		names = [record.name for record in self.records()]
+		self.assertEqual(len(names), 2)
+		self.assertEqual(names[0], earlier)
+		self.assertEqual(self.kimai_timesheets(), 1)
+
+	def test_a_refused_token_writes_a_failed_record_and_leaves_the_timesheets_alone(self):
+		entry = self.entry(description="Invented first text")
+		fetch.scheduled()
+		self.free_lock()
+		before = self.timesheet(entry).modified
+		self.kimai.update_entry(entry, description="Invented changed text")
+		self.settings(api_token=WRONG_TOKEN)
+		frappe.db.delete(DETAIL, {"parenttype": DOCTYPE})
+		frappe.db.delete(DOCTYPE)
+
+		fetch.scheduled()
+
+		(record,) = self.records()
+		self.assertEqual(record.outcome, "Failed")
+		self.assertEqual(record.error_code, ErrorCode.TOKEN_REFUSED.value)
+		self.assertTrue(record.error_message)
+		for value in record.values():
+			self.assertNotIn(WRONG_TOKEN, str(value))
+			self.assertNotIn(TOKEN, str(value))
+		timesheet = self.timesheet(entry)
+		self.assertEqual(timesheet.modified, before)
+		self.assertEqual(timesheet.time_logs[0].description, "Invented first text")
+
+	def test_an_unforeseen_error_still_leaves_a_failed_record_and_an_error_log(self):
+		errors = frappe.db.count("Error Log", {"method": "Stempelwerk fetch"})
+		with patch.object(fetch, "run", side_effect=RuntimeError("invented breakdown")):
+			name = fetch.fetch_and_log()
+
+		# The fetch rolls the transaction back before it writes the record, and with it this test's own setup, so
+		# the record is read by its name and not as the only one.
+		record = frappe.db.get_value(DOCTYPE, name, LOG_FIELDS, as_dict=True)
+		self.assertEqual(record.outcome, "Failed")
+		self.assertEqual(record.error_code, "unexpected_error")
+		self.assertEqual(frappe.db.count("Error Log", {"method": "Stempelwerk fetch"}), errors + 1)
+
+	# --- one run at a time ----------------------------------------------------------------------------------------
+
+	def test_two_calls_while_the_first_holds_the_lock_make_one_run(self):
+		self.entry()
+
+		fetch.scheduled()
+		fetch.scheduled()
+
+		self.assertEqual(len(self.records()), 1)
+
+	def test_a_run_that_finds_the_lock_taken_records_nothing(self):
+		lock = frappe.cache.lock(fetch.lock_key(), timeout=60, blocking=False)
+		self.assertTrue(lock.acquire())
+		self.addCleanup(lock.release)
+		self.entry()
+
+		self.assertIsNone(fetch.fetch_and_log())
+
+		self.assertEqual(self.records(), [])
+		self.assertEqual(self.kimai_timesheets(), 0)
+		self.publish.assert_not_called()
+
+	# --- the hook -------------------------------------------------------------------------------------------------
+
+	def test_the_hook_calls_the_scheduled_fetch_every_15_minutes(self):
+		self.assertEqual(hooks.scheduler_events, {"cron": {CRON: [fetch.SCHEDULED]}})
+		self.assertEqual(fetch.SCHEDULED, "stempelwerk.kimai.fetch.scheduled")
+		self.assertTrue(
+			frappe.db.exists(
+				"Scheduled Job Type", {"method": fetch.SCHEDULED, "frequency": "Cron", "cron_format": CRON}
+			)
+		)

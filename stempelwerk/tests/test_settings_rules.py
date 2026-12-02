@@ -2,16 +2,21 @@
 are required once fetching is switched on, how the Kimai address is cleaned up, and the closed set of intervals."""
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from stempelwerk.settings_rules import (
 	DEFAULT_INTERVAL,
+	DUE_TOLERANCE,
+	INTERVAL_LENGTHS,
+	SCHEDULER_STEP,
 	Checked,
 	FetchInterval,
 	Problem,
 	check,
+	is_due,
 )
 
 DOCTYPE_FILE = (
@@ -234,3 +239,78 @@ def test_only_the_system_manager_and_the_accounts_manager_may_read_and_change_th
 		{"role": "System Manager", "read": 1, "write": 1},
 		{"role": "Accounts Manager", "read": 1, "write": 1},
 	]
+
+
+# --- whether a scheduled fetch is due ----------------------------------------------------------------------------
+
+NOW = datetime(2026, 11, 2, 11, 0, 10, tzinfo=UTC)
+
+
+def test_every_interval_has_a_length_and_the_scheduler_step_is_the_shortest():
+	assert set(INTERVAL_LENGTHS) == set(FetchInterval)
+	assert min(INTERVAL_LENGTHS.values()) == SCHEDULER_STEP == timedelta(minutes=15)
+	assert INTERVAL_LENGTHS[FetchInterval.HOURLY] == timedelta(hours=1)
+	assert INTERVAL_LENGTHS[FetchInterval.EVERY_6_HOURS] == timedelta(hours=6)
+	assert INTERVAL_LENGTHS[FetchInterval.DAILY] == timedelta(days=1)
+
+
+def test_the_tolerance_is_half_a_scheduler_step():
+	# Less than a step, so a run is never taken twice within one step; enough for a run that started late.
+	assert timedelta(minutes=7, seconds=30) == DUE_TOLERANCE
+
+
+@pytest.mark.parametrize("interval", list(FetchInterval))
+def test_the_first_run_is_always_due(interval):
+	assert is_due(interval, None, NOW)
+
+
+@pytest.mark.parametrize("interval", list(FetchInterval))
+def test_a_run_is_due_once_its_interval_has_passed(interval):
+	assert is_due(interval, NOW - INTERVAL_LENGTHS[interval], NOW)
+	assert is_due(interval, NOW - INTERVAL_LENGTHS[interval] - timedelta(hours=3), NOW)
+
+
+@pytest.mark.parametrize("interval", list(FetchInterval))
+def test_a_run_is_not_due_well_before_its_interval_has_passed(interval):
+	assert not is_due(interval, NOW, NOW)
+	assert not is_due(interval, NOW - INTERVAL_LENGTHS[interval] + DUE_TOLERANCE + timedelta(seconds=1), NOW)
+
+
+def test_an_hourly_run_whose_last_start_was_late_is_not_pushed_back_a_whole_hour():
+	# The last run started four minutes after its slot; the next slot comes 56 minutes later and still runs.
+	last = datetime(2026, 11, 2, 10, 4, 0, tzinfo=UTC)
+	assert is_due(FetchInterval.HOURLY, last, NOW)
+	# A few seconds early counts as on time too.
+	assert is_due(FetchInterval.HOURLY, NOW - timedelta(minutes=59, seconds=55), NOW)
+
+
+def test_the_edge_of_the_tolerance_is_due():
+	assert is_due(FetchInterval.HOURLY, NOW - timedelta(hours=1) + DUE_TOLERANCE, NOW)
+
+
+def test_every_scheduler_step_runs_at_the_shortest_interval():
+	assert is_due(FetchInterval.EVERY_15_MINUTES, NOW - timedelta(minutes=14), NOW)
+	assert not is_due(FetchInterval.EVERY_15_MINUTES, NOW - timedelta(minutes=7), NOW)
+
+
+def test_a_last_start_slightly_in_the_future_counts_as_just_run():
+	# Two servers whose clocks differ by a minute must not fetch twice.
+	assert not is_due(FetchInterval.EVERY_15_MINUTES, NOW + timedelta(minutes=1), NOW)
+
+
+def test_a_last_start_far_in_the_future_does_not_block_the_fetch():
+	# A clock that was set wrong once would otherwise stop every fetch until the wrong time is reached.
+	assert is_due(FetchInterval.DAILY, NOW + DUE_TOLERANCE + timedelta(seconds=1), NOW)
+	assert is_due(FetchInterval.HOURLY, NOW + timedelta(days=400), NOW)
+
+
+@pytest.mark.parametrize("interval", [None, "", "Weekly", ["Hourly"], 60])
+def test_an_unknown_interval_is_due_so_the_run_records_the_refusal(interval):
+	# The run refuses settings with an unknown interval and writes that to the fetch log, where a person sees it;
+	# skipping the run here would stop fetching without a trace.
+	assert is_due(interval, NOW, NOW)
+
+
+def test_the_stored_value_of_an_interval_is_accepted_as_text():
+	assert not is_due("Daily", NOW - timedelta(hours=23), NOW)
+	assert is_due("Daily", NOW - timedelta(hours=23, minutes=53), NOW)
