@@ -146,6 +146,9 @@ export function create_store({
 	let polling = false;
 	let poll_failures = 0;
 
+	// Counts the reads of the list, so an overtaken one knows whether a newer one is under way.
+	let list_reads = 0;
+
 	// Counts what was said, so the timer of an earlier sentence clears nothing a later one put there.
 	let said = 0;
 
@@ -202,13 +205,21 @@ export function create_store({
 
 	// Loads the list anew, as many pages as `pages` says, so a reload after a fetch keeps what was scrolled to. The
 	// rows shown stay until all of them are there; a page that fails leaves them and says why.
+	//
+	// A read that a newer request has overtaken, or whose route the page has left, shows nothing. The list stays
+	// loading for the newer read of the list when there is one; without one, this read was the last and its end is
+	// the end of the loading, or the list would count as loading for good.
 	async function load_list(pages = 1) {
+		const mine = (list_reads += 1);
 		state.list_loading = true;
 		const asked = route_key(state.route, LIST_PARTS);
 		let list = null;
 		for (let page = 1; page <= pages; page += 1) {
 			const answer = await api.entries({ ...filters(), state: state.route.state, page });
-			if (answer.stale || route_key(state.route, LIST_PARTS) !== asked) return;
+			if (answer.stale || route_key(state.route, LIST_PARTS) !== asked) {
+				if (list_reads === mine) state.list_loading = false;
+				return;
+			}
 			if (!answer.ok) {
 				state.list_loading = false;
 				state.list_error = answer.error.message;
@@ -386,10 +397,11 @@ export function create_store({
 		toggle_state: (name) => navigate(toggle_state(state.route, name)),
 		reset_filters: () => navigate(reset_filters(state.route)),
 
-		// Adds the next page below the entries shown; answers whether it did.
+		// Adds the next page below the entries shown; answers whether it did. Not while the list is read again: both
+		// ask the same method, and api.js would take the read under way for overtaken by this page.
 		async load_more() {
 			const list = state.list;
-			if (!list || !list.more || state.loading_more) return false;
+			if (!list || !list.more || state.loading_more || state.list_loading) return false;
 			state.loading_more = true;
 			const answer = await api.entries({ ...filters(), state: state.route.state, page: list.page + 1 });
 			// A list replaced meanwhile, by another route or a reload, has let go of this page (show_list).

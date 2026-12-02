@@ -80,7 +80,7 @@
 		</div>
 
 		<footer v-if="state.list && state.list.more" class="stempelwerk-import__list-more">
-			<button type="button" class="btn btn-default btn-sm" :disabled="state.loading_more || undefined" @click="store.load_more()">{{ more_label(state.list) }}</button>
+			<button type="button" class="btn btn-default btn-sm" :disabled="state.loading_more || state.list_loading || undefined" @click="store.load_more()">{{ more_label(state.list) }}</button>
 		</footer>
 	</section>
 </template>
