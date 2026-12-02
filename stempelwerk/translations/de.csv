@@ -236,3 +236,47 @@ Show only these,Nur diese zeigen
 Show,Anzeigen
 Imported entries,Importierte Einträge
 Loading the entries…,Einträge werden geladen …
+Enter the first and the last day.,Geben Sie den ersten und den letzten Tag ein.
+The last day must not be before the first.,Der letzte Tag darf nicht vor dem ersten liegen.
+A custom period has at most {0} days.,Ein eigener Zeitraum umfasst höchstens {0} Tage.
+Previous month,Vormonat
+Next month,Folgemonat
+Previous period,Vorheriger Zeitraum
+Next period,Nächster Zeitraum
+{0} to {1},{0} bis {1}
+Loading the period…,Zeitraum wird geladen …
+Choose a period,Zeitraum wählen
+Months,Monate
+Custom range,Eigener Zeitraum
+From,Von
+To,Bis
+Close,Schließen
+Apply,Übernehmen
+Fetching from Kimai is switched off.,Der Abruf aus Kimai ist ausgeschaltet.
+The address of the Kimai server is missing.,Die Adresse des Kimai-Servers fehlt.
+The API token for Kimai is missing.,Das API-Token für Kimai fehlt.
+The day from which time entries are fetched is missing.,"Der Tag, ab dem Zeiteinträge abgerufen werden, fehlt."
+The company the Timesheets belong to is missing.,"Das Unternehmen, zu dem die Timesheets gehören, fehlt."
+The period in the address is not one the overview can show. Choose another period.,"Der Zeitraum in der Adresse ist keiner, den die Übersicht zeigen kann. Wählen Sie einen anderen Zeitraum."
+The customer in the address cannot be read. Choose a customer from the filter.,Der Kunde in der Adresse ist nicht lesbar. Wählen Sie einen Kunden im Filter.
+The state in the address is not one the overview knows. Choose a state from the tiles.,"Der Stand in der Adresse ist keiner, den die Übersicht kennt. Wählen Sie einen Stand über die Kacheln."
+This part of the list does not exist. Load the list again.,Diesen Teil der Liste gibt es nicht. Laden Sie die Liste neu.
+Unknown problem: {0},Unbekanntes Problem: {0}
+Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
+Ask an administrator to complete the Stempelwerk Settings.,"Bitten Sie einen Administrator, die Stempelwerk-Einstellungen zu vervollständigen."
+Try again,Erneut versuchen
+As of {0}.,Stand {0}.
+The overview could not be updated.,Die Übersicht konnte nicht aktualisiert werden.
+The import is not set up completely.,Der Import ist nicht vollständig eingerichtet.
+"What was imported is shown, but nothing new is fetched until these points are settled:","Was importiert wurde, wird gezeigt, aber Neues wird erst abgerufen, wenn diese Punkte geklärt sind:"
+You have no access to the import overview.,Sie haben keinen Zugriff auf die Importübersicht.
+Ask an administrator for a role that may open it.,"Bitten Sie einen Administrator um eine Rolle, die sie öffnen darf."
+Loading the import overview…,Importübersicht wird geladen …
+The import is not set up yet.,Der Import ist noch nicht eingerichtet.
+Nothing can be fetched from Kimai until these points are settled:,"Aus Kimai lässt sich nichts abrufen, bis diese Punkte geklärt sind:"
+No entries in {0},Keine Einträge im Zeitraum {0}
+No entries in this period,Keine Einträge in diesem Zeitraum
+Nothing was imported for this period. Fetch the latest entries from Kimai or look at the period before.,Für diesen Zeitraum wurde nichts importiert. Rufen Sie die neuesten Einträge aus Kimai ab oder sehen Sie sich den Zeitraum davor an.
+Fetch now,Jetzt abrufen
+The import overview could not be loaded.,Die Importübersicht konnte nicht geladen werden.
+"Period, customer and fetch","Zeitraum, Kunde und Abruf"

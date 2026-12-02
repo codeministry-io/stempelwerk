@@ -69,7 +69,7 @@
 			<template v-for="row in rows" :key="row.key">
 				<EntryRow :row="row" :layout="layout" :export_mark="export_mark" @map="store.open_mapping" />
 				<!-- The mapping form unfolds as a row of its own below the entry it maps. -->
-				<div v-if="open_entry && open_entry.timesheet === row.key" role="row" class="stempelwerk-import__form-row">
+				<div v-if="$slots.mapping && open_entry && open_entry.timesheet === row.key" role="row" class="stempelwerk-import__form-row">
 					<div role="gridcell" :aria-colspan="shown_columns.length">
 						<slot name="mapping" :entry="open_entry" :kind="state.form.kind" />
 					</div>
@@ -91,6 +91,7 @@
 //
 // The slot `mapping` is the place of the mapping form of the open entry ({ entry, kind }, the entry as the server
 // sent it): a row below the entry from 768 pixels, once outside the days below, where the form is a bottom sheet.
+// Without the slot no row is made for it.
 // Each entry is found by data-key (the name of its Timesheet) and data-state on its row.
 import { computed, inject, ref } from "vue";
 import {
@@ -223,6 +224,10 @@ function focus_first_unmapped() {
 	color: var(--text-muted);
 	font-size: var(--text-sm);
 	font-weight: 600;
+}
+
+/* The day in capitals, the sum beside it as it is written everywhere else. */
+.stempelwerk-import__day-head > span:first-child {
 	text-transform: uppercase;
 }
 

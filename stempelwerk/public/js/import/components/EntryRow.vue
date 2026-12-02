@@ -199,10 +199,17 @@ function part_class(part) {
 /* Below 768 pixels: about 80 pixels for a mapped entry, about 112 for an unmapped one with its button. */
 .stempelwerk-import--mobile .stempelwerk-import__entry {
 	display: grid;
-	gap: 4px;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 4px 8px;
 	min-height: 80px;
 	padding: 8px 12px 8px 16px;
 	list-style: none;
+}
+
+/* The link and the line of project and activity take the full width; the state shares its line with the button. */
+.stempelwerk-import--mobile .stempelwerk-import__entry > :is(a, .stempelwerk-import__entry-what) {
+	grid-column: 1 / -1;
 }
 
 .stempelwerk-import__entry-link {
@@ -257,7 +264,6 @@ function part_class(part) {
 .stempelwerk-import__entry-map {
 	position: relative;
 	z-index: 1;
-	justify-self: start;
 }
 
 /* From 768 pixels: the columns are those of the head (EntryList sets the template on the grid). */
@@ -277,6 +283,11 @@ function part_class(part) {
 .stempelwerk-import__cell--stacked {
 	display: grid;
 	gap: 2px;
+}
+
+/* A pill is as wide as its word, also where it stands on a line of its own. */
+.stempelwerk-import__cell--stacked > .indicator-pill {
+	justify-self: start;
 }
 
 .stempelwerk-import__cell--numeric {

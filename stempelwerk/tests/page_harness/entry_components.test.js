@@ -192,5 +192,6 @@ describe("EntryList", () => {
 		expect(count_of(mobile, 'data-form="TS-2026-00048:Project"')).toBe(1);
 		expect(mobile).not.toContain("stempelwerk-import__form-row");
 		expect(await list("desktop", {}, slots)).not.toContain("data-form=");
+		expect(await list("desktop", { form })).not.toContain("stempelwerk-import__form-row");
 	});
 });

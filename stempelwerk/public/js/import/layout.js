@@ -31,14 +31,32 @@ export function layout_class(layout) {
 	return layout ? `stempelwerk-import--${layout}` : "";
 }
 
-// Calls `on_width` with the width of `element` now and on every change of its size; returns the function that
-// stops watching. Without a ResizeObserver the width is measured once.
-export function watch_width(element, on_width, Observer = globalThis.ResizeObserver) {
-	on_width(element.getBoundingClientRect().width);
+function watch_side(side, element, on_size, Observer) {
+	on_size(element.getBoundingClientRect()[side]);
 	if (!Observer) return () => {};
 	const observer = new Observer((entries) => {
-		for (const entry of entries) on_width(entry.contentRect.width);
+		for (const entry of entries) on_size(entry.contentRect[side]);
 	});
 	observer.observe(element);
 	return () => observer.disconnect();
+}
+
+// Calls `on_width` with the width of `element` now and on every change of its size; returns the function that
+// stops watching. Without a ResizeObserver the width is measured once.
+export function watch_width(element, on_width, Observer = globalThis.ResizeObserver) {
+	return watch_side("width", element, on_width, Observer);
+}
+
+// The same for the height, for what sticks below an element whose height is not fixed.
+export function watch_height(element, on_height, Observer = globalThis.ResizeObserver) {
+	return watch_side("height", element, on_height, Observer);
+}
+
+// From 1200 pixels the card of the list scrolls for itself: it reaches from its top to 24 pixels above the bottom
+// of the window and is at least 560 pixels high. `top` is the distance of the card from the top of the window.
+export const CARD = Object.freeze({ gap: 24, least: 560 });
+
+export function card_height(viewport, top) {
+	const measured = Number.isFinite(viewport) && Number.isFinite(top) && viewport > 0 && top >= 0;
+	return measured ? Math.max(CARD.least, viewport - top - CARD.gap) : CARD.least;
 }
