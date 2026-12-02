@@ -658,3 +658,73 @@ def test_the_total_of_a_selection_rounds_each_entry_as_the_preview_does_and_adds
 	assert tuple(answer) == answer_of("selection_total")
 	empty = contract.SelectionTotal.of([], RoundingRule.NONE).as_json()
 	assert (empty["entries"], empty["billed_seconds"], empty["billed_text"]) == (0, 0, clock(0))
+
+
+# The contract after the cut: fetch, mapping and setup, and nothing else
+
+KEPT_METHODS = ("fetch_now", "fetch_status", "map", "setup_status")
+
+
+def test_the_contract_holds_the_fetch_the_mapping_and_the_setup_and_nothing_else():
+	assert tuple(method.name for method in contract.METHODS) == KEPT_METHODS
+	assert {method.name: method.verb for method in contract.METHODS} == {
+		"fetch_now": "POST",
+		"fetch_status": "GET",
+		"map": "POST",
+		"setup_status": "GET",
+	}
+	assert {method.realtime for method in contract.METHODS} - {None} == {contract.FETCH_EVENT}
+	assert {field.value for field in Field} == {"kind", "kimai_id", "target"}
+	assert {code.value for code in Code} == {
+		"missing",
+		"not_text",
+		"blank",
+		"too_long",
+		"unknown_choice",
+		"not_an_id",
+	}
+
+
+def test_the_setup_knows_only_what_the_import_needs():
+	assert [problem.value for problem in contract.SetupProblem] == [
+		"disabled",
+		"address_missing",
+		"token_missing",
+		"start_date_missing",
+		"company_missing",
+	]
+	answer = contract.SetupStatus(frozenset({contract.SetupProblem.COMPANY_MISSING}), True).as_json()
+	assert (answer["enabled"], answer["complete"], answer["ready"]) == (True, False, False)
+	disabled = contract.SetupStatus(frozenset({contract.SetupProblem.DISABLED}), False).as_json()
+	assert (disabled["enabled"], disabled["complete"], disabled["ready"]) == (False, True, False)
+
+
+def test_the_contract_imports_only_the_mapping_from_the_app():
+	tree = ast.parse(Path(contract.__file__).read_text(encoding="utf-8"))
+	imported = sorted(
+		node.module
+		for node in ast.walk(tree)
+		if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("stempelwerk")
+	)
+	assert imported == ["stempelwerk.mapping.rules"]
+
+
+def test_the_contract_defines_no_value_and_no_reader_beyond_its_four_methods():
+	defined = {
+		node.name
+		for node in ast.parse(Path(contract.__file__).read_text(encoding="utf-8")).body
+		if isinstance(node, ast.ClassDef | ast.FunctionDef) and not node.name.startswith("_")
+	}
+	assert defined == {
+		"Field",
+		"Code",
+		"ContractError",
+		"MappingRequest",
+		"read_mapping",
+		"Method",
+		"refusal_of",
+		"FetchQueued",
+		"MapResult",
+		"SetupProblem",
+		"SetupStatus",
+	}
