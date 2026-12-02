@@ -7,8 +7,10 @@ notes.
 
 ## [Unreleased]
 
-No version has been released yet. Everything below is under construction and has never run against a real Kimai or
-a productive ERPNext.
+## [0.1.0] - 2026-12-02
+
+The first version. It is tested on a Frappe 16 site with ERPNext 16 and against a rebuilt Kimai that follows Kimai's
+source at 2.74.0; it has never run against a real Kimai or a productive ERPNext, so try it on a test site first.
 
 ### Added
 
@@ -76,4 +78,5 @@ a productive ERPNext.
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry-io/stempelwerk/commits/main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.1.0...main
+[0.1.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.1.0
