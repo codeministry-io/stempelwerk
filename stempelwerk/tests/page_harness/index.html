@@ -1,8 +1,9 @@
 <!doctype html>
 <!-- The import overview in a real browser without a bench: the compiled bundle (dist/import.js, from build.mjs) on
      the stand-in desk (desk.js) and the stand-in server (fixtures.js), inside the frame of a desk page built from
-     the desk's own classes (frappe/public/js/frappe/ui/page.html at v16.61.0). The stylesheet is the desk's own
-     when fetch_desk_css.mjs has cached it, else the plain stand-in (stand_in.css); serve.mjs decides.
+     the desk's own classes (frappe/public/js/frappe/ui/page.html at v16.61.0), the title as the last crumb of the
+     trail in its title area. The stylesheet is the desk's own when fetch_desk_css.mjs has cached it, else the plain
+     stand-in (stand_in.css); serve.mjs decides. The style of the page itself is the file beside the page script.
      ?scenario= chooses the data, ?theme=light|dark the desk's theme, ?lang=de the German texts, ?delay= the
      milliseconds an answer takes. Served by serve.mjs and shoot.mjs. -->
 <html lang="en" data-theme="light">
@@ -12,6 +13,7 @@
 		<title>Import overview (harness)</title>
 		<link rel="icon" href="data:," />
 		<link rel="stylesheet" href="/assets/frappe/dist/css/desk.bundle.css" />
+		<link rel="stylesheet" href="/page/stempelwerk_import.css" />
 		<style>
 			/* The menu of the stand-in page head and the stand-in for a document of the desk: tooling of the harness. */
 			.harness-menu { position: relative; }
@@ -27,7 +29,11 @@
 				<div class="page-head flex">
 					<div class="container">
 						<div class="row flex align-center page-head-content justify-between">
-							<div class="col flex page-title"><div class="title-area"><h3 class="ellipsis title-text" id="harness-title"></h3></div></div>
+							<div class="page-title">
+								<div class="flex title-area ellipsis">
+									<nav class="es-breadcrumbs navbar-breadcrumbs" aria-label="Breadcrumb"><ol id="harness-crumbs"></ol></nav>
+								</div>
+							</div>
 							<div class="harness-menu">
 								<button type="button" class="btn btn-default icon-btn harness-menu-button" id="harness-menu-button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu">⋯</button>
 								<ul id="harness-menu" hidden></ul>

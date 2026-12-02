@@ -16,7 +16,7 @@ const IMAGE = "frappe/erpnext@sha256:5d7c63b8706465087245f4497f56095672983d0f5d0
 const BENCH = "/home/frappe/frappe-bench/apps/frappe/frappe/public";
 
 // Each file: where it lies in the image, where the harness serves it from (the desk's own URL path), its checksum.
-const FILES = [
+export const FILES = [
 	{
 		from: `${BENCH}/dist/css/desk.bundle.*.css`,
 		to: "assets/frappe/dist/css/desk.bundle.css",
@@ -26,10 +26,20 @@ const FILES = [
 		to: "assets/frappe/css/fonts/inter/InterVariable.woff2",
 		sha256: "8af7bd5b545567adffb3dfceb5bedb353a522d7bf1b3a2b8af7b6064156babc0",
 	},
-	// The medium weight the desk stylesheet asks for by name; taken on the digest of the image, like the stylesheet.
+	// The italic face, for a value of Kimai that still lacks its document; taken on the digest of the image, like
+	// the stylesheet.
+	{
+		from: `${BENCH}/css/fonts/inter/InterVariable-Italic.woff2`,
+		to: "assets/frappe/css/fonts/inter/InterVariable-Italic.woff2",
+	},
+	// The medium weight the desk stylesheet asks for by name, upright and italic; taken on the digest too.
 	{
 		from: `${BENCH}/css/fonts/inter/Inter-Medium.woff2`,
 		to: "assets/frappe/css/fonts/inter/Inter-Medium.woff2",
+	},
+	{
+		from: `${BENCH}/css/fonts/inter/Inter-MediumItalic.woff2`,
+		to: "assets/frappe/css/fonts/inter/Inter-MediumItalic.woff2",
 	},
 ];
 

@@ -1,6 +1,6 @@
 // Serves the harness: this folder, the desk's stylesheet and fonts from .cache/ under the desk's own paths
 // (fetch_desk_css.mjs; while it is not cached the plain stand_in.css answers in its place), the app's German
-// translations, and index.html for every path of the desk, so the page's own address and its links look as they do
+// translations, its icon sprite and the style of the page as the desk loads them, and index.html for every path of the desk, so the page's own address and its links look as they do
 // there. It builds nothing and starts no browser.
 //
 //   bun build.mjs && bun serve.mjs     http://127.0.0.1:8137/ until Ctrl+C (HARNESS_PORT changes the port)
@@ -13,12 +13,19 @@ export const CACHE = path.join(HERE, ".cache");
 const STYLES = "assets/frappe/dist/css/desk.bundle.css";
 export const DESK_CSS = path.join(CACHE, STYLES);
 const TRANSLATIONS = path.resolve(HERE, "../../translations/de.csv");
+// The files of the app the desk loads beside the bundle: the sprite named in hooks.py (app_include_icons) and the
+// style that lies beside the page script.
+const APP_FILES = {
+	"translations/de.csv": TRANSLATIONS,
+	"assets/stempelwerk/icons/module-icons.svg": path.resolve(HERE, "../../public/icons/module-icons.svg"),
+	"page/stempelwerk_import.css": path.resolve(HERE, "../../stempelwerk/page/stempelwerk_import/stempelwerk_import.css"),
+};
 // What of this folder a browser may read: the page of the harness, its scripts and the bundle.
 const OWN = /^(index\.html|stand_in\.css|desk\.js|fixtures\.js|dist\/[\w.-]+)$/;
 
 function file_for(name) {
 	if (name === "" || name.startsWith("app/")) return path.join(HERE, "index.html");
-	if (name === "translations/de.csv") return TRANSLATIONS;
+	if (Object.hasOwn(APP_FILES, name)) return APP_FILES[name];
 	if (name === STYLES && !existsSync(DESK_CSS)) return path.join(HERE, "stand_in.css");
 	if (name.startsWith("assets/")) {
 		const file = path.resolve(CACHE, name);

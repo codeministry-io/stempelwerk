@@ -1,6 +1,7 @@
 // A stand-in for the desk, to drive the import overview in a browser without a bench: `__` (German from the
 // app's own translations with ?lang=de), frappe.call answering from the scenarios of fixtures.js, frappe.realtime,
-// frappe.dom.set_style, the day of the site, the page object with its menu, and the desk's routing of links. It
+// frappe.dom.set_style, the day of the site, the page object with its title, its brand mark and its menu, and the
+// desk's routing of links. It
 // knows only what the page uses; anything else of `frappe` is undefined and fails loudly. The address chooses:
 //   ?scenario=<a name of SCENARIOS in fixtures.js>     (default: ready)
 //   ?theme=light | dark                                 (default: light)
@@ -194,8 +195,35 @@ function show_menu(open) {
 }
 menu_button.addEventListener("click", () => show_menu(menu.hidden));
 
+// The sprite of the app, which the desk puts into the document (app_include_icons in hooks.py), so a symbol can be
+// drawn by its name.
+const sprite = document.createElement("div");
+sprite.hidden = true;
+sprite.innerHTML = await (await fetch("/assets/stempelwerk/icons/module-icons.svg")).text();
+document.body.appendChild(sprite);
+
+// The title of a desk page is the last crumb of the trail in its title area; Page.set_title takes the name of an
+// icon to draw before it, and a later set_title without one keeps it (frappe/public/js/frappe/ui/page.js:1086-1108
+// and frappe/public/js/frappe/ui/components/breadcrumbs.js:38-80 at v16.61.0, the icon as frappe.utils.icon(name,
+// "sm") draws it, frappe/public/js/frappe/utils/utils.js:1487-1525).
+const crumbs = document.getElementById("harness-crumbs");
 const page = {
-	set_title: (title) => (document.getElementById("harness-title").textContent = title),
+	title: "",
+	icon: null,
+	set_title(title, icon = null) {
+		this.title = title;
+		if (icon) this.icon = icon;
+		const item = document.createElement("li");
+		item.innerHTML = '<span class="es-breadcrumbs__item" aria-current="page"><span class="es-breadcrumbs__label"></span></span>';
+		const crumb = item.firstChild;
+		crumb.title = title;
+		crumb.lastChild.textContent = title;
+		if (this.icon) {
+			crumb.insertAdjacentHTML("afterbegin", '<svg class="icon icon-sm" stroke="currentColor" aria-hidden="true"><use></use></svg>');
+			crumb.firstChild.firstChild.setAttribute("href", `#icon-${this.icon}`);
+		}
+		crumbs.replaceChildren(item);
+	},
 	add_menu_item(label, click) {
 		const item = document.createElement("li");
 		const button = document.createElement("button");
@@ -248,6 +276,8 @@ const bundle = document.createElement("script");
 bundle.src = "/dist/import.js";
 bundle.onload = () => {
 	harness.page = new window.stempelwerk.import.Page({ wrapper: document.getElementById("harness-main"), page });
+	// The desk shows the page once it is made, and the page script names the brand mark then (on_page_show).
+	page.set_title(page.title, "stempelwerk-lg");
 	harness.mounted = true;
 };
 document.head.appendChild(bundle);
