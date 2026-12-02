@@ -6,12 +6,12 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
-      # Markdown uses two trailing spaces as a hard line break. docs/architecture.html is one generated,
-      # self-contained diagram whose check compares its bytes with the receipt of its render, so no hook rewrites it.
+      # Markdown uses two trailing spaces as a hard line break. The generated diagram pages under docs/ are
+      # self-contained, and their check compares their bytes with the receipt of their render, so no hook rewrites them.
       - id: trailing-whitespace
-        exclude: '\.md$|^docs/architecture\.html$'
+        exclude: '\.md$|^docs/(architecture|entry-lifecycle|submit-sequence)\.html$'
       - id: end-of-file-fixer
-        exclude: '^docs/architecture\.html$'
+        exclude: '^docs/(architecture|entry-lifecycle|submit-sequence)\.html$'
       - id: mixed-line-ending
         args: ['--fix=lf']
       - id: check-merge-conflict
@@ -20,9 +20,10 @@ repos:
       - id: check-json
       - id: check-toml
       - id: check-yaml
-      # The one file above the default of 500 kB: the diagram carries its viewer, so it opens without a network.
+      # The generated diagram pages are the only files above the default of 500 kB: each carries its viewer, so it
+      # opens without a network.
       - id: check-added-large-files
-        exclude: '^docs/architecture\.html$'
+        exclude: '^docs/(architecture|entry-lifecycle|submit-sequence)\.html$'
       - id: check-executables-have-shebangs
       - id: detect-private-key
       # Changes reach main only through a reviewed pull request.

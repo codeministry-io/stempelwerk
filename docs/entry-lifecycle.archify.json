@@ -1,0 +1,537 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "Lifecycle of a Kimai Time Entry",
+    "output": "docs/entry-lifecycle.html",
+    "locale": "en",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/codeministry-io/stempelwerk.git",
+      "provider": "github",
+      "revision": "5947093279e6278fa520f74226a32245053b3dd1"
+    }
+  },
+  "mainPath": [
+    "fetched",
+    "ready",
+    "on_draft",
+    "export_pending",
+    "billed"
+  ],
+  "states": [
+    {
+      "id": "fetched",
+      "type": "start",
+      "label": "Fetched",
+      "sublabel": "Kimai open set",
+      "tag": "fetch",
+      "step": "01",
+      "explanation": "The fetch reads Kimai's open set: every stopped, billable, not exported entry from the start date on. Each finished entry becomes one draft Timesheet, found again on the next fetch by its unique Kimai ID and updated while it is a draft.",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/fetch_rules.py",
+          "line": 94,
+          "end_line": 104,
+          "label": "query: the open set"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 501,
+          "end_line": 537,
+          "label": "keep one entry"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 602,
+          "end_line": 639,
+          "label": "create or update the draft"
+        }
+      ]
+    },
+    {
+      "id": "ready",
+      "type": "active",
+      "label": "Ready",
+      "sublabel": "draft Timesheet",
+      "tag": "billable",
+      "step": "02",
+      "explanation": "Billing State Ready: every Kimai value has a mapping. Only a Ready entry is ever billed.",
+      "sources": [
+        {
+          "path": "stempelwerk/timesheet_fields.py",
+          "line": 49,
+          "end_line": 55,
+          "label": "State"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch_rules.py",
+          "line": 245,
+          "end_line": 272,
+          "label": "resolution_for"
+        },
+        {
+          "path": "stempelwerk/billing/preview.py",
+          "line": 286,
+          "end_line": 304,
+          "label": "left-out reasons"
+        }
+      ]
+    },
+    {
+      "id": "on_draft",
+      "type": "waiting",
+      "label": "On a draft",
+      "sublabel": "invoice draft",
+      "tag": "derived",
+      "step": "03",
+      "explanation": "Creating the draft submits each Timesheet and lists it on a Sales Invoice draft. This state is not stored on the Timesheet: it follows from the invoices that list it.",
+      "sources": [
+        {
+          "path": "stempelwerk/billing/drafts.py",
+          "line": 36,
+          "end_line": 69,
+          "label": "create_draft"
+        },
+        {
+          "path": "stempelwerk/billing/drafts.py",
+          "line": 364,
+          "end_line": 388,
+          "label": "submit the Timesheets"
+        },
+        {
+          "path": "stempelwerk/billing/batch.py",
+          "line": 534,
+          "end_line": 566,
+          "label": "undo a billing run"
+        }
+      ]
+    },
+    {
+      "id": "export_pending",
+      "type": "active",
+      "label": "Export pending",
+      "sublabel": "invoice submitted",
+      "tag": "flag set",
+      "step": "04",
+      "explanation": "The submit hook sets Kimai Export Pending inside the submit and queues the export job after the commit. A mark the job cannot set keeps the flag; the next fetch catches it up before it reads Kimai.",
+      "sources": [
+        {
+          "path": "stempelwerk/billing/export.py",
+          "line": 61,
+          "end_line": 92,
+          "label": "on_submit, on_cancel"
+        },
+        {
+          "path": "stempelwerk/billing/export.py",
+          "line": 123,
+          "end_line": 136,
+          "label": "catch_up by the fetch"
+        },
+        {
+          "path": "stempelwerk/timesheet_fields.py",
+          "line": 135,
+          "end_line": 142,
+          "label": "Kimai Export Pending"
+        }
+      ]
+    },
+    {
+      "id": "billed",
+      "type": "success",
+      "label": "Billed",
+      "sublabel": "exported in Kimai",
+      "tag": "derived",
+      "step": "05",
+      "explanation": "An entry is exported in Kimai exactly while its Timesheet is listed on a submitted invoice that is not a credit note; the flag is cleared once Kimai shows that state.",
+      "sources": [
+        {
+          "path": "stempelwerk/billing/export_rules.py",
+          "line": 108,
+          "end_line": 111,
+          "label": "wanted_exported"
+        },
+        {
+          "path": "stempelwerk/billing/export_rules.py",
+          "line": 161,
+          "end_line": 168,
+          "label": "clears_flag"
+        },
+        {
+          "path": "docs/billing.md",
+          "line": 344,
+          "end_line": 354,
+          "label": "The export mark"
+        }
+      ]
+    },
+    {
+      "id": "unmapped",
+      "type": "waiting",
+      "label": "Unmapped",
+      "sublabel": "a part is missing",
+      "tag": "blocks",
+      "explanation": "Billing State Unmapped: a Kimai customer, project, activity or user has no mapping, or the project belongs to another customer. Never billed, and it blocks its customer.",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/fetch_rules.py",
+          "line": 257,
+          "end_line": 269,
+          "label": "Unmapped and missing part"
+        },
+        {
+          "path": "stempelwerk/mapping/site.py",
+          "line": 49,
+          "end_line": 130,
+          "label": "apply_mapping"
+        },
+        {
+          "path": "stempelwerk/billing/preview.py",
+          "line": 261,
+          "end_line": 283,
+          "label": "blocks the customer"
+        }
+      ]
+    },
+    {
+      "id": "excluded",
+      "type": "neutral",
+      "label": "Excluded",
+      "sublabel": "with a reason",
+      "tag": "left out",
+      "explanation": "A person set the entry aside on the billing page with a reason. The fetch and a saved mapping keep the exclusion; taking it back resolves the entry again from its stored references.",
+      "sources": [
+        {
+          "path": "stempelwerk/billing/drafts.py",
+          "line": 487,
+          "end_line": 517,
+          "label": "exclude"
+        },
+        {
+          "path": "stempelwerk/billing/drafts.py",
+          "line": 520,
+          "end_line": 575,
+          "label": "include"
+        },
+        {
+          "path": "stempelwerk/billing/draft_plan.py",
+          "line": 218,
+          "end_line": 223,
+          "label": "only open entries"
+        }
+      ]
+    },
+    {
+      "id": "removed",
+      "type": "neutral",
+      "label": "Draft removed",
+      "sublabel": "left Kimai",
+      "tag": "end",
+      "explanation": "After a clean read of Kimai, the fetch deletes the draft Timesheet of an entry it no longer read: deleted, exported elsewhere or no longer billable in Kimai. A read that refused entries removes nothing.",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 641,
+          "end_line": 677,
+          "label": "remove_vanished"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch_rules.py",
+          "line": 378,
+          "end_line": 393,
+          "label": "vanished: clean read only"
+        }
+      ]
+    },
+    {
+      "id": "release_pending",
+      "type": "active",
+      "label": "Release pending",
+      "sublabel": "invoice cancelled",
+      "tag": "flag set",
+      "explanation": "The cancel hook sets Kimai Export Pending again and queues the export job, which takes the export mark back. ERPNext has cleared the invoice from the time log, so the Timesheet is open for billing already; the flag carries no direction.",
+      "sources": [
+        {
+          "path": "stempelwerk/billing/export.py",
+          "line": 1,
+          "end_line": 26,
+          "label": "the export mark"
+        },
+        {
+          "path": "stempelwerk/billing/export.py",
+          "line": 61,
+          "end_line": 92,
+          "label": "on_cancel"
+        }
+      ]
+    },
+    {
+      "id": "freed",
+      "type": "waiting",
+      "label": "Freed",
+      "sublabel": "on no invoice",
+      "tag": "billable",
+      "explanation": "ERPNext keeps a Timesheet submitted when its invoice leaves it and refuses to edit or delete it, so a freed Timesheet is open for billing again with the data it had, as long as it matches Kimai.",
+      "sources": [
+        {
+          "path": "docs/billing.md",
+          "line": 288,
+          "end_line": 295,
+          "label": "Freed Timesheets"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 557,
+          "end_line": 573,
+          "label": "_check_freed"
+        }
+      ]
+    },
+    {
+      "id": "stale",
+      "type": "failure",
+      "label": "Stale",
+      "sublabel": "gone or changed",
+      "tag": "left out",
+      "explanation": "The Stale Reason keeps a freed Timesheet out of billing while it no longer matches Kimai: Gone from Kimai after a clean read, Changed when the entry or its mapping differs. Each fetch reports it again and clears the reason once Kimai matches.",
+      "sources": [
+        {
+          "path": "stempelwerk/timesheet_fields.py",
+          "line": 58,
+          "end_line": 65,
+          "label": "Stale"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 575,
+          "end_line": 585,
+          "label": "_mark_stale"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch_rules.py",
+          "line": 452,
+          "end_line": 468,
+          "label": "marks_stale"
+        }
+      ]
+    },
+    {
+      "id": "cancelled",
+      "type": "neutral",
+      "label": "Timesheet cancelled",
+      "sublabel": "by a person",
+      "tag": "end",
+      "explanation": "A person resolves a Timesheet that stays stale by cancelling it in the desk. It keeps the unique Kimai ID, so the fetch reports the entry as timesheet_cancelled from then on.",
+      "sources": [
+        {
+          "path": "docs/billing.md",
+          "line": 320,
+          "end_line": 324,
+          "label": "stale, then cancelled"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 587,
+          "end_line": 600,
+          "label": "_report_closed"
+        }
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "id": "fetched-ready",
+      "from": "fetched",
+      "to": "ready",
+      "label": "mapped",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ready-on-draft",
+      "from": "ready",
+      "to": "on_draft",
+      "label": "drafted",
+      "variant": "emphasis"
+    },
+    {
+      "id": "on-draft-export-pending",
+      "from": "on_draft",
+      "to": "export_pending",
+      "label": "submitted",
+      "variant": "emphasis"
+    },
+    {
+      "id": "export-pending-billed",
+      "from": "export_pending",
+      "to": "billed",
+      "label": "job marks",
+      "variant": "emphasis"
+    },
+    {
+      "id": "fetched-unmapped",
+      "from": "fetched",
+      "to": "unmapped",
+      "label": "fetch: unmapped"
+    },
+    {
+      "id": "unmapped-ready",
+      "from": "unmapped",
+      "to": "ready",
+      "label": "mapped"
+    },
+    {
+      "id": "ready-unmapped",
+      "from": "ready",
+      "to": "unmapped",
+      "label": "mapping changed"
+    },
+    {
+      "id": "ready-excluded",
+      "from": "ready",
+      "to": "excluded",
+      "label": "person excludes"
+    },
+    {
+      "id": "unmapped-excluded",
+      "from": "unmapped",
+      "to": "excluded",
+      "label": "person excludes"
+    },
+    {
+      "id": "excluded-ready",
+      "from": "excluded",
+      "to": "ready",
+      "label": "person includes"
+    },
+    {
+      "id": "excluded-unmapped",
+      "from": "excluded",
+      "to": "unmapped",
+      "label": "included, unmapped"
+    },
+    {
+      "id": "ready-removed",
+      "from": "ready",
+      "to": "removed",
+      "label": "fetch: left Kimai",
+      "variant": "dashed"
+    },
+    {
+      "id": "unmapped-removed",
+      "from": "unmapped",
+      "to": "removed",
+      "label": "fetch: left Kimai",
+      "variant": "dashed"
+    },
+    {
+      "id": "excluded-removed",
+      "from": "excluded",
+      "to": "removed",
+      "label": "fetch: left Kimai",
+      "variant": "dashed"
+    },
+    {
+      "id": "on-draft-freed",
+      "from": "on_draft",
+      "to": "freed",
+      "label": "draft deleted or undone"
+    },
+    {
+      "id": "billed-release-pending",
+      "from": "billed",
+      "to": "release_pending",
+      "label": "person cancels invoice",
+      "variant": "security"
+    },
+    {
+      "id": "release-pending-freed",
+      "from": "release_pending",
+      "to": "freed",
+      "label": "export job releases"
+    },
+    {
+      "id": "freed-on-draft",
+      "from": "freed",
+      "to": "on_draft",
+      "label": "draft created again"
+    },
+    {
+      "id": "freed-stale",
+      "from": "freed",
+      "to": "stale",
+      "label": "fetch: gone or changed",
+      "variant": "security"
+    },
+    {
+      "id": "stale-freed",
+      "from": "stale",
+      "to": "freed",
+      "label": "fetch: matches again"
+    },
+    {
+      "id": "freed-excluded",
+      "from": "freed",
+      "to": "excluded",
+      "label": "person excludes"
+    },
+    {
+      "id": "excluded-freed",
+      "from": "excluded",
+      "to": "freed",
+      "label": "person includes"
+    },
+    {
+      "id": "stale-cancelled",
+      "from": "stale",
+      "to": "cancelled",
+      "label": "person cancels it"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "What billable means",
+      "items": [
+        "Only a Ready entry is ever billed: a draft Timesheet, or a freed one without a Stale Reason",
+        "It belongs to the company in the settings, has a billed duration above zero and a rate",
+        "On a draft and Billed are not stored on the Timesheet: they follow from the invoices that list it"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "Blocked or only left out",
+      "items": [
+        "Blocks the customer, so no draft goes out: Unmapped, another company, an unreadable Timesheet, open work the user may not read",
+        "Left out, the rest still billed: Excluded, Stale, zero duration",
+        "No rate: left out, and the customer's draft is refused until the rate is set"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "Conditions on the arrows",
+      "items": [
+        "mapped: the fetch finds a mapping for every Kimai value, or a person saves the missing mapping on the billing page or in the desk",
+        "drafted: by a person on the billing page or by a billing run; refused while the customer is blocked",
+        "submitted: a person submits the invoice in ERPNext; the app never submits one",
+        "job marks: the export job sets the mark in Kimai; a failed mark stays pending and the next fetch catches up",
+        "fetch: unmapped: a Kimai value without a mapping, or a project of another customer",
+        "mapping changed: a mapping row changed or deleted by a person, or the next fetch resolving the entry anew",
+        "person includes: resolved again from the stored references, Ready or Unmapped as the mapping says now; a freed Timesheet only while the mapping still names its targets",
+        "fetch: left Kimai: draft Timesheets only, and only after a clean read",
+        "draft deleted or undone: a person deletes the draft or undoes the billing run; the Timesheet stays submitted",
+        "export job releases: a failed release stays pending and the next fetch catches up; never marked gone while pending",
+        "fetch: gone or changed: only while on no invoice; a changed mapping marks it Changed too",
+        "person cancels it: in the desk; the fetch then reports the entry as timesheet_cancelled"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "Fail closed",
+      "items": [
+        "Nothing that cannot be read or mapped with certainty is ever billed; it is counted and reported",
+        "A draft Timesheet is removed and a freed one marked Gone only after a clean read of Kimai",
+        "Kimai shows an entry as exported only after the invoice submit is committed"
+      ]
+    }
+  ]
+}

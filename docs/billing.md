@@ -71,6 +71,14 @@ target. It saves a Kimai Mapping row and applies it at once to every open entry 
 The options bar chooses the rounding and the grouping. The preview shows the invoice lines exactly as the draft will
 store them; the summary bar shows the totals and the button "Create draft".
 
+### The states of an entry
+
+An entry is fetched, ready, on a draft, pending for the export mark and billed; beside this path it can be
+unmapped, excluded, freed by a deleted draft or a cancelled invoice, stale, or removed. The
+[interactive version](https://codeministry-io.github.io/stempelwerk/entry-lifecycle.html) names the source of each state.
+
+[![The states of a Kimai entry in Stempelwerk: fetched, ready, on a draft, export pending and billed on the main path; unmapped, excluded, draft removed, freed, release pending, stale and Timesheet cancelled beside it, with what moves an entry from one to the other](entry-lifecycle.svg)](https://codeministry-io.github.io/stempelwerk/entry-lifecycle.html)
+
 ## Rounding
 
 Each entry is rounded on its own, always **up** to the next full step (`stempelwerk/billing/rounding.py`). Billed
@@ -345,6 +353,12 @@ the fetch reports its entry as cancelled (`timesheet_cancelled`).
 
 The only thing the app writes to Kimai is the export mark (`stempelwerk/billing/export.py`,
 `stempelwerk/billing/export_rules.py`).
+
+What happens from the submit until Kimai shows the entries as exported, and how the next fetch catches up when Kimai
+could not be told. The [interactive version](https://codeministry-io.github.io/stempelwerk/submit-sequence.html)
+names the source of each participant.
+
+[![The person submits the Sales Invoice; ERPNext runs the report hook, then the export hook, which sets the pending flag on the Timesheets and queues the export job after the commit; the person gets the submitted invoice; the job asks the Kimai client per entry, which reads the entry in Kimai and toggles its export mark only when it differs, then the job clears the flag; when Kimai does not answer or refuses, the flag stays set and the person gets one notice; the next fetch first asks the export job to catch up every pending entry through the client and Kimai, and only then reads Kimai's open entries](submit-sequence.svg)](https://codeministry-io.github.io/stempelwerk/submit-sequence.html)
 
 - **When Kimai is told:** when a person submits a Sales Invoice that bills Kimai entries, the hook only sets
   "Kimai Export Pending" on its Timesheets inside the submit, and a job runs after the submit is committed. The job
