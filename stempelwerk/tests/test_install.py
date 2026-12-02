@@ -115,9 +115,16 @@ class InstallTest(IntegrationTestCase):
 	def registered(self, **changes):
 		"""The probe field, with these changes, as the only entry of the registry. Adding a custom field alters the
 		table of its DocType, which commits on MariaDB, so the cleanup removes the field and its column by hand
-		instead of trusting the rollback of the test."""
+		instead of trusting the rollback of the test.
+
+		With the probe alone in the registry, a migrate would take the fields the app keeps on Timesheet for fields
+		it no longer registers and delete them. That step is held back here; its tests run it against the real
+		registry."""
 		self.addCleanup(self.remove_probe)
-		with mock.patch.object(install, "CUSTOM_FIELDS", {PROBE_DOCTYPE: ({**PROBE, **changes},)}):
+		with (
+			mock.patch.object(install, "CUSTOM_FIELDS", {PROBE_DOCTYPE: ({**PROBE, **changes},)}),
+			mock.patch.object(install, "remove_unregistered_fields"),
+		):
 			yield
 
 	def remove_probe(self):
@@ -194,6 +201,65 @@ class InstallTest(IntegrationTestCase):
 			install.after_migrate()
 			self.assertEqual(probe_field().label, "Install Probe Renamed")
 			self.assertEqual(install.remaining(), [PROBE_NAME])
+
+	def test_a_migrate_removes_a_field_the_app_no_longer_registers_and_nothing_else(self):
+		"""A field a former version registered is the app's by its module and its prefix. The next migrate deletes it
+		with what Customize Form keeps about it, and leaves every registered field as it was."""
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		before = additions()
+		setter = {"doc_type": PROBE_DOCTYPE, "field_name": PROBE["fieldname"]}
+		with self.registered():
+			install.after_install()
+			make_property_setter(PROBE_DOCTYPE, PROBE["fieldname"], "hidden", "1", "Check")
+		self.assertEqual(probe_field().module, install.MODULE)
+		self.assertTrue(frappe.db.exists("Property Setter", setter))
+
+		install.after_migrate()
+
+		self.assertIsNone(probe_field())
+		self.assertFalse(frappe.db.exists("Property Setter", setter))
+		self.assertIsNone(frappe.get_meta(PROBE_DOCTYPE).get_field(PROBE["fieldname"]))
+		self.assertEqual(additions(), before)
+
+	def test_a_migrate_leaves_a_field_under_the_prefix_that_is_not_of_the_module(self):
+		"""Only the install module sets the module of a field; one an administrator made under the prefix, or moved
+		out of the module, is not the app's to delete on a migrate."""
+		with self.registered():
+			install.after_install()
+		frappe.db.set_value("Custom Field", PROBE_NAME, "module", None)
+
+		install.after_migrate()
+
+		self.assertIsNotNone(probe_field())
+
+	def test_a_migrate_removes_a_standard_print_format_of_the_module_and_leaves_a_persons_own(self):
+		"""The app ships no print format, and Frappe's migrate removes none whose file has gone, so one a former
+		version shipped would stay on the site for good. The rows are written without their controller, which would
+		export a standard print format to a file."""
+
+		def print_format(name: str, standard: str) -> str:
+			doc = frappe.get_doc(
+				{
+					"doctype": "Print Format",
+					"doc_type": PROBE_DOCTYPE,
+					"module": install.MODULE,
+					"standard": standard,
+					"print_format_type": "Jinja",
+					"html": "<p>Invented</p>",
+				}
+			)
+			doc.name = name
+			doc.db_insert()
+			return name
+
+		shipped = print_format("Stempelwerk Invented Shipped Format", "Yes")
+		own = print_format("Stempelwerk Invented Own Format", "No")
+
+		install.after_migrate()
+
+		self.assertFalse(frappe.db.exists("Print Format", shipped))
+		self.assertTrue(frappe.db.exists("Print Format", own))
 
 	def test_removal_also_takes_a_registered_field_whose_module_was_cleared(self):
 		"""Frappe deletes what links to the module of the app; a field moved out of it on the site, for example in

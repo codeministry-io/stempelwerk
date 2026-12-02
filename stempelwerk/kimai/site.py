@@ -8,6 +8,7 @@ Frappe is imported inside the functions, so the module can be imported, and its 
 loading a site first.
 """
 
+from stempelwerk.api_contract import SetupProblem, SetupStatus
 from stempelwerk.kimai import messages
 from stempelwerk.kimai.client import KimaiClient, KimaiError, Transport
 
@@ -44,3 +45,27 @@ def describe(error: KimaiError) -> str:
 	from frappe import _
 
 	return messages.describe(error, _)
+
+
+def setup_status() -> SetupStatus:
+	"""Whether the import is set up: the settings switched on and holding what the fetch needs, and whether the user
+	may open the settings. Cheap reads only. The token is never read: a saved Password field holds asterisks in its
+	own column, the token itself stays in Frappe's encrypted store (__Auth), and only whether the column is empty
+	counts."""
+	import frappe
+
+	settings = frappe.get_cached_doc(SETTINGS)
+	problems: set[SetupProblem] = set()
+	if not settings.enabled:
+		problems.add(SetupProblem.DISABLED)
+	for value, problem in (
+		(settings.kimai_url, SetupProblem.ADDRESS_MISSING),
+		(settings.api_token, SetupProblem.TOKEN_MISSING),
+		(settings.start_date, SetupProblem.START_DATE_MISSING),
+		(settings.company, SetupProblem.COMPANY_MISSING),
+	):
+		if not str(value or "").strip():
+			problems.add(problem)
+	return SetupStatus(
+		problems=frozenset(problems), can_open_settings=bool(frappe.has_permission(SETTINGS, "read"))
+	)

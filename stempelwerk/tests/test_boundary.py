@@ -5,7 +5,7 @@
 2. A module of the app imports only the standard library, frappe, erpnext and stempelwerk itself; a test module may
    import pytest besides.
 3. Only a module under stempelwerk/tests imports from stempelwerk.tests.
-4. A Frappe-layer module that sits in a package of pure modules (stempelwerk.billing, .kimai, .mapping) imports
+4. A Frappe-layer module that sits in a package of pure modules (stempelwerk.kimai, .mapping) imports
    frappe and erpnext only inside its functions, as stempelwerk.mapping.site does, so importing the package for its
    pure modules never needs a bench. Modules at the top of the app (install.py, api.py) and DocType controllers
    belong to Frappe anyway and may import it at module level.
@@ -224,9 +224,9 @@ def modules():
 
 
 def test_the_rules_see_the_modules_of_the_app(modules):
-	assert {"stempelwerk.api", "stempelwerk.operations", "stempelwerk.billing.preview"} <= set(modules)
-	assert "stempelwerk.billing" in modules and modules["stempelwerk.billing"][0]
-	assert "stempelwerk.billing.preview" in pure_modules()
+	assert {"stempelwerk.api", "stempelwerk.operations", "stempelwerk.kimai.fetch_rules"} <= set(modules)
+	assert "stempelwerk.kimai" in modules and modules["stempelwerk.kimai"][0]
+	assert "stempelwerk.kimai.fetch_rules" in pure_modules()
 
 
 def test_pure_modules_never_import_frappe_or_erpnext(modules):

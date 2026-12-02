@@ -449,13 +449,6 @@ def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
 	assert {symbol_of(icon) for icon in named} <= included_symbols()
 
 
-def test_a_billing_run_is_named_by_a_naming_series_of_its_own():
-	# A series of its own keeps its counter in a row of the table Series that the removal can take
-	# (stempelwerk.install.BILLING_RUN_SERIES); a "format:" name shares its counter with every other one.
-	doctype = read_json(MODULE_FOLDER / "doctype" / "billing_run" / "billing_run.json")
-	assert (doctype["autoname"], doctype["naming_rule"]) == ("SW-RUN-.YYYY.-.#####", "Expression (old style)")
-
-
 # Nothing of the invoicing flow
 #
 # The app imports time entries as Timesheets and marks them in Kimai; ERPNext bills them with its own means. What
@@ -541,9 +534,9 @@ def test_the_guard_finds_each_word_of_the_removed_flow_and_spares_the_names_of_e
 def test_no_file_and_no_folder_is_named_after_the_removed_flow():
 	files = app_files()
 	assert len(files) > 50
-	assert [
-		str(path.relative_to(APP)) for path in files if REMOVED_PATH.search(str(path.relative_to(APP)))
-	] == []
+	# A guard is named after what it keeps away.
+	names = [str(path.relative_to(APP)) for path in files]
+	assert [name for name in names if name not in GUARDS and REMOVED_PATH.search(name)] == []
 
 
 def test_no_text_of_the_app_names_the_removed_flow():

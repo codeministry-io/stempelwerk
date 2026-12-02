@@ -1,5 +1,5 @@
-"""On a real site: an entry without a mapping is mapped from the billing page through `api.map` and is billable
-right away, without another fetch from Kimai. A target of the wrong kind or one that does not exist is refused, and
+"""On a real site: an entry without a mapping is mapped from the page through `api.map` and is resolved right away,
+without another fetch from Kimai. A target of the wrong kind or one that does not exist is refused, and
 so is a user without a role of the page; nothing is mapped then. All data is invented."""
 
 from datetime import datetime
@@ -11,15 +11,16 @@ from stempelwerk import api
 from stempelwerk.kimai import fetch
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping.rules import document_name
-from stempelwerk.tests.draft_case import NOVEMBER, DraftCase
+from stempelwerk.tests.fetch_case import FetchCase
 from stempelwerk.timesheet_fields import MISSING_PART, STATE
 
 WITHOUT_ROLE = "stempelwerk-map-no-role@example.com"
 
 
-class TestApiMap(DraftCase):
+class TestApiMap(FetchCase):
 	def setUp(self):
 		super().setUp()
+		self.settings(start_date="2026-10-01")
 		# A second Kimai project of the mapped customer, not mapped yet, with one entry of November.
 		self.kimai_new_project = self.kimai.add_project("Invented Intranet", customer=self.kimai_customer)
 		self.waiting = self.entry(
@@ -33,10 +34,6 @@ class TestApiMap(DraftCase):
 		doc = self.timesheet(entry_id)
 		self.assertEqual((doc.get(STATE), doc.get(MISSING_PART) or ""), (state, missing))
 
-	def status(self) -> str:
-		overview = api.overview(**NOVEMBER)
-		return next(row["status"] for row in overview["customers"] if row["customer"] == self.customer)
-
 	def map_new_project(self, target: str | None = None) -> dict:
 		return api.map(kind="Project", kimai_id=str(self.kimai_new_project), target=target or self.project)
 
@@ -44,10 +41,7 @@ class TestApiMap(DraftCase):
 		self.assertFalse(frappe.db.exists("Kimai Mapping", document_name("Project", self.kimai_new_project)))
 		self.assert_state(self.waiting, "Unmapped", "Project")
 
-	def test_mapping_from_the_page_makes_the_entry_billable_without_a_fetch(self):
-		self.assertEqual(self.status(), "blocked")
-		self.assert_refused("blocked")
-
+	def test_mapping_from_the_page_resolves_the_entry_without_a_fetch(self):
 		# Kimai is not asked: a fetch or a request to Kimai while mapping fails the test.
 		with (
 			patch.object(fetch, "run", side_effect=AssertionError("map must not fetch")),
@@ -59,9 +53,7 @@ class TestApiMap(DraftCase):
 		self.assertEqual(answer, {"mapping": document_name("Project", self.kimai_new_project), "mapped": 1})
 		self.assert_state(self.waiting, "Ready")
 		self.assertEqual(self.timesheet(self.waiting).time_logs[0].project, self.project)
-		self.assertEqual(self.status(), "ready")
-		invoice = self.create()
-		self.assertIn(self.name_of(self.waiting), self.billed(invoice))
+		self.assertEqual(self.timesheet(self.waiting).customer, self.customer)
 
 	def test_a_target_of_another_doctype_is_refused(self):
 		# A customer's name is no project, although the record exists.

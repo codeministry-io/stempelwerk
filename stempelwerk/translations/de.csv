@@ -146,172 +146,25 @@ Text,Text
 Only the fetch from Kimai writes a fetch log record.,Nur der Abruf aus Kimai schreibt einen Datensatz des Abrufprotokolls.
 A fetch log record cannot be changed.,Ein Datensatz des Abrufprotokolls lässt sich nicht ändern.
 "Withheld, because the text contained the API token.","Zurückgehalten, weil der Text das API-Token enthielt."
-"You may not read Timesheets, so the billing page has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen die Abrechnungsseite nichts zeigen."
+"You may not read Timesheets, so Stempelwerk has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen Stempelwerk nichts zeigen."
 "You may not create Timesheets, so you cannot fetch time entries from Kimai.","Sie dürfen keine Zeiterfassungen anlegen, daher können Sie keine Zeiteinträge aus Kimai abrufen."
-"You may not change Timesheets, so you cannot exclude or include entries.","Sie dürfen keine Zeiterfassungen ändern, daher können Sie keine Einträge ausschließen oder wieder aufnehmen."
 "You may not create Kimai Mappings, so you cannot map Kimai data here.","Sie dürfen keine Kimai-Zuordnungen anlegen, daher können Sie hier nichts aus Kimai zuordnen."
-"You may not create Sales Invoices, so you cannot create invoice drafts.","Sie dürfen keine Ausgangsrechnungen anlegen, daher können Sie keine Rechnungsentwürfe erstellen."
-"You may not delete Sales Invoices, so you cannot undo a billing run.","Sie dürfen keine Ausgangsrechnungen löschen, daher können Sie keinen Stapellauf zurücknehmen."
-Month,Monat
-First day,Erster Tag
-Last day,Letzter Tag
-Rounding,Rundung
-Grouping,Gruppierung
-Entries,Einträge
-Billing run,Stapellauf
 {0} is missing.,{0} fehlt.
 {0} must be text.,{0} muss ein Text sein.
 {0} must not be blank.,{0} darf nicht leer sein.
 {0} is too long.,{0} ist zu lang.
-{0} must be a month in the form YYYY-MM.,{0} muss ein Monat in der Form JJJJ-MM sein.
-{0} must be a date in the form YYYY-MM-DD.,{0} muss ein Datum in der Form JJJJ-MM-TT sein.
-"Choose either a month or a first and last day, not both.","Wählen Sie entweder einen Monat oder einen ersten und letzten Tag, nicht beides."
-The period ends before it starts.,"Der Zeitraum endet, bevor er beginnt."
 {0} is not one of the choices.,{0} gehört nicht zu den möglichen Werten.
-{0} must be a list of Timesheet names.,{0} muss eine Liste von Namen von Zeiterfassungen sein.
-Select at least one entry.,Wählen Sie mindestens einen Eintrag aus.
-Select at most {0} entries at once.,Wählen Sie höchstens {0} Einträge auf einmal aus.
-The same entry was selected twice.,Derselbe Eintrag wurde zweimal ausgewählt.
 {0} must be a whole number above zero.,{0} muss eine ganze Zahl größer als null sein.
-The billing page of Stempelwerk is open to the roles Accounts Manager and Accounts User. Ask your administrator for one of them.,Die Abrechnungsseite von Stempelwerk steht den Rollen Accounts Manager und Accounts User offen. Bitten Sie Ihren Administrator um eine dieser Rollen.
-A period can cover at most a year.,Ein Zeitraum kann höchstens ein Jahr umfassen.
+Stempelwerk is open to the roles Accounts Manager and Accounts User. Ask your administrator for one of them.,Stempelwerk steht den Rollen Accounts Manager und Accounts User offen. Bitten Sie Ihren Administrator um eine dieser Rollen.
 Request not accepted,Anfrage nicht angenommen
-Billing Run,Abrechnungslauf
-"The record of one batch that created invoice drafts for every ready customer of a period: its options, its state and what it did for each customer. Stempelwerk writes it; nobody edits it by hand.","Das Protokoll eines Stapellaufs, der für jeden abrechnungsbereiten Kunden eines Zeitraums einen Rechnungsentwurf erstellt hat: seine Optionen, sein Zustand und was er je Kunde getan hat. Stempelwerk schreibt es; von Hand wird es nicht bearbeitet."
-From Date,Von
-To Date,Bis
-Currency,Währung
-"How the run rounded each time entry: not at all, or to 6 or 15 minutes.",Wie der Lauf jeden Zeiteintrag gerundet hat: gar nicht oder auf 6 oder 15 Minuten.
-none,keine
-How the run grouped time entries into invoice lines.,Wie der Lauf die Zeiteinträge zu Rechnungspositionen zusammengefasst hat.
-project,nach Projekt
-activity,nach Tätigkeit
-project_activity,nach Projekt und Tätigkeit
-entry,je Zeiteintrag
-State,Zustand
-Queued,Wartet
-Running,Läuft
-Finished with errors,Mit Fehlern abgeschlossen
-Undone,Zurückgenommen
-Started By,Gestartet von
-Started On,Gestartet am
-Finished On,Abgeschlossen am
-Totals,Summen
-Customers,Kunden
-Drafts Created,Erstellte Entwürfe
-Skipped,Übersprungen
-Failed Customers,Fehlgeschlagene Kunden
-Total Amount,Gesamtbetrag
-The net amount of the drafts the run created.,"Der Nettobetrag der Entwürfe, die der Lauf erstellt hat."
-Total Hours,Stunden gesamt
-Time Entries Billed,Abgerechnete Zeiteinträge
-Result per Customer,Ergebnis je Kunde
-Customers of the Run,Kunden des Laufs
-Billing Run Customer,Kunde des Abrechnungslaufs
-"What a billing run did for one customer: the invoice draft it created, or why it skipped the customer or failed.","Was ein Abrechnungslauf für einen Kunden getan hat: den erstellten Rechnungsentwurf oder warum er den Kunden übersprungen hat oder gescheitert ist."
-Draft created,Entwurf erstellt
-Skipped: blocked,Übersprungen: blockiert
-Skipped: nothing open,Übersprungen: nichts offen
-Skipped: missing rate,Übersprungen: Stundensatz fehlt
-Invoice Draft,Rechnungsentwurf
-"The draft the run created. It keeps its name when a person deletes the draft later, as the record of what the run did.","Der Entwurf, den der Lauf erstellt hat. Sein Name bleibt stehen, wenn jemand den Entwurf später löscht, als Nachweis dessen, was der Lauf getan hat."
-Amount,Betrag
-Hours,Stunden
-Reason Code,Grundcode
-"A fixed code for why the customer got no draft, for example blocked or nothing_open.","Ein fester Code dafür, warum der Kunde keinen Entwurf erhalten hat, zum Beispiel blocked oder nothing_open."
-The period of a billing run must end on or after its first day.,Der Zeitraum eines Abrechnungslaufs darf nicht vor seinem ersten Tag enden.
-The rounding rule {0} is not one the billing page offers.,Die Rundungsregel {0} bietet die Abrechnungsseite nicht an.
-The grouping {0} is not one the billing page offers.,Die Gruppierung {0} bietet die Abrechnungsseite nicht an.
-The {0} of a billing run cannot be changed once it is created.,Das Feld {0} eines Abrechnungslaufs kann nach dem Anlegen nicht mehr geändert werden.
-A billing run starts queued.,Ein Abrechnungslauf beginnt im Zustand „Wartet“.
-A billing run cannot move from {0} to {1}.,Ein Abrechnungslauf kann nicht von {0} nach {1} wechseln.
-A billing run with a failed customer finishes with errors.,Ein Abrechnungslauf mit einem fehlgeschlagenen Kunden endet mit Fehlern.
-Customer {0} appears twice in the billing run.,Kunde {0} kommt im Abrechnungslauf zweimal vor.
-The result for customer {0} is not valid: {1},Das Ergebnis für Kunde {0} ist ungültig: {1}
-A billing run records results only while it is running.,"Ein Abrechnungslauf nimmt Ergebnisse nur auf, solange er läuft."
-Sales Invoice,Ausgangsrechnung
-The billing run has already recorded a result for customer {0}.,Der Abrechnungslauf hat für Kunde {0} bereits ein Ergebnis erfasst.
 The fetch stopped at an unexpected error; nothing of it was kept.,Der Abruf brach an einem unerwarteten Fehler ab; nichts davon wurde behalten.
 This text was withheld because it contained the API token.,"Dieser Text wurde zurückgehalten, weil er das API-Token enthielt."
 Fetching from Kimai is switched off in the Stempelwerk Settings.,Der Abruf aus Kimai ist in den Stempelwerk-Einstellungen ausgeschaltet.
 "The Stempelwerk Settings are incomplete: fetching needs the Kimai address, the API token, the start date, the company and the default item.","Die Stempelwerk-Einstellungen sind unvollständig: Der Abruf braucht die Kimai-Adresse, das API-Token, das Startdatum, das Unternehmen und den Standardartikel."
 A Kimai Mapping record breaks the rules of the mapping; correct it before fetching.,Ein Kimai-Zuordnungsdatensatz verstößt gegen die Regeln der Zuordnung; korrigieren Sie ihn vor dem Abruf.
-The customer {0} does not exist.,Den Kunden {0} gibt es nicht.
-Set the company and the default item in the Stempelwerk Settings before billing.,Legen Sie vor der Abrechnung das Unternehmen und den Standardartikel in den Stempelwerk-Einstellungen fest.
-Settings incomplete,Einstellungen unvollständig
-{0} and {1} more,{0} und {1} weitere
-"These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}","Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen, daher wird nichts abgerechnet, bis sie korrigiert oder gelöscht sind: {0}"
-Entries cannot be read,Einträge können nicht gelesen werden
 Fetch not started,Abruf nicht gestartet
-No draft created,Kein Entwurf erstellt
-The customer {0} has entries without a mapping in this period. Map them before creating a draft.,"Der Kunde {0} hat in diesem Zeitraum Einträge ohne Zuordnung. Ordnen Sie sie zu, bevor Sie einen Entwurf erstellen."
-"These Timesheets have no rate in ERPNext, so no draft is created until they have one: {0}","Diese Zeiterfassungen haben in ERPNext keinen Satz, daher wird kein Entwurf erstellt, bis sie einen haben: {0}"
-The customer {0} has nothing to bill in this period.,Der Kunde {0} hat in diesem Zeitraum nichts abzurechnen.
-"No fiscal year covers today, {0}, the posting date of the draft. Create the fiscal year in Accounting first.","Kein Geschäftsjahr umfasst den heutigen Tag, {0}, das Buchungsdatum des Entwurfs. Legen Sie das Geschäftsjahr zuerst in der Buchhaltung an."
-The company {0} has no default currency. Set it before creating a draft.,"Das Unternehmen {0} hat keine Standardwährung. Legen Sie sie fest, bevor Sie einen Entwurf erstellen."
-There is no selling price list. Set one in the Selling Settings or on the customer before creating a draft.,"Es gibt keine Verkaufspreisliste. Legen Sie eine in den Vertriebseinstellungen oder beim Kunden fest, bevor Sie einen Entwurf erstellen."
-"The selling price list {0} is in {1}, but the company {2} bills in {3}.","Die Verkaufspreisliste {0} lautet auf {1}, das Unternehmen {2} rechnet aber in {3} ab."
-"These Timesheets are already on another invoice, so no draft is created: {0}","Diese Zeiterfassungen stehen bereits auf einer anderen Rechnung, daher wird kein Entwurf erstellt: {0}"
-"The Timesheet {0} cannot be submitted, so no draft is created: {1}","Die Zeiterfassung {0} kann nicht gebucht werden, daher wird kein Entwurf erstellt: {1}"
-Time billed from {0} to {1}.,Abgerechnete Zeit vom {0} bis {1}.
-ERPNext did not accept the invoice draft: {0},ERPNext hat den Rechnungsentwurf nicht angenommen: {0}
-"ERPNext would store these lines otherwise than the preview shows them, so no draft is created: {0}","ERPNext würde diese Zeilen anders speichern, als die Vorschau sie zeigt, daher wird kein Entwurf erstellt: {0}"
-Nothing was changed.,Es wurde nichts geändert.
-Entries not changed,Einträge nicht geändert
-Give a reason for excluding the entries.,Geben Sie einen Grund für das Ausschließen der Einträge an.
-The reason may have at most {0} characters.,Der Grund darf höchstens {0} Zeichen lang sein.
-These Timesheets do not exist: {0},Diese Zeiterfassungen gibt es nicht: {0}
-These Timesheets do not come from Kimai: {0},Diese Zeiterfassungen stammen nicht aus Kimai: {0}
-These Timesheets are cancelled: {0},Diese Zeiterfassungen sind storniert: {0}
-"These Timesheets are on an invoice, so they can no longer be excluded or included: {0}","Diese Zeiterfassungen stehen auf einer Rechnung, daher lassen sie sich nicht mehr ausschließen oder wieder aufnehmen: {0}"
-These Timesheets have a billing state Stempelwerk does not know: {0},"Diese Zeiterfassungen haben einen Abrechnungsstand, den Stempelwerk nicht kennt: {0}"
-These Timesheets from Kimai cannot be read with certainty: {0},Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen: {0}
-"These Timesheets are submitted and the mapping has changed since, so they cannot be included again: {0}","Diese Zeiterfassungen sind gebucht, und die Zuordnung hat sich seitdem geändert, daher lassen sie sich nicht wieder aufnehmen: {0}"
-ERPNext refused to save these Timesheets: {0},ERPNext hat das Speichern dieser Zeiterfassungen abgelehnt: {0}
 Export Marks Pending,Offene Exportmarkierungen
 Export mark,Exportmarkierung
-"You may not create Sales Invoices, so you cannot start a billing run.",Sie dürfen keine Ausgangsrechnungen anlegen und können daher keinen Stapellauf starten.
-"No customer is ready to bill in this period, so no billing run was started.","In diesem Zeitraum ist kein Kunde abrechnungsbereit, daher wurde kein Stapellauf gestartet."
-Billing run not started,Stapellauf nicht gestartet
-"The Stempelwerk Settings name no company, so no billing run can start.","In den Stempelwerk-Einstellungen ist kein Unternehmen eingetragen, daher kann kein Stapellauf starten."
-The billing run {0} covers part of this period and has not ended yet.,Der Stapellauf {0} umfasst einen Teil dieses Zeitraums und ist noch nicht beendet.
-Some entries of this customer are not mapped yet.,Einige Einträge dieses Kunden sind noch nicht zugeordnet.
-Nothing billable is open for this customer in the period.,Für diesen Kunden ist im Zeitraum nichts Abrechenbares offen.
-An entry of this customer has no rate.,Ein Eintrag dieses Kunden hat keinen Stundensatz.
-The Stempelwerk Settings lack what an invoice needs.,"In den Stempelwerk-Einstellungen fehlt, was eine Rechnung braucht."
-Some entries are already on another invoice.,Einige Einträge stehen bereits auf einer anderen Rechnung.
-A Timesheet of this customer cannot be submitted.,Eine Zeiterfassung dieses Kunden kann nicht gebucht werden.
-There is no fiscal year for today.,Für heute gibt es kein Geschäftsjahr.
-No selling price list is set up.,Es ist keine Verkaufspreisliste eingerichtet.
-The selling price list is in another currency than the company.,Die Verkaufspreisliste hat eine andere Währung als das Unternehmen.
-ERPNext did not accept the invoice draft.,ERPNext hat den Rechnungsentwurf nicht angenommen.
-ERPNext would store the draft otherwise than the preview shows it.,"ERPNext würde den Entwurf anders speichern, als die Vorschau ihn zeigt."
-The activity report read back from the draft does not match the preview.,Der aus dem Entwurf zurückgelesene Leistungsnachweis stimmt nicht mit der Vorschau überein.
-"The activity report could not be made, so the draft was not kept.","Der Leistungsnachweis konnte nicht erstellt werden, daher wurde der Entwurf nicht behalten."
-"These are no open entries from Kimai, so the selection cannot be added up: {0}","Dies sind keine offenen Einträge aus Kimai, daher lässt sich die Auswahl nicht zusammenrechnen: {0}"
-Selection not accepted,Auswahl nicht angenommen
-The draft stopped at an unexpected error; the Error Log has the details.,Der Entwurf brach mit einem unerwarteten Fehler ab; die Einzelheiten stehen im Fehlerprotokoll.
-The billing run {0} does not exist.,Den Stapellauf {0} gibt es nicht.
-Only a billing run that finished with errors can be retried.,"Nur ein Stapellauf, der mit Fehlern beendet wurde, kann wiederholt werden."
-The billing run {0} has no failed customer to retry.,Im Stapellauf {0} ist kein Kunde fehlgeschlagen; es gibt nichts zu wiederholen.
-Billing run not retried,Stapellauf nicht wiederholt
-"The company in the Stempelwerk Settings has no default currency, so no amount can be shown.","Das Unternehmen in den Stempelwerk-Einstellungen hat keine Standardwährung, daher kann kein Betrag angezeigt werden."
-Activity Report,Leistungsnachweis
-Invoice,Rechnung
-Period,Zeitraum
-Date,Datum
-Employee,Mitarbeiter
-Description,Beschreibung
-Duration,Dauer
-Subtotal {0},Zwischensumme {0}
-Total of {0} entries,Summe aus {0} Einträgen
-Hours on the invoice,Stunden laut Rechnung
-"This invoice was not created by Stempelwerk, so it has no activity report.",Diese Rechnung wurde nicht mit Stempelwerk erstellt und hat daher keinen Leistungsnachweis.
-Rounding Rule,Rundungsregel
-"The activity report cannot be read back from the draft, so no draft is created: {0}","Der Leistungsnachweis lässt sich aus dem Entwurf nicht zurücklesen, daher wird kein Entwurf erstellt: {0}"
-"The activity report of the draft is not the one of the preview, so no draft is created.","Der Leistungsnachweis des Entwurfs ist nicht der aus der Vorschau, daher wird kein Entwurf erstellt."
-"The hours of the activity report are not the quantities of the invoice, so no draft is created: {0}","Die Stunden des Leistungsnachweises entsprechen nicht den Mengen der Rechnung, daher wird kein Entwurf erstellt: {0}"
-"The activity report could not be made as a PDF, so no draft is created: {0}","Der Leistungsnachweis konnte nicht als PDF erstellt werden, daher wird kein Entwurf erstellt: {0}"
 "Kimai accepted the API token, but its user may not list time entries. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf keine Zeiteinträge auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet."
 "Kimai refused to show a time entry to the user of the API token. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai, and access to the teams of the people whose entries are billed.","Kimai hat dem Benutzer des API-Tokens einen Zeiteintrag nicht gezeigt. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet und Zugriff auf die Teams der Personen, deren Einträge abgerechnet werden."
 "Kimai refused to set the export mark of a time entry. Give the role of the user of the API token the permissions edit_export_own_timesheet and edit_export_other_timesheet in Kimai.","Kimai hat es abgelehnt, die Exportmarkierung eines Zeiteintrags zu setzen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigungen edit_export_own_timesheet und edit_export_other_timesheet."
@@ -326,28 +179,7 @@ Own Entries Only,Nur eigene Einträge
 Kimai Users,Kimai-Benutzer
 The different Kimai users the entries read belong to.,"Die verschiedenen Kimai-Benutzer, denen die gelesenen Einträge gehören."
 "Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is.","Gelesene Einträge, wenn jeder davon dem Kimai-Benutzer des API-Tokens gehörte: Seiner Rolle fehlt vielleicht die Berechtigung view_other_timesheet. Ein Hinweis, der das Ergebnis unverändert lässt."
-Activity Report File,Datei des Leistungsnachweises
-Billed Timesheets,Abgerechnete Zeiterfassungen
-"The activity report could not be made again when the invoice was submitted. The report attached to the invoice is the one from the draft and may not show changes made to the draft since.","Der Leistungsnachweis konnte beim Buchen der Rechnung nicht neu erstellt werden. Angehängt ist weiterhin der Leistungsnachweis aus dem Entwurf; spätere Änderungen am Entwurf zeigt er möglicherweise nicht."
-Activity report of the draft kept,Leistungsnachweis des Entwurfs beibehalten
-"The invoice no longer agrees with its Timesheets. The activity report was made again from the Timesheets the invoice lists now; if that was not intended, cancel the invoice and correct it.","Die Rechnung stimmt nicht mehr mit ihren Zeiterfassungen überein. Der Leistungsnachweis wurde aus den Zeiterfassungen neu erstellt, die jetzt auf der Rechnung stehen; falls das nicht beabsichtigt war, stornieren Sie die Rechnung und korrigieren Sie sie."
-The hours on invoice line {0} ({1}) differ from the hours of its entries on the activity report ({2}).,Die Stunden in Rechnungsposition {0} ({1}) weichen von den Stunden ihrer Einträge im Leistungsnachweis ab ({2}).
-"Timesheet {0} is named on an invoice line but no longer listed on the invoice, so the activity report leaves it out.","Die Zeiterfassung {0} ist in einer Rechnungsposition genannt, steht aber nicht mehr auf der Rechnung; der Leistungsnachweis führt sie daher nicht auf."
-Timesheet {0} is listed on the invoice but billed on no invoice line.,"Die Zeiterfassung {0} steht auf der Rechnung, wird aber in keiner Rechnungsposition abgerechnet."
-Timesheet {0} is billed on more than one invoice line.,Die Zeiterfassung {0} wird in mehr als einer Rechnungsposition abgerechnet.
-Activity report made again,Leistungsnachweis neu erstellt
 "The Kimai address now points to another server. Enter the API token again in the same save, so that the token stored for the old server is never sent to the new one.","Die Kimai-Adresse zeigt jetzt auf einen anderen Server. Geben Sie das API-Token beim selben Speichern erneut ein, damit das für den alten Server gespeicherte Token nie an den neuen gesendet wird."
 "Enter the API token again together with the address: a stored token is only used for the address it was saved with.","Geben Sie das API-Token zusammen mit der Adresse erneut ein: Ein gespeichertes Token wird nur für die Adresse verwendet, mit der es gespeichert wurde."
-"Some entries belong to another company than the invoice.","Einige Einträge gehören zu einem anderen Unternehmen als die Rechnung."
-"These Timesheets belong to another company than {0}, the company Stempelwerk bills, so no draft is created: {1}","Diese Zeiterfassungen gehören zu einem anderen Unternehmen als {0}, dem Unternehmen, für das Stempelwerk abrechnet, daher wird kein Entwurf erstellt: {1}"
-"You may not read the customer {0}, so its entries are not shown.","Sie dürfen den Kunden {0} nicht lesen, daher werden seine Einträge nicht angezeigt."
-"You may not change these Timesheets in ERPNext, so no draft is created: {0}","Sie dürfen diese Zeiterfassungen in ERPNext nicht ändern, daher wird kein Entwurf erstellt: {0}"
-You may not change these Timesheets in ERPNext: {0},Sie dürfen diese Zeiterfassungen in ERPNext nicht ändern: {0}
-You may not read the billing run {0}.,Sie dürfen den Abrechnungslauf {0} nicht lesen.
-The person who started the run may not change a Timesheet of this customer.,"Wer den Lauf gestartet hat, darf eine Zeiterfassung dieses Kunden nicht ändern."
-"These Timesheets no longer match Kimai since the preview was read, so no draft is created: {0}","Diese Zeiterfassungen stimmen seit dem Lesen der Vorschau nicht mehr mit Kimai überein, deshalb wird kein Entwurf erstellt: {0}"
-"The customer {0} has open entries in this period that your permissions in ERPNext hide from you, so no draft is created. Someone who may read all of them can create it.","Der Kunde {0} hat in diesem Zeitraum offene Einträge, die Ihre Berechtigungen in ERPNext vor Ihnen verbergen, daher wird kein Entwurf erstellt. Wer alle lesen darf, kann ihn erstellen."
-Some entries of this customer may not be read by the person running the billing run.,"Einige Einträge dieses Kunden darf die Person, die den Abrechnungslauf ausführt, nicht lesen."
-"The billing run {0} failed for a customer you may not read, so only someone who may read every failed customer can retry it.","Der Abrechnungslauf {0} ist für einen Kunden fehlgeschlagen, den Sie nicht lesen dürfen. Nur wer alle fehlgeschlagenen Kunden lesen darf, kann ihn wiederholen."
 The API token contains a character that no Kimai token has. Copy the token from Kimai again.,"Das API-Token enthält ein Zeichen, das kein Kimai-Token hat. Kopieren Sie das Token erneut aus Kimai."
 The Stempelwerk Settings cannot be saved under another name.,Die Stempelwerk-Einstellungen lassen sich nicht unter einem anderen Namen speichern.

@@ -47,7 +47,7 @@ EXAMPLE_FIELD = "invented_note"
 # For each DocType in install.TRACES, the DocTypes of the app its examples name. The copy of the settings appears
 # only at the removal, when Frappe deletes the single document, so the check after it covers that one.
 EXAMPLE_TRACES = {
-	"Deleted Document": [install.FETCH_LOG, install.BILLING_RUN],
+	"Deleted Document": [install.FETCH_LOG],
 	"Version": [install.MAPPING],
 	"Comment": [install.MAPPING],
 	"DocShare": [install.MAPPING],
@@ -321,13 +321,6 @@ KINDS = (
 		lambda: [f"{install.FETCH_LOG_SERIES}{now_datetime():%Y}-"],
 		used=True,
 	),
-	# The example run of make_examples counts in it.
-	Kind(
-		"counters of the billing run's naming series",
-		_series(install.BILLING_RUN_SERIES),
-		lambda: [f"{install.BILLING_RUN_SERIES}{now_datetime():%Y}-"],
-		used=True,
-	),
 	# The app brings no role: its workspace is for the Accounts Manager and the Accounts User of ERPNext.
 	Kind("roles", _roles, lambda: [], exact=True),
 	Kind("Scheduled Job Types", _scheduled_jobs, _expected_scheduled_jobs, exact=True),
@@ -424,19 +417,7 @@ def make_examples():
 	doctype, fieldname = install.owned_fields()[0]
 	make_property_setter(doctype, fieldname, "hidden", "1", "Check")
 
-	# A billing run and a fetch log record that someone deleted, which leave copies, and the fetch log a counter.
-	run = frappe.get_doc(
-		{
-			"doctype": install.BILLING_RUN,
-			"from_date": "2026-11-01",
-			"to_date": "2026-11-30",
-			"company": site_data.company(),
-			"rounding": "15",
-			"grouping": "project",
-			"state": "Queued",
-		}
-	).insert(ignore_permissions=True)
-	frappe.delete_doc(install.BILLING_RUN, run.name, ignore_permissions=True)
+	# A fetch log record that someone deleted, which leaves a copy and a counter.
 	moment = datetime.now(UTC)
 	log = kimai_fetch_log.store(FetchResult(started=moment, finished=moment))
 	frappe.delete_doc(install.FETCH_LOG, log, ignore_permissions=True)

@@ -1,4 +1,4 @@
-"""Who may call the methods of the billing page, and with which verb, on a real site.
+"""Who may call the methods of the page, and with which verb, on a real site.
 
 Every method of stempelwerk.api_contract.METHODS is called as a user without a role of the page, as a guest, and with
 the verb it does not allow. Each is refused before it reads an argument, so the calls carry none: a refusal for a
