@@ -131,8 +131,62 @@ def test_the_affected_timesheets_of_map_are_cut_at_the_bound_and_the_answer_says
 	assert cut["affected"][-1]["timesheet"] == "TS-00499"
 
 
+LAST_RUN = {
+	"name": "invented-run",
+	"started": "2026-12-01 08:00:00",
+	"finished": "2026-12-01 08:00:04",
+	"status": "partial",
+	"counts": {"created": 2, "marked": 1, "export_pending": 1},
+	"error": None,
+}
+
+
+def test_the_fetch_status_says_what_the_last_run_did_and_whether_a_fetch_is_under_way():
+	status = contract.FetchStatus(last_run=LAST_RUN, running=False, queued=True, export_mark=True).as_json()
+	assert status == {"last_run": LAST_RUN, "running": False, "queued": True, "export_mark": True}
+	assert tuple(status["last_run"]) == contract.LAST_RUN_KEYS
+	# Before the first run there is no last one, and the rest is answered all the same.
+	assert contract.FetchStatus(None, running=True, queued=False, export_mark=False).as_json() == {
+		"last_run": None,
+		"running": True,
+		"queued": False,
+		"export_mark": False,
+	}
+	# A last run is written with its keys in the order of the contract, and one that lacks a key is no answer.
+	shuffled = dict(reversed(LAST_RUN.items()))
+	assert (
+		tuple(contract.FetchStatus(shuffled, False, False, True).as_json()["last_run"])
+		== contract.LAST_RUN_KEYS
+	)
+	with pytest.raises(KeyError):
+		contract.FetchStatus({"name": "invented-run"}, False, False, True).as_json()
+
+
+def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_contract():
+	assert contract.COUNT_KEYS == (
+		"read",
+		"created",
+		"updated",
+		"unchanged",
+		"removed",
+		"skipped_running",
+		"refused",
+		"not_saved",
+		"unmapped",
+		"marked",
+		"export_caught_up",
+		"export_pending",
+		"users",
+		"own_only",
+	)
+	assert contract.MARK_COUNT_KEYS == ("marked", "export_caught_up", "export_pending")
+	assert set(contract.MARK_COUNT_KEYS) < set(contract.COUNT_KEYS)
+	assert contract.RUN_STATES == ("success", "partial", "failed")
+
+
 def test_every_answer_key_list_matches_the_value_that_builds_it():
 	answers = {method.name: method.answer for method in contract.METHODS}
+	assert answers["fetch_status"] == tuple(contract.FetchStatus(None, False, False, True).as_json())
 	assert answers["fetch_now"] == tuple(contract.FetchQueued(True, None).as_json())
 	assert answers["map"] == tuple(contract.MapResult("M", 0).as_json())
 
@@ -371,6 +425,7 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_six_methods():
 		"Method",
 		"refusal_of",
 		"FetchQueued",
+		"FetchStatus",
 		"Affected",
 		"MapResult",
 		"SetupProblem",
@@ -780,7 +835,11 @@ def test_the_contract_describes_itself_in_plain_values():
 		"day": list(contract.DAY_KEYS),
 		"last_run": list(contract.LAST_RUN_KEYS),
 		"affected": ["timesheet", "state", "missing", "stale"],
+		"counts": list(contract.COUNT_KEYS),
+		"mark_counts": ["marked", "export_caught_up", "export_pending"],
 	}
+	assert described["run_states"] == ["success", "partial", "failed"]
+	assert described["methods"][1]["answer"] == ["last_run", "running", "queued", "export_mark"]
 	assert described["max_affected"] == 500
 	assert described["methods"][4]["answer"] == [
 		"mapping",
