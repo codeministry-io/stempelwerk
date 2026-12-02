@@ -1,0 +1,236 @@
+{
+	"roles": [
+		"Accounts Manager",
+		"Accounts User",
+		"Projects Manager",
+		"Projects User"
+	],
+	"page_size": 100,
+	"max_page": 10000,
+	"max_period_days": 366,
+	"max_name": 140,
+	"no_customer": "<none>",
+	"period_forms": [
+		"YYYY-MM",
+		"YYYY-MM-DD..YYYY-MM-DD"
+	],
+	"fetch_event": "stempelwerk_fetch",
+	"refusal_keys": [
+		"refusal",
+		"refused"
+	],
+	"state_filters": [
+		"all",
+		"mapped",
+		"unmapped",
+		"mark_set",
+		"mark_pending"
+	],
+	"entry_states": [
+		"mapped",
+		"unmapped"
+	],
+	"stale_reasons": [
+		"gone",
+		"changed"
+	],
+	"marks": [
+		"set",
+		"pending",
+		"none"
+	],
+	"kinds": [
+		"Customer",
+		"Project",
+		"Activity",
+		"User"
+	],
+	"setup_problems": [
+		"disabled",
+		"address_missing",
+		"token_missing",
+		"start_date_missing",
+		"company_missing"
+	],
+	"codes": [
+		"missing",
+		"not_text",
+		"blank",
+		"too_long",
+		"unknown_choice",
+		"not_an_id",
+		"not_a_period",
+		"period_reversed",
+		"period_too_long",
+		"not_a_page"
+	],
+	"refusals": [
+		"bad_kind",
+		"bad_kimai_id",
+		"bad_target",
+		"bad_period",
+		"bad_customer",
+		"bad_state",
+		"bad_page",
+		"not_permitted"
+	],
+	"keys": {
+		"period": [
+			"value",
+			"first",
+			"last"
+		],
+		"total": [
+			"entries",
+			"hours"
+		],
+		"totals": [
+			"all",
+			"mapped",
+			"unmapped",
+			"stale",
+			"mark_set",
+			"mark_pending"
+		],
+		"customer": [
+			"customer",
+			"label",
+			"entries",
+			"hours",
+			"unmapped"
+		],
+		"entry": [
+			"timesheet",
+			"kimai_id",
+			"date",
+			"hours",
+			"description",
+			"customer",
+			"project",
+			"activity",
+			"user",
+			"state",
+			"missing",
+			"stale",
+			"mark",
+			"marked_at"
+		],
+		"part": [
+			"value",
+			"label",
+			"kimai"
+		],
+		"kimai": [
+			"id",
+			"name"
+		],
+		"day": [
+			"date",
+			"entries",
+			"hours"
+		],
+		"last_run": [
+			"name",
+			"started",
+			"finished",
+			"status",
+			"counts",
+			"error"
+		]
+	},
+	"methods": [
+		{
+			"name": "fetch_now",
+			"verb": "POST",
+			"arguments": [],
+			"answer": [
+				"queued",
+				"job"
+			],
+			"realtime": "stempelwerk_fetch",
+			"doc": "Queues a fetch from Kimai unless one is queued or running already; the result follows as FETCH_EVENT."
+		},
+		{
+			"name": "fetch_status",
+			"verb": "GET",
+			"arguments": [],
+			"answer": [
+				"last_run"
+			],
+			"realtime": null,
+			"doc": "The last fetch run with LAST_RUN_KEYS, or None."
+		},
+		{
+			"name": "overview",
+			"verb": "GET",
+			"arguments": [
+				"period",
+				"customer"
+			],
+			"answer": [
+				"period",
+				"customer",
+				"export_mark",
+				"totals",
+				"missing",
+				"customers",
+				"without_customer"
+			],
+			"realtime": null,
+			"doc": "The imported entries of a period in numbers, as Overview: the period and the customer as asked; whether the export mark is switched on; the entries and hours per state (TOTALS_KEYS) and the unmapped entries per missing kind, both for the period and the customer; every customer of the period and the total without one."
+		},
+		{
+			"name": "entries",
+			"verb": "GET",
+			"arguments": [
+				"period",
+				"customer",
+				"state",
+				"page"
+			],
+			"answer": [
+				"period",
+				"customer",
+				"state",
+				"page",
+				"page_size",
+				"total",
+				"remaining",
+				"more",
+				"entries",
+				"days"
+			],
+			"realtime": null,
+			"doc": "One page of the imported entries of a period, a customer and a state, as EntriesPage: the request as read, how many entries match in all and how many follow this page, the entries with ENTRY_KEYS, latest day and start first, and for each day on the page the total of all its matching entries."
+		},
+		{
+			"name": "map",
+			"verb": "POST",
+			"arguments": [
+				"kind",
+				"kimai_id",
+				"target"
+			],
+			"answer": [
+				"mapping",
+				"mapped"
+			],
+			"realtime": null,
+			"doc": "Saves the mapping and applies it to the open entries; answers the record and how many entries it mapped."
+		},
+		{
+			"name": "setup_status",
+			"verb": "GET",
+			"arguments": [],
+			"answer": [
+				"enabled",
+				"complete",
+				"ready",
+				"problems",
+				"can_open_settings"
+			],
+			"realtime": null,
+			"doc": "Whether the import is set up: SetupStatus, each problem a SetupProblem code; never any part of the token."
+		}
+	]
+}

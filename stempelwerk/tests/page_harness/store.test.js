@@ -1,0 +1,549 @@
+import { describe, expect, test } from "bun:test";
+import { STATUSES, STORE_KEY, create_store, merge_days, page_status } from "../../public/js/import/store.js";
+
+const TODAY = { month: "2026-12" };
+const NOW = new Date(2026, 11, 2, 8, 12);
+
+function total(entries, hours) {
+	return { entries, hours };
+}
+
+function overview(overrides = {}) {
+	return {
+		period: { value: "2026-12", first: "2026-12-01", last: "2026-12-31" },
+		customer: null,
+		export_mark: true,
+		totals: {
+			all: total(3, 4.5),
+			mapped: total(2, 3),
+			unmapped: total(1, 1.5),
+			stale: total(0, 0),
+			mark_set: total(2, 3),
+			mark_pending: total(1, 1.5),
+		},
+		missing: { Customer: 0, Project: 1, Activity: 0, User: 0 },
+		customers: [{ customer: "CUST-0001", label: "Muster GmbH", entries: 3, hours: 4.5, unmapped: 1 }],
+		without_customer: total(0, 0),
+		...overrides,
+	};
+}
+
+const NOTHING = overview({
+	totals: {
+		all: total(0, 0),
+		mapped: total(0, 0),
+		unmapped: total(0, 0),
+		stale: total(0, 0),
+		mark_set: total(0, 0),
+		mark_pending: total(0, 0),
+	},
+	customers: [],
+});
+
+function entry(number, date = "2026-12-01", overrides = {}) {
+	return { timesheet: `TS-${number}`, kimai_id: number, date, hours: 1.5, state: "mapped", missing: [], ...overrides };
+}
+
+function page(number, entries, { total: all = entries.length, days } = {}) {
+	const remaining = Math.max(0, all - number * 100);
+	return {
+		page: number,
+		page_size: 100,
+		total: all,
+		remaining,
+		more: remaining > 0,
+		entries,
+		days: days || [...new Set(entries.map((each) => each.date))].map((date) => ({ date, entries: 1, hours: 1.5 })),
+	};
+}
+
+const ok = (value) => ({ ok: true, value });
+const failed = (message, extra = {}) => ({ ok: false, error: { message, type: null, refusal: null, refused: null, ...extra } });
+const STALE = { ok: false, stale: true };
+
+// A stand-in for the API module: every call is noted, and answered by the function the test sets for its method.
+function fake_api(answers = {}) {
+	const calls = [];
+	const api = { calls, answers };
+	const defaults = {
+		overview: () => ok(overview()),
+		entries: (values) => ok(page(values.page, [entry(values.page)])),
+		setup_status: () => ok({ enabled: true, complete: true, ready: true, problems: [], can_open_settings: true }),
+		fetch_status: () => ok({ last_run: { name: "FETCH-1", status: "Success" } }),
+		fetch_now: () => ok({ queued: true, job: "job-1" }),
+	};
+	for (const name of Object.keys(defaults)) {
+		api[name] = async (values) => {
+			calls.push([name, values]);
+			return (answers[name] || defaults[name])(values || {});
+		};
+	}
+	return api;
+}
+
+function make(answers, { search = "", options = {} } = {}) {
+	const api = fake_api(answers);
+	const written = [];
+	const store = create_store({
+		reactive: (value) => value,
+		api,
+		default_period: () => TODAY,
+		write_route: (query, mode) => written.push([query, mode]),
+		now: () => NOW,
+		...options,
+	});
+	return { api, store, written, state: store.state, start: () => store.start(search) };
+}
+
+function sent(api, name) {
+	return api.calls.filter(([method]) => method === name).map(([, values]) => values);
+}
+
+// A promise the test settles when it chooses, to hold an answer back.
+function deferred() {
+	let resolve;
+	const promise = new Promise((done) => {
+		resolve = done;
+	});
+	return { promise, resolve };
+}
+
+describe("the status of the page", () => {
+	test("the store is found under one key and knows four statuses", () => {
+		expect(STORE_KEY).toBe("stempelwerk.import.store");
+		expect(STATUSES).toEqual(["loading", "ready", "empty", "error"]);
+	});
+
+	test("a period with an entry is ready, whatever the filter shows", () => {
+		expect(page_status(overview())).toBe("ready");
+		expect(page_status({ ...NOTHING, customers: overview().customers })).toBe("ready");
+		expect(page_status({ ...NOTHING, without_customer: total(2, 1) })).toBe("ready");
+	});
+
+	test("a period without any entry is empty, and so is an answer that names nothing", () => {
+		expect(page_status(NOTHING)).toBe("empty");
+		expect(page_status({})).toBe("empty");
+		expect(page_status(null)).toBe("empty");
+	});
+});
+
+describe("starting", () => {
+	test("before the first answer the page is loading and shows nothing", () => {
+		const { state } = make();
+		expect(state).toMatchObject({
+			route: { period: null, customer: null, state: "all" },
+			status: "loading",
+			loading: false,
+			overview: null,
+			list: null,
+			setup: null,
+			fetch: undefined,
+			fetching: false,
+			form: null,
+			announcement: "",
+			loaded_at: null,
+		});
+	});
+
+	test("an address without a period opens the running month and says so in the address", async () => {
+		const { api, state, written, start } = make();
+		await start();
+		expect(state.route).toEqual({ period: TODAY, customer: null, state: "all" });
+		expect(written).toEqual([["period=2026-12", "replace"]]);
+		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: null }]);
+		expect(sent(api, "entries")).toEqual([{ period: TODAY, customer: null, state: "all", page: 1 }]);
+		expect(sent(api, "setup_status")).toHaveLength(1);
+		expect(sent(api, "fetch_status")).toHaveLength(1);
+	});
+
+	test("an address with a period, a customer and a state is taken as it is", async () => {
+		const { api, state, written, start } = make({}, { search: "?period=2026-11&customer=CUST-0001&state=unmapped" });
+		await start();
+		expect(written).toEqual([]);
+		expect(sent(api, "entries")).toEqual([
+			{ period: { month: "2026-11" }, customer: "CUST-0001", state: "unmapped", page: 1 },
+		]);
+		expect(state.status).toBe("ready");
+	});
+
+	test("the answers land in the state, with the moment they arrived", async () => {
+		const { state, start } = make();
+		await start();
+		expect(state.overview).toEqual(overview());
+		expect(state.list).toEqual({ ...page(1, [entry(1)]), page_size: undefined });
+		expect(state.setup.ready).toBe(true);
+		expect(state.fetch).toEqual({ name: "FETCH-1", status: "Success" });
+		expect(state).toMatchObject({ status: "ready", loading: false, list_loading: false, error: null, loaded_at: NOW });
+	});
+
+	test("a period without entries is empty", async () => {
+		const { state, start } = make({ overview: () => ok(NOTHING), entries: () => ok(page(1, [])) });
+		await start();
+		expect(state.status).toBe("empty");
+		expect(state.list.entries).toEqual([]);
+	});
+
+	test("the first run of the fetch may be missing", async () => {
+		const { state, start } = make({ fetch_status: () => ok({ last_run: null }) });
+		await start();
+		expect(state.fetch).toBeNull();
+		const other = make({ fetch_status: () => ok(null) });
+		await other.start();
+		expect(other.state.fetch).toBeNull();
+	});
+});
+
+describe("failures", () => {
+	test("a first overview that fails is the error of the page, with its type and its code", async () => {
+		const { state, start } = make({
+			overview: () => failed("The period is not valid.", { type: "ValidationError", refusal: "bad_period" }),
+		});
+		await start();
+		expect(state).toMatchObject({
+			status: "error",
+			error: "The period is not valid.",
+			error_type: "ValidationError",
+			error_refusal: "bad_period",
+			loading: false,
+			overview: null,
+		});
+	});
+
+	test("a failure after data was shown keeps the data, the status and the moment of the data", async () => {
+		const { api, store, state, start } = make();
+		await start();
+		api.answers.overview = () => failed("Offline.");
+		await store.refresh();
+		expect(state).toMatchObject({ status: "ready", error: "Offline.", error_type: null, loaded_at: NOW });
+		expect(state.overview).toEqual(overview());
+		api.answers.overview = undefined;
+		await store.refresh();
+		expect(state.error).toBeNull();
+	});
+
+	test("a list that fails says why and keeps what it showed", async () => {
+		const { api, store, state, start } = make();
+		await start();
+		api.answers.entries = () => failed("No list.", { refusal: "bad_page" });
+		await store.refresh();
+		expect(state.list_error).toBe("No list.");
+		expect(state.list.entries).toEqual([entry(1)]);
+		expect(state.list_loading).toBe(false);
+	});
+
+	test("the setup and the fetch status that cannot be read are kept as failures", async () => {
+		const { state, start } = make({
+			setup_status: () => failed("Not permitted.", { type: "PermissionError" }),
+			fetch_status: () => failed("No status."),
+		});
+		await start();
+		expect(state.setup).toBeNull();
+		expect(state.setup_error).toEqual({ message: "Not permitted.", type: "PermissionError" });
+		expect(state.fetch_error).toBe("No status.");
+		expect(state.fetch).toBeUndefined();
+	});
+
+	test("an answer a newer request has overtaken changes nothing", async () => {
+		const { state, start } = make({
+			overview: () => STALE,
+			entries: () => STALE,
+			setup_status: () => STALE,
+			fetch_status: () => STALE,
+		});
+		await start();
+		expect(state).toMatchObject({ status: "loading", overview: null, list: null, setup: null, setup_error: null });
+		expect(state.fetch).toBeUndefined();
+	});
+});
+
+describe("moving", () => {
+	test("another period asks for everything again and is a step in the history", async () => {
+		const { api, store, state, written, start } = make();
+		await start();
+		api.calls.length = 0;
+		await store.change_period({ month: "2026-11" });
+		expect(state.route.period).toEqual({ month: "2026-11" });
+		expect(written.at(-1)).toEqual(["period=2026-11", "push"]);
+		expect(api.calls.map(([name]) => name).sort()).toEqual(["entries", "overview"]);
+		await store.shift_period(1);
+		expect(state.route.period).toEqual(TODAY);
+	});
+
+	test("a customer asks for totals and entries again, in the same view", async () => {
+		const { api, store, written, start } = make();
+		await start();
+		api.calls.length = 0;
+		await store.set_customer("CUST-0001");
+		expect(written.at(-1)).toEqual(["period=2026-12&customer=CUST-0001", "replace"]);
+		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: "CUST-0001" }]);
+		expect(sent(api, "entries")).toEqual([{ period: TODAY, customer: "CUST-0001", state: "all", page: 1 }]);
+	});
+
+	test("a state asks for the entries only: the totals never follow it", async () => {
+		const { api, store, state, written, start } = make();
+		await start();
+		api.calls.length = 0;
+		await store.toggle_state("unmapped");
+		expect(written.at(-1)).toEqual(["period=2026-12&state=unmapped", "replace"]);
+		expect(api.calls).toEqual([["entries", { period: TODAY, customer: null, state: "unmapped", page: 1 }]]);
+		await store.toggle_state("unmapped");
+		expect(state.route.state).toBe("all");
+		await store.set_state("mark_set");
+		expect(state.route.state).toBe("mark_set");
+	});
+
+	test("resetting lifts the customer and the state at once", async () => {
+		const { store, state, start } = make({}, { search: "?period=2026-12&customer=CUST-0001&state=mapped" });
+		await start();
+		await store.reset_filters();
+		expect(state.route).toEqual({ period: TODAY, customer: null, state: "all" });
+	});
+
+	test("a change that changes nothing asks nothing and writes nothing", async () => {
+		const { api, store, written, start } = make();
+		await start();
+		api.calls.length = 0;
+		written.length = 0;
+		await store.change_period({ month: "2026-13" });
+		await store.set_state("all");
+		await store.set_customer(null);
+		expect(api.calls).toEqual([]);
+		expect(written).toEqual([]);
+	});
+
+	test("while the next list is on its way the old rows are gone and an open form is closed", async () => {
+		const hold = deferred();
+		const { api, store, state, start } = make();
+		await start();
+		store.open_mapping("TS-9");
+		api.answers.entries = () => hold.promise;
+		const moving = store.set_state("mapped");
+		expect(state.list).toBeNull();
+		expect(state.list_loading).toBe(true);
+		hold.resolve(ok(page(1, [entry(2)])));
+		await moving;
+		expect(state.list.entries).toEqual([entry(2)]);
+		expect(state.list_loading).toBe(false);
+	});
+
+	test("the address read again, on back and forward, is the truth and is not written back", async () => {
+		const { api, store, state, written, start } = make();
+		await start();
+		api.calls.length = 0;
+		written.length = 0;
+		await store.apply_query("?period=2026-11&state=mapped");
+		expect(state.route).toEqual({ period: { month: "2026-11" }, customer: null, state: "mapped" });
+		expect(written).toEqual([]);
+		expect(api.calls.map(([name]) => name).sort()).toEqual(["entries", "overview"]);
+		api.calls.length = 0;
+		await store.apply_query("?period=2026-11&state=mapped");
+		expect(api.calls).toEqual([]);
+	});
+
+	test("an address read again without a period opens the running month", async () => {
+		const { store, state, written, start } = make({}, { search: "?period=2026-11" });
+		await start();
+		await store.apply_query("");
+		expect(state.route.period).toEqual(TODAY);
+		expect(written).toEqual([["period=2026-12", "replace"]]);
+	});
+
+	test("a late answer for the place the page has left is dropped", async () => {
+		const first = { overview: deferred(), entries: deferred() };
+		const { api, store, state, start } = make({ overview: () => first.overview.promise, entries: () => first.entries.promise });
+		const starting = start();
+		api.answers.overview = () => ok(overview({ customer: "CUST-0001" }));
+		api.answers.entries = () => ok(page(1, [entry(7)]));
+		await store.set_customer("CUST-0001");
+		first.overview.resolve(ok(NOTHING));
+		first.entries.resolve(ok(page(1, [entry(1)])));
+		await starting;
+		expect(state.overview.customer).toBe("CUST-0001");
+		expect(state.list.entries).toEqual([entry(7)]);
+		expect(state.status).toBe("ready");
+	});
+});
+
+describe("more entries", () => {
+	function paged() {
+		return make({
+			entries: ({ page: number }) =>
+				ok(
+					page(number, [entry(number, number === 1 ? "2026-12-02" : "2026-12-01"), entry(number + 10, "2026-12-01")], {
+						total: 250,
+						days:
+							number === 1
+								? [
+										{ date: "2026-12-02", entries: 1, hours: 1.5 },
+										{ date: "2026-12-01", entries: 5, hours: 7.5 },
+									]
+								: [{ date: "2026-12-01", entries: 5, hours: 7.5 }],
+					})
+				),
+		});
+	}
+
+	test("the next page is added below, each day named once", async () => {
+		const { api, store, state, start } = paged();
+		await start();
+		expect(state.list).toMatchObject({ page: 1, total: 250, remaining: 150, more: true });
+		expect(await store.load_more()).toBe(true);
+		expect(sent(api, "entries").at(-1)).toEqual({ period: TODAY, customer: null, state: "all", page: 2 });
+		expect(state.list).toMatchObject({ page: 2, total: 250, remaining: 50, more: true });
+		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-11", "TS-2", "TS-12"]);
+		expect(state.list.days.map((day) => day.date)).toEqual(["2026-12-02", "2026-12-01"]);
+		expect(state.announcement).toBe("2 more entries loaded.");
+		expect(state.loading_more).toBe(false);
+	});
+
+	test("days are merged in the order they come, the later total standing", () => {
+		expect(merge_days([{ date: "b", entries: 1 }], [{ date: "b", entries: 2 }, { date: "a", entries: 1 }])).toEqual([
+			{ date: "b", entries: 2 },
+			{ date: "a", entries: 1 },
+		]);
+	});
+
+	test("nothing is asked without a list, without more, or while a page is on its way", async () => {
+		const { api, store, state, start } = paged();
+		expect(await store.load_more()).toBe(false);
+		await start();
+		const hold = deferred();
+		api.answers.entries = () => hold.promise;
+		const first = store.load_more();
+		expect(state.loading_more).toBe(true);
+		expect(await store.load_more()).toBe(false);
+		hold.resolve(ok(page(3, [entry(3)], { total: 201 })));
+		await first;
+		expect(state.list.more).toBe(false);
+		api.calls.length = 0;
+		expect(await store.load_more()).toBe(false);
+		expect(api.calls).toEqual([]);
+	});
+
+	test("a page that fails says why, aloud too, and the list stays", async () => {
+		const { api, store, state, start } = paged();
+		await start();
+		api.answers.entries = () => failed("No more.");
+		expect(await store.load_more()).toBe(false);
+		expect(state.list_error).toBe("No more.");
+		expect(state.announcement).toBe("No more.");
+		expect(state.list.page).toBe(1);
+		expect(state.loading_more).toBe(false);
+	});
+
+	test("a page for a list the page has left is dropped", async () => {
+		const { api, store, state, start } = paged();
+		await start();
+		const hold = deferred();
+		api.answers.entries = ({ page: number }) => (number === 2 ? hold.promise : ok(page(1, [entry(5)])));
+		const more = store.load_more();
+		await store.set_state("mapped");
+		hold.resolve(ok(page(2, [entry(2)], { total: 250 })));
+		expect(await more).toBe(false);
+		expect(state.list.entries).toEqual([entry(5)]);
+		expect(state.loading_more).toBe(false);
+		api.answers.entries = () => STALE;
+		state.list.more = true;
+		expect(await store.load_more()).toBe(false);
+	});
+});
+
+describe("fetching", () => {
+	test("a fetch is asked for once and stays running until its result arrives", async () => {
+		const { api, store, state, start } = make();
+		await start();
+		expect(await store.fetch_now()).toBe(true);
+		expect(state.fetching).toBe(true);
+		expect(await store.fetch_now()).toBe(false);
+		expect(sent(api, "fetch_now")).toHaveLength(1);
+	});
+
+	test("a fetch the server refuses says why and is over", async () => {
+		const { store, state, start } = make({ fetch_now: () => failed("Switched off.") });
+		await start();
+		expect(await store.fetch_now()).toBe(false);
+		expect(state).toMatchObject({ fetching: false, fetch_error: "Switched off.", announcement: "Switched off." });
+	});
+
+	test("the result reloads totals and every page shown, with the same filters, and is said aloud", async () => {
+		const { api, store, state, start } = make(
+			{ entries: ({ page: number }) => ok(page(number, [entry(number)], { total: 150 })) },
+			{ search: "?period=2026-12&state=mapped" }
+		);
+		await start();
+		await store.load_more();
+		await store.fetch_now();
+		api.calls.length = 0;
+		await store.on_fetch({ last_run: { name: "FETCH-2", status: "Success" } });
+		expect(state.fetching).toBe(false);
+		expect(state.fetch_error).toBeNull();
+		expect(state.fetch).toEqual({ name: "FETCH-2", status: "Success" });
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(sent(api, "entries").map((values) => [values.state, values.page])).toEqual([
+			["mapped", 1],
+			["mapped", 2],
+		]);
+		expect(state.list).toMatchObject({ page: 2, total: 150, more: false });
+		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-2"]);
+		expect(state.announcement).toBe("The fetch has finished. The overview was updated.");
+	});
+
+	test("a result without a run keeps the run the page knows", async () => {
+		const { store, state, start } = make();
+		await start();
+		await store.on_fetch(undefined);
+		expect(state.fetch).toEqual({ name: "FETCH-1", status: "Success" });
+		await store.on_fetch({ last_run: null });
+		expect(state.fetch).toBeNull();
+	});
+
+	test("reloading several pages stops at the page that fails and keeps the list", async () => {
+		const { api, store, state, start } = make({
+			entries: ({ page: number }) => ok(page(number, [entry(number)], { total: 250 })),
+		});
+		await start();
+		await store.load_more();
+		api.answers.entries = ({ page: number }) => (number === 1 ? ok(page(1, [entry(9)], { total: 250 })) : failed("Page lost."));
+		await store.on_fetch({ last_run: null });
+		expect(state.list_error).toBe("Page lost.");
+		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-2"]);
+	});
+});
+
+describe("the mapping form and the live region", () => {
+	test("an unmapped entry opens the form on its first missing kind, or on the kind asked for", async () => {
+		const rows = [entry(1), entry(2, "2026-12-01", { state: "unmapped", missing: ["Project", "Activity"] })];
+		const { store, state, start } = make({ entries: () => ok(page(1, rows)) });
+		await start();
+		expect(store.open_mapping("TS-2")).toBe(true);
+		expect(state.form).toEqual({ timesheet: "TS-2", kind: "Project" });
+		expect(store.open_mapping("TS-2", "Activity")).toBe(true);
+		expect(state.form).toEqual({ timesheet: "TS-2", kind: "Activity" });
+		store.close_form();
+		expect(state.form).toBeNull();
+	});
+
+	test("nothing opens for a mapped entry, an unknown one, a kind that is not missing, or without a list", async () => {
+		const rows = [entry(1), entry(2, "2026-12-01", { state: "unmapped", missing: ["Project"] })];
+		const { store, state, start } = make({ entries: () => ok(page(1, rows)) });
+		expect(store.open_mapping("TS-2")).toBe(false);
+		await start();
+		expect(store.open_mapping("TS-1")).toBe(false);
+		expect(store.open_mapping("TS-404")).toBe(false);
+		expect(store.open_mapping("TS-2", "User")).toBe(false);
+		expect(state.form).toBeNull();
+	});
+
+	test("what is announced is the text of the one live region", () => {
+		const { store, state } = make();
+		store.announce("Done.");
+		expect(state.announcement).toBe("Done.");
+	});
+
+	test("the store works with its defaults alone", async () => {
+		const api = fake_api();
+		const store = create_store({ reactive: (value) => value, api, default_period: () => TODAY });
+		await store.start("");
+		expect(store.state.loaded_at).toBeInstanceOf(Date);
+	});
+});
