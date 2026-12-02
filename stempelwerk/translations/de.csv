@@ -188,3 +188,19 @@ The server could not be reached. Try again.,Der Server war nicht erreichbar. Ver
 You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
 {0} more entries loaded.,{0} weitere Einträge geladen.
 The fetch has finished. The overview was updated.,Der Abruf ist abgeschlossen. Die Übersicht wurde aktualisiert.
+1 entry,1 Eintrag
+{0} entries,{0} Einträge
+All,Alle
+Mark set,Marke gesetzt
+Mark pending,Marke offen
+All customers,Alle Kunden
+Without customer ({0}),Ohne Kunde ({0})
+{0} open,{0} offen
+Without customer,Ohne Kunde
+Customer: {0},Kunde: {0}
+Entries by state,Einträge nach Stand
+Clear the customer filter,Kundenfilter aufheben
+Filter by customer,Nach Kunde filtern
+Search customers,Kunden suchen
+Customers,Kunden
+No customer matches.,Kein Kunde passt zur Suche.

@@ -1,4 +1,4 @@
-// The build check of the import overview: compiles Import.vue and bundles import.bundle.js outside a bench with
+// The build check of the import overview: compiles every component and bundles import.bundle.js outside a bench with
 // esbuild and Vue in the versions Frappe v16.61.0 builds with (its yarn.lock), so a syntax, template or style
 // error shows here before a `bench build` would. The components' style blocks reach the page as they do in
 // Frappe's build (component_styles.js): the bundle's CSS is put in front of its code through frappe.dom.set_style,
@@ -8,7 +8,7 @@
 // Run with `bun build.mjs`; it writes dist/import.js, which stays out of the repository.
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileScript, compileStyle, compileTemplate, parse } from "vue/compiler-sfc";
@@ -23,40 +23,50 @@ const CSSFILE = path.join(HERE, "dist", "import.css");
 // the script with its template compiled in, every style block imported as "<file>.vue?type=style&index=<n>" and
 // compiled, scoped where it says so, and the component's __scopeId set when one of its blocks is scoped. Any error
 // of the compiler fails the build. `blocks` collects each compiled block for the check after the build.
-function single_file_components(blocks) {
+// One single-file component as a module, the way esbuild-plugin-vue3 0.3.2 makes it (its dist/index.js:224-256): the
+// script with its template compiled in, every style block compiled, scoped where it says so, and the component's
+// __scopeId set when one of its blocks is scoped. Answers the module, its compiled styles and every error of the
+// compiler.
+async function compile_component(file) {
+	const source = await readFile(file, "utf8");
+	const id = createHash("sha256").update(file).digest("hex").slice(0, 8);
+	const { descriptor, errors } = parse(source, { filename: file });
+	const problems = errors.map(String);
+	const script = compileScript(descriptor, { id, inlineTemplate: true, genDefaultAs: "_sfc_main" });
+	const template = compileTemplate({
+		source: descriptor.template.content,
+		filename: file,
+		id,
+		scoped: descriptor.styles.some((style) => style.scoped),
+		compilerOptions: { bindingMetadata: script.bindings },
+	});
+	problems.push(...template.errors.map(String));
+	const styles = descriptor.styles.map((style, index) => {
+		const compiled = compileStyle({ source: style.content, filename: file, id, scoped: style.scoped });
+		problems.push(...compiled.errors.map(String));
+		return { name: style_import(file, index), css: compiled.code };
+	});
+	const scope = descriptor.styles.some((style) => style.scoped) ? `_sfc_main.__scopeId = "data-v-${id}";\n` : "";
+	const imports = styles.map((style) => `import ${JSON.stringify(style.name)};`);
+	return { problems, styles, contents: `${imports.join("\n")}\n${script.content}\n${scope}export default _sfc_main;\n` };
+}
+
+// Loads each component the bundle imports, its style blocks as "<file>.vue?type=style&index=<n>". Any error of the
+// compiler fails the build. `blocks` collects each compiled block for the check after the build, `seen` each file.
+function single_file_components(blocks, seen) {
 	return {
 		name: "single-file-components",
 		setup(builder) {
 			const styles = new Map();
 			builder.onLoad({ filter: /\.vue$/ }, async (file) => {
-				const source = await readFile(file.path, "utf8");
-				const id = createHash("sha256").update(file.path).digest("hex").slice(0, 8);
-				const { descriptor, errors } = parse(source, { filename: file.path });
-				const problems = errors.map(String);
-				const script = compileScript(descriptor, { id, inlineTemplate: true, genDefaultAs: "_sfc_main" });
-				const template = compileTemplate({
-					source: descriptor.template.content,
-					filename: file.path,
-					id,
-					scoped: descriptor.styles.some((style) => style.scoped),
-					compilerOptions: { bindingMetadata: script.bindings },
+				const component = await compile_component(file.path);
+				if (component.problems.length) return { errors: component.problems.map((text) => ({ text })) };
+				seen.add(file.path);
+				component.styles.forEach((style, index) => {
+					styles.set(style.name, style.css);
+					blocks.push({ name: `${path.relative(PAGE, file.path)} (style ${index})`, css: style.css });
 				});
-				problems.push(...template.errors.map(String));
-				const imports = descriptor.styles.map((style, index) => {
-					const compiled = compileStyle({ source: style.content, filename: file.path, id, scoped: style.scoped });
-					problems.push(...compiled.errors.map(String));
-					const name = style_import(file.path, index);
-					styles.set(name, compiled.code);
-					blocks.push({ name: `${path.relative(PAGE, file.path)} (style ${index})`, css: compiled.code });
-					return `import ${JSON.stringify(name)};`;
-				});
-				if (problems.length) return { errors: problems.map((text) => ({ text })) };
-				const scope = descriptor.styles.some((style) => style.scoped) ? `_sfc_main.__scopeId = "data-v-${id}";\n` : "";
-				return {
-					contents: `${imports.join("\n")}\n${script.content}\n${scope}export default _sfc_main;\n`,
-					loader: "js",
-					resolveDir: path.dirname(file.path),
-				};
+				return { contents: component.contents, loader: "js", resolveDir: path.dirname(file.path) };
 			});
 			builder.onResolve({ filter: /\.vue\?type=style&index=\d+$/ }, (found) => ({ path: found.path, namespace: "sfc-style" }));
 			builder.onLoad({ filter: /.*/, namespace: "sfc-style" }, (file) => ({ contents: styles.get(file.path), loader: "css" }));
@@ -64,8 +74,15 @@ function single_file_components(blocks) {
 	};
 }
 
+// Every component of the page, whether the bundle imports it yet or not.
+async function component_files() {
+	const names = await readdir(PAGE, { recursive: true });
+	return names.filter((name) => name.endsWith(".vue")).map((name) => path.join(PAGE, name)).sort();
+}
+
 export async function build_page() {
 	const blocks = [];
+	const seen = new Set();
 	const { metafile } = await build({
 		entryPoints: [path.join(PAGE, "import.bundle.js")],
 		outfile: OUTFILE,
@@ -81,7 +98,7 @@ export async function build_page() {
 			__VUE_PROD_HYDRATION_MISMATCH_DETAILS__: "false",
 			"process.env.NODE_ENV": '"production"',
 		},
-		plugins: [single_file_components(blocks)],
+		plugins: [single_file_components(blocks, seen)],
 	});
 
 	// What frappe-vue-style.js does after the build: the bundle with style blocks among its inputs gets its CSS in
@@ -112,10 +129,18 @@ export async function build_page() {
 	if (typeof Page !== "function" || typeof Page.prototype.show !== "function") {
 		throw new Error("the bundle does not define window.stempelwerk.import.Page with show()");
 	}
-	return { blocks: blocks.length };
+	// A component the bundle does not import yet is compiled on its own, so an error in it shows all the same.
+	const files = await component_files();
+	const apart = files.filter((file) => !seen.has(file));
+	for (const file of apart) {
+		const { problems } = await compile_component(file);
+		if (problems.length) throw new Error(`${path.relative(PAGE, file)} does not compile: ${problems.join("; ")}`);
+	}
+	return { blocks: blocks.length, components: files.length, apart: apart.map((file) => path.relative(PAGE, file)) };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-	const { blocks } = await build_page();
-	console.log(`built and checked ${path.relative(process.cwd(), OUTFILE)}: ${blocks} style blocks inlined through frappe.dom.set_style`);
+	const { blocks, components, apart } = await build_page();
+	console.log(`built and checked ${path.relative(process.cwd(), OUTFILE)}: ${components} components compiled, ${blocks} style blocks inlined through frappe.dom.set_style`);
+	if (apart.length) console.log(`compiled apart, not in the bundle yet: ${apart.join(", ")}`);
 }
