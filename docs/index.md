@@ -11,6 +11,9 @@ The parts of the app and the way of an hour through them. The
 
 - [Architecture](architecture.html): an interactive overview of the parts and how an hour gets from Kimai to an
   invoice draft.
+- [Entry lifecycle](entry-lifecycle.html): the states one Kimai entry passes through and what moves it between them.
+- [Submit sequence](submit-sequence.html): an interactive sequence of what happens when a person submits an invoice
+  that bills Kimai entries, until Kimai shows them as exported, including the catch-up by the next fetch.
 - [The app](app.md): installing, every setting, the token, the schedule, the fetch log, mappings, roles, the fields
   on stock DocTypes and removing the app.
 - [Kimai](kimai.md): every assumption about the Kimai API with its source in Kimai 2.74.0.

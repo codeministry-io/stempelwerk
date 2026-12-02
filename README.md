@@ -167,6 +167,10 @@ Security reports go the way [SECURITY.md](SECURITY.md) describes.
   parts and how an hour gets from Kimai to an invoice draft. It is served from
   [docs/architecture.html](docs/architecture.html); its source is
   [docs/architecture.archify.json](docs/architecture.archify.json).
+- [Entry lifecycle](https://codeministry-io.github.io/stempelwerk/entry-lifecycle.html): the states one Kimai entry passes through and what
+  moves it between them.
+- [Submit sequence](https://codeministry-io.github.io/stempelwerk/submit-sequence.html): what happens when a person
+  submits an invoice that bills Kimai entries, until Kimai shows them as exported.
 
 The sources about ERPNext and Frappe are cited in the comments of the code at v16.61.0.
 
