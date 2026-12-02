@@ -46,3 +46,29 @@ class TestApiInterface(IntegrationTestCase):
 		with api.refusal_codes():
 			pass
 		self.assertNotIn("refusal", frappe.local.response)
+
+	def test_a_refused_argument_leaves_the_refusal_of_its_field_in_the_response(self):
+		with self.assertRaises(frappe.ValidationError):
+			api.overview(period="2026-13")
+		self.assertEqual(frappe.local.response["refusal"], "bad_period")
+		frappe.local.response.pop("refusal")
+		with self.assertRaises(frappe.ValidationError):
+			api.entries(period="2026-12", state="ready")
+		self.assertEqual(frappe.local.response["refusal"], "bad_state")
+		frappe.local.response.pop("refusal")
+		with self.assertRaises(frappe.ValidationError):
+			api.entries(period="2026-12", page="0")
+		self.assertEqual(frappe.local.response["refusal"], "bad_page")
+		frappe.local.response.pop("refusal")
+		with self.assertRaises(frappe.ValidationError):
+			api.map(kind="Team", kimai_id="1", target="Invented")
+		self.assertEqual(frappe.local.response["refusal"], "bad_kind")
+
+	def test_a_call_without_a_role_of_the_page_leaves_not_permitted_in_the_response(self):
+		frappe.set_user("Guest")
+		try:
+			with self.assertRaises(frappe.PermissionError):
+				api.setup_status()
+		finally:
+			frappe.set_user("Administrator")
+		self.assertEqual(frappe.local.response["refusal"], api_contract.Refusal.NOT_PERMITTED.value)

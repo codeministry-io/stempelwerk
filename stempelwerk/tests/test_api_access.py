@@ -11,6 +11,7 @@ from frappe.tests import IntegrationTestCase
 from stempelwerk import api, api_contract
 
 WITHOUT_ROLE = "stempelwerk-no-role@example.com"
+PROJECT_ROLE = "stempelwerk-projects-user@example.com"
 OTHER_VERB = {"GET": "POST", "POST": "GET"}
 
 
@@ -33,6 +34,18 @@ class TestApiAccess(IntegrationTestCase):
 					"first_name": "Without Role",
 					"send_welcome_email": 0,
 					"user_type": "System User",
+				}
+			).insert(ignore_permissions=True)
+
+		if not frappe.db.exists("User", PROJECT_ROLE):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": PROJECT_ROLE,
+					"first_name": "Projects User",
+					"send_welcome_email": 0,
+					"user_type": "System User",
+					"roles": [{"role": "Projects User"}],
 				}
 			).insert(ignore_permissions=True)
 
@@ -80,3 +93,18 @@ class TestApiAccess(IntegrationTestCase):
 			with self.subTest(method=method.name), self.assertRaises(frappe.ValidationError) as caught:
 				getattr(api, method.name)()
 			self.assertNotIsInstance(caught.exception, frappe.PermissionError)
+
+	def test_every_role_of_the_contract_opens_the_page_and_a_role_of_the_projects_is_among_them(self):
+		self.assertEqual(api.PAGE_ROLES, api_contract.PAGE_ROLES)
+		frappe.set_user(PROJECT_ROLE)
+		self.assertIn("Projects User", frappe.get_roles())
+		self.assertFalse(set(frappe.get_roles()) & {"Accounts Manager", "Accounts User"})
+		# setup_status needs a role of the page and nothing more, so it answers this user.
+		self.assertEqual(set(api.setup_status()), set(self.answer_keys("setup_status")))
+		# The Projects User may read Timesheets in ERPNext, so the read reaches the contract and is refused there.
+		with self.assertRaises(frappe.ValidationError) as caught:
+			api.overview()
+		self.assertNotIsInstance(caught.exception, frappe.PermissionError)
+
+	def answer_keys(self, name: str) -> tuple[str, ...]:
+		return next(method.answer for method in api_contract.METHODS if method.name == name)

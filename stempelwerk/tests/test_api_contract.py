@@ -5,7 +5,10 @@ the whitelisted functions of stempelwerk/api.py, read from their syntax tree, to
 contract, so the page tasks can trust the one file they read."""
 
 import ast
+import dataclasses
+import datetime
 import inspect
+import json
 from pathlib import Path
 
 import pytest
@@ -153,7 +156,26 @@ def test_refused_timesheets_that_are_no_mapping_are_not_delivered():
 	assert contract.refusal_of(error) == {"refusal": "submitted"}
 
 
-REFUSING = ("map",)
+def test_a_refused_field_delivers_the_refusal_named_after_it():
+	error = ContractError(Code.NOT_A_PERIOD, Field.PERIOD)
+	assert error.refusal == "bad_period"
+	assert contract.refusal_of(error) == {"refusal": "bad_period"}
+	# Every field has its refusal, and the one refusal beside them is the missing role or right.
+	assert [refusal.value for refusal in contract.Refusal] == [
+		"bad_kind",
+		"bad_kimai_id",
+		"bad_target",
+		"bad_period",
+		"bad_customer",
+		"bad_state",
+		"bad_page",
+		"not_permitted",
+	]
+	for field in Field:
+		assert ContractError(Code.MISSING, field).refusal == f"bad_{field.value}"
+
+
+REFUSING = ("map", "overview", "entries")
 
 
 def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the_one_helper():
@@ -171,23 +193,41 @@ def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the
 		assert "refusal_codes()" not in ast.unparse(functions[name]), name
 
 
-# The contract after the cut: fetch, mapping and setup, and nothing else
+# The six methods of the page, and nothing else
 
-KEPT_METHODS = ("fetch_now", "fetch_status", "map", "setup_status")
+PAGE_METHODS = ("fetch_now", "fetch_status", "overview", "entries", "map", "setup_status")
 
 
-def test_the_contract_holds_the_fetch_the_mapping_and_the_setup_and_nothing_else():
-	assert tuple(method.name for method in contract.METHODS) == KEPT_METHODS
+def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and_nothing_else():
+	assert tuple(method.name for method in contract.METHODS) == PAGE_METHODS
 	assert {method.name: method.verb for method in contract.METHODS} == {
 		"fetch_now": "POST",
 		"fetch_status": "GET",
+		"overview": "GET",
+		"entries": "GET",
 		"map": "POST",
 		"setup_status": "GET",
+	}
+	assert {method.name: method.arguments for method in contract.METHODS} == {
+		"fetch_now": (),
+		"fetch_status": (),
+		"overview": ("period", "customer"),
+		"entries": ("period", "customer", "state", "page"),
+		"map": ("kind", "kimai_id", "target"),
+		"setup_status": (),
 	}
 	assert {method.realtime for method in contract.METHODS} - {None} == {contract.FETCH_EVENT}
 	assert all(set(method.arguments) <= {field.value for field in Field} for method in contract.METHODS)
 	assert all(inspect.cleandoc(method.doc) for method in contract.METHODS)
-	assert {field.value for field in Field} == {"kind", "kimai_id", "target"}
+	assert [field.value for field in Field] == [
+		"kind",
+		"kimai_id",
+		"target",
+		"period",
+		"customer",
+		"state",
+		"page",
+	]
 	assert {code.value for code in Code} == {
 		"missing",
 		"not_text",
@@ -195,7 +235,21 @@ def test_the_contract_holds_the_fetch_the_mapping_and_the_setup_and_nothing_else
 		"too_long",
 		"unknown_choice",
 		"not_an_id",
+		"not_a_period",
+		"period_reversed",
+		"period_too_long",
+		"not_a_page",
 	}
+
+
+def test_the_page_is_open_to_the_accounting_and_the_project_roles_and_api_takes_them_from_the_contract():
+	assert contract.PAGE_ROLES == ("Accounts Manager", "Accounts User", "Projects Manager", "Projects User")
+	assigned = [
+		ast.unparse(node.value)
+		for node in ast.parse(API.read_text(encoding="utf-8")).body
+		if isinstance(node, ast.Assign) and [ast.unparse(target) for target in node.targets] == ["PAGE_ROLES"]
+	]
+	assert assigned == ["api_contract.PAGE_ROLES"]
 
 
 def test_the_setup_knows_only_what_the_import_needs():
@@ -242,7 +296,7 @@ def test_the_contract_imports_only_the_mapping_from_the_app():
 	assert imported == ["stempelwerk.mapping.rules"]
 
 
-def test_the_contract_defines_no_value_and_no_reader_beyond_its_four_methods():
+def test_the_contract_defines_no_value_and_no_reader_beyond_its_six_methods():
 	defined = {
 		node.name
 		for node in ast.parse(Path(contract.__file__).read_text(encoding="utf-8")).body
@@ -252,12 +306,445 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_four_methods():
 		"Field",
 		"Code",
 		"ContractError",
+		"Refusal",
 		"MappingRequest",
 		"read_mapping",
+		"StateFilter",
+		"Period",
+		"OverviewRequest",
+		"EntriesRequest",
+		"read_period",
+		"read_overview",
+		"read_entries",
 		"Method",
 		"refusal_of",
 		"FetchQueued",
 		"MapResult",
 		"SetupProblem",
 		"SetupStatus",
+		"EntryState",
+		"StaleReason",
+		"Mark",
+		"Total",
+		"Totals",
+		"CustomerTotal",
+		"Overview",
+		"KimaiValue",
+		"Part",
+		"Entry",
+		"Day",
+		"EntriesPage",
+		"describe",
 	}
+
+
+# The period
+
+DECEMBER = contract.Period("2026-12", datetime.date(2026, 12, 1), datetime.date(2026, 12, 31))
+
+
+def test_a_period_is_a_calendar_month_or_two_days_with_both_included():
+	assert contract.read_period("2026-12") == DECEMBER
+	assert contract.read_period(" 2028-02 ") == contract.Period(
+		"2028-02", datetime.date(2028, 2, 1), datetime.date(2028, 2, 29)
+	)
+	assert contract.read_period("2026-11-16..2026-12-15") == contract.Period(
+		"2026-11-16..2026-12-15", datetime.date(2026, 11, 16), datetime.date(2026, 12, 15)
+	)
+	one_day = contract.read_period("2026-12-02..2026-12-02")
+	assert (one_day.first, one_day.last) == (datetime.date(2026, 12, 2), datetime.date(2026, 12, 2))
+	assert DECEMBER.as_json() == {"value": "2026-12", "first": "2026-12-01", "last": "2026-12-31"}
+	assert tuple(DECEMBER.as_json()) == contract.PERIOD_KEYS
+	with pytest.raises(AttributeError):
+		DECEMBER.value = "2027-01"
+
+
+@pytest.mark.parametrize(
+	"value",
+	[
+		"2026-13",
+		"2026-00",
+		"2026-1",
+		"0999-12",
+		"26-12",
+		"2026-12-01",
+		"2026-12-01..",
+		"2026-12-01/2026-12-31",
+		"2026-12-01..2026-12-32",
+		"2026-02-30..2026-03-01",
+		"20261201..20261231",
+		"2026-12-01 .. 2026-12-31",
+		"2026-W49",
+		"December 2026",
+		"\u0662\u0660\u0662\u0666-\u0661\u0662",
+	],
+)
+def test_a_period_in_any_other_form_is_refused(value):
+	assert refused(contract.read_period, value) == (Code.NOT_A_PERIOD, Field.PERIOD)
+
+
+def test_a_period_is_required_is_text_runs_forward_and_covers_at_most_a_year():
+	assert refused(contract.read_period, None) == (Code.MISSING, Field.PERIOD)
+	assert refused(contract.read_period, "") == (Code.MISSING, Field.PERIOD)
+	assert refused(contract.read_period, "  ") == (Code.BLANK, Field.PERIOD)
+	assert refused(contract.read_period, 202612) == (Code.NOT_TEXT, Field.PERIOD)
+	assert refused(contract.read_period, "2026-12-02..2026-12-01") == (Code.PERIOD_REVERSED, Field.PERIOD)
+	assert contract.MAX_PERIOD_DAYS == 366
+	# 2028 is a leap year: all of it is 366 days and is taken, one day more is refused.
+	assert contract.read_period("2028-01-01..2028-12-31").last == datetime.date(2028, 12, 31)
+	assert refused(contract.read_period, "2028-01-01..2029-01-01") == (Code.PERIOD_TOO_LONG, Field.PERIOD)
+
+
+# The requests of the overview
+
+
+def test_the_overview_is_asked_for_a_period_and_at_most_one_customer():
+	assert contract.read_overview("2026-12") == contract.OverviewRequest(DECEMBER, None)
+	assert contract.read_overview("2026-12", "") == contract.OverviewRequest(DECEMBER, None)
+	assert contract.read_overview("2026-12", " Example Customer Ltd ").customer == "Example Customer Ltd"
+	assert refused(contract.read_overview, None) == (Code.MISSING, Field.PERIOD)
+	assert refused(contract.read_overview, "2026-12", 7) == (Code.NOT_TEXT, Field.CUSTOMER)
+	assert refused(contract.read_overview, "2026-12", "  ") == (Code.BLANK, Field.CUSTOMER)
+	assert refused(contract.read_overview, "2026-12", "x" * (contract.MAX_NAME + 1)) == (
+		Code.TOO_LONG,
+		Field.CUSTOMER,
+	)
+
+
+def test_the_entries_without_a_customer_are_asked_for_by_a_value_no_customer_can_be_named():
+	# Frappe refuses a document name with < or > (frappe/model/naming.py, validate_name, at v16.62.0).
+	assert contract.NO_CUSTOMER == "<none>"
+	request = contract.read_overview("2026-12", "<none>")
+	assert request.customer == contract.NO_CUSTOMER
+	assert contract.read_entries("2026-12", "<none>").customer == contract.NO_CUSTOMER
+
+
+def test_the_entries_are_asked_for_a_period_a_customer_a_state_and_a_page():
+	assert contract.read_entries("2026-12") == contract.EntriesRequest(
+		DECEMBER, None, contract.StateFilter.ALL, 1
+	)
+	request = contract.read_entries("2026-12", "Example Customer Ltd", "unmapped", "3")
+	assert request == contract.EntriesRequest(
+		DECEMBER, "Example Customer Ltd", contract.StateFilter.UNMAPPED, 3
+	)
+	assert contract.read_entries("2026-12", None, "", "").state is contract.StateFilter.ALL
+	assert contract.read_entries("2026-12", None, None, 2).page == 2
+	assert contract.read_entries("2026-12", page=contract.MAX_PAGE).page == contract.MAX_PAGE == 10_000
+	assert [state.value for state in contract.StateFilter] == [
+		"all",
+		"mapped",
+		"unmapped",
+		"mark_set",
+		"mark_pending",
+	]
+	for state in contract.StateFilter:
+		assert contract.read_entries("2026-12", None, state.value).state is state
+	with pytest.raises(AttributeError):
+		request.page = 4
+
+
+def test_the_entries_refuse_an_unknown_state_and_anything_that_is_no_page():
+	def state(value):
+		return contract.read_entries("2026-12", None, value)
+
+	def page(value):
+		return contract.read_entries("2026-12", None, None, value)
+
+	assert refused(contract.read_entries, None) == (Code.MISSING, Field.PERIOD)
+	assert refused(contract.read_entries, "2026-12", ["A"]) == (Code.NOT_TEXT, Field.CUSTOMER)
+	for value in ("stale", "Mapped", "ready", "excluded", "mapped,unmapped"):
+		assert refused(state, value) == (Code.UNKNOWN_CHOICE, Field.STATE)
+	assert refused(state, 1) == (Code.NOT_TEXT, Field.STATE)
+	for value in ("0", "01", "-1", "1.5", "one", " 2", "\u0661", 0, -1, 1.0, True, [1], "10001", 10_001):
+		assert refused(page, value) == (Code.NOT_A_PAGE, Field.PAGE)
+
+
+# The answer of the overview
+
+
+def totals(**changed) -> contract.Totals:
+	values = {
+		"all": contract.Total(48, 41.5),
+		"mapped": contract.Total(45, 39.25),
+		"unmapped": contract.Total(3, 2.25),
+		"stale": contract.Total(1, 0.5),
+		"mark_set": contract.Total(46, 40.0),
+		"mark_pending": contract.Total(2, 1.5),
+	}
+	return contract.Totals(**{**values, **changed})
+
+
+def test_the_overview_answers_the_totals_per_state_the_missing_kinds_and_the_customers_of_the_period():
+	answer = contract.Overview(
+		request=contract.OverviewRequest(DECEMBER, "Example Customer Ltd"),
+		export_mark=True,
+		totals=totals(),
+		missing={MappingKind.PROJECT: 2, MappingKind.USER: 1},
+		customers=(
+			contract.CustomerTotal("CUST-0001", "Example Customer Ltd", contract.Total(42, 37.5), unmapped=3),
+			contract.CustomerTotal("CUST-0002", "Invented Works", contract.Total(4, 2.5), unmapped=0),
+		),
+		without_customer=contract.Total(2, 1.5),
+	).as_json()
+	assert answer == {
+		"period": {"value": "2026-12", "first": "2026-12-01", "last": "2026-12-31"},
+		"customer": "Example Customer Ltd",
+		"export_mark": True,
+		"totals": {
+			"all": {"entries": 48, "hours": 41.5},
+			"mapped": {"entries": 45, "hours": 39.25},
+			"unmapped": {"entries": 3, "hours": 2.25},
+			"stale": {"entries": 1, "hours": 0.5},
+			"mark_set": {"entries": 46, "hours": 40.0},
+			"mark_pending": {"entries": 2, "hours": 1.5},
+		},
+		"missing": {"Customer": 0, "Project": 2, "Activity": 0, "User": 1},
+		"customers": [
+			{
+				"customer": "CUST-0001",
+				"label": "Example Customer Ltd",
+				"entries": 42,
+				"hours": 37.5,
+				"unmapped": 3,
+			},
+			{"customer": "CUST-0002", "label": "Invented Works", "entries": 4, "hours": 2.5, "unmapped": 0},
+		],
+		"without_customer": {"entries": 2, "hours": 1.5},
+	}
+	assert tuple(answer) == answer_of("overview")
+	assert tuple(answer["totals"]) == contract.TOTALS_KEYS
+	# Every state filter has its total, so each tile of the page is also the filter of the same name.
+	assert {state.value for state in contract.StateFilter} <= set(contract.TOTALS_KEYS)
+	assert tuple(answer["totals"]["all"]) == contract.TOTAL_KEYS
+	assert tuple(answer["missing"]) == tuple(kind.value for kind in MappingKind)
+	assert tuple(answer["customers"][0]) == contract.CUSTOMER_KEYS
+	json.dumps(answer)
+
+
+def test_the_overview_says_whether_the_export_mark_is_on_and_keeps_its_shape_when_it_is_off():
+	empty = contract.Total(0, 0.0)
+	answer = contract.Overview(
+		request=contract.OverviewRequest(DECEMBER, None),
+		export_mark=0,
+		totals=totals(mark_set=empty, mark_pending=empty),
+		missing={},
+		customers=(),
+		without_customer=empty,
+	).as_json()
+	assert answer["export_mark"] is False
+	assert answer["customer"] is None
+	assert tuple(answer["totals"]) == contract.TOTALS_KEYS
+	assert answer["missing"] == {"Customer": 0, "Project": 0, "Activity": 0, "User": 0}
+	assert answer["customers"] == []
+
+
+def test_a_total_is_a_whole_number_of_entries_and_their_hours_as_a_number():
+	assert contract.Total(3, 2).as_json() == {"entries": 3, "hours": 2.0}
+	assert isinstance(contract.Total(3, 2).as_json()["hours"], float)
+
+
+# The answer of the entries
+
+
+def part(value, label, kimai_id, kimai_name) -> contract.Part:
+	return contract.Part(value, label, contract.KimaiValue(kimai_id, kimai_name))
+
+
+MAPPED_ENTRY = contract.Entry(
+	timesheet="TS-2026-00042",
+	kimai_id=4711,
+	date=datetime.date(2026, 12, 1),
+	hours=1.25,
+	description="Invented work",
+	customer=part("CUST-0001", "Example Customer Ltd", 5, "Example Customer"),
+	project=part("PROJ-0007", "Relaunch", 12, "Website Relaunch"),
+	activity=part("Concept", "Concept", 3, "Concept"),
+	user=part("HR-EMP-00001", "Invented Person", 9, "invented.person"),
+	state=contract.EntryState.MAPPED,
+	missing=(),
+	stale=None,
+	mark=contract.Mark.SET,
+	marked_at=datetime.datetime(2026, 12, 1, 18, 30, 5, 123456),
+)
+
+UNMAPPED_ENTRY = contract.Entry(
+	timesheet="TS-2026-00043",
+	kimai_id=4712,
+	date=datetime.date(2026, 12, 1),
+	hours=0.5,
+	description="",
+	customer=part("CUST-0001", "Example Customer Ltd", 5, "Example Customer"),
+	project=part(None, None, 13, "Invented Project"),
+	activity=part("Concept", "Concept", 3, "Concept"),
+	user=contract.Part(None, None, None),
+	state="unmapped",
+	missing=("Project", MappingKind.USER),
+	stale="changed",
+	mark="pending",
+	marked_at=None,
+)
+
+
+def test_an_entry_answers_what_a_row_of_the_page_shows():
+	assert MAPPED_ENTRY.as_json() == {
+		"timesheet": "TS-2026-00042",
+		"kimai_id": 4711,
+		"date": "2026-12-01",
+		"hours": 1.25,
+		"description": "Invented work",
+		"customer": {
+			"value": "CUST-0001",
+			"label": "Example Customer Ltd",
+			"kimai": {"id": 5, "name": "Example Customer"},
+		},
+		"project": {
+			"value": "PROJ-0007",
+			"label": "Relaunch",
+			"kimai": {"id": 12, "name": "Website Relaunch"},
+		},
+		"activity": {"value": "Concept", "label": "Concept", "kimai": {"id": 3, "name": "Concept"}},
+		"user": {
+			"value": "HR-EMP-00001",
+			"label": "Invented Person",
+			"kimai": {"id": 9, "name": "invented.person"},
+		},
+		"state": "mapped",
+		"missing": [],
+		"stale": None,
+		"mark": "set",
+		"marked_at": "2026-12-01 18:30:05",
+	}
+	answer = MAPPED_ENTRY.as_json()
+	assert tuple(answer) == contract.ENTRY_KEYS
+	assert tuple(answer["project"]) == contract.PART_KEYS
+	assert tuple(answer["project"]["kimai"]) == contract.KIMAI_KEYS
+	# The part of an entry is found under the kind of its mapping in lower case.
+	assert [kind.value.lower() for kind in MappingKind] == ["customer", "project", "activity", "user"]
+	assert set(contract.PARTS) < set(contract.ENTRY_KEYS)
+	assert contract.PARTS == ("customer", "project", "activity", "user")
+	json.dumps(answer)
+
+
+def test_an_unmapped_entry_names_the_missing_kinds_and_the_kimai_values_to_map():
+	answer = UNMAPPED_ENTRY.as_json()
+	assert (answer["state"], answer["missing"]) == ("unmapped", ["Project", "User"])
+	assert answer["project"] == {
+		"value": None,
+		"label": None,
+		"kimai": {"id": 13, "name": "Invented Project"},
+	}
+	# Stored references that cannot be read leave the Kimai value out rather than guessing one.
+	assert answer["user"] == {"value": None, "label": None, "kimai": None}
+	assert (answer["stale"], answer["mark"], answer["marked_at"]) == ("changed", "pending", None)
+	assert tuple(answer) == contract.ENTRY_KEYS
+
+
+def test_the_states_of_an_entry_are_closed_lists_of_stable_codes():
+	assert [state.value for state in contract.EntryState] == ["mapped", "unmapped"]
+	assert [reason.value for reason in contract.StaleReason] == ["gone", "changed"]
+	assert [mark.value for mark in contract.Mark] == ["set", "pending", "none"]
+	for field, value in (("state", "ready"), ("stale", "old"), ("mark", "open"), ("missing", ("Team",))):
+		entry = dataclasses.replace(MAPPED_ENTRY, **{field: value})
+		with pytest.raises(ValueError):
+			entry.as_json()
+
+
+def page_of(request: contract.EntriesRequest, total: int, entries=()) -> dict:
+	return contract.EntriesPage(request=request, total=total, entries=tuple(entries), days=()).as_json()
+
+
+def test_a_page_of_entries_says_how_many_match_and_how_many_follow():
+	request = contract.read_entries("2026-12", "CUST-0001", "unmapped", 1)
+	answer = contract.EntriesPage(
+		request=request,
+		total=2,
+		entries=(MAPPED_ENTRY, UNMAPPED_ENTRY),
+		days=(contract.Day(datetime.date(2026, 12, 1), contract.Total(2, 1.75)),),
+	).as_json()
+	assert answer == {
+		"period": {"value": "2026-12", "first": "2026-12-01", "last": "2026-12-31"},
+		"customer": "CUST-0001",
+		"state": "unmapped",
+		"page": 1,
+		"page_size": 100,
+		"total": 2,
+		"remaining": 0,
+		"more": False,
+		"entries": [MAPPED_ENTRY.as_json(), UNMAPPED_ENTRY.as_json()],
+		"days": [{"date": "2026-12-01", "entries": 2, "hours": 1.75}],
+	}
+	assert tuple(answer) == answer_of("entries")
+	assert tuple(answer["days"][0]) == contract.DAY_KEYS
+	json.dumps(answer)
+
+
+def test_the_pages_hold_a_hundred_entries_and_count_what_is_left_after_each():
+	assert contract.PAGE_SIZE == 100
+	first = page_of(contract.read_entries("2026-12"), 250)
+	assert (first["page"], first["remaining"], first["more"]) == (1, 150, True)
+	second = page_of(contract.read_entries("2026-12", page=2), 250)
+	assert (second["remaining"], second["more"]) == (50, True)
+	third = page_of(contract.read_entries("2026-12", page=3), 250)
+	assert (third["remaining"], third["more"]) == (0, False)
+	# A page after the last is answered empty, not refused: the entries may have gone since the page before.
+	beyond = page_of(contract.read_entries("2026-12", page=9), 250)
+	assert (beyond["remaining"], beyond["more"], beyond["entries"]) == (0, False, [])
+	assert page_of(contract.read_entries("2026-12"), 0)["total"] == 0
+	with pytest.raises(ValueError):
+		page_of(contract.read_entries("2026-12"), 250, [MAPPED_ENTRY] * 101)
+
+
+# The description a page harness reads
+
+
+def test_the_contract_describes_itself_in_plain_values():
+	described = contract.describe()
+	assert json.loads(json.dumps(described)) == described
+	assert described["roles"] == list(contract.PAGE_ROLES)
+	assert described["page_size"] == 100
+	assert described["max_page"] == 10_000
+	assert described["max_period_days"] == 366
+	assert described["no_customer"] == "<none>"
+	assert described["period_forms"] == ["YYYY-MM", "YYYY-MM-DD..YYYY-MM-DD"]
+	assert described["fetch_event"] == contract.FETCH_EVENT
+	assert described["refusal_keys"] == ["refusal", "refused"]
+	assert described["state_filters"] == ["all", "mapped", "unmapped", "mark_set", "mark_pending"]
+	assert described["entry_states"] == ["mapped", "unmapped"]
+	assert described["stale_reasons"] == ["gone", "changed"]
+	assert described["marks"] == ["set", "pending", "none"]
+	assert described["kinds"] == ["Customer", "Project", "Activity", "User"]
+	assert described["setup_problems"] == [problem.value for problem in contract.SetupProblem]
+	assert described["codes"] == [code.value for code in Code]
+	assert described["refusals"] == [refusal.value for refusal in contract.Refusal]
+	assert described["keys"] == {
+		"period": list(contract.PERIOD_KEYS),
+		"total": list(contract.TOTAL_KEYS),
+		"totals": list(contract.TOTALS_KEYS),
+		"customer": list(contract.CUSTOMER_KEYS),
+		"entry": list(contract.ENTRY_KEYS),
+		"part": list(contract.PART_KEYS),
+		"kimai": list(contract.KIMAI_KEYS),
+		"day": list(contract.DAY_KEYS),
+		"last_run": list(contract.LAST_RUN_KEYS),
+	}
+	assert [method["name"] for method in described["methods"]] == list(PAGE_METHODS)
+	assert described["methods"][3] == {
+		"name": "entries",
+		"verb": "GET",
+		"arguments": ["period", "customer", "state", "page"],
+		"answer": [
+			"period",
+			"customer",
+			"state",
+			"page",
+			"page_size",
+			"total",
+			"remaining",
+			"more",
+			"entries",
+			"days",
+		],
+		"realtime": None,
+		"doc": next(method.doc for method in contract.METHODS if method.name == "entries"),
+	}
+	assert described["methods"][0]["realtime"] == contract.FETCH_EVENT
