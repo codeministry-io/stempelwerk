@@ -12,8 +12,8 @@ stempelwerk.kimai.export does the reading and writing; this module decides:
   not pending: it is in the open set, where the next fetch reads it), or pending with the stable code of the
   reason, to be tried again by the next fetch. Only a deleted entry is final; every other failure keeps the
   obligation (fail closed).
-- whether a round goes on after an attempt (`ends_round`), what becomes of the entries a stopped round did not get
-  to (`left_pending`), and where the next round starts (`resume_after`).
+- whether a round goes on after an attempt (`refusals_in_a_row`, `ends_round`), what becomes of the entries a
+  stopped round did not get to (`left_pending`), and where the next catch-up starts (`resume_after`).
 - what a round reports (`summarise`, `details`).
 - whether deleting a Timesheet asks Kimai to take the mark back (`release_target`), and whether a failure of that
   request still leaves the entry without a mark (`released`).
@@ -60,13 +60,21 @@ ENTRY_CHANGED = "entry_changed"
 # The client's codes of a request that got no answer at all: the next request would wait for the same Kimai, so the
 # round stops and leaves the rest pending instead of waiting out one timeout per entry.
 TRANSPORT_CODES = frozenset({"unreachable", "timeout", "tls", "insecure_address"})
-# The client's codes of an answer that is about the token and not about the entry: Kimai does not know the token
-# (401), or its role lacks the permission the call checks (403). The next entry would most likely get the same
-# answer, at two requests each, on every run, inside a queue job with a timeout; so the round stops at the first
-# one. Kimai does decide a permission per entry, by its owner and the teams of the token's user
-# (src/Voter/TimesheetVoter.php:155-163 at 2.74.0), so the entries behind the refused one may well be allowed:
-# the next round starts behind the entry this one stopped at (`resume_after`), and each of them gets its turn.
-REFUSED_CODES = frozenset({"token_refused", "permission_missing"})
+# The client's code of an answer that is about the token and not about the entry: Kimai does not know the token
+# (401). Every further entry would get the same answer, so the round stops at the first one.
+REFUSED_CODES = frozenset({"token_refused"})
+# The client's code of a call the role of the token's user lacks the permission for (403). Kimai decides it per
+# entry, by its owner and the teams of the token's user (src/Voter/TimesheetVoter.php:155-163 at 2.74.0): a token
+# that may export only its own entries is refused the entries of others and nothing else, so one refusal says
+# nothing about the next entry and does not end a round.
+PERMISSION_MISSING = "permission_missing"
+# How many refused permissions in a row end a round (`refusals_in_a_row`, `ends_round`). A role that lacks the
+# permission altogether is refused every entry, at two requests each, on every run, inside a queue job with a
+# timeout: three in a row cost six short requests, as Kimai answers a refusal at once, and are taken for that
+# role. Entries of others between a token's own ones seldom come three in a row without one Kimai takes, which
+# starts the count again; where they do, the catch-up goes on behind the entry it stopped at (`resume_after`), so
+# each entry behind them still gets its turn.
+PERMISSION_REFUSALS = 3
 # The code of the entries a round left because its time was up (stempelwerk.kimai.export.settle, `deadline`).
 TIME_BUDGET = "time_budget"
 
@@ -192,10 +200,22 @@ def left_pending(target: Target, code: str) -> Attempt:
 	return Attempt(target, Outcome.PENDING, _checked(code), skipped=True)
 
 
-def ends_round(attempt: Attempt) -> bool:
+def refusals_in_a_row(before: int, attempt: Attempt) -> int:
+	"""How many attempts in a row, this one included, Kimai refused for a missing permission, given the count
+	`before` it. Every other attempt starts the count again: a mark Kimai took shows that the token's role holds
+	the permission for some entries, and any other answer is not about the permission."""
+	if attempt.outcome is Outcome.PENDING and attempt.code == PERMISSION_MISSING:
+		return before + 1
+	return 0
+
+
+def ends_round(attempt: Attempt, refusals: int = 0) -> bool:
 	"""Whether the round stops after this attempt and leaves the remaining targets pending with its code: Kimai gave
-	no answer at all (TRANSPORT_CODES), or one that is about the token and not about the entry (REFUSED_CODES)."""
-	return attempt.outcome is Outcome.PENDING and attempt.code in TRANSPORT_CODES | REFUSED_CODES
+	no answer at all (TRANSPORT_CODES), it refused the token (REFUSED_CODES), or it refused the permission for
+	PERMISSION_REFUSALS entries in a row. `refusals` is the count of `refusals_in_a_row` after this attempt."""
+	if attempt.outcome is not Outcome.PENDING:
+		return False
+	return attempt.code in TRANSPORT_CODES | REFUSED_CODES or refusals >= PERMISSION_REFUSALS
 
 
 def resume_after(targets: Sequence[Target], after: object) -> tuple[Target, ...]:
@@ -203,7 +223,7 @@ def resume_after(targets: Sequence[Target], after: object) -> tuple[Target, ...]
 	the last round stopped at, and around to it. Without one, in name order from the start.
 
 	A round that stops early would otherwise begin every time with the same entries and never reach the ones
-	behind them: an entry of another person that Kimai refuses to the token would keep the token's own entries,
+	behind them: entries of other persons that Kimai refuses to the token would keep the token's own entries,
 	which it may mark, pending for good, and so would a few entries that use up the time budget."""
 	ordered = sorted(targets, key=lambda target: target.timesheet)
 	if not isinstance(after, str):

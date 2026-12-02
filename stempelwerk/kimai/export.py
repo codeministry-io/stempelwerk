@@ -30,11 +30,14 @@ next entry. The one exception that does leave a round is the timeout of the queu
 (stempelwerk.kimai.site.queue_timeout): swallowed, it would let the job run on without a limit.
 
 A round does not ask about every entry at any price. Each entry costs two requests of up to the client's timeout,
-and the fetch is a queue job with a timeout of its own. So a round ends at an answer that is about the token and
-not about the entry, a refused token or a missing permission, as it does at a Kimai that does not answer
-(export_rules.ends_round), and it ends when the time the fetch gives it is up (`deadline`). The entries it did not
-get to stay pending and are reported in one row. The next round starts behind the entry the last one stopped at
+and the fetch is a queue job with a timeout of its own. So a round ends at a refused token, which is the same
+answer for every entry, and at a Kimai that does not answer; it ends after export_rules.PERMISSION_REFUSALS
+missing permissions in a row, as Kimai decides a permission per entry and one refusal says nothing about the next
+(export_rules.ends_round); and it ends when the time the fetch gives it is up (`deadline`). The entries it did not
+get to stay pending and are reported in one row. The next catch-up starts behind the entry the last one stopped at
 (`_resume_point`), so that the entries at the front of the order cannot keep the others from their turn for good.
+That place belongs to the catch-up alone: the marks after an import are another list of names, and a round of
+them that got through says nothing about where the catch-up stands.
 Frappe is imported inside the functions, so the pure modules of the package stay importable without a
 bench.
 
@@ -52,8 +55,8 @@ from stempelwerk.kimai import export_rules
 ENTRY_LOCK_SECONDS = 120
 # The title of the Error Log of an attempt that stopped at an error no rule foresaw.
 ERROR_TITLE = "Stempelwerk export mark"
-# The key in Frappe's cache of the Timesheet the last round stopped at, behind which the next round starts. Lost
-# with the cache, it costs nothing but the order: the next round starts with the first name again.
+# The key in Frappe's cache of the Timesheet the last catch-up stopped at, behind which the next catch-up starts.
+# Lost with the cache, it costs nothing but the order: the next catch-up starts with the first name again.
 RESUME_KEY = "stempelwerk_export_mark_resume"
 
 
@@ -79,10 +82,12 @@ def catch_up(client, *, deadline: float | None = None) -> tuple[export_rules.Att
 		pluck="name",
 		order_by="name asc",
 	)
-	return settle(names, client, deadline=deadline)
+	return settle(names, client, deadline=deadline, resume=True)
 
 
-def settle(names: list[str], client, *, deadline: float | None = None) -> tuple[export_rules.Attempt, ...]:
+def settle(
+	names: list[str], client, *, deadline: float | None = None, resume: bool = False
+) -> tuple[export_rules.Attempt, ...]:
 	"""Mark the Kimai entry of each pending Timesheet among `names` as exported, and clear the flag of each one that
 	is settled. The caller's transaction holds nothing that is not committed: the flag of each entry is committed on
 	its own (`_end_entry`). Never raises for what Kimai answers.
@@ -90,17 +95,23 @@ def settle(names: list[str], client, *, deadline: float | None = None) -> tuple[
 	This is the one way to a request that sets a mark, so the switch of the settings is asked here once more, for
 	the catch-up and for a round alike: switched off, there is no attempt, no request and no change of a flag.
 
-	The round ends early at an attempt that would repeat for the entries behind it (export_rules.ends_round) and,
-	when `deadline` is given, a reading of `clock`, as soon as the clock has reached it before an entry's turn. An
-	entry whose turn has come is finished, which takes two requests of the client's timeout at most. The entries
-	the round did not get to are answered as left pending, with the code of the stop and without a request. A round
-	that stopped notes the last Timesheet it asked about, and the next round starts behind it; a round that got
-	through forgets the note, so the order is that of the names again."""
+	The round ends early at an attempt that would repeat for the entries behind it, or at the last of too many
+	missing permissions in a row (export_rules.ends_round), and, when `deadline` is given, a reading of `clock`,
+	as soon as the clock has reached it before an entry's turn. An entry whose turn has come is finished, which
+	takes two requests of the client's timeout at most. The entries the round did not get to are answered as left
+	pending, with the code of the stop and without a request.
+
+	`resume` is the catch-up's alone, which works all pending Timesheets: it starts behind the Timesheet the last
+	catch-up stopped at, notes the last one it asked about when it stops, and forgets the note when it got
+	through, so the order is that of the names again. Every other round, the marks after an import, works its own
+	names from the front and neither reads nor writes that note: what it did not get to is pending, and so the
+	catch-up's from the next fetch on."""
 	if not marks_after_import():
 		return ()
-	after = _resume_point()
+	after = _resume_point() if resume else None
 	stopped = None
 	last = None
+	refusals = 0
 	attempts = []
 	for target in export_rules.resume_after(_targets(names), after):
 		if stopped is None and deadline is not None and clock() >= deadline:
@@ -110,9 +121,12 @@ def settle(names: list[str], client, *, deadline: float | None = None) -> tuple[
 		else:
 			attempt = _settle_guarded(client, target)
 			last = target
-			if export_rules.ends_round(attempt):
+			refusals = export_rules.refusals_in_a_row(refusals, attempt)
+			if export_rules.ends_round(attempt, refusals):
 				stopped = attempt.code
 		attempts.append(attempt)
+	if not resume:
+		return tuple(attempts)
 	if stopped and last is not None:
 		_note_resume_point(last.timesheet)
 	elif not stopped and after is not None:
@@ -121,7 +135,7 @@ def settle(names: list[str], client, *, deadline: float | None = None) -> tuple[
 
 
 def _resume_point() -> str | None:
-	"""The Timesheet the last round stopped at, or None: after a round that got through, or when the cache cannot
+	"""The Timesheet the last catch-up stopped at, or None: after one that got through, or when the cache cannot
 	be asked, which costs only the order."""
 	import frappe
 
@@ -149,7 +163,7 @@ def _note_resume_point(timesheet: str | None) -> None:
 	except site.queue_timeout():
 		raise
 	except Exception:
-		# As in `_resume_point`: a note that cannot be written costs only the order of the next round.
+		# As in `_resume_point`: a note that cannot be written costs only the order of the next catch-up.
 		return
 
 

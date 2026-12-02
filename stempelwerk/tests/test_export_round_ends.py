@@ -1,9 +1,10 @@
 """A round of marking ends early instead of asking Kimai about every entry: marking costs two requests per entry,
 and the fetch is a queue job with a timeout. It ends on an answer that would repeat for every entry that follows (the
-token refused, a permission missing) and on its time budget, leaves the rest pending and reports it once; the run
-still writes its record. The round after a stopped one starts behind the entry it stopped at, so one entry Kimai
-refuses every time does not keep the others from their turn. The queue's own timeout is never swallowed: it leaves
-the run, which frees its lock and leaves a failed record."""
+token refused), after a fixed number of missing permissions in a row, which Kimai decides per entry, and on its time
+budget, leaves the rest pending and reports it once; the run still writes its record. The catch-up after a stopped
+one starts behind the entry it stopped at, so entries Kimai refuses every time do not keep the others from their
+turn, and the marks of a run leave that place alone. The queue's own timeout is never swallowed: it leaves the run,
+which frees its lock and leaves a failed record."""
 
 import itertools
 from unittest.mock import patch
@@ -11,7 +12,7 @@ from unittest.mock import patch
 import frappe
 from frappe.utils.background_jobs import JobTimeoutException
 
-from stempelwerk.kimai import export, export_rules, fetch
+from stempelwerk.kimai import export, export_rules, fetch, fetch_rules
 from stempelwerk.kimai.client import KimaiClient
 from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.tests.mark_case import MarkCase
@@ -43,24 +44,32 @@ class ExportRoundEndsTest(MarkCase):
 		]
 		return list(dict.fromkeys(ids))
 
+	def no_question_about_the_own_entries(self):
+		"""A run that does not ask Kimai who the token's user is, which it does once for a read of five entries or
+		more of one user (fetch_rules.sole_user): the requests counted here are those of the marks."""
+		return patch.object(fetch_rules, "OWN_ONLY_MINIMUM", 1000)
+
 	# --- an answer that repeats for every entry ---------------------------------------------------------------------
 
-	def test_a_missing_permission_ends_the_round_at_the_first_entry_and_is_reported_once(self):
-		ids = self.stored_pending(3)
+	def test_a_missing_permission_ends_the_round_after_three_entries_and_the_rest_is_reported_once(self):
+		ids = self.stored_pending(5)
 		self.kimai.revoke("edit_export_other_timesheet")
 
-		result = self.run_fetch()
+		with self.no_question_about_the_own_entries():
+			result = self.run_fetch()
 
-		# One read and one refused toggle, instead of two requests per pending entry on every run.
-		self.assertEqual(len(self.entry_requests()), 2)
-		self.assertEqual(self.asked(), ids[:1])
+		# One read and one refused toggle for each of three entries, instead of two requests per pending entry on
+		# every run.
+		self.assertEqual(len(self.entry_requests()), 6)
+		self.assertEqual(self.asked(), ids[:3])
 		for entry_id in ids:
 			self.assertFalse(self.exported(entry_id))
 			self.assertEqual(self.pending(entry_id), 1)
-		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (0, 3))
+		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (0, 5))
 		self.assertEqual(result.outcome, Outcome.PARTIAL)
 		self.assertEqual(
-			self.export_details(result), [(ids[0], "permission_missing"), (None, "permission_missing")]
+			self.export_details(result),
+			[*((entry_id, "permission_missing") for entry_id in ids[:3]), (None, "permission_missing")],
 		)
 		self.assertIn("2 more", result.details[-1].text)
 		self.assert_token_nowhere(result)
@@ -75,51 +84,41 @@ class ExportRoundEndsTest(MarkCase):
 		self.assertEqual(result.counters.export_pending, 3)
 		self.assertEqual(self.export_details(result), [(ids[0], "token_refused"), (None, "token_refused")])
 
-	def test_the_marks_of_a_run_that_kimai_refuses_cost_one_entry_and_stay_pending(self):
-		ids = [self.entry() for _ in range(3)]
+	def test_the_marks_of_a_run_that_kimai_refuses_cost_three_entries_and_stay_pending(self):
+		ids = [self.entry() for _ in range(5)]
 		self.kimai.revoke("edit_export_other_timesheet")
 
 		result = self.run_fetch()
 
-		self.assertEqual(self.asked(), ids[:1])
-		self.assertEqual((result.counters.created, result.counters.marked), (3, 0))
-		self.assertEqual(result.counters.export_pending, 3)
+		self.assertEqual(self.asked(), ids[:3])
+		self.assertEqual((result.counters.created, result.counters.marked), (5, 0))
+		self.assertEqual(result.counters.export_pending, 5)
 		for entry_id in ids:
 			self.assertEqual(self.pending(entry_id), 1)
 
 	def test_the_next_round_starts_behind_the_entry_the_last_one_stopped_at(self):
 		# Kimai checks the permission per entry: the token may mark its own entries and not those of others
-		# (src/Voter/TimesheetVoter.php:155-163 at 2.74.0). The entry in the middle is the token's own.
-		first, own, last = (
-			self.entry(),
-			self.entry(user=self.kimai.api_user),
-			self.entry(),
-		)
-		self.map("User", self.kimai.api_user, self.employee)
-		for permission in ("edit_export_other_timesheet", "edit_export_own_timesheet"):
-			self.kimai.revoke(permission)
-		stored = self.run_fetch()
-		self.assertEqual((stored.counters.created, stored.counters.export_pending), (3, 3))
-		self.kimai.grant("edit_export_own_timesheet")
-		frappe.cache.delete_value(export.RESUME_KEY)
+		# (src/Voter/TimesheetVoter.php:155-163 at 2.74.0). The fourth entry is the token's own, behind as many
+		# entries of others as end a round.
+		first, second, third, own, last = self.stored_while_only_own_entries_may_be_marked("xxxox")
 
-		self.kimai.requests.clear()
 		self.run_fetch()
-		# The round stopped at the first entry, which Kimai refuses; the one it may mark was not reached.
-		self.assertEqual(self.asked(), [first])
+		# The round stopped at the third entry Kimai refused in a row; the one it may mark was not reached.
+		self.assertEqual(self.asked(), [first, second, third])
 		self.assertFalse(self.exported(own))
 
 		self.kimai.requests.clear()
-		second = self.run_fetch()
-		# This round started behind the entry that stopped the last one, so the token's own entry got its turn.
-		self.assertEqual(self.asked(), [own, last])
+		after = self.run_fetch()
+		# This round started behind the entry that stopped the last one, so the token's own entry got its turn; the
+		# count of refusals began again behind it, and the round stopped at the third of them.
+		self.assertEqual(self.asked(), [own, last, first, second])
 		self.assertTrue(self.exported(own))
 		self.assertEqual(self.pending(own), 0)
-		self.assertEqual((second.counters.export_caught_up, second.counters.export_pending), (1, 2))
+		self.assertEqual((after.counters.export_caught_up, after.counters.export_pending), (1, 4))
 
 		self.kimai.requests.clear()
 		self.run_fetch()
-		self.assertEqual(self.asked(), [first])
+		self.assertEqual(self.asked(), [third, last, first])
 
 	def test_a_round_that_got_through_starts_the_next_one_in_the_order_of_the_names_again(self):
 		ids = self.stored_pending(3)
@@ -158,7 +157,8 @@ class ExportRoundEndsTest(MarkCase):
 		ids = self.stored_pending(export_rules.PERMISSION_REFUSALS + 2)
 		self.kimai.revoke("edit_export_other_timesheet")
 
-		result = self.run_fetch()
+		with self.no_question_about_the_own_entries():
+			result = self.run_fetch()
 
 		asked = ids[: export_rules.PERMISSION_REFUSALS]
 		# One read and one refused toggle per entry asked about, and none for the rest.
@@ -247,8 +247,9 @@ class ExportRoundEndsTest(MarkCase):
 		clock = itertools.count(step=40)
 
 		with patch.object(export, "clock", side_effect=lambda: next(clock)):
-			# Asked at 0 and at 40 seconds, both before the deadline; at 80 the time is up.
-			attempts = export.settle(names, self.kimai.client(), deadline=60)
+			# Asked at 0 and at 40 seconds, both before the deadline; at 80 the time is up. The catch-up is the round
+			# that notes where it stopped.
+			attempts = export.catch_up(self.kimai.client(), deadline=60)
 
 		self.assertEqual(self.asked(), ids[:2])
 		self.assertEqual([attempt.code for attempt in attempts], ["done", "done", "time_budget"])

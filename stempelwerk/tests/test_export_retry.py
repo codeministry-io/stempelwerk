@@ -44,8 +44,7 @@ class ExportRetryTest(MarkCase):
 			self.assertFalse(self.exported(entry_id))
 		for fieldname in (EXPORT_PENDING, EXPORTED_AT):
 			self.assertFalse(frappe.get_meta("Timesheet").get_field(fieldname).hidden)
-		# The fetch log of the run counts the pending marks. It names the entry Kimai refused with the reason, and
-		# the rest, which the round did not ask about after that answer, in one row without an entry.
+		# The fetch log of the run counts the pending marks and names each entry Kimai refused with the reason.
 		self.assertEqual(failed.outcome, "Partial")
 		self.assertEqual(
 			(
@@ -57,7 +56,7 @@ class ExportRetryTest(MarkCase):
 			(2, 0, 2, 0),
 		)
 		self.assertEqual(
-			sorted(self.export_rows(failed)), [(0, "permission_missing"), (ids[0], "permission_missing")]
+			sorted(self.export_rows(failed)), [(entry_id, "permission_missing") for entry_id in ids]
 		)
 		self.assertIsNone(failed.error_code)
 		for fieldname in ("exports_pending", "exports_caught_up"):
@@ -121,17 +120,16 @@ class ExportRetryTest(MarkCase):
 
 		still = self.run_fetch()
 
-		# A 403 is about the token's role far more often than about one entry, so the round stops at the first one
-		# instead of asking twice about every entry on every run (test_export_round_ends).
-		self.assertEqual((self.reads(ids[0]), self.toggles(ids[0])), (1, 1))
-		self.assertEqual((self.reads(ids[1]), self.toggles(ids[1])), (0, 0))
+		# Kimai decides a 403 per entry, so two refusals do not end a round: each entry is asked about once. Only
+		# three in a row would (test_export_round_ends).
 		for entry_id in ids:
+			self.assertEqual((self.reads(entry_id), self.toggles(entry_id)), (1, 1))
 			self.assertFalse(self.exported(entry_id))
 			self.assertEqual(self.pending(entry_id), 1)
 		self.assertEqual((still.counters.export_caught_up, still.counters.export_pending), (0, 2))
 		self.assertEqual(still.outcome, Outcome.PARTIAL)
 		exports = [detail for detail in still.details if detail.reason is Reason.EXPORT]
-		self.assertEqual([detail.entry_id for detail in exports], [ids[0], None])
+		self.assertEqual([detail.entry_id for detail in exports], ids)
 		self.assertTrue(all(detail.text.startswith("permission_missing: ") for detail in exports))
 		self.assert_token_nowhere(still)
 

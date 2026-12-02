@@ -186,11 +186,18 @@ after the import, so that Kimai shows which entries are in ERPNext and the next 
   first and counts what it settled under Export Marks Caught Up. A failure of one entry never fails the run. An
   entry that no longer exists in Kimai has nothing left to mark: its flag is cleared and the case is reported.
 - **A round of marking ends early** instead of asking Kimai about every entry at any price; each entry costs two
-  requests. It ends at a Kimai that does not answer, at an answer that is about the token and not about the entry
-  (the token refused, a permission missing), and when its time is up (below). The entries it did not get to stay
-  pending, are counted under Export Marks Pending and share one detail row that names the reason and how many
-  wait. The next round starts behind the entry the last one stopped at, so an entry Kimai refuses every time, or
-  a few slow ones, do not keep the others from their turn (`settle` in `stempelwerk/kimai/export.py`).
+  requests. It ends at a Kimai that does not answer, at a refused token, which is the same answer for every entry,
+  after three missing permissions in a row, and when its time is up (below). Kimai decides the permission per
+  entry, by its owner ([kimai.md](kimai.md#permissions-of-the-tokens-user)), so one refusal says nothing about the
+  next entry and the round goes on; three in a row without a mark Kimai took in between are taken for a role that
+  lacks the permission altogether, which would otherwise cost two requests per pending entry on every run
+  (`PERMISSION_REFUSALS` in `stempelwerk/kimai/export_rules.py`). The entries a round did not get to stay pending,
+  are counted under Export Marks Pending and share one detail row that names the reason and how many wait.
+- **Where the catch-up starts.** A catch-up that stopped notes the Timesheet it stopped at, and the next one
+  starts behind it and goes around, so entries Kimai refuses every time, or a few slow ones, do not keep the
+  others from their turn; a catch-up that got through starts with the first name again. The note is the
+  catch-up's alone: the marks of the Timesheets a run stored are worked from the front of their own list and
+  neither read nor change it (`settle` and `RESUME_KEY` in `stempelwerk/kimai/export.py`).
 - **The time a run may mark.** A fetch is a queue job, and Frappe stops a job of the queues it runs in after 300
   seconds unless the site configures another timeout ([`get_queues_timeout`](https://github.com/frappe/frappe/blob/v16.61.0/frappe/utils/background_jobs.py#L54-L73);
   "Fetch now" runs in `short`, the scheduler's entry in `default`,

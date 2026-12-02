@@ -244,10 +244,15 @@ What follows for the role of the API token's user, by what the app is set to do:
 
 With "Mark entries as exported after import" unticked the app sends no request that changes an entry, so a token
 that may only read is enough: the first row. A token without the permission of the second row leaves every mark
-pending: the Timesheets are stored all the same, and each fetch reports the marks it could not set. It asks Kimai
-about one entry per round for that, not about each: the first 403 or 401 ends the round, and since the voter decides
-per entry, by its owner, the next round starts behind the entry that was refused
-(`REFUSED_CODES` and `resume_after` in `stempelwerk/kimai/export_rules.py`). A token without
+pending: the Timesheets are stored all the same, and each fetch reports the marks it could not set. It does not
+ask Kimai about every entry for that. A 401 is the same for every entry and ends the round at once. A 403 is not:
+the voter decides per entry, by its owner, so a token that holds only `edit_export_own_timesheet` is refused the
+entries of others and may mark its own. One 403 therefore ends nothing; three in a row, with no mark taken in
+between, end the round, and the next catch-up starts behind the entry that one stopped at, so the entries behind
+a run of refused ones still get their turn (`REFUSED_CODES`, `PERMISSION_REFUSALS`, `refusals_in_a_row` and
+`resume_after` in `stempelwerk/kimai/export_rules.py`). Three is a choice of the app, not a value of Kimai: small
+enough that a role without the permission costs six requests per round, large enough that single entries of
+others between a token's own do not stop it. A token without
 the permission of the third row can import and mark, but every delete of a marked Timesheet is refused with a
 sentence that names `edit_exported_timesheet`, until the permission is granted or the release is switched off
 (`test_a_token_that_may_not_take_the_mark_back_refuses_the_delete_naming_the_permission` in

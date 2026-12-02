@@ -290,8 +290,8 @@ class TestRoundEnds:
 	"""A round ends early on what would repeat for every entry that follows, and on its time budget: the fetch is a
 	queue job with a timeout, and each entry costs two requests to Kimai."""
 
-	@pytest.mark.parametrize("code", ["permission_missing", "token_refused"])
-	def test_an_answer_that_refuses_the_token_or_its_permission_ends_the_round(self, code):
+	@pytest.mark.parametrize("code", ["token_refused"])
+	def test_an_answer_that_refuses_the_token_ends_the_round(self, code):
 		assert export_rules.ends_round(export_rules.failed(FIRST, code))
 
 	@pytest.mark.parametrize(
