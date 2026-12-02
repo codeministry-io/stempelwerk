@@ -228,3 +228,14 @@ describe("the accent of the focus ring and of what is pressed", () => {
 		}
 	});
 });
+
+// The desk colours the dot of a bare .indicator in dark with the dark background of a pill, which all but vanishes
+// on the dark page. The page gives every colour a dot of its can take the light theme's choice in both themes.
+describe("the dots of the page", () => {
+	test("every colour the fetch status and the rows can take keeps its contrast in the dark theme", async () => {
+		const css = (await Bun.file(path.resolve(import.meta.dir, "../../public/js/import/Import.vue")).text()).replace(/\/\*[\s\S]*?\*\//g, "");
+		for (const colour of ["green", "orange", "gray", "red", "blue"]) {
+			expect(css).toContain(`html .stempelwerk-import .indicator.${colour}::before {\n\tbackground: var(--text-on-${colour});\n}`);
+		}
+	});
+});
