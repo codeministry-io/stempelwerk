@@ -173,6 +173,13 @@ gets the running month of the site written into it. A value the page does not kn
 a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed
 on, the browser's back and forward move between views, and the page stores nothing per user.
 
+The desk's router copies the query parameters of every address it reads into the global `frappe.route_options`
+(`frappe/public/js/frappe/router.js:210-217` and `800-817` at v16.61.0, `parse` and `set_route_options_from_url`),
+where the next list or new document of the desk takes them for its filters or defaults. So each time the page
+reads its address, when it starts, when it is shown again and on back and forward, it takes `period`, `customer`
+and `state` out of them again, each only while it holds the value of the address; a key of another view, or one
+of these with another value, stays (`forget_route_options` in `stempelwerk/public/js/import/route.js`).
+
 ### Toolbar and fetch
 
 - **Period.** The month shown by its name, with a step to the period before and after. The button opens the last

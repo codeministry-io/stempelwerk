@@ -143,6 +143,26 @@ export function serialise(route) {
 	return params.toString();
 }
 
+// Takes the page's own keys out of the desk's route options, each only while it holds what the address holds.
+//
+// The desk's router copies every query parameter of the address into the global frappe.route_options whenever it
+// reads a route: `parse` calls `set_route_options_from_url` (frappe/public/js/frappe/router.js:210-217 and 800-817
+// at v16.61.0), and a click on a link inside the desk does the same for the link's query (:58-64). A page never
+// takes them out again, and the next list or new document reads what is left as its filters or defaults, so the
+// customer of the overview would filter a list elsewhere. A key with another value was set by someone else for
+// another view and stays, as does every key that is not the page's. The router's loop keeps the last value of a
+// key given twice, hence the last one is compared. The object is changed in place and never replaced: an empty one
+// counts as no route options (frappe.has_route_options, :1122-1124).
+export function forget_route_options(options, search) {
+	if (!options || typeof options !== "object") return options;
+	const params = new URLSearchParams(typeof search === "string" ? search : "");
+	for (const key of QUERY_KEYS) {
+		const values = params.getAll(key);
+		if (values.length && options[key] === values[values.length - 1]) delete options[key];
+	}
+	return options;
+}
+
 export function same_route(a, b) {
 	return serialise(a) === serialise(b);
 }
