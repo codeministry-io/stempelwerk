@@ -2,12 +2,9 @@
 	<div class="stempelwerk-import__fetch" :data-state="line.state">
 		<p :id="line_id" class="stempelwerk-import__fetch-status">
 			<span :class="[layout === 'desktop' ? 'indicator-pill' : 'indicator', line.indicator, 'stempelwerk-import__fetch-text']">{{ layout === "mobile" ? line.headline : line.text }}</span>
-			<template v-if="line.details">
-				<span v-if="layout === 'mobile'" aria-hidden="true"> · </span>
-				<a class="stempelwerk-import__fetch-link" :href="line.details">{{ __("Details") }}</a>
-			</template>
 			<span v-if="layout === 'mobile' && line.counts.length" class="stempelwerk-import__fetch-counts">{{ line.counts.join(" · ") }}</span>
 		</p>
+		<a v-if="line.details" class="stempelwerk-import__fetch-link" :href="line.details">{{ __("Details") }}</a>
 		<button v-if="line.retry" type="button" class="btn btn-default btn-sm stempelwerk-import__fetch-retry" @click="store.fetch_now()">{{ __("Retry") }}</button>
 		<button
 			type="button"
@@ -99,17 +96,30 @@ onBeforeUnmount(() => clearInterval(timer));
 	color: var(--text-color);
 }
 
+/* The way to the log stands beside the status, a target of its own: 44 pixels high below 1200. */
 .stempelwerk-import__fetch-link {
-	margin-left: 4px;
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
 	color: var(--text-color);
+	font-size: var(--text-sm);
 	text-decoration: underline;
 	white-space: nowrap;
 }
 
+.stempelwerk-import--mobile .stempelwerk-import__fetch-link,
+.stempelwerk-import--tablet .stempelwerk-import__fetch-link {
+	min-height: 44px;
+}
+
+/* Below 768 pixels the counts are the second line and stay one line; what does not fit is behind "Details". */
 .stempelwerk-import__fetch-counts {
 	display: block;
 	padding-left: 16px;
+	overflow: hidden;
 	color: var(--text-muted);
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .stempelwerk-import__fetch-now {
@@ -132,10 +142,6 @@ onBeforeUnmount(() => clearInterval(timer));
 /* Below 768 pixels the line is not clamped as a box: the head and the counts are a line each. */
 .stempelwerk-import--mobile .stempelwerk-import__fetch-status {
 	display: block;
-}
-
-.stempelwerk-import--mobile .stempelwerk-import__fetch-link {
-	margin-left: 0;
 }
 
 /* Below 768 pixels the button is the symbol alone; its text stays for a screen reader. */

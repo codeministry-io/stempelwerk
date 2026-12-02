@@ -112,6 +112,13 @@ defineExpose({ show, close });
 	flex: 0 0 auto;
 }
 
+/* Below 768 pixels the help has no button and its sheet is fixed: it takes no place in the line it stands in. */
+.stempelwerk-import--mobile .stempelwerk-import__shortcuts {
+	position: absolute;
+	width: 0;
+	height: 0;
+}
+
 .stempelwerk-import__shortcuts-trigger {
 	font-weight: 600;
 }

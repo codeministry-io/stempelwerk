@@ -11,8 +11,9 @@ app does not import it, Frappe does not build it, and the translation guard does
 | `fixtures.js` | invented example answers in the shapes of `contract.json`, for the tests and the stand-in desk |
 | `setup.js`, `bunfig.toml` | the stand-in for the desk's `__`, the loader that compiles the `.vue` files with Vue's own compiler, and the test settings: 100 % of lines and functions of the page's modules (the components themselves are rendered, not counted) |
 | `build.mjs`, `component_styles.js` | the build check: compiles every component reachable from `Import.vue` and bundles `import.bundle.js` into `dist/import.js` the way Frappe's build does, then checks that the bundle hands the desk every component's styles and defines `window.stempelwerk.import.Page` with `show()` |
-| `index.html`, `desk.js`, `serve.mjs` | the page in a real browser without a bench: the compiled bundle on a stand-in desk (`frappe.call` answering from `fixtures.js`, `frappe.realtime`, `__`, the day of the site) with a plain stand-in for the desk's custom properties and classes, not Frappe's stylesheet. `?scenario=ready\|no_mark\|empty\|not_set_up\|error\|forbidden\|loading`, `?theme=light\|dark`, `?delay=`, `?width=` |
-| `package.json`, `bun.lock` | esbuild and Vue, pinned to the versions Frappe v16.61.0 builds with (its `yarn.lock`: esbuild 0.14.54, Vue 3.5.43); updated by hand when Frappe's change |
+| `index.html`, `desk.js`, `serve.mjs`, `stand_in.css` | the page in a real browser without a bench: the compiled bundle on a stand-in desk (`frappe.call` answering from the scenarios of `fixtures.js` and keeping what a mapping and a fetch change, `frappe.realtime`, `__` with the app's own German rows, the page object with its menu, the desk's routing of links) inside the frame of a desk page. `?scenario=` one of `SCENARIOS`, `?theme=light\|dark`, `?lang=en\|de`, `?delay=`. The stylesheet is the desk's own once `fetch_desk_css.mjs` has cached it, else the plain `stand_in.css` |
+| `shoot.mjs`, `fetch_desk_css.mjs` | the browser run: every scenario at 390, 820 and 1440 pixels in the light and the dark theme as screenshots under `shots/`, and the keyboard walk at each width as `shots/keyboard.md`; `fetch_desk_css.mjs` reads the desk's real stylesheet out of the official image, pinned by digest and checksum, into `.cache/` (needs docker; neither folder is committed) |
+| `package.json`, `bun.lock` | playwright-core, which drives the Chromium of the machine and downloads none, and esbuild and Vue, pinned to the versions Frappe v16.61.0 builds with (its `yarn.lock`: esbuild 0.14.54, Vue 3.5.43); updated by hand when Frappe's change |
 
 ## Running it
 
@@ -27,6 +28,18 @@ bun build.mjs      # the build check
 
 To look at the page in your own browser: `bun build.mjs && bun serve.mjs` serves the harness on
 `http://127.0.0.1:8137/` (`HARNESS_PORT` changes the port) until Ctrl+C; it builds nothing and starts no browser.
+
+The browser run needs a Chromium on the machine, named by `CHROMIUM`:
+
+```bash
+bun fetch_desk_css.mjs                          # once: the desk's stylesheet into .cache/ (needs docker)
+CHROMIUM=/usr/bin/google-chrome bun shoot.mjs   # screenshots and the keyboard walk into shots/
+bun shoot.mjs --check                           # the checks alone: no screenshots, no desk stylesheet needed
+bun shoot.mjs --stand-in                        # screenshots with stand_in.css, named *.stand-in.png
+```
+
+Every mode fails on a console error, a failed request, horizontal overflow at 390 pixels, a touch target under 44
+pixels below 1200, or a step of the keyboard walk that does not land where it should with a visible focus ring.
 
 The Python side runs without a bench and without bun, from the root of the repository:
 
