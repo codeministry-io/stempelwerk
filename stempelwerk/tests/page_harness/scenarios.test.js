@@ -4,7 +4,7 @@ import path from "node:path";
 import contract from "./contract.json";
 import { SCENARIOS } from "./fixtures.js";
 import manifest from "./package.json";
-import { FILES } from "./fetch_desk_css.mjs";
+import { faces_of, files_for } from "./fetch_desk_css.mjs";
 import { serve } from "./serve.mjs";
 
 const APP = path.resolve(import.meta.dir, "../..");
@@ -128,13 +128,31 @@ describe("the tools of the browser run", () => {
 		expect(page).not.toContain("harness-title");
 	});
 
-	test("the faces of the desk's font the page draws with are fetched with the stylesheet, the italic ones included", () => {
-		const names = FILES.map((file) => path.basename(file.to));
-		expect(names).toEqual(["desk.bundle.css", "InterVariable.woff2", "InterVariable-Italic.woff2", "Inter-Medium.woff2", "Inter-MediumItalic.woff2"]);
-		for (const file of FILES) {
-			expect(file.from.endsWith(path.basename(file.to).replace("desk.bundle.css", "desk.bundle.*.css"))).toBe(true);
-			expect(file.to.startsWith("assets/frappe/")).toBe(true);
-		}
+	// A browser asks for the face a text needs: italic for a value of Kimai, semibold for a filter that is set. A
+	// list kept by hand misses one sooner or later, and the run then fails on a request without an answer. So every
+	// face of its font the stylesheet names is fetched with it.
+	test("every face of the desk's font the stylesheet names is fetched with it, each once", () => {
+		const css = [
+			'@font-face{font-family:InterVariable;src:url(/assets/frappe/css/fonts/inter/InterVariable.woff2) format("woff2")}',
+			'@font-face{font-family:Inter;font-style:italic;src:url(/assets/frappe/css/fonts/inter/Inter-MediumItalic.woff2) format("woff2")}',
+			'@font-face{font-family:Inter;src:url("/assets/frappe/css/fonts/inter/Inter-SemiBold.woff2") format("woff2")}',
+			"@font-face{font-family:Inter;src:url(/assets/frappe/css/fonts/inter/Inter-SemiBold.woff2)}",
+			".a{background:url(/assets/frappe/images/default-skin.svg)}",
+			".b{src:url(/assets/frappe/css/fonts/inter/../../../hooks.woff2)}",
+			".c{src:url(https://example.com/assets/frappe/css/fonts/inter/Other.woff2)}",
+		].join("");
+		expect(faces_of(css)).toEqual(["Inter-MediumItalic.woff2", "Inter-SemiBold.woff2", "InterVariable.woff2"]);
+		expect(faces_of("")).toEqual([]);
+
+		const files = files_for(css);
+		expect(files.map((file) => file.to)).toEqual([
+			"assets/frappe/css/fonts/inter/Inter-MediumItalic.woff2",
+			"assets/frappe/css/fonts/inter/Inter-SemiBold.woff2",
+			"assets/frappe/css/fonts/inter/InterVariable.woff2",
+		]);
+		for (const file of files) expect(file.from.endsWith(`/frappe/public/css/fonts/inter/${path.basename(file.to)}`)).toBe(true);
+		// The face that is the same on every platform keeps its checksum as a second guard.
+		expect(files.filter((file) => file.sha256).map((file) => path.basename(file.to))).toEqual(["InterVariable.woff2"]);
 	});
 
 	test("the stylesheet of the desk and the shots stay out of the repository", async () => {
