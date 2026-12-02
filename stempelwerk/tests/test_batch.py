@@ -368,6 +368,26 @@ class TestBatchRefusals(BatchCase):
 			batch.undo(run)
 		self.assertEqual(order, ["company", "dead runs"])
 
+	def test_a_start_locks_the_company_then_reads_overlapping_runs_with_a_lock_then_inserts(self):
+		# Under REPEATABLE READ a plain read sees the snapshot of the request's first read, taken before the wait on
+		# the Company lock; only a locking read sees a run another start committed meanwhile.
+		with patch.object(frappe.db, "sql", wraps=frappe.db.sql) as sql:
+			self.start()
+		statements = [str(call.args[0]).lower() for call in sql.call_args_list if call.args]
+
+		def first(found) -> int:
+			return next(index for index, statement in enumerate(statements) if found(statement))
+
+		company = first(lambda statement: "`tabcompany`" in statement and "for update" in statement)
+		runs = first(
+			lambda statement: (
+				"`tabbilling run`" in statement and "from_date" in statement and "for update" in statement
+			)
+		)
+		insert = first(lambda statement: statement.lstrip().startswith("insert into `tabbilling run`"))
+		self.assertLess(company, runs)
+		self.assertLess(runs, insert)
+
 	def test_a_run_whose_company_is_gone_or_empty_is_read_undone_and_retried_by_no_one(self):
 		run = self.start()
 		for company in ("Invented Company That Was Deleted", ""):

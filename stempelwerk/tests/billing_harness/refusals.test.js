@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CHANGE_REFUSALS, DRAFT_REFUSALS, draft_block, error_text, refusal_text } from "../../public/js/billing/refusals.js";
+import { CHANGE_REFUSALS, DRAFT_BLOCK_ORDER, DRAFT_REFUSALS, draft_block, error_text, refusal_text } from "../../public/js/billing/refusals.js";
 
 describe("the refusal codes", () => {
 	test("every code of create_draft and of exclude and include has a text of its own", () => {
@@ -62,6 +62,26 @@ describe("an entry of another company and a missing right", () => {
 			code: "other_company",
 			count: 1,
 			text: "1 entry belongs to another company than the invoice.",
+		});
+	});
+
+	test("the reasons block a draft in exactly the order the server refuses it", () => {
+		// stempelwerk/billing/draft_plan.py refusal(): hidden entries, another company, blocked, no rate, nothing billable.
+		const order = ["hidden_entries", "other_company", "blocked", "no_rate", "nothing_billable"];
+		expect(DRAFT_BLOCK_ORDER).toEqual(order);
+		const reason = {
+			hidden_entries: { hidden: 1 },
+			other_company: { other_company: 1 },
+			blocked: { unmapped: 1 },
+			no_rate: { no_rate: 1 },
+			nothing_billable: { billed: 0 },
+		};
+		// Every reason from one onwards at once: the first of them is the one named.
+		order.forEach((code, index) => {
+			const present = order.slice(index);
+			const counts = Object.assign({}, ...present.map((each) => reason[each]));
+			const status = present.includes("blocked") ? "blocked" : "ready";
+			expect(draft_block({ status, counts }).code).toBe(code);
 		});
 	});
 

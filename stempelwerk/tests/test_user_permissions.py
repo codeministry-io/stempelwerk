@@ -28,6 +28,7 @@ SECOND_EMPLOYEE = "Second Invented"
 BATCH_KEYS = ("run", "done", "total", "finished")
 OTHER_COMPANY = "Other Invented Company Ltd"
 REASON = "Invented reason"
+GONE_CUSTOMER = "Invented Customer Deleted Since"
 # entries takes no grouping: it lists the entries, and only the preview groups them into lines.
 ENTRIES = {"month": PERIOD["month"], "rule": PERIOD["rule"]}
 
@@ -311,3 +312,70 @@ class TestUserPermissions(BatchCase):
 		frappe.clear_messages()
 		frappe.set_user(UNRESTRICTED)
 		self.assertIn(run, [row["name"] for row in api.batch_runs()["runs"]])
+
+	def test_a_user_who_may_not_read_the_company_of_a_run_gets_no_event_of_it(self):
+		run = self.start()
+		# The Company row alone, without the chart of accounts its insert would build: the run's company only has to
+		# exist and be another one than the one ONE_COMPANY is restricted to.
+		frappe.get_doc(
+			{
+				"doctype": "Company",
+				"name": OTHER_COMPANY,
+				"company_name": OTHER_COMPANY,
+				"abbr": "OICL",
+				"default_currency": frappe.db.get_value("Company", self.company, "default_currency"),
+			}
+		).db_insert()
+		frappe.db.set_value(DOCTYPE, run, "company", OTHER_COMPANY, update_modified=False)
+		self.work(run)
+		self.assertEqual(self.events(ONE_COMPANY), [])
+		self.assertTrue(self.events(UNRESTRICTED))
+		self.assertTrue(all(tuple(message) == BATCH_KEYS for message in self.events(UNRESTRICTED)))
+
+	# --- customers deleted since the run ----------------------------------------------------------------------------
+
+	def name_row_after_a_deleted_customer(self, run: str, customer: str) -> None:
+		"""The row of `customer` names a customer deleted since: hooks.py lets a Customer named in a Billing Run be
+		deleted (ignore_links_on_delete), and the row keeps its name. Written into the column, since a customer with
+		Timesheets cannot be deleted in a test."""
+		row = frappe.db.get_value("Billing Run Customer", {"parent": run, "customer": customer}, "name")
+		frappe.db.set_value("Billing Run Customer", row, "customer", GONE_CUSTOMER, update_modified=False)
+
+	def test_a_failed_customer_deleted_since_does_not_keep_a_reader_of_the_rest_from_the_retry(self):
+		run = self.fail_every_draft()
+		self.name_row_after_a_deleted_customer(run, self.other_customer)
+		frappe.set_user(ONE_CUSTOMER)
+		status = api.batch_status(run=run)
+		self.assertEqual(status["retry"], {"allowed": True, "reason": None})
+		api.retry_batch(run=run)
+		batch.job(run=run, retry=True)
+		frappe.set_user("Administrator")
+		rows = self.rows(run)
+		self.assertEqual(rows[GONE_CUSTOMER]["outcome"], Outcome.NOTHING_OPEN)
+		self.assertEqual(rows[self.customer]["outcome"], Outcome.DRAFT_CREATED)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.FINISHED)
+
+	def test_a_draft_customer_deleted_since_does_not_keep_a_reader_of_the_rest_from_the_undo(self):
+		run = self.start()
+		self.work(run)
+		rows = self.rows(run)
+		# A customer with an invoice cannot be deleted, so its draft went by hand first.
+		frappe.delete_doc("Sales Invoice", rows[self.other_customer]["invoice"])
+		self.name_row_after_a_deleted_customer(run, self.other_customer)
+		frappe.get_doc("User", ONE_CUSTOMER).add_roles("Accounts Manager")
+		frappe.set_user(ONE_CUSTOMER)
+		self.assertTrue(api.batch_status(run=run)["undo"]["allowed"])
+		answer = api.undo_batch(run=run)
+		self.assertEqual((answer["undone"], answer["deleted"]), (True, [rows[self.customer]["invoice"]]))
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.UNDONE)
+
+	def test_a_customer_deleted_since_leaves_a_hidden_failed_customer_hidden(self):
+		run = self.fail_every_draft()
+		self.name_row_after_a_deleted_customer(run, self.customer)
+		frappe.set_user(ONE_CUSTOMER)
+		# The other customer still exists and ONE_CUSTOMER may not read it: that alone refuses the retry.
+		self.assertEqual(api.batch_status(run=run)["retry"], {"allowed": False, "reason": "not_all_visible"})
+		with self.assertRaises(frappe.PermissionError):
+			api.retry_batch(run=run)
+		frappe.clear_messages()

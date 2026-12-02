@@ -454,3 +454,35 @@ def test_a_blocked_skip_may_name_another_company_but_no_other_code():
 		)
 	with pytest.raises(RunError):
 		CustomerOutcome("Example Customer", Outcome.BLOCKED, reason_code="no_rate", reason_text="No rate")
+
+
+# --- customers hidden from a reader ---------------------------------------------------------------------------------
+
+
+def test_a_customer_that_still_exists_and_may_not_be_read_is_hidden():
+	everyone = {"A Example", "B Example", "C Example"}
+	assert run_rules.hidden_customers(
+		sorted(everyone), existing=everyone, readable={"A Example"}
+	) == frozenset({"B Example", "C Example"})
+
+
+def test_a_customer_that_no_longer_exists_is_hidden_from_no_one():
+	# A Billing Run row keeps the name of a customer deleted since (hooks.py, ignore_links_on_delete): no permission
+	# can be read for it any more, and a retry records it as having nothing open, so it blocks no one.
+	assert (
+		run_rules.hidden_customers(
+			["A Example", "Gone Example"], existing={"A Example"}, readable={"A Example"}
+		)
+		== frozenset()
+	)
+	assert run_rules.hidden_customers(
+		["A Example", "B Example", "Gone Example"], existing=["A Example", "B Example"], readable=[]
+	) == frozenset({"A Example", "B Example"})
+
+
+def test_no_customer_is_hidden_from_a_reader_of_all_or_when_there_is_none():
+	assert (
+		run_rules.hidden_customers(["A Example"], existing=["A Example"], readable=["A Example"])
+		== frozenset()
+	)
+	assert run_rules.hidden_customers([], existing=[], readable=[]) == frozenset()

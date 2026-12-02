@@ -5,7 +5,7 @@ import { customer_view, status_badge } from "../../public/js/billing/customer_li
 import { entry_view } from "../../public/js/billing/entry_list.js";
 import { DEFAULT_NUMBERS } from "../../public/js/billing/format.js";
 import { draft_block, refusal_text } from "../../public/js/billing/refusals.js";
-import { create_store } from "../../public/js/billing/store.js";
+import { create_store, page_status } from "../../public/js/billing/store.js";
 import { first_blocking, summary_state } from "../../public/js/billing/summary_bar.js";
 
 // Timesheets the calling user may not read are counted by the server, never shown: counts.hidden per customer and in
@@ -78,8 +78,48 @@ describe("entries the user may not see", () => {
 		const summary = summary_state({ customer: "Beispiel AG", preview }, DEFAULT_NUMBERS);
 		expect(summary).toMatchObject({ state: "blocked", code: "hidden_entries" });
 		expect(first_blocking(summary.code, { first_unmapped: "TS-1", first_other_company: "TS-2" })).toBe(null);
-		// Another company still comes first: nothing of it may ever go out.
-		expect(draft_block({ counts: { other_company: 1, hidden: 2 } }).code).toBe("other_company");
+	});
+
+	test("entries the user may not see block before another company, as the server refuses", () => {
+		const both = { status: "blocked", counts: { billed: 2, other_company: 1, hidden: 2 } };
+		expect(draft_block(both).code).toBe("hidden_entries");
+		// So the summary bar offers no "Go to the first" to an entry of another company the server never names.
+		const summary = summary_state({ customer: "Beispiel AG", preview: both }, DEFAULT_NUMBERS);
+		expect(first_blocking(summary.code, { first_unmapped: null, first_other_company: "TS-2" })).toBe(null);
+	});
+
+	test("open work the user may not see keeps the page out of its empty state", () => {
+		const quiet = { customer: "Beispiel AG", status: "nothing_open", counts: {} };
+		const only_unassigned_hidden = { customers: [quiet], unassigned: { entries: 0 }, unassigned_counts: { hidden: 2 } };
+		expect(page_status(only_unassigned_hidden)).toBe("ready");
+		const customer_hidden = { customers: [{ ...quiet, counts: { hidden: 1 } }], unassigned: { entries: 0 } };
+		expect(page_status(customer_hidden)).toBe("ready");
+		expect(page_status({ customers: [quiet], unassigned: { entries: 0 }, unassigned_counts: { hidden: 0 } })).toBe(
+			"empty"
+		);
+		expect(page_status({ customers: [{ ...quiet, counts: { hidden: 0 } }] })).toBe("empty");
+		expect(page_status({ customers: [{ ...quiet, counts: null }] })).toBe("empty");
+	});
+
+	test("the pinned entry names entries without a customer that are not visible as such, not as none", () => {
+		const pinned = (entries, hidden) =>
+			customer_view({ customers: [], unassigned: { entries }, unassigned_counts: { hidden } }).pinned.label;
+		expect(pinned(0, 1)).toBe("1 entry without a customer that you may not see");
+		expect(pinned(0, 3)).toBe("3 entries without a customer that you may not see");
+		expect(pinned(1, 2)).toBe("1 entry without a customer");
+		expect(pinned(4, 0)).toBe("4 entries without a customer");
+	});
+
+	test("the entry list of entries without a customer words its notice for them, not for a customer", () => {
+		const answer = (hidden) => ({ entries: [], left_out: [], counts: { hidden } });
+		expect(entry_view(answer(1), { unassigned: true }).hidden_text).toBe(
+			"1 further entry without a customer is not visible to you."
+		);
+		expect(entry_view(answer(5), { unassigned: true }).hidden_text).toBe(
+			"5 further entries without a customer are not visible to you."
+		);
+		expect(entry_view(answer(0), { unassigned: true }).hidden_text).toBe("");
+		expect(entry_view(answer(1), { unassigned: false }).hidden_text).toContain("of this customer");
 	});
 
 	test("without the count the preview blocks as before", () => {

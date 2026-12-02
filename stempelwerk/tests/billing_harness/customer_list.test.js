@@ -74,7 +74,7 @@ describe("the status vocabulary", () => {
 describe("the customer view", () => {
 	test("all: the unassigned entry pinned, blocked then ready in the server's order, nothing open apart", () => {
 		const view = customer_view(OVERVIEW, { filter: "all", query: "" });
-		expect(view.pinned).toEqual({ entries: 4, hours: "2.50", text: "2:30", reasons: "" });
+		expect(view.pinned).toEqual({ entries: 4, label: "4 entries without a customer", hours: "2.50", text: "2:30", reasons: "" });
 		expect(names(view.rows)).toEqual(["Gamma KG", "Epsilon SE", "Alpha AG", "Delta e.K."]);
 		expect(names(view.quiet)).toEqual(["Beta GmbH", "Zeta OHG"]);
 		expect(view.quiet_open).toBe(false);
