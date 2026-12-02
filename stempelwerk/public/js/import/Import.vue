@@ -50,7 +50,6 @@ import StateTotals from "./components/StateTotals.vue";
 import ShortcutHelp from "./components/ShortcutHelp.vue";
 import States from "./components/States.vue";
 import { FOCUSABLE } from "./dialog.js";
-import { FETCH_LOG_ROUTE } from "./fetch_status.js";
 import { PAGE_KEY, bind_keyboard, command_for, control_index, focus_where, region_index, row_index, run_command } from "./keyboard.js";
 import { layout_class, layout_for, layout_traits, sticky_offset, watch_height, watch_width } from "./layout.js";
 import DesktopLayout from "./layouts/DesktopLayout.vue";
@@ -58,7 +57,8 @@ import MobileLayout from "./layouts/MobileLayout.vue";
 import TabletLayout from "./layouts/TabletLayout.vue";
 import { motion_properties, watch_reduced_motion } from "./motion.js";
 import { desk_names, period_label } from "./period_picker.js";
-import { SETTINGS_ROUTE, page_state } from "./states.js";
+import { menu_items } from "./menu.js";
+import { page_state } from "./states.js";
 import { STORE_KEY } from "./store.js";
 
 const props = defineProps({
@@ -84,6 +84,7 @@ let stop_watching = () => {};
 let stop_watching_motion = () => {};
 let stop_watching_head = () => {};
 let unbind_keyboard = () => {};
+let stop_watching_menu = () => {};
 
 const ARRANGEMENTS = { mobile: MobileLayout, tablet: TabletLayout, desktop: DesktopLayout };
 // Nothing is arranged before the width is measured, so a phone never flashes the wide grid.
@@ -182,24 +183,22 @@ function desk_head() {
 }
 
 // The items of the page in the menu of the desk's page head (page.add_menu_item, frappe/public/js/frappe/ui/page.js
-// :460 at v16.61.0): the shortcuts, the log of the fetches and, for whoever may open them, the settings.
+// :460 at v16.61.0). Which items a user gets is decided in menu.js; each is added once, when it comes into that
+// list, so the settings follow once the server has said that the user may open them.
 const can_add = Boolean(page) && typeof page.add_menu_item === "function";
-let settings_added = false;
-watch(
-	() => Boolean(state.setup && state.setup.can_open_settings),
-	(allowed) => {
-		if (!allowed || settings_added || !can_add) return;
-		settings_added = true;
-		page.add_menu_item(__("Stempelwerk Settings"), () => follow(SETTINGS_ROUTE), true);
-	},
-	{ immediate: true }
-);
+const added = new Set();
+function fill_menu() {
+	if (!can_add) return;
+	for (const item of menu_items(state)) {
+		if (added.has(item.key)) continue;
+		added.add(item.key);
+		page.add_menu_item(item.label, () => (item.href ? follow(item.href) : helpers.show_help()), true);
+	}
+}
 
 onMounted(() => {
-	if (can_add) {
-		page.add_menu_item(__("Keyboard shortcuts"), () => helpers.show_help(), true);
-		page.add_menu_item(__("Fetch log"), () => follow(FETCH_LOG_ROUTE), true);
-	}
+	fill_menu();
+	stop_watching_menu = watch(() => menu_items(state).map((item) => item.key).join(), fill_menu);
 	const desk = globalThis.frappe && globalThis.frappe.ui ? globalThis.frappe.ui.keys : null;
 	unbind_keyboard = bind_keyboard({ keys: desk, page, target: document, on_key });
 	const above = desk_head();
@@ -221,6 +220,7 @@ onBeforeUnmount(() => {
 	stop_watching_motion();
 	stop_watching_head();
 	unbind_keyboard();
+	stop_watching_menu();
 });
 </script>
 

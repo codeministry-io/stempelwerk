@@ -29,6 +29,9 @@ class ImportPage {
 			api: this.api,
 			default_period: () => default_period(frappe),
 			write_route: (query, mode) => this.write_route(query, mode),
+			// The desk answers from the rights it loaded with the session (frappe.boot.user.can_read,
+			// frappe/public/js/frappe/model/model.js:356-360 at v16.61.0).
+			can_read: (doctype) => frappe.model.can_read(doctype),
 		});
 
 		this.app = createApp(Import);

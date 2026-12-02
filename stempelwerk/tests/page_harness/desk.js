@@ -177,6 +177,8 @@ window.frappe = {
 		off: (event) => delete listeners[event],
 	},
 	call,
+	// The rights of the session: every scenario may read the fetch log unless it says otherwise.
+	model: { can_read: (doctype) => doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false },
 };
 window.get_number_format = () => window.frappe.boot.sysdefaults.number_format;
 window.get_number_format_info = () => (query.lang === "de" ? { decimal_str: ",", group_sep: "." } : { decimal_str: ".", group_sep: "," });

@@ -1,5 +1,6 @@
 // The state of the import overview and what changes it. Everything the store needs from outside is handed in:
-// Vue's `reactive`, the API module, the running month, the clock and a function that writes the route to the URL.
+// Vue's `reactive`, the API module, the running month, the clock, a function that writes the route to the URL and
+// one that says whether the user may read a DocType.
 // So the store imports neither Vue nor the desk, and stempelwerk/tests/page_harness tests it as it is;
 // import.bundle.js passes the real ones.
 //
@@ -22,6 +23,9 @@ import {
 } from "./route.js";
 
 export const STORE_KEY = "stempelwerk.import.store";
+
+// The DocType behind the log of the fetches, where the menu of the page and "Details" of the fetch status lead.
+export const FETCH_LOG_DOCTYPE = "Kimai Fetch Log";
 
 // The status of the overview: loading before the first one, ready with entries, empty when the period holds none,
 // error when the first overview failed. A failure after data was shown keeps the data and the status and sets
@@ -70,6 +74,8 @@ export function create_store({
 	api,
 	default_period,
 	write_route = () => {},
+	// Whether the user may read a DocType, as the desk knows it; without the desk nobody may.
+	can_read = () => false,
 	now = () => new Date(),
 	later = setTimeout,
 }) {
@@ -101,6 +107,8 @@ export function create_store({
 		fetching: false,
 		// Whether the export mark is switched on, as the state of the fetch says it; null before it was read.
 		fetch_mark: null,
+		// Whether the user may read the log of the fetches: only then the page offers a way to it.
+		can_read_fetch_log: can_read(FETCH_LOG_DOCTYPE) === true,
 		// The keys of the rows the last fetch brought, for FRESH_FOR milliseconds.
 		fresh: [],
 		// The open mapping form: { timesheet, kind }.

@@ -1,7 +1,7 @@
 // The page "Import overview" of Stempelwerk. The desk loads this file; the interface itself is the bundle
 // import.bundle.js, built by Frappe's own build from stempelwerk/public/js/import/, which gets the element to draw in
 // and the page object of the desk. The filters of the overview live in the query string of the page's address, which
-// the bundle reads and writes itself; this script never sets a route of the page.
+// the bundle reads and writes itself; this script sets no route. The menu of the page head is the bundle's too.
 // The script runs in the global scope of the desk, so it declares no name of its own there.
 // Until that bundle is built on the site, the page shows a notice instead of an empty or broken page.
 
@@ -11,16 +11,6 @@ frappe.pages["stempelwerk-import"].on_page_load = function (wrapper) {
 		title: __("Import overview"),
 		single_column: true,
 	});
-
-	// The menu of the page head leads to what stands behind the overview, for those who may read it.
-	if (frappe.model.can_read("Kimai Fetch Log")) {
-		wrapper.page.add_menu_item(__("Kimai Fetch Log"), () => frappe.set_route("List", "Kimai Fetch Log"));
-	}
-	if (frappe.model.can_read("Stempelwerk Settings")) {
-		wrapper.page.add_menu_item(__("Stempelwerk Settings"), () =>
-			frappe.set_route("Form", "Stempelwerk Settings")
-		);
-	}
 
 	const main = $(wrapper).find(".layout-main-section").get(0);
 	const unavailable = () => {
