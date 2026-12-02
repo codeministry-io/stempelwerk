@@ -163,6 +163,56 @@ def test_the_fetch_status_says_what_the_last_run_did_and_whether_a_fetch_is_unde
 		contract.FetchStatus({"name": "invented-run"}, False, False, True).as_json()
 
 
+def test_the_fetch_status_for_a_user_who_may_not_read_the_fetch_log_keeps_what_the_line_draws():
+	failed = {
+		**LAST_RUN,
+		"status": "failed",
+		"counts": dict.fromkeys(contract.COUNT_KEYS, 3),
+		"error": {"code": "unreachable", "message": "Invented: Kimai could not be reached."},
+	}
+	status = contract.FetchStatus(last_run=failed, running=False, queued=True, export_mark=True)
+
+	reduced = status.without_log().as_json()
+
+	# The code of the error stays, its sentence goes: it is a field of a DocType the user may not read.
+	assert reduced["last_run"]["error"] == {"code": "unreachable", "message": None}
+	assert tuple(reduced["last_run"]["error"]) == contract.ERROR_KEYS
+	# Of the counters only those the line of the page draws.
+	assert reduced["last_run"]["counts"] == dict.fromkeys(contract.LINE_COUNT_KEYS, 3)
+	assert tuple(reduced["last_run"]["counts"]) == contract.LINE_COUNT_KEYS
+	assert tuple(reduced["last_run"]) == contract.LAST_RUN_KEYS
+	for key in ("name", "started", "finished", "status"):
+		assert reduced["last_run"][key] == failed[key]
+	assert (reduced["running"], reduced["queued"], reduced["export_mark"]) == (False, True, True)
+	# The full answer is left as it was.
+	assert status.as_json()["last_run"] == failed
+
+
+def test_the_reduced_fetch_status_of_a_run_without_an_error_or_before_the_first_run_has_none_either():
+	fine = contract.FetchStatus(
+		last_run=LAST_RUN, running=True, queued=False, export_mark=False
+	).without_log()
+	assert fine.as_json()["last_run"]["error"] is None
+	# A counter the run did not name is not made up.
+	assert fine.as_json()["last_run"]["counts"] == {"export_pending": 1}
+	never = contract.FetchStatus(None, running=True, queued=False, export_mark=False).without_log()
+	assert never.as_json() == {"last_run": None, "running": True, "queued": False, "export_mark": False}
+
+
+def test_the_counters_of_the_line_are_counters_of_a_run():
+	assert contract.LINE_COUNT_KEYS == (
+		"read",
+		"refused",
+		"not_saved",
+		"unmapped",
+		"export_pending",
+		"own_only",
+	)
+	assert set(contract.LINE_COUNT_KEYS) < set(contract.COUNT_KEYS)
+	assert contract.describe()["keys"]["line_counts"] == list(contract.LINE_COUNT_KEYS)
+	assert contract.describe()["keys"]["error"] == ["code", "message"]
+
+
 def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_contract():
 	assert contract.COUNT_KEYS == (
 		"read",
@@ -842,6 +892,8 @@ def test_the_contract_describes_itself_in_plain_values():
 		"affected": ["timesheet", "state", "missing", "stale"],
 		"counts": list(contract.COUNT_KEYS),
 		"mark_counts": ["marked", "export_caught_up", "export_pending"],
+		"line_counts": list(contract.LINE_COUNT_KEYS),
+		"error": list(contract.ERROR_KEYS),
 	}
 	assert described["run_states"] == ["success", "partial", "failed"]
 	assert described["methods"][1]["answer"] == ["last_run", "running", "queued", "export_mark"]

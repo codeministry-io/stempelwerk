@@ -81,6 +81,18 @@ describe("the line of the last fetch", () => {
 		for (const name of ["read", "unmapped", "refused", "not_saved", "export_pending", "own_only"]) expect(contract.keys.counts).toContain(name);
 	});
 
+	test("a user who may not read the fetch log gets only the counters of the line and no sentence of an error, and reads the same line", () => {
+		const full = run({ unmapped: 3, refused: 1, not_saved: 2, export_pending: 2, own_only: 6 }, { status: "partial" });
+		const counts = Object.fromEntries(contract.keys.line_counts.map((name) => [name, full.counts[name]]));
+		const reduced = line({ fetch: { ...full, counts }, can_read_fetch_log: false });
+		expect(reduced).toEqual(line({ fetch: full, can_read_fetch_log: false }));
+		expect(reduced.counts).toHaveLength(5);
+		const failed = { ...full, status: "failed", counts, error: { code: "unreachable", message: null } };
+		expect(line({ fetch: failed, can_read_fetch_log: false })).toMatchObject({ state: "failed", text: "The last fetch failed.", details: null });
+		expect(fetch_announcement({ last_run: failed })).toBe("The last fetch failed.");
+		expect(contract.keys.error).toEqual(["code", "message"]);
+	});
+
 	test("entries that were refused or not saved are counted together", () => {
 		const shown = line({ fetch: run({ refused: 1, not_saved: 2 }, { status: "partial" }) });
 		expect(shown.counts).toEqual(["214 read", "3 not saved"]);

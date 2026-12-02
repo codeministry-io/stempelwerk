@@ -18,6 +18,8 @@ from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import DETA
 from stempelwerk.tests.fetch_case import FetchCase
 
 WITHOUT_ROLE = "stempelwerk-fetch-no-role@example.com"
+READS_LOG = "stempelwerk-fetch-accounts-user@example.com"
+READS_NO_LOG = "stempelwerk-fetch-projects-user@example.com"
 
 
 class ApiFetchTest(FetchCase):
@@ -266,6 +268,88 @@ class ApiFetchTest(FetchCase):
 			self.assertEqual(
 				[message["last_run"]["counts"][key] for key in api_contract.MARK_COUNT_KEYS], [0, 0, 0]
 			)
+
+	# --- a user who may not read the fetch log --------------------------------------------------------------------
+
+	def page_user(self, email: str, role: str) -> str:
+		if not frappe.db.exists("User", email):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": email,
+					"first_name": role,
+					"send_welcome_email": 0,
+					"user_type": "System User",
+					"roles": [{"role": role}],
+				}
+			).insert(ignore_permissions=True)
+		return email
+
+	def failed_run(self):
+		started = datetime.now(UTC)
+		store(
+			FetchResult(
+				started=started,
+				finished=started + timedelta(seconds=1),
+				counters=Counters(export_caught_up=2, export_pending=1),
+				error_code=ErrorCode.UNREACHABLE.value,
+				error_message="Invented: Kimai could not be reached.",
+			)
+		)
+
+	def test_the_status_for_a_user_who_may_not_read_the_fetch_log_has_no_sentence_of_the_error(self):
+		# The Projects User may read Timesheets and so call fetch_status, but the Kimai Fetch Log grants the role no
+		# read, and the sentence of the error is a field of that DocType.
+		reader = self.page_user(READS_LOG, "Accounts User")
+		other = self.page_user(READS_NO_LOG, "Projects User")
+		self.failed_run()
+		self.assertTrue(frappe.has_permission(DOCTYPE, "read", user=reader))
+		self.assertFalse(frappe.has_permission(DOCTYPE, "read", user=other))
+
+		frappe.set_user(other)
+		reduced = api.fetch_status()
+		frappe.set_user(reader)
+		full = api.fetch_status()
+
+		self.assertEqual(
+			full["last_run"]["error"],
+			{"code": ErrorCode.UNREACHABLE.value, "message": "Invented: Kimai could not be reached."},
+		)
+		self.assertEqual(tuple(full["last_run"]["counts"]), api_contract.COUNT_KEYS)
+		self.assertEqual(reduced["last_run"]["error"], {"code": ErrorCode.UNREACHABLE.value, "message": None})
+		self.assertEqual(tuple(reduced["last_run"]["counts"]), api_contract.LINE_COUNT_KEYS)
+		self.assertEqual(reduced["last_run"]["counts"]["export_pending"], 1)
+		self.assertEqual(tuple(reduced["last_run"]), api_contract.LAST_RUN_KEYS)
+		for key in ("name", "started", "finished", "status"):
+			self.assertEqual(reduced["last_run"][key], full["last_run"][key])
+		self.assertEqual(tuple(reduced), tuple(full))
+		self.assertNotIn("Invented", frappe.as_json(reduced))
+
+	def test_the_event_goes_to_each_user_with_what_that_user_may_read(self):
+		reader = self.page_user(READS_LOG, "Accounts User")
+		other = self.page_user(READS_NO_LOG, "Projects User")
+		self.entry()
+		# The first request of the run gets no answer, so the run fails with a sentence.
+		self.kimai.fail_next(ErrorCode.UNREACHABLE)
+
+		fetch.job(requester=other)
+
+		sent = {call.kwargs["user"]: call.args[1] for call in self.events()}
+		self.assertIn(reader, sent)
+		self.assertIn(other, sent)
+		self.assertEqual(sent[reader]["last_run"]["error"]["code"], ErrorCode.UNREACHABLE.value)
+		self.assertTrue(sent[reader]["last_run"]["error"]["message"])
+		self.assertEqual(tuple(sent[reader]["last_run"]["counts"]), api_contract.COUNT_KEYS)
+		self.assertEqual(
+			sent[other]["last_run"]["error"], {"code": ErrorCode.UNREACHABLE.value, "message": None}
+		)
+		self.assertEqual(tuple(sent[other]["last_run"]["counts"]), api_contract.LINE_COUNT_KEYS)
+		# Every user gets the answer fetch_status would give that user, and nobody more than that.
+		for user, message in sent.items():
+			with self.subTest(user=user):
+				reads = frappe.has_permission(DOCTYPE, "read", user=user)
+				self.assertEqual(message["last_run"]["error"]["message"] is not None, bool(reads))
+				self.assertEqual((message["running"], message["queued"]), (False, False))
 
 	def events(self) -> list:
 		return [call for call in self.publish.call_args_list if call.args[:1] == (api_contract.FETCH_EVENT,)]
