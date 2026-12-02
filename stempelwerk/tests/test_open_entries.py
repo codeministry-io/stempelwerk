@@ -1,0 +1,328 @@
+"""The rows the site reads from its Timesheets, turned into the open entries of the pure preview, without a bench.
+
+Every row here is a plain dict of the columns stempelwerk.billing.site selects; all names and values are invented."""
+
+import datetime
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from stempelwerk.billing.open_entries import (
+	ReadEntry,
+	UnreadableEntry,
+	by_customer,
+	is_invoiced,
+	of_customer,
+	period_bounds,
+	rate_of,
+	read_entries,
+	read_entry,
+	unit_of,
+)
+from stempelwerk.billing.preview import EntryState, calendar_month
+from stempelwerk.mapping.rules import MappingKind
+from stempelwerk.timesheet_fields import KimaiReference, KimaiReferences, dump_references
+
+ZONE = ZoneInfo("Europe/Berlin")
+ITEM = "Invented Service"
+NOVEMBER = calendar_month(2026, 11)
+REFERENCES = dump_references(
+	KimaiReferences(
+		user=KimaiReference(1, "Ada Example"),
+		customer=KimaiReference(100, "Invented Customer Ltd"),
+		project=KimaiReference(200, "Invented Website"),
+		activity=KimaiReference(300, "Invented Consulting"),
+		seconds=3000,
+		reported_seconds=3000,
+	)
+)
+
+
+def row(**changes) -> dict:
+	"""A ready entry of a mapped employee, project and activity, as the site's query answers it."""
+	return {
+		"name": "TS-0001",
+		"log": "log-0001",
+		"customer": "Example Customer",
+		"employee": "HR-EMP-0001",
+		"employee_name": "Grace Example",
+		"state": "Ready",
+		"missing_part": "",
+		"exclusion_reason": None,
+		"references": REFERENCES,
+		"from_time": datetime.datetime(2026, 11, 3, 9, 30),
+		"billing_rate": 120.0,
+		"project": "PROJ-0001",
+		"project_name": "Example Website",
+		"activity_type": "Consulting",
+		"description": "Invented work",
+		"sales_invoice": None,
+		**changes,
+	}
+
+
+def read(**changes) -> ReadEntry:
+	return read_entry(row(**changes), zone=ZONE, item=ITEM)
+
+
+# --- one row --------------------------------------------------------------------------------------------------
+
+
+def test_a_ready_row_becomes_an_open_entry_with_the_recorded_seconds_of_the_references():
+	value = read()
+	assert value.customer == "Example Customer"
+	entry = value.entry
+	assert entry.reference == "TS-0001"
+	# Frappe keeps the naive wall-clock time of the site's zone; the entry is that instant.
+	assert entry.begin == datetime.datetime(2026, 11, 3, 9, 30, tzinfo=ZONE)
+	assert entry.person == "Grace Example"
+	assert entry.project == "Example Website"
+	assert entry.activity == "Consulting"
+	assert entry.item == ITEM
+	assert entry.description == "Invented work"
+	# The exact seconds, never the float hours of the time log.
+	assert entry.seconds == 3000
+	assert entry.rate == Decimal("120.0")
+	assert entry.state is EntryState.READY
+	assert entry.missing == ()
+	assert entry.exclusion_reason == ""
+
+
+def test_the_person_is_the_kimai_user_without_an_employee_or_without_an_employee_name():
+	assert read(employee=None, employee_name=None).entry.person == "Ada Example"
+	assert read(employee="HR-EMP-0001", employee_name="  ").entry.person == "Ada Example"
+
+
+def test_project_and_activity_fall_back_to_the_link_and_then_to_the_names_in_kimai():
+	assert read(project_name=None).entry.project == "PROJ-0001"
+	unmapped = read(
+		state="Unmapped", missing_part="Project,Activity", project=None, project_name=None, activity_type=None
+	).entry
+	assert (unmapped.project, unmapped.activity) == ("Invented Website", "Invented Consulting")
+
+
+def test_a_missing_description_is_empty_text():
+	assert read(description=None).entry.description == ""
+
+
+def test_an_unmapped_row_carries_its_missing_parts_and_keeps_its_customer():
+	value = read(state="Unmapped", missing_part="Activity", activity_type=None)
+	assert value.entry.missing == (MappingKind.ACTIVITY,)
+	assert value.customer == "Example Customer"
+
+
+def test_a_row_that_misses_its_customer_has_none_even_when_the_timesheet_names_one():
+	assert read(state="Unmapped", missing_part="Customer,Project", customer=None).customer is None
+	# The conflict of project and customer reads as both kinds; the customer of the Timesheet is not trusted then.
+	conflict = read(state="Unmapped", missing_part="Project of other Customer")
+	assert conflict.customer is None
+	assert conflict.entry.missing == (MappingKind.CUSTOMER, MappingKind.PROJECT)
+
+
+def test_an_excluded_row_keeps_its_reason_and_drops_the_missing_part_of_the_last_fetch():
+	value = read(state="Excluded", missing_part="Activity", exclusion_reason="Internal meeting")
+	assert value.entry.state is EntryState.EXCLUDED
+	assert value.entry.missing == ()
+	assert value.entry.exclusion_reason == "Internal meeting"
+	assert read(state="Excluded", exclusion_reason="Kept apart", customer=None).customer is None
+
+
+def test_a_reason_left_on_a_row_that_is_not_excluded_is_ignored():
+	assert read(exclusion_reason="Taken back in").entry.exclusion_reason == ""
+
+
+@pytest.mark.parametrize(
+	"changes",
+	[
+		{"references": "{"},
+		{"references": None},
+		{"references": '{"seconds": 1}'},
+		{"state": "Billed"},
+		{"state": None},
+		{"state": ""},
+		{"missing_part": "Activity"},
+		{"state": "Unmapped", "missing_part": ""},
+		{"state": "Unmapped", "missing_part": "Activity,Project"},
+		{"state": "Excluded", "exclusion_reason": " "},
+		{"from_time": datetime.datetime(2026, 11, 3, 9, 30, tzinfo=ZONE)},
+		{"from_time": "2026-11-03 09:30:00"},
+		{"billing_rate": -1.0},
+		{"billing_rate": float("nan")},
+		{"billing_rate": "120"},
+		{"customer": None},
+		{"customer": ""},
+		{"state": "Unmapped", "missing_part": "Activity", "customer": None},
+	],
+	ids=lambda changes: ",".join(f"{key}={value!r}" for key, value in changes.items()),
+)
+def test_a_row_that_cannot_be_read_with_certainty_is_refused_with_its_timesheet(changes):
+	with pytest.raises(UnreadableEntry) as caught:
+		read(**changes)
+	assert caught.value.timesheet == "TS-0001"
+	assert str(caught.value).startswith("TS-0001: ")
+
+
+# --- the rate and the unit ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stored", [None, 0, 0.0, -0.0, Decimal("0"), Decimal("0.000000000")])
+def test_no_rate_is_none_because_a_zero_cannot_be_told_from_a_rate_never_set(stored):
+	assert rate_of(stored) is None
+
+
+@pytest.mark.parametrize(
+	("stored", "rate"),
+	[
+		(95.55, Decimal("95.55")),
+		(0.1, Decimal("0.1")),
+		(120.0, Decimal("120.0")),
+		(85, Decimal("85")),
+		(Decimal("99.123456789"), Decimal("99.123456789")),
+	],
+)
+def test_a_rate_is_the_decimal_erpnext_stored_not_the_binary_expansion_of_a_float(stored, rate):
+	assert rate_of(stored) == rate
+	assert str(rate_of(stored)) == str(rate)
+
+
+@pytest.mark.parametrize("stored", [True, "120", [120]])
+def test_a_rate_of_another_type_is_refused(stored):
+	with pytest.raises(TypeError):
+		rate_of(stored)
+
+
+@pytest.mark.parametrize("stored", [-0.01, float("inf"), float("nan"), Decimal("NaN"), Decimal("-5")])
+def test_a_negative_or_endless_rate_is_refused(stored):
+	with pytest.raises(ValueError):
+		rate_of(stored)
+
+
+@pytest.mark.parametrize(("precision", "unit"), [(0, "1"), (2, "0.01"), (3, "0.001"), (9, "0.000000001")])
+def test_the_unit_is_the_smallest_amount_the_precision_of_the_currency_can_write(precision, unit):
+	assert format(unit_of(precision), "f") == unit
+
+
+def test_a_precision_that_no_currency_field_can_hold_is_refused():
+	for wrong in (-1, 10):
+		with pytest.raises(ValueError):
+			unit_of(wrong)
+	for wrong in (True, "2", 2.0, None):
+		with pytest.raises(TypeError):
+			unit_of(wrong)
+
+
+# --- the period -----------------------------------------------------------------------------------------------
+
+
+def test_the_bounds_of_a_period_are_its_first_midnight_and_the_midnight_after_its_last_day():
+	assert period_bounds(NOVEMBER) == (datetime.datetime(2026, 11, 1), datetime.datetime(2026, 12, 1))
+	with pytest.raises(TypeError):
+		period_bounds((datetime.date(2026, 11, 1), datetime.date(2026, 11, 30)))
+
+
+@pytest.mark.parametrize(
+	"wall_clock",
+	[
+		datetime.datetime(2026, 10, 31, 23, 59, 59, 999999),
+		datetime.datetime(2026, 11, 1, 0, 0),
+		datetime.datetime(2026, 11, 1, 0, 0, 1),
+		datetime.datetime(2026, 11, 30, 23, 59, 59, 999999),
+		datetime.datetime(2026, 12, 1, 0, 0),
+		datetime.datetime(2026, 12, 1, 0, 0, 1),
+	],
+)
+@pytest.mark.parametrize(
+	"zone", [ZONE, ZoneInfo("UTC"), ZoneInfo("Pacific/Kiritimati"), ZoneInfo("America/New_York")]
+)
+def test_the_query_bounds_select_exactly_what_the_period_contains_at_both_ends_of_a_month(wall_clock, zone):
+	start, end = period_bounds(NOVEMBER)
+	assert (start <= wall_clock < end) == NOVEMBER.contains(wall_clock.replace(tzinfo=zone), zone)
+
+
+def test_the_bounds_and_the_period_agree_on_the_hour_that_happens_twice_when_the_clocks_go_back():
+	october = calendar_month(2026, 10)
+	start, end = period_bounds(october)
+	for fold in (0, 1):
+		wall_clock = datetime.datetime(2026, 10, 25, 2, 30, fold=fold)
+		assert (start <= wall_clock < end) == october.contains(wall_clock.replace(tzinfo=ZONE), ZONE) is True
+
+
+# --- many rows ------------------------------------------------------------------------------------------------
+
+
+def test_a_time_log_on_an_invoice_is_not_open():
+	invoiced = frozenset({("TS-0002", "log-0002"), ("TS-0003", "")})
+	assert not is_invoiced(row(), invoiced)
+	# The time log's own link is set when ERPNext submits the invoice.
+	assert is_invoiced(row(sales_invoice="ACC-SINV-0001"), invoiced)
+	# A draft or submitted invoice names the Timesheet and the time log in its table of Timesheets.
+	assert is_invoiced(row(name="TS-0002", log="log-0002"), invoiced)
+	assert not is_invoiced(row(name="TS-0002", log="log-other"), invoiced)
+	# A row naming the Timesheet without a time log is taken to cover all of it, so nothing is billed twice.
+	assert is_invoiced(row(name="TS-0003", log="log-0003"), invoiced)
+
+
+def test_reading_keeps_the_open_rows_reports_the_unreadable_ones_and_leaves_out_invoiced_ones():
+	rows = [
+		row(name="TS-0001", log="log-0001"),
+		row(name="TS-0002", log="log-0002", references="not json"),
+		row(name="TS-0003", log="log-0003"),
+		row(name="TS-0004", log="log-0004", sales_invoice="ACC-SINV-0001"),
+		row(name="TS-0000", log="log-0000", state="Paid"),
+	]
+	invoiced = [
+		{"time_sheet": "TS-0003", "timesheet_detail": "log-0003"},
+		{"time_sheet": "TS-0009", "timesheet_detail": None},
+	]
+	reading = read_entries(rows, invoiced, period=NOVEMBER, zone=ZONE, item=ITEM)
+	assert [value.entry.reference for value in reading.entries] == ["TS-0001"]
+	assert reading.unreadable == ("TS-0000", "TS-0002")
+
+
+def test_a_timesheet_with_two_open_time_logs_is_unreadable_because_its_seconds_belong_to_one_entry():
+	rows = [row(log="log-a"), row(log="log-b"), row(name="TS-0002", log="log-c")]
+	reading = read_entries(rows, [], period=NOVEMBER, zone=ZONE, item=ITEM)
+	assert reading.unreadable == ("TS-0001",)
+	assert [value.entry.reference for value in reading.entries] == ["TS-0002"]
+	# Once one of the two is on an invoice, the other is the entry.
+	invoiced = [{"time_sheet": "TS-0001", "timesheet_detail": "log-a"}]
+	reading = read_entries(rows[:2], invoiced, period=NOVEMBER, zone=ZONE, item=ITEM)
+	assert reading.unreadable == ()
+	assert len(reading.entries) == 1
+
+
+def test_a_row_outside_the_period_is_left_out_even_if_a_query_returned_it():
+	rows = [row(from_time=datetime.datetime(2026, 12, 1, 0, 0))]
+	assert read_entries(rows, [], period=NOVEMBER, zone=ZONE, item=ITEM).entries == ()
+
+
+def test_reading_refuses_choices_that_were_not_made_before_any_row_is_looked_at():
+	with pytest.raises(TypeError):
+		read_entries([], [], period="2026-11", zone=ZONE, item=ITEM)
+	with pytest.raises(TypeError):
+		read_entries([], [], period=NOVEMBER, zone="Europe/Berlin", item=ITEM)
+	with pytest.raises(TypeError):
+		read_entries([], [], period=NOVEMBER, zone=ZONE, item=None)
+	with pytest.raises(ValueError):
+		read_entries([], [], period=NOVEMBER, zone=ZONE, item=" ")
+
+
+def test_entries_are_filed_by_customer_and_those_missing_their_customer_apart():
+	values = [
+		read(name="TS-0001"),
+		read(name="TS-0002", customer="Other Customer"),
+		read(name="TS-0003", state="Unmapped", missing_part="Customer,Project", customer=None),
+		read(name="TS-0004", state="Unmapped", missing_part="Project of other Customer"),
+		# Excluded and without a customer: no row can show it, and it is never billed.
+		read(name="TS-0005", state="Excluded", exclusion_reason="Kept apart", customer=None),
+		read(name="TS-0006"),
+	]
+	customers, unassigned = by_customer(values)
+	assert {name: [entry.reference for entry in entries] for name, entries in customers.items()} == {
+		"Example Customer": ["TS-0001", "TS-0006"],
+		"Other Customer": ["TS-0002"],
+	}
+	assert [entry.reference for entry in unassigned] == ["TS-0003", "TS-0004"]
+	assert [entry.reference for entry in of_customer(values, "Example Customer")] == ["TS-0001", "TS-0006"]
+	assert of_customer(values, "Nobody") == []
