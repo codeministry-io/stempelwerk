@@ -1,11 +1,18 @@
 """The rules of the export mark in Kimai, without a bench: which pending Timesheets stand for an entry to be marked,
 how one marking attempt is classified, and what a round reports."""
 
+import dataclasses
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
+
 import pytest
 
 from stempelwerk.kimai import export_rules
 from stempelwerk.kimai.export_rules import Attempt, Outcome, Target
 from stempelwerk.kimai.fetch_result import Detail, Reason
+from stempelwerk.kimai.records import parse_entry
+from stempelwerk.tests.test_kimai_records import kimai_entity, kimai_entry
+from stempelwerk.timesheet_fields import dump_references, references_of
 
 FIRST = Target("TS-0001", 11)
 SECOND = Target("TS-0002", 12)
@@ -180,3 +187,100 @@ class TestDetails:
 
 	def test_no_detail_names_an_invoice(self):
 		assert not [detail for detail in export_rules.details(attempts()) if "invoice" in detail.text.lower()]
+
+
+BERLIN = ZoneInfo("Europe/Berlin")
+# What the fetch stored of the entry of kimai_entry(): the begin as the wall-clock time of the site and the references.
+REFERENCES = dump_references(references_of(parse_entry(kimai_entry())))
+FROM_TIME = datetime(2026, 11, 3, 9, 0)
+
+
+def stored(from_time=FROM_TIME, references=REFERENCES):
+	return export_rules.stored_of([from_time], references)
+
+
+def same(data, held=None, zone=BERLIN) -> bool:
+	return export_rules.same_entry(data, stored() if held is None else held, zone)
+
+
+class TestChangedInKimai:
+	"""An entry is marked only while Kimai still shows what its Timesheet was stored from: the mark locks the entry
+	in Kimai, and no later fetch reads a marked entry again."""
+
+	def test_the_entry_the_timesheet_was_stored_from_is_the_same(self):
+		assert same(kimai_entity()) is True
+
+	def test_the_begin_is_compared_as_the_wall_clock_time_of_the_site(self):
+		# The same instant written in another zone is the same begin; the site's zone decides the stored time.
+		utc = kimai_entity(begin="2026-11-03T08:00:00+0000", end="2026-11-03T10:30:00+0000")
+		assert same(utc) is True
+		assert same(kimai_entity(), zone=timezone(timedelta(hours=3))) is False
+
+	@pytest.mark.parametrize(
+		"changes",
+		[
+			{"begin": "2026-11-03T09:15:00+0100", "end": "2026-11-03T11:45:00+0100"},
+			{"end": "2026-11-03T12:00:00+0100"},
+			{"break": 0},
+			{"duration": 7200},
+			{"duration": None},
+			{"user": 8},
+			{"project": 32},
+			{"activity": 6},
+			{"description": "Workshop on the new order form, second part"},
+			{"description": None},
+			{"billable": False},
+			{"end": None},
+		],
+	)
+	def test_an_entry_edited_in_kimai_is_not_the_same(self, changes):
+		assert same(kimai_entity(**changes)) is False
+
+	def test_fields_the_app_does_not_store_change_nothing(self):
+		assert same(kimai_entity(tags=["other"], rate=1.0, metaFields=[], exported=True)) is True
+
+	@pytest.mark.parametrize("data", [None, [], "entry", {"id": 4711}, kimai_entry()])
+	def test_an_answer_that_cannot_be_read_is_not_the_same(self, data):
+		# The list form with objects is not what the single read answers; nothing is guessed from it.
+		assert same(data) is False
+
+	def test_without_readable_stored_values_nothing_is_the_same(self):
+		assert export_rules.same_entry(kimai_entity(), None, BERLIN) is False
+
+	@pytest.mark.parametrize(
+		("from_times", "references"),
+		[
+			([], REFERENCES),
+			([FROM_TIME, FROM_TIME], REFERENCES),
+			([None], REFERENCES),
+			(["2026-11-03 09:00:00"], REFERENCES),
+			([FROM_TIME], None),
+			([FROM_TIME], "{}"),
+			([FROM_TIME], "not json"),
+		],
+	)
+	def test_a_timesheet_that_is_not_the_one_row_the_app_wrote_with_readable_references_holds_nothing(
+		self, from_times, references
+	):
+		assert export_rules.stored_of(from_times, references) is None
+
+	def test_references_without_the_digest_of_the_description_cannot_confirm_the_entry(self):
+		# References of version 1 do not say what Kimai sent as the description; the next fetch writes the digest.
+		old = dataclasses.replace(references_of(parse_entry(kimai_entry())), description_digest=None)
+		held = export_rules.stored_of([FROM_TIME], dump_references(old))
+		assert held is not None
+		assert export_rules.same_entry(kimai_entity(), held, BERLIN) is False
+
+	def test_an_entry_that_changed_is_settled_without_a_mark_and_reported(self):
+		attempt = export_rules.changed_in_kimai(FIRST)
+		assert attempt == Attempt(FIRST, Outcome.CHANGED, "entry_changed")
+		# The flag goes, so the next fetch reads the entry in Kimai's open set like any other; Kimai holds no mark.
+		assert (attempt.settled, attempt.marked) == (True, False)
+		assert not export_rules.ends_round(attempt)
+		summary = export_rules.summarise([attempt, export_rules.succeeded(SECOND, changed=True)])
+		assert (summary.changed, summary.marked, summary.settled, summary.pending) == (1, 1, 1, 0)
+		(detail,) = export_rules.details([attempt])
+		assert (detail.entry_id, detail.reason) == (11, Reason.EXPORT)
+		assert detail.text.startswith("entry_changed: ")
+		assert "next fetch" in detail.text
+		assert export_rules.locked(attempt).outcome is Outcome.PENDING

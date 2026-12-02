@@ -14,11 +14,13 @@ from stempelwerk.kimai.records import (
 	KimaiActivity,
 	KimaiCustomer,
 	KimaiEntry,
+	KimaiEntryValues,
 	KimaiPage,
 	KimaiProject,
 	KimaiRecordError,
 	KimaiUser,
 	parse_entry,
+	parse_entry_values,
 	parse_page,
 )
 
@@ -522,3 +524,86 @@ def test_parsing_leaves_the_input_untouched():
 
 def test_z_is_read_as_utc():
 	assert parse_entry(kimai_entry(begin="2026-11-03T08:00:00Z")).begin.tzinfo == UTC
+
+
+# --- one entry as `GET /api/timesheets/{id}` answers it -------------------------------------------------------------
+
+
+def kimai_entity(**changes) -> dict:
+	"""The same entry as Kimai 2.74.0 serialises it alone (src/API/TimesheetController.php:289-296, getAction, with
+	GROUPS_ENTITY of line 53): the Default fields of the entity, and the ids of its user, project and activity
+	instead of the objects (the virtual properties of src/Entity/Timesheet.php:46-48, group Not_Expanded)."""
+	entity = kimai_entry(user=7, project=31, activity=5)
+	entity.update(changes)
+	return entity
+
+
+def test_one_entry_read_alone_becomes_values_with_ids_for_user_project_and_activity():
+	values = parse_entry_values(kimai_entity())
+	assert values == KimaiEntryValues(
+		id=ENTRY_ID,
+		user_id=7,
+		project_id=31,
+		activity_id=5,
+		begin=datetime(2026, 11, 3, 9, 0, tzinfo=CET),
+		end=datetime(2026, 11, 3, 11, 30, tzinfo=CET),
+		duration=8100,
+		reported_duration=8100,
+		break_seconds=900,
+		description="Workshop on the new order form",
+		exported=False,
+		billable=True,
+	)
+	with pytest.raises(dataclasses.FrozenInstanceError):
+		values.exported = True
+
+
+def test_one_entry_read_alone_gets_the_times_of_the_list_form():
+	entry = parse_entry(kimai_entry())
+	values = parse_entry_values(kimai_entity())
+	assert (values.begin, values.end, values.duration, values.reported_duration, values.break_seconds) == (
+		entry.begin,
+		entry.end,
+		entry.duration,
+		entry.reported_duration,
+		entry.break_seconds,
+	)
+	running = parse_entry_values(kimai_entity(end=None, duration=0))
+	assert (running.end, running.duration) == (None, None)
+	assert parse_entry_values(kimai_entity(description=None, **{"break": None})).description == ""
+
+
+@pytest.mark.parametrize(
+	("field", "value"),
+	[
+		("user", {"id": 7}),
+		("project", None),
+		("activity", "5"),
+		("activity", 0),
+		("begin", "2026-11-03 09:00"),
+		("end", "2026-11-03T08:00:00+0100"),
+		("duration", -1),
+		("break", 99999),
+		("description", 5),
+		("exported", "no"),
+		("billable", None),
+	],
+)
+def test_one_entry_read_alone_is_refused_with_its_id_and_the_field_that_cannot_be_read(field, value):
+	with pytest.raises(KimaiRecordError) as caught:
+		parse_entry_values(kimai_entity(**{field: value}))
+	assert (caught.value.entry_id, caught.value.field) == (ENTRY_ID, field)
+
+
+def test_one_entry_read_alone_must_be_an_object_with_an_id():
+	with pytest.raises(KimaiRecordError) as caught:
+		parse_entry_values([kimai_entity()])
+	assert (caught.value.entry_id, caught.value.field) == (None, "entry")
+	with pytest.raises(KimaiRecordError) as caught:
+		parse_entry_values(kimai_entity(id="4711"))
+	assert (caught.value.entry_id, caught.value.field) == (None, "id")
+	missing = kimai_entity()
+	del missing["user"]
+	with pytest.raises(KimaiRecordError) as caught:
+		parse_entry_values(missing)
+	assert (caught.value.entry_id, caught.value.field) == (ENTRY_ID, "user")
