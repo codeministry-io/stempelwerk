@@ -207,7 +207,7 @@ describe("running a command", () => {
 				store.state.announcement = text;
 			},
 		};
-		for (const name of ["open_exclude", "include", "open_mapping", "create_draft", "select_customer", "toggle_tab", "shift_period", "fetch_now"]) {
+		for (const name of ["open_exclude", "include", "request_focus", "open_mapping", "create_draft", "select_customer", "toggle_tab", "shift_period", "fetch_now"]) {
 			store[name] = (...args) => {
 				calls.push([name, ...args]);
 				if (name === "toggle_tab") store.state.route = { ...store.state.route, tab: store.state.route.tab === "preview" ? "entries" : "preview" };
@@ -256,8 +256,10 @@ describe("running a command", () => {
 		helpers.focused_entry = () => "TS-9";
 		await run_command("include", store, helpers);
 		await run_command("map", store, helpers);
+		// The row taken back leaves the excluded group for the list, a new element: the focus is asked to follow it.
 		expect(calls).toEqual([
 			["include", undefined, ["TS-9"]],
+			["request_focus", "TS-9"],
 			["open_mapping", undefined, undefined, ["TS-9"]],
 		]);
 	});

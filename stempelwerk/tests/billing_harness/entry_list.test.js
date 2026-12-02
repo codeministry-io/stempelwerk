@@ -12,6 +12,7 @@ import {
 	part_kind,
 	prune,
 	selection_summary,
+	tab_stops,
 	toggle,
 	toggle_all,
 } from "../../public/js/billing/entry_list.js";
@@ -219,5 +220,19 @@ describe("keys of the list", () => {
 		expect(focus_after(["a"], ["a"], "a")).toBe(null);
 		expect(focus_after(order, ["b"], "x")).toBe("a");
 		expect(focus_after([], [], null)).toBe(null);
+	});
+});
+
+describe("the tab stops of the two grids", () => {
+	test("each grid is one tab stop: the focused row where it is in that grid, else its first row", () => {
+		const rows = ["a", "b", "c"];
+		const excluded = ["x", "y"];
+		// The focus in the list: the excluded group is still reached by Tab, on its first row.
+		expect([...tab_stops(rows, excluded, "b")]).toEqual(["b", "x"]);
+		// The focus in the excluded group: the list keeps a tab stop on its first row, Shift+Tab leads back.
+		expect([...tab_stops(rows, excluded, "y")]).toEqual(["a", "y"]);
+		// A closed group has no rows in the order, and nothing focused yet falls back to the first row.
+		expect([...tab_stops(rows, [], null)]).toEqual(["a"]);
+		expect([...tab_stops([], [], null)]).toEqual([]);
 	});
 });

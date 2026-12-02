@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_NUMBERS } from "../../public/js/billing/format.js";
 import { line_label, preview_view, report_text, rounding_text, signed_hours } from "../../public/js/billing/invoice_preview.js";
 import { grouping_options, rule_options, segment_target } from "../../public/js/billing/options_bar.js";
-import { button_label, summary_state } from "../../public/js/billing/summary_bar.js";
+import { button_label, sentence_parts, summary_state } from "../../public/js/billing/summary_bar.js";
 
 const GERMAN = { ...DEFAULT_NUMBERS, decimal: ",", group: ".", symbol: "€", symbol_on_right: true };
 
@@ -147,5 +147,23 @@ describe("the summary bar", () => {
 	test("the button says what it does", () => {
 		expect(button_label("busy")).toBe("Creating the draft…");
 		expect(button_label("ready")).toBe("Create draft");
+	});
+});
+
+describe("the success sentence", () => {
+	test("is cut around the invoice name, so the name can be kept on one line", () => {
+		expect(sentence_parts("Entwurf ACC-SINV-2026-00117 erstellt.", "ACC-SINV-2026-00117")).toEqual([
+			{ text: "Entwurf ", name: false },
+			{ text: "ACC-SINV-2026-00117", name: true },
+			{ text: " erstellt.", name: false },
+		]);
+		// A translation that starts or ends with the name leaves no empty piece behind.
+		expect(sentence_parts("ACC-1 created.", "ACC-1")).toEqual([
+			{ text: "ACC-1", name: true },
+			{ text: " created.", name: false },
+		]);
+		// Without a name, or one the sentence does not hold, the sentence stays whole.
+		expect(sentence_parts("Draft created.", null)).toEqual([{ text: "Draft created.", name: false }]);
+		expect(sentence_parts("Draft created.", "ACC-9")).toEqual([{ text: "Draft created.", name: false }]);
 	});
 });

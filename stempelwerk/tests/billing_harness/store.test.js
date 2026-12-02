@@ -64,6 +64,18 @@ describe("the page's status", () => {
 		expect(page_status({}, null)).toBe("empty");
 		expect(page_status(null)).toBe("empty");
 	});
+
+	test("is empty when no customer has anything open, however many customers the period lists", () => {
+		// design.md, "Zustände": empty means no customer is ready or blocked and no entry lacks its customer; the
+		// customers with nothing open are counted, not shown as a list to choose from.
+		const quiet = { ...EMPTY, customers: [{ customer: "A", status: "nothing_open" }, { customer: "B", status: "nothing_open" }] };
+		expect(page_status(quiet)).toBe("empty");
+		expect(page_status({ ...quiet, customers: [...quiet.customers, { customer: "C", status: "blocked" }] })).toBe("ready");
+		expect(page_status({ ...quiet, customers: [...quiet.customers, { customer: "C", status: "ready" }] })).toBe("ready");
+		expect(page_status({ ...quiet, unassigned: { entries: 1 } })).toBe("ready");
+		// A status the page does not know fails closed: it is shown, never hidden behind "nothing open".
+		expect(page_status({ ...quiet, customers: [{ customer: "D", status: "drafted" }] })).toBe("ready");
+	});
 });
 
 describe("starting", () => {

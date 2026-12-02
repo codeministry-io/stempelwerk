@@ -253,7 +253,9 @@ describe("SummaryBar", () => {
 		const done = await render(SummaryBar, {
 			store: store_with({ preview: PREVIEW, draft: { state: "done", customer: "Muster GmbH", invoice: "ACC-SINV-2026-00001", report: "/files/report.pdf" } }),
 		});
-		expect(done).toContain("Draft ACC-SINV-2026-00001 created.");
+		// The whole sentence, read without the markup, and the invoice name in its own unbreakable piece.
+		expect(done.replace(/<!--[\s\S]*?-->|<\/?span[^>]*>/g, "")).toContain("✓ Draft ACC-SINV-2026-00001 created.");
+		expect(done).toContain('<span class="stempelwerk-billing__success-name">ACC-SINV-2026-00001</span>');
 		expect(done).toContain('href="/app/sales-invoice/ACC-SINV-2026-00001"');
 		expect(done).toContain("Open draft ACC-SINV-2026-00001");
 		expect(done).toContain('href="/files/report.pdf"');
