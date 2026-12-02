@@ -336,3 +336,18 @@ only the API token's own entries,nur eigene Einträge des API-Tokens
 1 mark pending,1 Marke offen
 {0} marks pending,{0} Marken offen
 The fetch has finished: {0}. The overview was updated.,Der Abruf ist beendet: {0}. Die Übersicht wurde aktualisiert.
+Keyboard shortcuts,Tastenkürzel
+Move in the list,In der Liste bewegen
+Move to the next or previous region,Zum nächsten oder vorherigen Bereich wechseln
+Period: {0},Zeitraum: {0}
+Previous or next period,Vorheriger oder nächster Zeitraum
+Show the keyboard shortcuts,Tastenkürzel anzeigen
+Fetch log,Abrufprotokoll
+Map the entry,Eintrag zuordnen
+Move into the controls of the entry and back,In die Bedienelemente des Eintrags und zurück
+Open the Timesheet of the entry,Timesheet des Eintrags öffnen
+Previous or next unmapped entry,Voriger oder nächster nicht zugeordneter Eintrag
+Move to an entry of the list first.,Gehen Sie zuerst auf einen Eintrag der Liste.
+This entry needs no mapping.,Dieser Eintrag braucht keine Zuordnung.
+There is no unmapped entry after this one.,Nach diesem Eintrag gibt es keinen nicht zugeordneten.
+There is no unmapped entry before this one.,Vor diesem Eintrag gibt es keinen nicht zugeordneten.

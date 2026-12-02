@@ -110,6 +110,9 @@ export function create_store({
 		saving: false,
 		// The entry the list should move the focus to ({ key }, a new object for every request).
 		focus_request: null,
+		// The entry that held the focus last: the one stop of the Tab key in the list, and where the focus goes back
+		// when the page is shown again.
+		active_entry: null,
 		announcement: "",
 	});
 
@@ -258,11 +261,23 @@ export function create_store({
 		announce,
 		refresh,
 		request_focus,
+		set_active(key) {
+			state.active_entry = key;
+		},
 
 		// Reads the URL and loads everything once: the overview, the first page, the setup and the last fetch.
 		start(search) {
 			state.route = route_of(search);
 			return Promise.all([load_setup(), load_fetch(), refresh()]);
+		},
+
+		// The page is shown again, from a Timesheet, a link or the history: its URL is the truth, and the entry that
+		// held the focus takes it back, which also scrolls it into view.
+		resume(search) {
+			const key = state.active_entry;
+			const moved = this.apply_query(search);
+			if (key) request_focus(key);
+			return moved;
 		},
 
 		// The URL changed without the page changing it (back, forward, a link to the page): it is the truth.

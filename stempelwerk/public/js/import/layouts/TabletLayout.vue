@@ -1,6 +1,6 @@
 <template>
 	<div class="stempelwerk-import__tablet">
-		<section v-if="keeps.length" class="stempelwerk-import__toolbar" :aria-label="__('Period, customer and fetch')">
+		<section v-if="keeps.length" class="stempelwerk-import__toolbar" data-region="toolbar" :aria-label="__('Period, customer and fetch')">
 			<slot v-if="keeps.includes('period')" name="period" />
 			<slot v-if="keeps.includes('filter')" name="filter" />
 			<button v-if="filtered && keeps.includes('filter')" type="button" class="btn btn-default btn-sm" @click="store.reset_filters()">{{ __("Reset filters") }}</button>

@@ -11,12 +11,11 @@
 import { createApp, reactive } from "vue";
 import Import from "./Import.vue";
 import { create_api } from "./api.js";
+import { PAGE_KEY } from "./keyboard.js";
 import { default_period } from "./route.js";
 import { STORE_KEY, create_store } from "./store.js";
 
-// The desk's page object ({ set_title, add_menu_item, … }), for the components that add to its head; null outside
-// the desk.
-export const PAGE_KEY = "stempelwerk.import.page";
+export { PAGE_KEY };
 
 class ImportPage {
 	constructor({ wrapper, page }) {
@@ -48,10 +47,11 @@ class ImportPage {
 		this.store.start(window.location.search);
 	}
 
-	// The page is shown again, from a link, the sidebar or the browser's history: its URL is the truth.
+	// The page is shown again, from a Timesheet, a link, the sidebar or the browser's history: its URL is the
+	// truth, and the entry that held the focus takes it back.
 	show() {
 		this.path = window.location.pathname;
-		this.store.apply_query(window.location.search);
+		this.store.resume(window.location.search);
 	}
 
 	write_route(query, mode) {

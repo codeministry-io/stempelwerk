@@ -767,3 +767,27 @@ describe("saving a mapping", () => {
 		expect(state.loading_more).toBe(false);
 	});
 });
+
+describe("the entry that held the focus", () => {
+	test("is kept, and takes the focus back when the page is shown again", async () => {
+		const { api, store, state, start } = make({}, { search: "?period=2026-12" });
+		await start();
+		expect(state.active_entry).toBeNull();
+		store.set_active("TS-1");
+		expect(state.active_entry).toBe("TS-1");
+		api.calls.length = 0;
+		await store.resume("?period=2026-12");
+		expect(state.focus_request).toEqual({ key: "TS-1" });
+		expect(api.calls).toEqual([]);
+	});
+
+	test("a page shown again at another address loads it; without an entry no focus is asked for", async () => {
+		const { api, store, state, start } = make({}, { search: "?period=2026-12" });
+		await start();
+		api.calls.length = 0;
+		await store.resume("?period=2026-11");
+		expect(state.focus_request).toBeNull();
+		expect(sent(api, "overview")).toHaveLength(1);
+		expect(state.route.period).toEqual({ month: "2026-11" });
+	});
+});

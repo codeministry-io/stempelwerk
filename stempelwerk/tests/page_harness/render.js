@@ -20,6 +20,8 @@ const ACTIONS = [
 	"close_form",
 	"save_mapping",
 	"request_focus",
+	"set_active",
+	"resume",
 	"announce",
 ];
 
@@ -51,6 +53,7 @@ export function fake_store(state = {}) {
 			form_error: null,
 			saving: false,
 			focus_request: null,
+			active_entry: null,
 			announcement: "",
 			...state,
 		}),
