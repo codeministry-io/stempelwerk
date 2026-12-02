@@ -17,6 +17,8 @@ from stempelwerk.settings_rules import (
 	Problem,
 	check,
 	is_due,
+	is_kept_token,
+	same_origin,
 )
 
 DOCTYPE_FILE = (
@@ -190,6 +192,7 @@ def test_the_problems_are_stable_strings_for_the_controller_and_the_log():
 		"address_invalid",
 		"address_insecure",
 		"token_missing",
+		"new_address_needs_token",
 		"interval_unknown",
 		"start_date_missing",
 		"default_item_missing",
@@ -334,3 +337,106 @@ def test_an_unknown_interval_is_due_so_the_run_records_the_refusal(interval):
 def test_the_stored_value_of_an_interval_is_accepted_as_text():
 	assert not is_due("Daily", NOW - timedelta(hours=23), NOW)
 	assert is_due("Daily", NOW - timedelta(hours=23, minutes=53), NOW)
+
+
+# --- a new server needs a new token ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+	("stored", "new"),
+	[
+		("https://kimai.example.com", "https://kimai.example.com"),
+		("https://kimai.example.com", "https://kimai.example.com/"),
+		("https://kimai.example.com", "HTTPS://Kimai.Example.COM"),
+		("https://kimai.example.com", "https://kimai.example.com:443"),
+		("http://localhost", "http://localhost:80"),
+		("https://kimai.example.com:8443", "https://kimai.example.com:8443/kimai"),
+		("https://kimai.example.com/old", "https://kimai.example.com/new/path"),
+	],
+)
+def test_the_same_scheme_host_and_port_are_the_same_origin(stored, new):
+	assert same_origin(stored, new) is True
+
+
+@pytest.mark.parametrize(
+	("stored", "new"),
+	[
+		("https://kimai.example.com", "https://other.example.com"),
+		("https://kimai.example.com", "http://kimai.example.com"),
+		("https://kimai.example.com", "https://kimai.example.com:8443"),
+		("https://kimai.example.com:8443", "https://kimai.example.com"),
+		("https://kimai.example.com", "https://kimai.example.com.attacker.example.com"),
+		# An address that cannot be read is never the same origin: the token is kept only when it surely stays.
+		("https://kimai.example.com", "https://kimai.example.com:99999"),
+		("https://kimai.example.com", "ftp://kimai.example.com"),
+		("https://kimai.example.com", "https://"),
+		("https://kimai.example.com", None),
+		(None, "https://kimai.example.com"),
+		("", ""),
+	],
+)
+def test_another_scheme_host_or_port_or_an_unreadable_address_is_another_origin(stored, new):
+	assert same_origin(stored, new) is False
+
+
+@pytest.mark.parametrize(
+	("token", "kept"), [("*****", True), ("*", True), ("", False), (None, False), ("ab*", False)]
+)
+def test_only_frappes_mask_is_the_kept_token(token, kept):
+	assert is_kept_token(token) is kept
+
+
+def test_a_new_server_with_the_kept_token_is_refused_whether_fetching_is_on_or_off():
+	for enabled in (True, False):
+		result = checked(
+			enabled=enabled,
+			address="https://other.example.com",
+			token="********",
+			stored_address="https://kimai.example.com",
+		)
+		assert result.problems == (Problem.NEW_ADDRESS_NEEDS_TOKEN,)
+
+
+def test_a_new_server_with_a_new_token_is_accepted():
+	assert (
+		checked(address="https://other.example.com", stored_address="https://kimai.example.com").problems
+		== ()
+	)
+
+
+def test_a_new_server_with_the_token_removed_is_accepted_while_switched_off():
+	"""Frappe deletes a password the form sends empty (Document._save_passwords), so no token is left to send."""
+	result = checked(
+		enabled=False,
+		address="https://other.example.com",
+		token="",
+		stored_address="https://kimai.example.com",
+	)
+	assert result.problems == ()
+
+
+def test_a_new_path_on_the_same_server_keeps_the_token():
+	result = checked(
+		address="https://kimai.example.com/kimai/", token="****", stored_address="https://kimai.example.com"
+	)
+	assert result == Checked(address="https://kimai.example.com/kimai", problems=())
+
+
+def test_the_first_address_needs_no_new_token():
+	assert checked(token="****", stored_address=None).problems == ()
+	assert checked(token="****", stored_address="").problems == ()
+
+
+def test_an_invalid_new_address_is_named_once_and_not_as_a_new_server():
+	result = checked(address="not an address", token="****", stored_address="https://kimai.example.com")
+	assert result.problems == (Problem.ADDRESS_INVALID,)
+
+
+def test_an_emptied_address_with_the_kept_token_is_no_new_server():
+	result = checked(enabled=False, address="", token="****", stored_address="https://kimai.example.com")
+	assert result.problems == ()
+
+
+def test_the_new_server_problem_follows_the_token_in_the_order_of_the_form():
+	members = list(Problem)
+	assert members.index(Problem.NEW_ADDRESS_NEEDS_TOKEN) == members.index(Problem.TOKEN_MISSING) + 1

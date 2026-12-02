@@ -66,7 +66,7 @@ describe("the page's status", () => {
 	});
 
 	test("is empty when no customer has anything open, however many customers the period lists", () => {
-		// design.md, "Zustände": empty means no customer is ready or blocked and no entry lacks its customer; the
+		// Empty means no customer is ready or blocked and no entry lacks its customer; the
 		// customers with nothing open are counted, not shown as a list to choose from.
 		const quiet = { ...EMPTY, customers: [{ customer: "A", status: "nothing_open" }, { customer: "B", status: "nothing_open" }] };
 		expect(page_status(quiet)).toBe("empty");
@@ -262,6 +262,142 @@ describe("stale answers", () => {
 	});
 });
 
+// The API module tells staleness per method only, so these answers are not marked stale: the store itself has to
+// notice that the route moved on while they travelled.
+describe("answers for a route the page has left", () => {
+	async function flush() {
+		for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+	}
+	function pending_of(api, name, match = () => true) {
+		return api.pending.filter((call) => call.name === name && match(call.values));
+	}
+
+	test("an overview asked for another period is dropped", async () => {
+		const { store, api } = setup({ answers: { overview: undefined } });
+		const started = store.start("period=2026-11");
+		await flush();
+		const november = pending_of(api, "overview")[0];
+		const moved = store.shift_period(-1);
+		await flush();
+		const october = pending_of(api, "overview").at(-1);
+		const answer = { ...OVERVIEW, customers: [{ customer: "October GmbH", status: "ready" }] };
+		october.resolve({ ok: true, value: answer });
+		november.resolve({ ok: true, value: OVERVIEW });
+		await Promise.all([started, moved]);
+		expect(store.state.overview).toEqual(answer);
+		expect(store.state.loading).toBe(false);
+	});
+
+	test("an overview failure for another rounding leaves the page alone", async () => {
+		const { store, api } = setup({ answers: { overview: undefined } });
+		const started = store.start("period=2026-11");
+		await flush();
+		const first = pending_of(api, "overview")[0];
+		const moved = store.set_rule("15");
+		await flush();
+		pending_of(api, "overview").at(-1).resolve({ ok: true, value: OVERVIEW });
+		first.resolve({ ok: false, error: { message: "Gone.", type: "ValidationError" } });
+		await Promise.all([started, moved]);
+		expect(store.state.error).toBeNull();
+		expect(store.state.status).toBe("ready");
+	});
+
+	test("a late entries answer of one customer does not land under the next", async () => {
+		const { store, api } = setup({ answers: { entries: undefined } });
+		const started = store.start("period=2026-11&customer=A");
+		await flush();
+		const of_a = pending_of(api, "entries", (values) => values.customer === "A")[0];
+		const moved = store.select_customer("B");
+		await flush();
+		pending_of(api, "entries", (values) => values.customer === "B")[0].resolve({ ok: true, value: { entries: ["B"] } });
+		of_a.resolve({ ok: true, value: { entries: ["A"] } });
+		await Promise.all([started, moved]);
+		expect(store.state.entries).toEqual({ entries: ["B"] });
+	});
+
+	test("a late failure of the customer left behind is not shown under the next", async () => {
+		const { store, api } = setup({ answers: { entries: undefined } });
+		const started = store.start("period=2026-11&customer=A");
+		await flush();
+		const of_a = pending_of(api, "entries")[0];
+		const moved = store.select_customer("B");
+		await flush();
+		pending_of(api, "entries").at(-1).resolve({ ok: true, value: { entries: [] } });
+		of_a.resolve({ ok: false, error: { message: "A failed." } });
+		await Promise.all([started, moved]);
+		expect(store.state.customer_error).toBeNull();
+	});
+
+	test("a preview tab answered for another grouping is dropped", async () => {
+		const { store, api } = setup({ answers: { preview: undefined } });
+		const started = store.start("period=2026-11&customer=A&tab=preview");
+		await flush();
+		const by_project = pending_of(api, "preview")[0];
+		const moved = store.set_grouping("activity");
+		await flush();
+		pending_of(api, "preview").at(-1).resolve({ ok: true, value: { lines: ["activity"] } });
+		by_project.resolve({ ok: true, value: { lines: ["project"] } });
+		await Promise.all([started, moved]);
+		expect(store.state.preview).toEqual({ lines: ["activity"] });
+	});
+
+	test("an entries answer is dropped once the tab moved to the preview", async () => {
+		const { store, api } = setup({ answers: { entries: undefined } });
+		const started = store.start("period=2026-11&customer=A");
+		await flush();
+		const entries = pending_of(api, "entries")[0];
+		await store.switch_tab("preview");
+		entries.resolve({ ok: true, value: { entries: ["late"] } });
+		await started;
+		expect(store.state.entries).toBeNull();
+	});
+
+	test("the preview beside the entries is dropped when the period moved on", async () => {
+		const { store, api } = setup({ answers: { preview: undefined } });
+		await store.start("period=2026-11&customer=A");
+		const loading = store.load_preview();
+		const november = pending_of(api, "preview")[0];
+		await store.shift_period(-1);
+		november.resolve({ ok: true, value: { lines: ["november"] } });
+		await loading;
+		expect(store.state.preview).toBeNull();
+	});
+
+	test("the preview beside the entries is dropped when the rounding moved on, a failure too", async () => {
+		const { store, api } = setup({ answers: { preview: undefined } });
+		await store.start("period=2026-11&customer=A");
+		const loading = store.load_preview();
+		const first = pending_of(api, "preview")[0];
+		await store.set_rule("15");
+		first.resolve({ ok: false, error: { message: "Old rounding failed." } });
+		await loading;
+		expect(store.state.customer_error).toBeNull();
+	});
+
+	test("a selection total for the rounding left behind is dropped", async () => {
+		const { store, api } = setup({ answers: { selection_total: undefined } });
+		await store.start("period=2026-11&customer=A");
+		store.select({ selection: ["TS-1"], anchor: "TS-1" });
+		const loading = store.load_selection_total();
+		const first = pending_of(api, "selection_total")[0];
+		await store.set_rule("15");
+		first.resolve({ ok: true, value: { entries: 1, billed_text: "0:06" } });
+		expect(await loading).toBeNull();
+		expect(store.state.selection_total).toBeNull();
+	});
+
+	test("the status of a run the dialog no longer shows is dropped", async () => {
+		const { store, api } = setup({ answers: { batch_status: undefined } });
+		await store.start("period=2026-11");
+		const first = store.show_run("BR-1");
+		const asked = pending_of(api, "batch_status")[0];
+		store.show_run("BR-2");
+		asked.resolve({ ok: true, value: { run: { name: "BR-1", state: "Finished" } } });
+		expect(await first).toBeNull();
+		expect(store.state.batch_status).toBeNull();
+	});
+});
+
 test("a store without a route writer still navigates", async () => {
 	const settings = { load: () => Promise.resolve({}), save: () => Promise.resolve(true) };
 	const answer = () => Promise.resolve({ ok: true, value: OVERVIEW });
@@ -287,6 +423,16 @@ describe("live updates", () => {
 		expect(api.calls.map(([name]) => name)).toEqual(["overview"]);
 		await store.on_fetch(undefined);
 		expect(store.state.fetch).toBeNull();
+	});
+
+	test("the finished fetch reloads the preview beside the entries too, so list, total and draft agree", async () => {
+		const { store, api } = setup();
+		await store.start("period=2026-11&customer=A");
+		await store.load_preview();
+		expect(store.state.preview).toEqual({ lines: [] });
+		api.calls.length = 0;
+		await store.on_fetch({ last_run: { name: "FL-2", status: "Success" } });
+		expect(api.calls.map(([name]) => name).sort()).toEqual(["entries", "overview", "preview"]);
 	});
 
 	test("a fetch already running is said, a refused fetch is shown", async () => {

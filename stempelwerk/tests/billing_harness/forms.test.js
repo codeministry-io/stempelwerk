@@ -12,7 +12,7 @@ import {
 } from "../../public/js/billing/mapping_form.js";
 
 describe("the reasons of an exclusion", () => {
-	test("are the quick choices of design.md and a free text", () => {
+	test("are the four quick choices and a free text", () => {
 		expect(reasons().map((reason) => reason.value)).toEqual(["goodwill", "internal", "later", "other"]);
 		expect(reasons().map((reason) => reason.label)).toEqual(["Goodwill", "Internal", "Later period", "Other"]);
 	});

@@ -1,4 +1,4 @@
-"""ISC-16 on a real site: the preview of a customer and the draft created right after it agree in lines,
+"""On a real site: the preview of a customer and the draft created right after it agree in lines,
 quantities, rates and total, for every rounding rule and every grouping, as ERPNext stored the draft. All data is
 invented."""
 

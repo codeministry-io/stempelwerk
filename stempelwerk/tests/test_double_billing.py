@@ -1,4 +1,4 @@
-"""ISC-24 on a real site: an entry on a draft or on a submitted invoice goes onto no second draft, also when a
+"""On a real site: an entry on a draft or on a submitted invoice goes onto no second draft, also when a
 second request computed its preview before the first draft existed; a deleted draft frees its entries again. The
 test itself submits an invoice where it needs one; the app never does. All data is invented."""
 

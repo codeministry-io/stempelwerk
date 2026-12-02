@@ -83,7 +83,12 @@ def test_any_other_refusal_is_a_failure_under_its_own_code(refusal):
 
 
 def test_the_failure_codes_are_every_refusal_that_is_no_skip():
-	skips = {DraftRefusal.BLOCKED, DraftRefusal.NOTHING_BILLABLE, DraftRefusal.NO_RATE}
+	skips = {
+		DraftRefusal.BLOCKED,
+		DraftRefusal.NOTHING_BILLABLE,
+		DraftRefusal.NO_RATE,
+		DraftRefusal.OTHER_COMPANY,
+	}
 	assert frozenset(code.value for code in DraftRefusal if code not in skips) == FAILURE_CODES
 
 
@@ -244,3 +249,23 @@ def test_a_state_outside_the_closed_set_is_refused():
 def test_whether_the_job_is_alive_is_a_boolean(alive):
 	with pytest.raises(RunError, match="alive"):
 		stale(RunState.RUNNING, alive=alive, age=timedelta(0))
+
+
+# --- entries of another company -------------------------------------------------------------------------------
+
+
+def test_a_customer_blocked_by_another_company_is_skipped_with_that_code():
+	assert batch_rules.skip_code(Outcome.BLOCKED, 2) == "other_company"
+	assert batch_rules.skip_code(Outcome.BLOCKED, 0) == SKIP_REASONS[Outcome.BLOCKED]
+	assert batch_rules.skip_code(Outcome.NO_RATE, 3) == SKIP_REASONS[Outcome.NO_RATE]
+	with pytest.raises(RunError):
+		batch_rules.skip_code(Outcome.BLOCKED, -1)
+
+
+def test_the_refusal_for_another_company_is_a_skip_under_its_own_code():
+	assert classify(DraftRefusal.OTHER_COMPANY.value) == (Outcome.BLOCKED, "other_company")
+	assert DraftRefusal.OTHER_COMPANY.value not in batch_rules.FAILURE_CODES
+	outcome = CustomerOutcome(
+		"Example Customer", Outcome.BLOCKED, reason_code="other_company", reason_text="x"
+	)
+	assert outcome.reason_code == "other_company"

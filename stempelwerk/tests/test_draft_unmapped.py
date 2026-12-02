@@ -1,4 +1,4 @@
-"""ISC-14 on a real site: a draft created from a period with unmapped entries carries none of them.
+"""On a real site: a draft created from a period with unmapped entries carries none of them.
 
 How the claim is read: a customer with an unmapped entry of its own is blocked and gets no draft at all, so no
 unmapped entry of its own can reach a draft; the period meanwhile holds unmapped entries of others, one of a blocked

@@ -1,4 +1,4 @@
-"""ISC-27 on a real site: "drafts for all ready customers" creates one draft per ready customer, skips the blocked
+"""On a real site: "drafts for all ready customers" creates one draft per ready customer, skips the blocked
 ones and those with nothing open, and keeps a result list that names each draft. All data is invented.
 
 The queue is patched: a job left in a real queue would outlive the test's transaction. The test runs the job
@@ -12,7 +12,7 @@ import frappe
 from frappe.utils import now_datetime
 from frappe.utils.user import get_users_with_role
 
-from stempelwerk import api, api_contract
+from stempelwerk import api, api_contract, hooks
 from stempelwerk.api import PAGE_ROLES
 from stempelwerk.billing import batch, batch_rules, drafts
 from stempelwerk.billing.draft_plan import DraftRefusal
@@ -163,6 +163,56 @@ class TestBatch(BatchCase):
 		self.assertNotEqual(second, first)
 		self.assertEqual(frappe.db.get_value(DOCTYPE, first, "state"), RunState.FINISHED_WITH_ERRORS)
 		self.assertEqual(frappe.db.get_value(DOCTYPE, second, "state"), RunState.QUEUED)
+
+	def dead(self, run: str):
+		"""The worker was killed: the run is still running, unwritten for ten minutes, and the queue lost its job."""
+		frappe.db.set_value(
+			DOCTYPE,
+			run,
+			{"state": RunState.RUNNING.value, "modified": now_datetime() - timedelta(minutes=10)},
+			update_modified=False,
+		)
+
+	def test_the_scheduler_closes_a_dead_run(self):
+		run = self.start()
+		self.dead(run)
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False):
+			batch.close_stale_runs()
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.FINISHED_WITH_ERRORS)
+		self.assertIn(batch.CLOSE_STALE, hooks.scheduler_events["cron"]["*/15 * * * *"])
+		self.assertEqual(batch.CLOSE_STALE, "stempelwerk.billing.batch.close_stale_runs")
+
+	def test_the_scheduler_leaves_a_live_run_alone(self):
+		run = self.start()
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True):
+			batch.close_stale_runs()
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.QUEUED)
+
+	def test_a_run_closed_meanwhile_is_not_closed_twice(self):
+		run = self.start()
+		self.dead(run)
+		stale = frappe._dict(
+			name=run, state=RunState.RUNNING.value, modified=now_datetime() - timedelta(minutes=10)
+		)
+		frappe.db.set_value(DOCTYPE, run, "state", RunState.FINISHED_WITH_ERRORS.value, update_modified=False)
+		# The list was read before another request closed the run; the close reads the state again under its lock.
+		with (
+			patch("frappe.get_all", return_value=[stale]),
+			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
+		):
+			batch.close_stale_runs()
+		self.assertEqual(frappe.db.get_value(DOCTYPE, run, "state"), RunState.FINISHED_WITH_ERRORS)
+
+	def test_reading_a_dead_run_writes_nothing_the_scheduler_closes_it(self):
+		"""batch_status and batch_runs are GET requests, which Frappe rolls back (frappe/app.py:445), so they only
+		read; the run shows running until the scheduler entry has closed it."""
+		run = self.start()
+		self.dead(run)
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False):
+			self.assertEqual(api.batch_status(run=run)["run"]["state"], RunState.RUNNING)
+			self.assertEqual(api.batch_runs()["runs"][0]["state"], RunState.RUNNING)
+			batch.close_stale_runs()
+			self.assertEqual(api.batch_status(run=run)["run"]["state"], RunState.FINISHED_WITH_ERRORS)
 
 	def test_a_run_with_no_ready_customer_is_refused_and_not_recorded(self):
 		with self.assertRaises(frappe.ValidationError):

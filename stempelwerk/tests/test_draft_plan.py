@@ -27,6 +27,7 @@ from stempelwerk.billing.draft_plan import (
 	differences,
 	exclusion_reason,
 	no_rate_references,
+	other_company_references,
 	plan_change,
 	plan_draft,
 	refusal,
@@ -104,6 +105,7 @@ def test_the_refusal_codes_are_stable():
 		"draft_differs",
 		"report_differs",
 		"no_report",
+		"other_company",
 	]
 
 
@@ -499,3 +501,19 @@ def test_a_timesheet_without_exactly_the_one_time_log_the_app_writes_is_not_take
 		take_back_refusal(submitted=submitted, logs=logs, resolution=resolution(), stored=stored_values())
 		is ChangeRefusal.UNREADABLE
 	)
+
+
+# --- another company ------------------------------------------------------------------------------------------
+
+
+def test_a_preview_with_an_entry_of_another_company_is_refused_with_its_own_code():
+	result = build_preview(
+		[open_entry("TS-A"), open_entry("TS-B", other_company=True), unmapped("TS-C")],
+		rule=RoundingRule("none"),
+		grouping=Grouping("entry"),
+		unit=CENT,
+		zone=BERLIN,
+	)
+	assert refusal(result) is DraftRefusal.OTHER_COMPANY
+	assert DraftRefusal.OTHER_COMPANY.value == "other_company"
+	assert other_company_references(result) == ("TS-B",)

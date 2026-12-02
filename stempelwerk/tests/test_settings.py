@@ -20,6 +20,8 @@ TOKEN = "invented-kimai-token-0815"
 ADDRESS_MISSING = "Enter the Kimai address before you switch fetching on."
 ADDRESS_MISSING_DE = "Bitte geben Sie die Kimai-Adresse ein, bevor Sie den Abruf einschalten."
 READER = "stempelwerk-settings-reader@example.com"
+NEW_SERVER = "The Kimai address now points to another server."
+NEW_SERVER_DE = "Die Kimai-Adresse zeigt jetzt auf einen anderen Server."
 TOKEN_REFUSED_DE = (
 	"Kimai hat das API-Token abgelehnt. Prüfen Sie, ob es vollständig kopiert wurde und nicht abgelaufen ist "
 	"oder gelöscht wurde."
@@ -85,6 +87,73 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 		doc.fetch_interval = "Daily"
 		doc.save()
 		self.assertEqual(frappe.get_doc(DOCTYPE).get_password("api_token"), TOKEN)
+
+	# --- a new server needs a new token ------------------------------------------------------------------------
+
+	def saved_address(self) -> str | None:
+		return frappe.db.get_single_value(DOCTYPE, "kimai_url")
+
+	def stored(self, address: str = BASE_URL):
+		"""Settings saved with an address and the token, as a person left them; answers the document read again,
+		with the token as the form shows it, masked."""
+		self.settings(kimai_url=address, api_token=TOKEN).save()
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		return frappe.get_doc(DOCTYPE)
+
+	def test_another_server_with_the_kept_token_is_refused_and_the_address_stays(self):
+		for role in ("Accounts Manager", "System Manager"):
+			with self.subTest(role=role):
+				doc = self.stored()
+				frappe.set_user(self.reader(role))
+				doc.kimai_url = "https://attacker.example.com"
+				self.assert_refused(doc, NEW_SERVER)
+				frappe.set_user("Administrator")
+				frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+				self.assertEqual(self.saved_address(), BASE_URL)
+				self.assertEqual(frappe.get_doc(DOCTYPE).get_password("api_token"), TOKEN)
+
+	def test_another_port_or_scheme_is_another_server(self):
+		for address in ("https://kimai.example.com:8443", "http://localhost:8001"):
+			with self.subTest(address=address):
+				doc = self.stored("https://kimai.example.com")
+				doc.kimai_url = address
+				self.assert_refused(doc, NEW_SERVER)
+
+	def test_the_refusal_reaches_the_user_in_german(self):
+		doc = self.stored()
+		frappe.local.lang = "de"
+		doc.kimai_url = "https://attacker.example.com"
+		self.assert_refused(doc, NEW_SERVER_DE)
+
+	def test_another_server_with_a_new_token_saves(self):
+		for role in ("Accounts Manager", "System Manager"):
+			with self.subTest(role=role):
+				doc = self.stored()
+				frappe.set_user(self.reader(role))
+				doc.kimai_url = "https://other.example.com"
+				doc.api_token = "invented-kimai-token-4711"
+				doc.save()
+				frappe.set_user("Administrator")
+				frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+				self.assertEqual(self.saved_address(), "https://other.example.com")
+				self.assertEqual(
+					frappe.get_doc(DOCTYPE).get_password("api_token"), "invented-kimai-token-4711"
+				)
+
+	def test_another_path_on_the_same_server_keeps_the_token(self):
+		doc = self.stored("https://kimai.example.com")
+		doc.kimai_url = "HTTPS://kimai.example.com:443/kimai/"
+		doc.save()
+		frappe.clear_document_cache(DOCTYPE, DOCTYPE)
+		self.assertEqual(self.saved_address(), "https://kimai.example.com:443/kimai")
+		self.assertEqual(frappe.get_doc(DOCTYPE).get_password("api_token"), TOKEN)
+
+	def test_the_first_setup_saves_the_address_and_the_token(self):
+		self.settings().save()
+		doc = frappe.get_doc(DOCTYPE)
+		doc.update({"kimai_url": BASE_URL, "api_token": TOKEN})
+		doc.save()
+		self.assertEqual(self.saved_address(), BASE_URL)
 
 	def test_only_the_system_manager_and_the_accounts_manager_may_read_the_settings(self):
 		roles = {perm.role for perm in frappe.get_meta(DOCTYPE).permissions if perm.read}

@@ -1,4 +1,4 @@
-"""ISC-25 on a real site: every invoice a path of the app creates stays a draft (docstatus 0), and no module of the
+"""On a real site: every invoice a path of the app creates stays a draft (docstatus 0), and no module of the
 app submits anything but the Timesheets that go onto a draft. All data is invented."""
 
 import pathlib

@@ -100,12 +100,17 @@ describe("the button in the page head", () => {
 		expect(batch_button({ overview: OVERVIEW })).toEqual({ label: "Drafts for all ready (2)", disabled: false, why: "", busy: false });
 	});
 
-	test("is disabled with its reason when nothing is ready or the overview is missing", () => {
+	test("is disabled with its reason when the overview says nothing is ready", () => {
 		const none = batch_button({ overview: { totals: { customers: { ready: 0 } } } });
 		expect(none).toMatchObject({ label: "Drafts for all ready (0)", disabled: true, busy: false });
 		expect(none.why).toBe("No customer is ready to bill in this period.");
-		expect(batch_button({ overview: null }).disabled).toBe(true);
-		expect(batch_button(undefined).disabled).toBe(true);
+	});
+
+	test("is disabled without a reason or a count while no overview is known (loading or failed)", () => {
+		const unknown = { label: "Drafts for all ready", disabled: true, why: "", busy: false };
+		expect(batch_button({ overview: null })).toEqual(unknown);
+		expect(batch_button({ status: "error", overview: null })).toEqual(unknown);
+		expect(batch_button(undefined)).toEqual(unknown);
 	});
 
 	test("while a run goes it shows its progress and reopens the dialog", () => {

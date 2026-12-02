@@ -82,7 +82,7 @@ class ExportCase(DraftCase):
 		)
 
 	def assert_token_nowhere(self, result=None):
-		"""ISC-7: the token is in no notice, no Error Log and no fetch log after a failed marking."""
+		"""The token is in no notice, no Error Log and no fetch log after a failed marking."""
 		for notice in self.notices():
 			self.assertNotIn(TOKEN, frappe.as_json(notice))
 		for log in self.error_logs():

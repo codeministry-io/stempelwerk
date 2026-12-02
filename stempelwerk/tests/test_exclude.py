@@ -1,4 +1,4 @@
-"""ISC-17 on a real site: an entry excluded with a reason is missing from the draft and stays open for a later
+"""On a real site: an entry excluded with a reason is missing from the draft and stays open for a later
 period, also after the next fetch; taken back in, it is billable again and goes onto the next draft. Every refusal
 changes nothing, for the whole list. All data is invented."""
 

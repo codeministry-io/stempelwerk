@@ -238,7 +238,7 @@ function walk_steps() {
 		},
 		{
 			text: "the rounding is switched to 6 minutes with the keyboard",
-			// The way a person goes (design.md, "Tastatur"): F6 to the region that holds the options, Tab to the
+			// The way a keyboard user goes: F6 to the region that holds the options, Tab to the
 			// rounding, the arrows to "6 Min.". The rounding is a radiogroup with a roving tabindex (the ARIA radio
 			// pattern): only the checked radio is a tab stop and an arrow both moves and checks. Tabbing for the
 			// "6 Min." radio itself, as this step did before, can never arrive.

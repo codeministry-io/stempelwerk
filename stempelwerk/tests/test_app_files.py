@@ -58,7 +58,7 @@ FORBIDDEN = {
 }
 LIVE_TEXT = {f"{SVG}{tag}" for tag in ("text", "tspan", "textPath")}
 COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
-# The two colours of the logo in design.md: violet on a light ground, a lighter violet on a dark one.
+# The two colours of the logo: violet on a light ground, a lighter violet on a dark one.
 LIGHT = "#4B3BC4"
 DARK = "#9D8CFF"
 
@@ -122,7 +122,7 @@ DOCK_FIELDS = {"app", "user", "standard", "mount_on", "items"}
 DOCK_ITEM_FIELDS = {"link_type", "link_to", "url", "icon", "title", "added", "hidden"}
 
 
-# The drawings of design.md, section Logo, built from the geometry it gives: the card as written there, the
+# The drawings of the logo, built from its geometry: the card as specified, the
 # punches as circles or squares, the total bar as a bar whose radius is half its height.
 
 
@@ -211,7 +211,7 @@ def symbol_of(icon: str) -> str:
 
 
 def test_the_drawings_of_the_design_are_what_the_helpers_build():
-	# The helpers must spell the geometry of design.md as path data, or every comparison below proves nothing.
+	# The helpers must spell the geometry of the logo as path data, or every comparison below proves nothing.
 	assert circle(9, 9, 1.5) == "M7.5 9A1.5 1.5 0 1 0 10.5 9A1.5 1.5 0 1 0 7.5 9Z"
 	assert square(5, 5, 2) == "M5 5H7V7H5Z"
 	assert bar(5, 9, 6, 2, 1) == "M6 9H10A1 1 0 0 1 10 11H6A1 1 0 0 1 6 9Z"

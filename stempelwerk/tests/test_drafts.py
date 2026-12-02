@@ -1,4 +1,4 @@
-"""ISC-23 on a real site: "create draft" makes exactly one Sales Invoice draft for the customer and the period, links
+"""On a real site: "create draft" makes exactly one Sales Invoice draft for the customer and the period, links
 its Timesheets and bills the rates ERPNext set; every refusal creates nothing and leaves every Timesheet a draft.
 All data is invented."""
 

@@ -593,6 +593,7 @@ def test_the_projection_of_the_example():
 		"excluded": 1,
 		"zero_duration": 1,
 		"no_rate": 1,
+		"other_company": 0,
 	}
 	assert alpha["duration"]["billed"] == 9000
 	assert alpha["duration"]["billed_hours"] == "2.5"

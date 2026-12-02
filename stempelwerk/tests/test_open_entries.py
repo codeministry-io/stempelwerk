@@ -490,3 +490,35 @@ def test_a_selection_refuses_choices_that_were_not_made_as_reading_does():
 		read_selection([row()], [], ("TS-0001",), zone="Europe/Berlin", item=ITEM)
 	with pytest.raises(ValueError, match="item"):
 		read_selection([row()], [], ("TS-0001",), zone=ZONE, item=" ")
+
+
+# --- the company of the invoice ---------------------------------------------------------------------------------
+
+
+def test_an_entry_of_another_company_than_the_invoice_is_marked():
+	reading = read_entries(
+		[row(company="Other Example Ltd")], [], period=NOVEMBER, zone=ZONE, item=ITEM, company="Example GmbH"
+	)
+	assert reading.entries[0].entry.other_company is True
+
+
+def test_an_entry_without_a_company_is_not_the_invoice_company():
+	"""Fail closed: the fetch always stores a company, so an empty one is a record nobody can vouch for."""
+	reading = read_entries(
+		[row(company=None)], [], period=NOVEMBER, zone=ZONE, item=ITEM, company="Example GmbH"
+	)
+	assert reading.entries[0].entry.other_company is True
+
+
+def test_an_entry_of_the_invoice_company_is_not_marked():
+	reading = read_entries(
+		[row(company="Example GmbH")], [], period=NOVEMBER, zone=ZONE, item=ITEM, company="Example GmbH"
+	)
+	assert reading.entries[0].entry.other_company is False
+
+
+def test_without_a_company_to_compare_no_entry_is_marked():
+	assert (
+		read_entries([row()], [], period=NOVEMBER, zone=ZONE, item=ITEM).entries[0].entry.other_company
+		is False
+	)

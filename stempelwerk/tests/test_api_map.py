@@ -1,4 +1,4 @@
-"""ISC-18 on a real site: an entry without a mapping is mapped from the billing page through `api.map` and is billable
+"""On a real site: an entry without a mapping is mapped from the billing page through `api.map` and is billable
 right away, without another fetch from Kimai. A target of the wrong kind or one that does not exist is refused, and
 so is a user without a role of the page; nothing is mapped then. All data is invented."""
 

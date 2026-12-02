@@ -1,4 +1,4 @@
-"""ISC-30: when the invoice is cancelled, its entries are released in Kimai and billable again in ERPNext."""
+"""When the invoice is cancelled, its entries are released in Kimai and billable again in ERPNext."""
 
 from stempelwerk.tests.export_case import ExportCase
 

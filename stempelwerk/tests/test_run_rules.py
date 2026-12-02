@@ -381,3 +381,19 @@ def test_only_a_run_finished_with_errors_and_with_a_failed_row_may_be_retried():
 
 def test_the_module_imports_nothing_of_frappe():
 	assert "frappe" not in vars(run_rules)
+
+
+# --- the second code of a blocked skip ------------------------------------------------------------------------
+
+
+def test_a_blocked_skip_may_name_another_company_but_no_other_code():
+	kept = CustomerOutcome(
+		"Example Customer", Outcome.BLOCKED, reason_code="other_company", reason_text="Other company"
+	)
+	assert kept.reason_code == "other_company"
+	with pytest.raises(RunError):
+		CustomerOutcome(
+			"Example Customer", Outcome.NO_RATE, reason_code="other_company", reason_text="Other company"
+		)
+	with pytest.raises(RunError):
+		CustomerOutcome("Example Customer", Outcome.BLOCKED, reason_code="no_rate", reason_text="No rate")

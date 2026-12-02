@@ -20,7 +20,7 @@ import {
 // The width of the three columns at 1440 pixels: 1392 of usable width inside a card with a border of one pixel.
 const WIDE = 1390;
 
-test("the columns, their limits and the step are those of design.md", () => {
+test("the columns, their limits and the step are those the layout promises", () => {
 	expect(COLUMNS.customers).toEqual({ initial: 304, min: 256, max: 400, side: "start" });
 	expect(COLUMNS.preview).toEqual({ initial: 400, min: 360, max: 520, side: "end" });
 	expect(ENTRIES_MIN).toBe(520);

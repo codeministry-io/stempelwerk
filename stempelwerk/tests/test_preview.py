@@ -51,6 +51,7 @@ def open_entry(
 	state: EntryState = EntryState.READY,
 	missing: tuple[MappingKind, ...] = (),
 	exclusion_reason: str = "",
+	other_company: bool = False,
 ) -> OpenEntry:
 	return OpenEntry(
 		reference=reference,
@@ -65,6 +66,7 @@ def open_entry(
 		state=state,
 		missing=missing,
 		exclusion_reason=exclusion_reason,
+		other_company=other_company,
 	)
 
 
@@ -95,7 +97,13 @@ def test_the_states_match_the_stored_select_values():
 
 
 def test_reasons_and_statuses_are_stable_codes_not_sentences():
-	assert [reason.value for reason in LeftOutReason] == ["unmapped", "excluded", "zero_duration", "no_rate"]
+	assert [reason.value for reason in LeftOutReason] == [
+		"unmapped",
+		"excluded",
+		"zero_duration",
+		"no_rate",
+		"other_company",
+	]
 	assert [status.value for status in CustomerStatus] == ["ready", "blocked", "nothing_open"]
 
 
@@ -312,6 +320,7 @@ def test_the_example_reports_what_was_left_out_and_why():
 		LeftOutReason.EXCLUDED: 1,
 		LeftOutReason.ZERO_DURATION: 1,
 		LeftOutReason.NO_RATE: 1,
+		LeftOutReason.OTHER_COMPANY: 0,
 	}
 
 
@@ -629,6 +638,7 @@ def test_the_projection_of_the_example():
 		"excluded": 1,
 		"zero_duration": 1,
 		"no_rate": 1,
+		"other_company": 0,
 	}
 
 
@@ -759,3 +769,59 @@ def test_the_missing_values_are_ordered_by_kind_then_kimai_id_whatever_the_order
 	]
 	values = preview_as_json(preview(entries))["missing_values"]
 	assert [(value["kind"], value["kimai_id"]) for value in values] == [("Activity", 7), ("Activity", 300)]
+
+
+# --- entries of another company ---------------------------------------------------------------------------------
+
+
+def test_an_entry_of_another_company_is_left_out_and_blocks_the_customer():
+	from stempelwerk.billing.preview import CustomerStatus, LeftOutReason, build_preview
+
+	result = build_preview(
+		[open_entry("TS-A"), open_entry("TS-B", other_company=True)],
+		rule=RoundingRule("none"),
+		grouping=Grouping("entry"),
+		unit=CENT,
+		zone=BERLIN,
+	)
+	assert [value.entry.reference for value in result.entries] == ["TS-A"]
+	assert [(value.entry.reference, value.reason) for value in result.left_out] == [
+		("TS-B", LeftOutReason.OTHER_COMPANY)
+	]
+	assert result.status is CustomerStatus.BLOCKED
+	assert result.counts[LeftOutReason.OTHER_COMPANY] == 1
+
+
+def test_an_unmapped_or_excluded_entry_keeps_its_own_reason_whatever_its_company():
+	from stempelwerk.billing.preview import LeftOutReason, build_preview
+
+	result = build_preview(
+		[unmapped("TS-U", other_company=True), excluded("TS-X", other_company=True)],
+		rule=RoundingRule("none"),
+		grouping=Grouping("entry"),
+		unit=CENT,
+		zone=BERLIN,
+	)
+	assert {value.reason for value in result.left_out} == {LeftOutReason.UNMAPPED, LeftOutReason.EXCLUDED}
+
+
+def test_the_company_mark_of_an_entry_is_a_bool():
+	with pytest.raises(TypeError):
+		open_entry("TS-A", other_company=1)
+
+
+def test_the_overview_blocks_and_counts_a_customer_with_entries_of_another_company():
+	from stempelwerk.billing.preview import CustomerStatus, build_overview, overview_as_json
+
+	overview = build_overview(
+		{"Example Customer": [open_entry("TS-A"), open_entry("TS-B", other_company=True)]},
+		[],
+		rule=RoundingRule("none"),
+		grouping=Grouping("entry"),
+		unit=CENT,
+		zone=BERLIN,
+	)
+	row = overview.rows[0]
+	assert (row.status, row.other_company, row.billed, row.entries) == (CustomerStatus.BLOCKED, 1, 1, 2)
+	counts = overview_as_json(overview)["customers"][0]["counts"]
+	assert (counts["other_company"], counts["entries"], counts["left_out"]) == (1, 2, 1)

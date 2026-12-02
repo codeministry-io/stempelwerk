@@ -9,7 +9,7 @@ import {
 } from "../../public/js/billing/states.js";
 import { fake_store, render } from "./render.js";
 
-// The states of the whole page (design.md, "Zustände"): one decision from the store's state, its precedence, and
+// The states of the whole page: one decision from the store's state, its precedence, and
 // what each state keeps usable. The data is invented.
 const READY_SETUP = Object.freeze({ enabled: true, complete: true, ready: true, problems: [], can_open_settings: true });
 const INCOMPLETE = Object.freeze({

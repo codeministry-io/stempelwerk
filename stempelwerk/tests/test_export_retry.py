@@ -1,5 +1,5 @@
-"""ISC-31: a marking that fails in Kimai does not stop the submit, stays visible as pending on the Timesheet and is
-caught up by the next fetch. ISC-7: the token appears in none of the notice, the Error Log and the fetch log."""
+"""A marking that fails in Kimai does not stop the submit, stays visible as pending on the Timesheet and is
+caught up by the next fetch. The token appears in none of the notice, the Error Log and the fetch log."""
 
 import frappe
 

@@ -1,4 +1,4 @@
-"""ISC-29: when a person submits the invoice, its billed entries are marked exported in Kimai, with one read and
+"""When a person submits the invoice, its billed entries are marked exported in Kimai, with one read and
 one toggle per entry, and nothing else is asked of Kimai."""
 
 import frappe

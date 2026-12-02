@@ -17,7 +17,7 @@ const key = (value, modifiers = {}) => ({ key: value, code: "", defaultPrevented
 const PAGE = { editable: false, dialog: false };
 
 describe("which command a key is", () => {
-	test("the table of design.md, outside fields and dialogs", () => {
+	test("the table of shortcuts, outside fields and dialogs", () => {
 		const cases = [
 			[key("F6"), "next_region"],
 			[key("F6", { shiftKey: true }), "previous_region"],

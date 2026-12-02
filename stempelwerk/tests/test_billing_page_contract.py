@@ -1,4 +1,4 @@
-"""The billing page held to the server's contract and to the rules of design.md, read from its files as text, without
+"""The billing page held to the server's contract and to its design rules, read from its files as text, without
 a bench, bun or node. The page's API module names each method with its verb and arguments in one table; that table
 must be stempelwerk/api_contract.py's METHODS exactly, each method a function of the module calling it under its own
 name, and each a whitelisted function of stempelwerk/api.py that takes only that verb. So a method renamed or an
@@ -26,7 +26,7 @@ FRAPPE_TOOLS = {"vue": "3.5.43", "esbuild": "0.14.54"}
 # for the screenshots and the keyboard walk-through (shoot.mjs) and downloads no browser. Pinned exactly as well.
 HARNESS_TOOLS = {"playwright-core": "1.65.2"}
 
-# The desk's custom properties design.md allows (colours, type and radii); light and dark come with them.
+# The desk's custom properties the page may use (colours, type and radii); light and dark come with them.
 DESK_PROPERTIES = frozenset(
 	{
 		"--text-color",
@@ -41,11 +41,11 @@ DESK_PROPERTIES = frozenset(
 		"--text-base",
 		"--text-sm",
 		"--text-lg",
-		# The orange edge of an unmapped entry and the green of a created draft (design.md, "Status-Vokabular"):
+		# The orange edge of an unmapped entry and the green of a created draft:
 		# the desk's palette colours, which its dark theme redefines, always beside a text that says the same.
 		"--orange-500",
 		"--green-500",
-		# The colours of the desk's own indicator classes (common/indicator.scss at v16.61.0), which design.md names
+		# The colours of the desk's own indicator classes (common/indicator.scss at v16.61.0), which the page uses
 		# beside the variables: the page gives the dot of a bare .indicator in dark the colour the desk gives it in
 		# light, because the desk's dark choice (--bg-<colour>, desk/dark.scss) all but vanishes on a dark page.
 		"--text-on-green",
@@ -163,7 +163,7 @@ def test_no_colour_and_no_browser_storage_of_its_own(path):
 	assert re.findall(r"\b(?:localStorage|sessionStorage|indexedDB)\b", source) == []
 
 
-# The custom properties of the page's own: the easing and the three durations of design.md, which motion.js sets
+# The custom properties of the page's own: the easing and the three durations, which motion.js sets
 # on the page's root element for every component to read. Each holds a timing, never a colour.
 TIMINGS = frozenset(
 	{

@@ -1,4 +1,4 @@
-"""ISC-26 at submit, a decision of the maintainer: the activity report attached to the draft is made again when a
+"""At submit, a decision of the maintainer: the activity report attached to the draft is made again when a
 person submits the invoice, from the invoice as it is then, and replaces the draft's report; a draft a person changed
 by hand therefore never carries a stale report. A difference between the invoice and its Timesheets does not stop
 the submit, it is named in one orange notice; a report that cannot be made does not stop it either, the draft's

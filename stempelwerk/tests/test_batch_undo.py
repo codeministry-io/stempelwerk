@@ -1,9 +1,13 @@
-"""ISC-28 on a real site: undoing a billing run deletes its drafts and frees their entries, so they can be drafted
+"""On a real site: undoing a billing run deletes its drafts and frees their entries, so they can be drafted
 again; a draft deleted by hand does not stand in the way; once one invoice of the run has been submitted the undo is
 refused, names that invoice and changes nothing. All data is invented."""
 
+from datetime import timedelta
+from unittest.mock import patch
+
 import frappe
 from frappe.permissions import update_permission_property
+from frappe.utils import now_datetime
 
 from stempelwerk import api, api_contract
 from stempelwerk.billing import batch
@@ -45,6 +49,28 @@ class TestBatchUndo(BatchCase):
 		self.assertEqual(api.overview(**PERIOD)["totals"]["customers"]["ready"], 2)
 		again = self.create()
 		self.assertEqual(sorted(self.billed(again)), sorted([self.name_of(self.a1), self.name_of(self.a2)]))
+
+	def test_the_undo_of_a_dead_run_closes_it_first_and_then_undoes_it(self):
+		# The worker died after its last customer: the run still says running, and the queue no longer has its job.
+		frappe.db.set_value(
+			DOCTYPE,
+			self.run,
+			{"state": RunState.RUNNING.value, "modified": now_datetime() - timedelta(minutes=10)},
+			update_modified=False,
+		)
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False):
+			answer = api.undo_batch(run=self.run)
+		self.assertEqual(
+			(answer["undone"], sorted(answer["deleted"])), (True, sorted([self.draft_a, self.draft_b]))
+		)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, self.run, "state"), RunState.UNDONE)
+
+	def test_the_undo_of_a_live_run_is_still_refused(self):
+		frappe.db.set_value(DOCTYPE, self.run, "state", RunState.RUNNING.value)
+		with patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True):
+			answer = api.undo_batch(run=self.run)
+		self.assertFalse(answer["undone"])
+		self.assertEqual(frappe.db.get_value(DOCTYPE, self.run, "state"), RunState.RUNNING)
 
 	def test_a_draft_deleted_by_hand_before_does_not_block_the_undo(self):
 		frappe.delete_doc("Sales Invoice", self.draft_b)

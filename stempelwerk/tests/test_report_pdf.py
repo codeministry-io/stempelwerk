@@ -1,4 +1,4 @@
-"""ISC-26 on a real site: the draft carries its activity report as one private PDF, the report lists every billed
+"""On a real site: the draft carries its activity report as one private PDF, the report lists every billed
 entry once, escaped, in order, and its hours equal the invoice's quantity under every rounding rule and grouping.
 The HTML of the Print Format is inspected through frappe.get_print; the PDF is only checked to be one. All data is
 invented."""

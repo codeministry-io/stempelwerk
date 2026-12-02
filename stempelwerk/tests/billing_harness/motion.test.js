@@ -27,7 +27,7 @@ function media(matches) {
 }
 
 describe("the shared values", () => {
-	test("three durations and one easing, as design.md names them", () => {
+	test("three durations and one easing, shared by every component", () => {
 		expect(DURATIONS).toEqual({ short: 120, medium: 180, long: 240 });
 		expect(EASING).toBe("cubic-bezier(0.2, 0, 0, 1)");
 		expect(Object.isFrozen(DURATIONS)).toBe(true);
