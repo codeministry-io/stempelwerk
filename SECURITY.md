@@ -1,0 +1,49 @@
+# Security policy
+
+## Supported versions
+
+Stempelwerk is under construction and has no release yet. Security fixes go to the branch `main` only; there is no
+older version that is maintained.
+
+## Reporting a vulnerability
+
+Do **not** report a vulnerability in a public issue, discussion or pull request. Report it privately through
+GitHub's private vulnerability reporting: open the tab *Security* of
+[the repository](https://github.com/codeministry-io/stempelwerk) and choose *Report a vulnerability*. Only you and the
+maintainers of the repository see the report, and a fix and its publication are agreed there.
+
+## What a report should contain
+
+- the affected commit of `main`, and the versions of Frappe, ERPNext and Kimai you used;
+- the steps to reproduce, ideally against a test site and the invented data of the tests;
+- the impact you see: what an attacker can read, change or cause;
+- a proposed fix, if you have one.
+
+Do not send real API tokens, passwords, host names, customer or employee names, time entries or invoices. Replace
+them with invented values and addresses under `example.com`.
+
+## In scope
+
+- **The Kimai API token.** It is stored encrypted in the `Stempelwerk Settings` and read through Frappe's password
+  store. It must leave `stempelwerk/kimai/client.py` only in the Authorization header of a request to the configured
+  Kimai address, never appear in a log, a message, an answer of the server or a `repr`, and never be sent on after a
+  redirect. A way to read it in clear text, or to send it to another address, is a vulnerability.
+- **The permissions of the whitelisted methods** in `stempelwerk/api.py`. Each accepts one HTTP verb, refuses every
+  user without the role Accounts Manager or Accounts User, and then demands the right on the DocType the call works
+  on. A call that reads or changes data without these, as a guest or with the wrong verb, is a vulnerability.
+- **What the app writes into ERPNext:** the custom fields it adds to Timesheet, the Timesheets it keeps for Kimai
+  entries, its own DocTypes, and the Sales Invoice drafts it creates. The app never submits an invoice. Billing an
+  entry twice, for the wrong customer, or one that could not be read or mapped with certainty, or leaving data behind
+  after `bench uninstall-app`, is in scope. Parts of this are still under construction.
+- **The pins of dependencies and workflows:** the exact versions in `requirements-dev.txt`, the hook revisions in
+  `.pre-commit-config.yaml`, and the actions, tools, Frappe and ERPNext tags and rule commits in
+  `.github/workflows/`.
+
+## Out of scope
+
+- Vulnerabilities in Kimai, Frappe or ERPNext themselves; report them to the project concerned.
+- The security of the server, the database and the network the site runs on, and the roles an administrator grants
+  on a site.
+- Findings that need a malicious administrator of the site or of the Kimai instance, who can already read and change
+  everything.
+- Running the app on a productive site while it is under construction, against the warning in the README.

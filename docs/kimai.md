@@ -1,0 +1,284 @@
+# What Stempelwerk assumes about Kimai
+
+Stempelwerk talks to Kimai through its REST API and nothing else. This page lists every assumption the app makes
+about that API, where the app relies on it and where in Kimai's source it comes from.
+
+> **None of these assumptions has been confirmed against a running Kimai.** Each one was read in the source of Kimai
+> at tag [2.74.0](https://github.com/kimai/kimai/tree/2.74.0) and is rebuilt in the in-memory Kimai the tests use,
+> `stempelwerk/tests/fake_kimai.py`. The app has never talked to a real Kimai. A first run against a test instance of
+> Kimai 2.74.0 with invented data has to confirm at least:
+>
+> 1. that `GET /api/version` and `GET /api/timesheets` accept the token as `Authorization: Bearer <token>`, and what
+>    a wrong token, a missing `api_access` and a missing `view_other_timesheet` each answer;
+> 2. the paging headers on every page, and that the page after the last one answers 404;
+> 3. that `begin` is read in the time zone of the API user and `modified_after` in UTC, with an API user whose zone
+>    is not UTC;
+> 4. the shape of an entry with `full=true`, field by field, including `duration` of an entry that Kimai rounded;
+> 5. that `PATCH /api/timesheets/{id}/export` toggles, and the 403 for taking back a mark without
+>    `edit_exported_timesheet`;
+> 6. the 404 body for a deleted entry;
+> 7. that `GET /api/users/me` and `GET /api/users` answer with an integer `id` per user, that `full=false` gives the
+>    `user` of an entry as its id, and that a token without `view_other_timesheet` gets its own entries for
+>    `user=<a colleague's id>` while one with it gets only the colleague's (the basis of "Check Connection");
+> 8. the 403 of each call for its permission: the list without `view_own_timesheet` and `view_other_timesheet`, one
+>    entry of another user without `view_other_timesheet`, and the list for a colleague the token may not access.
+
+The column "Status" says "read in the source" for every row today. A row moves to "confirmed against a running
+Kimai" only with a test run that shows it.
+
+Line numbers are those of the tag 2.74.0 as the code comments give them. The column "Line checked" says whether the
+cited line was compared with the source at that tag while this page was written: "yes" means the cited line says
+what the row claims, "no" means the citation was taken over from the code comment without a check.
+
+## Version
+
+The app is built and tested against Kimai **2.74.0** (`stempelwerk/kimai/client.py`, first line of the module). It
+does not check the version Kimai reports; "Check Connection" only shows it.
+
+## Authentication
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| An API call is authenticated with the user's API token in the header `Authorization: Bearer <token>`. | `stempelwerk/kimai/client.py` (`_exchange`) | [config/packages/security.yaml:20-31](https://github.com/kimai/kimai/blob/2.74.0/config/packages/security.yaml#L20-L31), firewall `api` with `access_token` | yes; the firewall lists a further `custom_authenticators` entry (`TokenAuthenticator`), which the app does not use | read in the source |
+| Every controller the app calls requires the attribute `API`. | `stempelwerk/kimai/client.py` | [src/API/TimesheetController.php:49](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L49), [src/API/StatusController.php:23](https://github.com/kimai/kimai/blob/2.74.0/src/API/StatusController.php#L23) | yes | read in the source |
+| A token login passes `API` only when the user's role holds `api_access`; otherwise Kimai answers 403. | `stempelwerk/kimai/client.py` (`_STATUS_CODES`), `stempelwerk/kimai/messages.py` | [src/Voter/ApiVoter.php:72-73](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ApiVoter.php#L72-L73) (`voteOnAttribute`) | yes | read in the source |
+| A request without credentials gets 401 with the body `{"message": "Unauthorized", "code": 401}`. | `stempelwerk/tests/fake_kimai.py` | [tests/API/APIControllerBaseTestCase.php:128-141](https://github.com/kimai/kimai/blob/2.74.0/tests/API/APIControllerBaseTestCase.php#L128-L141) (`assertRequestIsSecured`) | yes | read in the source |
+| A token Kimai does not know gets 401 with an empty body and the reason in `WWW-Authenticate`. | `stempelwerk/tests/fake_kimai.py` | Symfony security-http 6.4, `AccessTokenAuthenticator`, as the fake's comment names it | no | read in the source |
+| Kimai creates every API token itself, as the first 25 characters of `bin2hex(random_bytes(100))`: 25 lowercase hexadecimal digits. The user chooses only the token's name and expiry, never the token; the column takes 2 to 100 characters. The settings therefore refuse a typed token with a character outside letters, digits and `-._~+/=` (`token_invalid`), on a save only: a token stored earlier is never refused when the settings are read. | `stempelwerk/settings_rules.py` (`TOKEN_CHARACTERS`, `Problem.TOKEN_INVALID`) | [src/Controller/ProfileController.php:190](https://github.com/kimai/kimai/blob/2.74.0/src/Controller/ProfileController.php#L190), [src/Form/AccessTokenForm.php:25-28](https://github.com/kimai/kimai/blob/2.74.0/src/Form/AccessTokenForm.php#L25-L28), [src/Entity/AccessToken.php:33-36](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/AccessToken.php#L33-L36) | yes | read in the source |
+| The legacy API password, which a user chooses freely (8 to 60 characters), is deprecated since 2.55 and is no Bearer token; the app never sends it. | `stempelwerk/kimai/client.py` | [src/Entity/User.php:140-151](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/User.php#L140-L151) | yes | read in the source |
+
+The app never sends the token anywhere but in that header: the transport refuses plain `http://` except to
+`localhost` and `127.0.0.1` and follows no redirect, so the token is never resent to another address
+(`stempelwerk/kimai/client.py`, `UrllibTransport` and `NoRedirectHandler`). These are the app's own decisions, not
+assumptions about Kimai.
+
+## The version call
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `GET /api/version` answers an object with the string `version`, the whole number `versionId` and the string `copyright`. Any other shape is classified as `not_kimai`. | `stempelwerk/kimai/client.py` (`KimaiClient.version`), used by "Check Connection" | `src/API/StatusController.php`, `src/API/Model/Version.php`, as the code comment names them | no | read in the source |
+| The call needs a valid token with `api_access`, so it proves both. | `stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.py` (`check_connection`) | [src/API/StatusController.php:23](https://github.com/kimai/kimai/blob/2.74.0/src/API/StatusController.php#L23) | yes | read in the source |
+
+## The timesheet query
+
+The fetch asks `GET /api/timesheets` for the complete open set (`stempelwerk/kimai/fetch_rules.py`, `query`), and a
+second time with `active=1`, `full=false` and `size=1` only to count running entries from the header
+`X-Total-Count` (`running_query`). The count is one request (`KimaiClient.timesheet_count`): it reads the header of
+the first page and never pages, so the page limit of a read (`MAX_PAGES`) does not apply and any number of running
+timers is counted. The parameters are built in `TimesheetQuery.parameters` (`stempelwerk/kimai/client.py`).
+
+A stored Timesheet counts as changed by what Kimai sent last time, not by what Frappe stored: Frappe sanitises a text
+with markup when it saves the Timesheet (`frappe/model/document.py:3355-3391`, `_sanitize_content`, at v16.61.0), so
+"&" comes back as "&amp;". The Kimai references on the Timesheet therefore carry, from version 2 on, the SHA-256 of
+the description exactly as Kimai sent it (`description_sha256`, `stempelwerk/timesheet_fields.py`), and the fetch
+compares that digest (`fetch_rules.changed`). References without a version (version 1) compare the stored text once;
+the next save or unchanged fetch stores the digest. A description a person edits by hand on a draft Timesheet is
+therefore no longer taken for a difference from Kimai, since the fetch compares what Kimai sent last time with what it
+sends now; and a stale Timesheet a person cancels is not fetched again, the fetch reports its entry as cancelled.
+
+| Parameter the app sends | Why | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `user=all` | Entries of every user, not only the API user's. Needs `view_other_timesheet`; without it Kimai ignores the parameter and silently returns the API user's own entries. | [src/API/TimesheetController.php:114](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L114) (requirement `\d+\|all`), [:141-166](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L141-L166) | yes | read in the source |
+| `active=0` | Stopped entries only: a running entry has no end and no final duration. `0` means stopped, `1` running. | [:130](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L130), [:234-242](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L234-L242), repository [:691-695](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L691-L695) | yes | read in the source |
+| `exported=0` | Entries not yet marked as exported, the work not yet billed. | [:129](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L129), [:254-262](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L254-L262), repository [:702-706](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L702-L706) | yes | read in the source |
+| `billable=1` | Only entries Kimai flags as billable. | [:131](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L131), [:244-252](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L244-L252), repository [:708-712](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L708-L712) | yes | read in the source |
+| `full=true` | User, project with its customer, and activity as objects instead of ids, which `records.py` reads. | [:132](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L132), [:278-281](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L278-L281) | yes | read in the source |
+| `begin=<start date>T00:00:00` | Nothing that began before the start date of the settings. `begin` bounds the start of an entry (`t.begin >= :begin`). | [:127](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L127), repository [:686-689](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L686-L689) | yes | read in the source |
+| `orderBy=id`, `order=ASC` | Kimai hands out ids in ascending order, so an entry created while paging lands behind every entry already read. Kimai adds `t.id` as a tie-breaker in the same direction. | [:125-126](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L125-L126) (requirement `id\|begin\|end\|rate`), repository [:626-649](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L626-L649) | yes; that `BaseQuery::setOrderBy` takes `id` although `TimesheetQuery.php` does not list it is the code comment's reading, not checked | read in the source |
+| `size=500` | The largest page Kimai serves; a larger size is cut to 500 without notice, which the client would read as a contradicting header, so it never asks for more. | [src/API/BaseApiController.php:23](https://github.com/kimai/kimai/blob/2.74.0/src/API/BaseApiController.php#L23) (`MAX_PAGE_SIZE`), [:83-95](https://github.com/kimai/kimai/blob/2.74.0/src/API/BaseApiController.php#L83-L95) | yes | read in the source |
+| `page=<n>` | Pages from 1 up to the last one the headers name. | [TimesheetController.php:122](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L122) | yes | read in the source |
+
+Every parameter has a strict requirement; a value outside it is answered with 400 and without paging headers
+([tests/API/APIControllerBaseTestCase.php:107-113](https://github.com/kimai/kimai/blob/2.74.0/tests/API/APIControllerBaseTestCase.php#L107-L113),
+`assertInvalidPaginationIsRejected`; line checked: yes). The client only builds values inside the requirements.
+
+`end` and `modified_after` are supported by the client (`TimesheetQuery`) but not sent by the fetch today.
+
+## Paging and the total headers
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| Every page carries `X-Page`, `X-Total-Count`, `X-Total-Pages` and `X-Per-Page`. A missing or malformed header fails the fetch as `paging_inconsistent`. | `stempelwerk/kimai/client.py` (`_PAGING_HEADERS`, `_page`) | [src/API/ViewHandler.php:56-64](https://github.com/kimai/kimai/blob/2.74.0/src/API/ViewHandler.php#L56-L64) | yes | read in the source |
+| `X-Total-Pages` is at least 1, also for an empty result (Pagerfanta). The client checks it against `X-Total-Count` and the page size, and the number of entries against the headers. | `stempelwerk/kimai/client.py` (`_page`) | Pagerfanta, as the code comment says | no | read in the source |
+| An API call does not normalise a page out of range, and Kimai answers it with 404. The client asks for a later page only when the headers of the page before promise it, so a 404 for it means the set shrank while paging: it raises `paging_inconsistent`, the read is not clean and nothing is removed. The legitimate end is the last page the headers name; page 1 always exists (Pagerfanta reports at least one page). | `stempelwerk/kimai/client.py` (`timesheet_pages`) | [src/Utils/Pagination.php:32-34](https://github.com/kimai/kimai/blob/2.74.0/src/Utils/Pagination.php#L32-L34), [TimesheetController.php:122](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L122) ("renders a 404 if not found") | yes for both lines; the path from the out-of-range page to the 404 itself was not traced | read in the source |
+| The default page size is 50, used for a size below 1. | `stempelwerk/tests/fake_kimai.py` | [BaseApiController.php:87-89](https://github.com/kimai/kimai/blob/2.74.0/src/API/BaseApiController.php#L87-L89), [TimesheetController.php:123](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L123) | yes | read in the source |
+
+What the app decides on top, without an assumption about Kimai: a total that shrinks between two pages fails the
+fetch (`paging_inconsistent`), because an entry dropping out of an earlier page pulls a later one onto a page
+already read; a total that grows is accepted, and an entry seen twice is kept once by its id. More than 200 pages
+fail the fetch as `too_many_pages` (`MAX_PAGES`).
+
+## Time zones
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `begin` and `end` are read as wall-clock times in the time zone of the API user (Kimai's DateTimeFactory of that user). The client therefore takes only a naive time for them and refuses an aware one. | `stempelwerk/kimai/client.py` (`TimesheetQuery`), `stempelwerk/kimai/fetch_rules.py` (`query`: midnight of the start date) | [TimesheetController.php:222-232](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L222-L232) | yes | read in the source |
+| Both `begin` and `end` bound the **start** of an entry, and `end` is inclusive (`t.begin <= :end`). | `stempelwerk/kimai/client.py` | repository [:697-700](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L697-L700) | yes | read in the source |
+| `modified_after` is read as UTC and matches entries changed at or after it (`t.modifiedAt >= :modified_at`). The client takes only an aware time and sends it in UTC. | `stempelwerk/kimai/client.py` | [TimesheetController.php:269-272](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L269-L272), repository [:714-717](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L714-L717) | yes | read in the source |
+| The query format is `Y-m-d\TH:i:s`: whole seconds, no offset. The client refuses fractions of a second. | `stempelwerk/kimai/client.py` (`KIMAI_DATETIME`) | [BaseApiController.php:26](https://github.com/kimai/kimai/blob/2.74.0/src/API/BaseApiController.php#L26) (`DATE_FORMAT_PHP`), [TimesheetController.php:127-128, 134](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L127-L134) | yes | read in the source |
+| Kimai writes every date-time of an answer as `Y-m-d\TH:i:sO`, whole seconds with an offset such as `+0100`. `records.py` refuses anything else; it also accepts the colon form and `Z`. | `stempelwerk/kimai/records.py` (`_DATETIME`, `_moment`) | [config/packages/jms_serializer.yaml:4](https://github.com/kimai/kimai/blob/2.74.0/config/packages/jms_serializer.yaml#L4) | yes | read in the source |
+
+The begin of an entry becomes the start of its Timesheet row as the wall-clock time of the site's time zone
+(`stempelwerk/kimai/fetch_rules.py`, `local_naive`).
+
+## The duration
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `duration` and `break` are whole seconds; `break` may be null and then counts as no break. | `stempelwerk/kimai/records.py` (`_seconds`, `_entry`) | [src/Entity/Timesheet.php:131-134](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L131-L134) (integer column) and `Timesheet::getBreak`, as the code comment names it | yes for the column, which is nullable with the default 0; the unit and `getBreak` not checked | read in the source |
+| Kimai may have rounded the duration it reports. The app therefore computes the duration itself as end less begin less break, in seconds of real time, as `Timesheet::getCalculatedDuration` does, and keeps Kimai's value beside it as `reported_duration`. | `stempelwerk/kimai/records.py` (`KimaiEntry.duration`, `duration_mismatch`) | `Timesheet::getCalculatedDuration`, as the code comment names it | no | read in the source |
+| A running entry keeps the stored default duration of 0. | `stempelwerk/tests/fake_kimai.py` | [src/Entity/Timesheet.php:134](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L134) | yes | read in the source |
+
+## "Exported" and "billable"
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `exported` is a boolean on the entry. An exported entry is locked: editing it, the export mark included, needs `edit_exported_timesheet`. The app reads "not exported" as "not billed yet". | `stempelwerk/kimai/records.py`, `stempelwerk/kimai/fetch_rules.py`, `stempelwerk/kimai/client.py` | [TimesheetController.php:551-558](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L551-L558) | yes | read in the source |
+| `billable` is a boolean on the entry, filterable with `billable=1`. | as above | [TimesheetController.php:131](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L131), repository [:708-712](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/TimesheetRepository.php#L708-L712) | yes | read in the source |
+
+## The export toggle
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| Kimai has no call that **sets** the export mark. `PATCH /api/timesheets/{id}/export` **toggles** it and answers the entry. | `stempelwerk/kimai/client.py` (`set_exported`) | [TimesheetController.php:550-565](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L550-L565) (`exportAction`) | yes | read in the source |
+| `GET /api/timesheets/{id}` answers the entry with its boolean `exported`, with ids instead of objects. | `stempelwerk/kimai/client.py` (`is_exported`) | [TimesheetController.php:289-296](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L289-L296), [:53](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L53) (`GROUPS_ENTITY` with `Not_Expanded`) | yes | read in the source |
+
+How the app avoids toggling the wrong way (`set_exported`): it reads the entry first and sends the toggle only when
+the mark differs from the wanted state. It then checks that Kimai's answer shows the wanted state. If it does not,
+someone toggled in between and Kimai's toggle undid theirs; the client raises `export_conflict` instead of toggling
+again, since a second blind toggle could flip it back once more. The state an entry must have is derived from the
+invoices each time Kimai is asked (`stempelwerk/billing/export_rules.py`, `wanted_exported`), never remembered from
+the event that asked.
+
+## Fields of an entry
+
+`records.py` reads these fields of an entry of `GET /api/timesheets?full=true` and ignores every other one, because
+Kimai documents that the attribute set of its API is not stable (module docstring of `stempelwerk/kimai/records.py`).
+The shape follows the serialised fields of [src/Entity/Timesheet.php](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php)
+and of `User.php`, `Customer.php`, `Project.php` and `Activity.php` in `src/Entity/`; empty values arrive as `null`
+rather than missing because of
+[config/packages/fos_rest.yaml:9](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L9)
+(`serialize_null`; line checked: yes). The entity lines the fake cites (`Timesheet.php:45-255`) were not checked.
+
+| Field | Read as | Refused when |
+|---|---|---|
+| `id` | positive whole number | missing, not a whole number, below 1, or twice in one page (every copy is refused) |
+| `user.id`, `user.username`, `user.alias` | id, text, text or null | `user` is no object, or a field has the wrong type |
+| `project.id`, `project.name`, `project.number` | id, text, text or null | `project` is no object (an id arrives without `full=true`) |
+| `project.customer.id`, `.name`, `.number` | id, text, text or null | `customer` is no object |
+| `activity.id`, `activity.name`, `activity.number` | id, text, text or null | `activity` is no object |
+| `activity.project` | null for a global activity, else an object with `id` | its id differs from the entry's project |
+| `begin`, `end` | date-time with offset; `end` may be null while running | another format, or `end` before `begin` |
+| `break`, `duration` | whole seconds or null | negative, a fraction, or a break longer than end less begin |
+| `description` | text or null | another type |
+| `exported`, `billable` | boolean | not a boolean |
+| `tags` | array of texts | not an array, or an element that is no text |
+
+Kimai's rates are not read; the app prices hours from ERPNext. An entry that is refused is never completed by a
+guess: it is counted and named in the fetch log with its id and the path of the field, never with the value
+(`stempelwerk/kimai/fetch_rules.py`, `unreadable`).
+
+## Deleted entries
+
+| Assumption | Relied on in | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| A missing entity is answered with 404 and exactly `{"code": 404, "message": "Not Found"}`. The client reads such a 404 on one entry as `entry_gone`; a 404 without that body is the wrong address (`not_found`). | `stempelwerk/kimai/client.py` (`_is_kimai_not_found`, `_entry_flag`) | [tests/API/APIControllerBaseTestCase.php:174-181](https://github.com/kimai/kimai/blob/2.74.0/tests/API/APIControllerBaseTestCase.php#L174-L181) (`assertEntityNotFound`) | yes | read in the source |
+| An entry deleted in Kimai simply no longer appears in the list. After a complete read, the draft Timesheet of an entry that left the open set is deleted. | `stempelwerk/kimai/fetch_rules.py` (`vanished`) | follows from the filters above | not applicable | read in the source |
+
+An entry that is gone when its export mark should be set is final: nothing is left to mark, so the Timesheet is no
+longer pending, and the case is reported (`stempelwerk/billing/export_rules.py`).
+
+The reverse does not hold: an entry missing from the list is not always gone. An entry the app marked as exported
+leaves the open set, and when its invoice is cancelled it comes back only once the app has taken the mark back,
+which needs `edit_exported_timesheet` (TimesheetController.php:556) and a reachable Kimai. Until then the Timesheet
+carries "Kimai Export Pending", and the fetch never marks such a freed Timesheet "Gone from Kimai"
+(`remove_vanished` in `stempelwerk/kimai/fetch.py`). The same holds the other way round: a freed Timesheet that a
+person puts on an invoice and submits while the fetch reads the list has its entry exported by that submit, so the
+entry is missing from the list although it is billed; the fetch looks at the invoices again after the read and
+leaves such a Timesheet alone. See [billing.md](billing.md#freed-timesheets).
+
+## Permissions of the token's user
+
+| Permission | Needed for | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `api_access` | any call with a token | [src/Voter/ApiVoter.php:72-73](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ApiVoter.php#L72-L73) | yes | read in the source |
+| `view_own_timesheet` or `view_other_timesheet` | opening the list at all | [TimesheetController.php:111](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L111) | yes | read in the source |
+| `view_other_timesheet` | entries of every user with `user=all`; without it only the API user's own entries come back, without an error | [TimesheetController.php:141-166](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L141-L166) | yes | read in the source |
+| `view_own_timesheet`, `view_other_timesheet` | reading one entry before toggling (voter attribute `view`) | [src/Voter/TimesheetVoter.php:142-163](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L142-L163) | yes | read in the source |
+| `edit_export_own_timesheet`, `edit_export_other_timesheet` | setting the export mark (voter attribute `edit_export`) | [TimesheetVoter.php:146](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L146), [:155-163](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L155-L163), [TimesheetController.php:550](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L550) | yes | read in the source |
+| `edit_exported_timesheet` | taking the export mark back, since an exported entry is locked | [TimesheetController.php:556](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L556) | yes | read in the source |
+
+For an entry of another user the voter also checks team access
+([TimesheetVoter.php:159](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/TimesheetVoter.php#L159); line
+checked: yes). The fake Kimai does not model it: there the API user sees every team. A real API user must be able
+to access every team whose entries are billed.
+
+### What "Check Connection" can tell about these permissions
+
+Kimai 2.74.0 has no API route that reports a permission. What it offers, and what the app builds on it
+(`KimaiClient.access` in `stempelwerk/kimai/client.py`, the sentences in `stempelwerk/kimai/messages.py`):
+
+| Finding | Used for | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| `GET /api/users/me` needs nothing beyond `API` and answers the token user with its `id` and its role names. | `KimaiClient.me`, the id the lists are compared with | [src/API/UserController.php:41](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L41), [:148-155](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L148-L155), groups [:45](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L45), `roles` in group `User_Entity` [src/Entity/User.php:242-247](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/User.php#L242-L247) | yes | read in the source |
+| The role names do not tell the permissions: the mapping from role to permission is read from the database and only three permissions are fixed, for `ROLE_SUPER_ADMIN` alone (`view_all_data`, `role_permissions`, `view_user`). No API route exposes the mapping. | why the roles are not used | [src/Security/RolePermissionManager.php:29-33](https://github.com/kimai/kimai/blob/2.74.0/src/Security/RolePermissionManager.php#L29-L33), [:49-71](https://github.com/kimai/kimai/blob/2.74.0/src/Security/RolePermissionManager.php#L49-L71), [src/Voter/RolePermissionVoter.php](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/RolePermissionVoter.php) | yes | read in the source |
+| With `view_other_timesheet`, `user=all` lists everyone and `user=<id>` lists only that user, or 403 when the voter denies `access_user` to them; without it both list the token user's own entries, without an error. An id no user has adds nobody, so the list falls back to the token user's own entries too. | "yes" for an entry of another user in the newest 50 of `user=all`; "no" for the token user's own entries in the answer for a colleague's id; "yes" for an empty answer or a 403 there, as the own entries just listed would otherwise have come back | [TimesheetController.php:141-166](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L141-L166) | yes | read in the source |
+| A list refused outright lacks both `view_own_timesheet` and `view_other_timesheet`. | "no" | [TimesheetController.php:111](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L111) | yes | read in the source |
+| `GET /api/users` needs `view_user`; without it no colleague's id is known. | "cannot be told" when every entry is the token user's own | [UserController.php:83](https://github.com/kimai/kimai/blob/2.74.0/src/API/UserController.php#L83) | yes | read in the source |
+| `edit_export_*_timesheet` is checked only by the toggle itself, which changes the entry; the timesheet actions of `GET /api/actions/timesheet/{id}/...` list no export action. | "cannot be told" for the export mark, always | [TimesheetController.php:550-556](https://github.com/kimai/kimai/blob/2.74.0/src/API/TimesheetController.php#L550-L556), [src/API/ActionsController.php:73-82](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActionsController.php#L73-L82), [src/EventSubscriber/Actions/AbstractTimesheetSubscriber.php](https://github.com/kimai/kimai/blob/2.74.0/src/EventSubscriber/Actions/AbstractTimesheetSubscriber.php) | yes | read in the source |
+
+Every request of the check is a GET. A 403 names the permission of the refused call (`Call` and
+`PERMISSION_MESSAGES` in `client.py`): `api_access` for the version and `users/me`, `view_own_timesheet` and
+`view_other_timesheet` for the list and for one entry, `edit_export_own_timesheet` and `edit_export_other_timesheet`
+for setting the export mark, `edit_exported_timesheet` for taking it back. The code stays `permission_missing`.
+
+### What the fetch notices about these permissions
+
+"Check Connection" answers "cannot be told" in exactly the risky case: a token whose role may not list users
+(`view_user`) and sees only its own entries. The fetch would then read one person's work and report success. So
+every run counts the distinct Kimai users of the entries it read (`users`, field Kimai Users of the fetch log), and
+when a clean read (no entry refused) of at least `OWN_ONLY_MINIMUM` = 5 entries names exactly one user, it asks
+`GET /api/users/me` once (`fetch_rules.sole_user`, `_own_only` in `stempelwerk/kimai/fetch.py`). Below five entries,
+one name is ordinary for a quiet week of a small team; with two users the token demonstrably sees others' entries, and
+no request is made. When the one user is the token's own, the run adds one detail with the reason "Own entries only"
+and the sentence of `messages.own_entries_text`, which names `view_other_timesheet`, and counts its entries under
+`own_only` (field Own Entries Only).
+
+It is a warning only, on the source above (TimesheetController.php:141-166): the same answer comes from a team of one
+whose only Kimai user is the token's. It changes neither which entries are saved nor the outcome, which stays Success
+when nothing else went wrong, and a failed `users/me` leaves the guard silent and the run as it was. A team of one sees
+the orange note on the page on every run; that is the price of not having a setting for it.
+
+## Error answers
+
+Every failure ends as one `KimaiError` with a stable code (`stempelwerk/kimai/client.py`, `ErrorCode`); the Frappe
+layer turns each code into a translated sentence (`stempelwerk/kimai/messages.py`).
+
+| What happens | Code | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|---|
+| any 3xx (redirects are not followed) | `redirected` | app decision | not applicable | not applicable |
+| 401 | `token_refused` | [config/packages/fos_rest.yaml:24](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L24), firewall `api` | yes | read in the source |
+| 403 | `permission_missing`; the sentence names the permission of the refused call (see "Permissions of the token's user"), and on one entry the detail names the refused action as well | [fos_rest.yaml:25](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L25), body `{"code": 403, "message": "Forbidden"}` in [APIControllerBaseTestCase.php:158-164](https://github.com/kimai/kimai/blob/2.74.0/tests/API/APIControllerBaseTestCase.php#L158-L164) | yes | read in the source |
+| 404 on the first page or the version call | `not_found` | [fos_rest.yaml:26-28](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L26-L28) | yes | read in the source |
+| 404 on a page after the first | `paging_inconsistent`: the page was promised, the set shrank | see "Paging" | see above | read in the source |
+| 404 with Kimai's error body on one entry | `entry_gone` | see "Deleted entries" | yes | read in the source |
+| any other 5xx | `server_error` | app decision | not applicable | not applicable |
+| any other status, 400 among them | `unexpected_status` | [fos_rest.yaml:22-23](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L22-L23) (400) | yes | read in the source |
+| an answer that is not JSON, or not of the expected shape | `not_kimai` | app decision | not applicable | not applicable |
+| paging headers that do not add up, or a total that shrinks | `paging_inconsistent` | see "Paging" | see above | read in the source |
+| more than 200 pages | `too_many_pages` | app decision | not applicable | not applicable |
+| a toggle answered with the wrong state | `export_conflict` | see "The export toggle" | yes | read in the source |
+| no answer: timeout, TLS failure, no connection, plain http to another host | `timeout`, `tls`, `unreachable`, `insecure_address`; saving the settings refuses such an address already, by the same rule (`client.is_secure_address`) | app decision | not applicable | not applicable |
+| an address or token the client refuses before any request | `invalid_address`, `invalid_token` | app decision | not applicable | not applicable |
+
+The token never appears in a code, a message or a detail: the client cuts it out of every detail and keeps it out
+of every `repr`. Tests assert this for the client, the export calls, the messages, the fetch result, the fetch log
+and "Check Connection" (for example `test_no_description_carries_the_token` in
+`stempelwerk/tests/test_kimai_messages.py` and `test_the_token_never_appears_in_an_error_of_the_toggle` in
+`stempelwerk/tests/test_kimai_export.py`).
+
+## Not verified in the fake either
+
+`stempelwerk/tests/fake_kimai.py` marks what it could not check with "not verified" or "is assumed": that page 0 is
+answered with 404, the body of a 400, the body of a 405, and that the database sorts a null end first in ascending
+order.

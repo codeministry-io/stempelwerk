@@ -1,0 +1,142 @@
+{
+ "actions": [],
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and what invoice drafts are created with.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_connection",
+  "enabled",
+  "kimai_url",
+  "column_break_connection",
+  "api_token",
+  "section_fetching",
+  "fetch_interval",
+  "column_break_fetching",
+  "start_date",
+  "section_invoicing",
+  "company",
+  "column_break_invoicing",
+  "default_item",
+  "section_employees",
+  "require_employee_mapping"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_connection",
+   "fieldtype": "Section Break",
+   "label": "Connection to Kimai"
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Fetch time entries from Kimai",
+   "default": "0",
+   "description": "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings."
+  },
+  {
+   "fieldname": "kimai_url",
+   "fieldtype": "Data",
+   "label": "Kimai address",
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "The address you open Kimai with in the browser, for example https://kimai.example.com. A pasted /api at the end is removed when you save."
+  },
+  {
+   "fieldname": "column_break_connection",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "api_token",
+   "fieldtype": "Password",
+   "label": "API token",
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "The API token of the Kimai user Stempelwerk fetches with; create it in that user's profile in Kimai. It is stored encrypted and not shown again after saving."
+  },
+  {
+   "fieldname": "section_fetching",
+   "fieldtype": "Section Break",
+   "label": "Fetching"
+  },
+  {
+   "fieldname": "fetch_interval",
+   "fieldtype": "Select",
+   "label": "Fetch interval",
+   "options": "Every 15 minutes\nHourly\nEvery 6 hours\nDaily",
+   "default": "Hourly",
+   "reqd": 1,
+   "description": "How often Stempelwerk fetches new and changed time entries from Kimai."
+  },
+  {
+   "fieldname": "column_break_fetching",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "start_date",
+   "fieldtype": "Date",
+   "label": "Start date",
+   "default": "Today",
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "Time entries that began before this day are never fetched. Set it to the day you start billing from ERPNext, so that time already billed in your previous system does not come back."
+  },
+  {
+   "fieldname": "section_invoicing",
+   "fieldtype": "Section Break",
+   "label": "Invoice drafts"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "description": "The company invoice drafts are created for when the project of a time entry names no company."
+  },
+  {
+   "fieldname": "column_break_invoicing",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "default_item",
+   "fieldtype": "Link",
+   "label": "Default invoice item",
+   "options": "Item",
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "The item the hours are billed with on an invoice draft, for example a service item for consulting."
+  },
+  {
+   "fieldname": "section_employees",
+   "fieldtype": "Section Break",
+   "label": "Employees"
+  },
+  {
+   "fieldname": "require_employee_mapping",
+   "fieldtype": "Check",
+   "label": "Users must be mapped to employees",
+   "default": "1",
+   "description": "When ticked, a time entry is billed only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to bill the entries of users without an employee as well."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-01 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Stempelwerk Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "read": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

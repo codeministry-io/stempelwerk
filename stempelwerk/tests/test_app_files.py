@@ -1,0 +1,521 @@
+"""The logo, the module icon and the menu of the app, read from the files without a bench and without frappe.
+
+The icon is a sprite that the desk inserts into every page (`app_include_icons` in hooks.py, read by
+frappe/www/desk.py) and draws by name: `frappe.utils.icon(name)` in frappe/public/js/frappe/utils/utils.js
+becomes `<use href="#icon-NAME">`. The workspace, the sidebar and the entry on the rail of the desk name that icon,
+so this module checks that each name has its symbol, that the drawings are those of the design, and that the files
+carry nothing the desk would have to trust: no script, no raster image, no reference to another document.
+
+The documents are checked against their DocTypes as Frappe 16 defines them at the tag v16.61.0
+(frappe/desk/doctype/{workspace,sidebar,sidebar_item,dock,dock_item}), and against the place Frappe imports them
+from: a Workspace and a Sidebar from the folder of their module, the Dock from the folder of the app
+(IMPORTABLE_DOCTYPES and APP_ROOTED_DOCTYPES in frappe/model/sync.py)."""
+
+import json
+import re
+from pathlib import Path
+from xml.etree import ElementTree
+
+import pytest
+
+from stempelwerk import hooks
+
+APP = Path(__file__).resolve().parents[1]
+NAME = "stempelwerk"
+MODULE = "Stempelwerk"
+MODULE_FOLDER = APP / "stempelwerk"
+SPRITE = APP / "public" / "icons" / "module-icons.svg"
+LOGO = APP / "public" / "images" / "stempelwerk-logo.svg"
+WORKSPACE = MODULE_FOLDER / "workspace" / "stempelwerk" / "stempelwerk.json"
+SIDEBAR = MODULE_FOLDER / "sidebar" / "stempelwerk" / "stempelwerk.json"
+DOCK = APP / "dock" / "stempelwerk" / "stempelwerk.json"
+# Frappe serves the public folder of an app under this path.
+ASSETS = f"/assets/{NAME}/"
+SVG_NAMESPACE = "http://www.w3.org/2000/svg"
+SVG = f"{{{SVG_NAMESPACE}}}"
+XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
+SHAPES = {f"{SVG}{tag}" for tag in ("path", "rect", "circle", "ellipse", "line", "polyline", "polygon")}
+# What a drawing of flat shapes never needs, and what would run code, fetch something or paint a fixed colour.
+FORBIDDEN = {
+	f"{SVG}{tag}"
+	for tag in (
+		"script",
+		"image",
+		"foreignObject",
+		"use",
+		"a",
+		"linearGradient",
+		"radialGradient",
+		"pattern",
+		"filter",
+		"mask",
+		"font",
+		"font-face",
+		"iframe",
+		"audio",
+		"video",
+	)
+}
+LIVE_TEXT = {f"{SVG}{tag}" for tag in ("text", "tspan", "textPath")}
+COLOUR = re.compile(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(")
+# The two colours of the logo: violet on a light ground, a lighter violet on a dark one.
+LIGHT = "#4B3BC4"
+DARK = "#9D8CFF"
+
+# Every document of a DocType carries these besides its fields.
+DOCUMENT_KEYS = {"doctype", "name", "owner", "creation", "modified", "modified_by", "docstatus", "idx"}
+# The fields of the DocTypes at v16.61.0, the layout fields left out because they hold no value.
+WORKSPACE_FIELDS = {
+	"label",
+	"charts",
+	"shortcuts",
+	"restrict_to_domain",
+	"module",
+	"for_user",
+	"hide_custom",
+	"icon",
+	"links",
+	"public",
+	"title",
+	"parent_page",
+	"content",
+	"sequence_id",
+	"roles",
+	"quick_lists",
+	"is_hidden",
+	"number_cards",
+	"custom_blocks",
+	"indicator_color",
+	"type",
+	"link_type",
+	"link_to",
+	"external_link",
+	"standard",
+	"module_onboarding",
+}
+WORKSPACE_REQUIRED = {"label", "module", "title", "type"}
+SIDEBAR_FIELDS = {"module", "title", "header_icon", "app", "items", "standard", "merged_from"}
+SIDEBAR_ITEM_FIELDS = {
+	"type",
+	"label",
+	"link_type",
+	"link_to",
+	"route",
+	"icon",
+	"child",
+	"indent",
+	"collapsible",
+	"keep_closed",
+	"url",
+	"show_arrow",
+	"filters",
+	"route_options",
+	"navigate_to_tab",
+	"open_in_new_tab",
+	"is_default_module",
+	"hidden",
+	"added",
+	"key",
+}
+SIDEBAR_LINK_TYPES = {"DocType", "Page", "Report", "Workspace", "Dashboard", "URL"}
+DOCK_FIELDS = {"app", "user", "standard", "mount_on", "items"}
+DOCK_ITEM_FIELDS = {"link_type", "link_to", "url", "icon", "title", "added", "hidden"}
+
+
+# The drawings of the logo, built from its geometry: the card as specified, the
+# punches as circles or squares, the total bar as a bar whose radius is half its height.
+
+
+def number(value: float) -> str:
+	return f"{value:g}"
+
+
+def circle(cx: float, cy: float, r: float) -> str:
+	"""Two half arcs from the left point of the circle round to it again."""
+	left, right, y = number(cx - r), number(cx + r), number(cy)
+	return f"M{left} {y}A{number(r)} {number(r)} 0 1 0 {right} {y}A{number(r)} {number(r)} 0 1 0 {left} {y}Z"
+
+
+def square(x: float, y: float, size: float) -> str:
+	return f"M{number(x)} {number(y)}H{number(x + size)}V{number(y + size)}H{number(x)}Z"
+
+
+def bar(x: float, y: float, width: float, height: float, radius: float) -> str:
+	"""A bar with round ends, which is what a radius of half the height makes of a rounded rectangle."""
+	assert radius * 2 == height, "the drawing has straight sides only at radius height / 2"
+	start, end, r = number(x + radius), number(x + width - radius), number(radius)
+	return (
+		f"M{start} {number(y)}H{end}A{r} {r} 0 0 1 {end} {number(y + height)}"
+		f"H{start}A{r} {r} 0 0 1 {start} {number(y)}Z"
+	)
+
+
+# The total bar turns up at its right end in a short tick, so the card smiles: the bar of the design with a stub
+# two units wide (one on the 16 grid) that rises above its right end.
+SMILE_24 = "M9 14H14.5V13A1 1 0 0 1 16.5 13V15.5A1.5 1.5 0 0 1 15 17H9A1.5 1.5 0 0 1 9 14Z"
+SMILE_16 = "M6 9H9V8H11V10A1 1 0 0 1 10 11H6A1 1 0 0 1 6 9Z"
+
+MARK_24 = " ".join(
+	(
+		"M6 2H15L20 7V20A2 2 0 0 1 18 22H6A2 2 0 0 1 4 20V4A2 2 0 0 1 6 2Z",
+		circle(9, 9, 1.5),
+		circle(13, 9, 1.5),
+		SMILE_24,
+	)
+)
+ICON_16 = " ".join(
+	(
+		"M4 1H10L14 5V13A2 2 0 0 1 12 15H4A2 2 0 0 1 2 13V3A2 2 0 0 1 4 1Z",
+		square(5, 5, 2),
+		square(8, 5, 2),
+		SMILE_16,
+	)
+)
+SYMBOLS = {
+	"icon-stempelwerk": ("0 0 16 16", ICON_16),
+	"icon-stempelwerk-lg": ("0 0 24 24", MARK_24),
+}
+
+
+def commands(path_data: str) -> list[str | float]:
+	"""The commands and numbers of path data, so that two spellings of the same drawing compare equal."""
+	tokens = re.findall(r"[A-Za-z]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", path_data)
+	assert "".join(tokens) == re.sub(r"[\s,]+", "", path_data), f"unreadable path data: {path_data!r}"
+	return [token if token.isalpha() else float(token) for token in tokens]
+
+
+def parse(path: Path) -> ElementTree.Element:
+	return ElementTree.parse(path).getroot()
+
+
+def read_json(path: Path) -> dict:
+	return json.loads(path.read_text(encoding="utf-8"))
+
+
+def symbols() -> dict[str, ElementTree.Element]:
+	return {symbol.get("id"): symbol for symbol in parse(SPRITE).iter(f"{SVG}symbol")}
+
+
+def included_symbols() -> set[str]:
+	"""The symbols of every sprite the app gives the desk through app_include_icons."""
+	return {
+		symbol.get("id")
+		for url in hooks.app_include_icons
+		for symbol in parse(APP / "public" / url.removeprefix(ASSETS)).iter(f"{SVG}symbol")
+	}
+
+
+def symbol_of(icon: str) -> str:
+	"""The symbol the desk draws for an icon name (frappe.utils.icon)."""
+	return icon if icon.startswith("es-") else f"icon-{icon}"
+
+
+def test_the_drawings_of_the_design_are_what_the_helpers_build():
+	# The helpers must spell the geometry of the logo as path data, or every comparison below proves nothing.
+	assert circle(9, 9, 1.5) == "M7.5 9A1.5 1.5 0 1 0 10.5 9A1.5 1.5 0 1 0 7.5 9Z"
+	assert square(5, 5, 2) == "M5 5H7V7H5Z"
+	assert bar(5, 9, 6, 2, 1) == "M6 9H10A1 1 0 0 1 10 11H6A1 1 0 0 1 6 9Z"
+	assert commands("M6 2H15 L20,7") == ["M", 6.0, 2.0, "H", 15.0, "L", 20.0, 7.0]
+
+
+# Both drawings
+
+
+@pytest.mark.parametrize("path", [SPRITE, LOGO], ids=["sprite", "logo"])
+def test_is_svg_and_nothing_the_desk_would_have_to_trust(path):
+	root = parse(path)
+	assert root.tag == f"{SVG}svg"
+	elements = list(root.iter())
+	assert [element.tag for element in elements if element.tag in FORBIDDEN | LIVE_TEXT] == []
+	for element in elements:
+		for attribute, value in element.attrib.items():
+			assert not attribute.lower().startswith("on"), (element.tag, attribute)
+			# A reference leaves the document unless it names an element of the same file.
+			if attribute in {"href", XLINK_HREF}:
+				assert value.startswith("#"), (element.tag, value)
+			assert "url(" not in value, (element.tag, attribute, value)
+	# No address other than the one that names the SVG namespace.
+	text = path.read_text(encoding="utf-8").replace(SVG_NAMESPACE, "")
+	assert re.findall(r"(?:https?|ftp|data|javascript):", text, re.IGNORECASE) == []
+	assert "@import" not in text
+
+
+@pytest.mark.parametrize("path", [SPRITE, LOGO], ids=["sprite", "logo"])
+def test_every_shape_fills_with_the_colour_of_its_surface_and_draws_no_stroke(path):
+	root = parse(path)
+	shapes = [element for element in root.iter() if element.tag in SHAPES]
+	assert shapes
+	for shape in shapes:
+		# A shape without a fill of its own takes the one of the svg element.
+		assert shape.get("fill", root.get("fill")) == "currentColor", shape.attrib
+		assert shape.get("stroke") in {None, "none"}, shape.attrib
+		assert shape.get("style") is None, shape.attrib
+	for element in root.iter():
+		if element.tag == f"{SVG}style":
+			continue
+		for attribute in ("fill", "stroke", "color", "stop-color", "style"):
+			value = element.get(attribute) or ""
+			assert not COLOUR.search(value), (element.tag, attribute, value)
+		assert element.get("stroke") in {None, "none"}, (element.tag, element.get("stroke"))
+
+
+# The sprite of the module icon
+
+
+def test_the_sprite_holds_exactly_the_two_symbols_of_the_icon_with_their_grids():
+	found = symbols()
+	assert sorted(found) == sorted(SYMBOLS)
+	for name, (view_box, _drawing) in SYMBOLS.items():
+		assert found[name].get("viewBox") == view_box
+		# Frappe's .icon class strokes every icon; the symbol turns that off so the punches stay open.
+		assert found[name].get("stroke") == "none"
+	# The sprite is inserted into the page; it must not show by itself or be read out.
+	root = parse(SPRITE)
+	assert root.get("id") == "stempelwerk-module-symbols"
+	assert root.get("aria-hidden") == "true"
+	assert "display: none" in (root.get("style") or "")
+
+
+@pytest.mark.parametrize("name", sorted(SYMBOLS))
+def test_each_symbol_is_the_drawing_of_the_design_as_one_shape_cut_by_the_even_odd_rule(name):
+	(shape,) = [element for element in symbols()[name].iter() if element.tag in SHAPES]
+	assert shape.tag == f"{SVG}path"
+	assert shape.get("fill-rule") == "evenodd"
+	assert shape.get("fill") == "currentColor"
+	assert commands(shape.get("d")) == commands(SYMBOLS[name][1])
+
+
+def test_no_icon_uses_fixed_colours_anywhere_in_the_sprite():
+	# The desk sets the colour of the icon in both themes; a colour in the sprite would win over it.
+	assert not COLOUR.search(SPRITE.read_text(encoding="utf-8"))
+
+
+# The logo
+
+
+def test_the_logo_is_an_image_named_stempelwerk():
+	root = parse(LOGO)
+	assert root.get("role") == "img"
+	title = root.find(f"{SVG}title")
+	assert title is not None
+	assert title.text == "Stempelwerk"
+	assert root.get("fill") == "currentColor"
+
+
+def test_the_mark_of_the_logo_is_the_drawing_of_the_design():
+	root = parse(LOGO)
+	(mark,) = [element for element in root if element.tag == f"{SVG}path"]
+	assert mark.get("fill-rule") == "evenodd"
+	assert commands(mark.get("d")) == commands(MARK_24)
+
+
+def test_the_logo_is_drawn_in_the_two_colours_of_the_design_and_no_other():
+	styles = "".join(style.text or "" for style in parse(LOGO).iter(f"{SVG}style"))
+	colours = {colour.upper() for colour in re.findall(r"#[0-9a-fA-F]{3,8}\b", styles)}
+	assert colours == {LIGHT, DARK}
+	assert not re.search(r"\b(?:rgba?|hsla?)\(", styles)
+	# The lighter violet is the one of the dark colour scheme.
+	dark = styles[styles.index("prefers-color-scheme: dark") :]
+	assert DARK.lower() in dark.lower()
+	assert LIGHT.lower() not in dark.lower()
+
+
+def test_the_wordmark_is_paths_not_live_text():
+	root = parse(LOGO)
+	assert [element.tag for element in root.iter() if element.tag in LIVE_TEXT] == []
+	(group,) = root.findall(f"{SVG}g")
+	letters = group.findall(f"{SVG}path")
+	assert len(letters) == len("Stempelwerk")
+
+
+# hooks.py
+
+
+def test_hooks_give_the_desk_the_sprite_at_the_path_frappe_serves_it_from():
+	assert hooks.app_include_icons == [f"{ASSETS}icons/module-icons.svg"]
+	(url,) = hooks.app_include_icons
+	assert (APP / "public" / url.removeprefix(ASSETS)) == SPRITE
+
+
+# The documents of the menu
+
+
+def test_the_documents_lie_where_frappe_imports_them_from_and_are_named_like_their_files():
+	assert (APP / "modules.txt").read_text(encoding="utf-8").split() == [MODULE]
+	for path in (WORKSPACE, SIDEBAR, DOCK):
+		document = read_json(path)
+		# Frappe imports a standard record from <folder>/<doctype>/<name>/<name>.json, the name scrubbed.
+		scrubbed = document["name"].lower().replace(" ", "_")
+		assert path.parent.name == path.stem == scrubbed
+		assert path.parent.parent.name == document["doctype"].lower().replace(" ", "_")
+	assert WORKSPACE.parents[2] == SIDEBAR.parents[2] == MODULE_FOLDER
+	assert DOCK.parents[2] == APP
+
+
+def test_the_workspace_is_a_public_standard_workspace_of_the_module_with_the_icon_of_the_app():
+	workspace = read_json(WORKSPACE)
+	assert set(workspace) <= DOCUMENT_KEYS | WORKSPACE_FIELDS
+	assert {key for key, value in workspace.items() if value} >= WORKSPACE_REQUIRED
+	assert {
+		key: workspace[key]
+		for key in ("doctype", "name", "label", "title", "module", "type", "public", "standard", "icon")
+	} == {
+		"doctype": "Workspace",
+		"name": "Stempelwerk",
+		"label": "Stempelwerk",
+		"title": "Stempelwerk",
+		"module": MODULE,
+		"type": "Workspace",
+		"public": 1,
+		"standard": 1,
+		"icon": NAME,
+	}
+	assert workspace["for_user"] == ""
+
+
+def test_the_workspace_shows_every_shortcut_it_defines_and_no_other():
+	workspace = read_json(WORKSPACE)
+	blocks = json.loads(workspace["content"])
+	assert isinstance(blocks, list)
+	shown = sorted(block["data"]["shortcut_name"] for block in blocks if block["type"] == "shortcut")
+	assert shown == sorted(shortcut["label"] for shortcut in workspace["shortcuts"])
+
+
+def test_the_workspace_is_for_the_roles_of_the_billing_page():
+	# install.py: the app creates no role; the billing page is for the accounting roles of ERPNext.
+	roles = read_json(WORKSPACE)["roles"]
+	assert all(set(row) == {"role"} for row in roles)
+	assert sorted(row["role"] for row in roles) == ["Accounts Manager", "Accounts User"]
+
+
+def test_the_sidebar_is_a_standard_sidebar_of_the_module_and_shows_the_icon_in_its_header():
+	sidebar = read_json(SIDEBAR)
+	assert set(sidebar) <= DOCUMENT_KEYS | SIDEBAR_FIELDS
+	assert {
+		key: sidebar[key] for key in ("doctype", "name", "title", "module", "app", "standard", "header_icon")
+	} == {
+		"doctype": "Sidebar",
+		"name": "Stempelwerk",
+		"title": "Stempelwerk",
+		"module": MODULE,
+		"app": NAME,
+		"standard": 1,
+		"header_icon": NAME,
+	}
+
+
+def test_the_sidebar_opens_on_the_workspace_and_holds_links_only():
+	items = read_json(SIDEBAR)["items"]
+	assert items
+	for item in items:
+		assert set(item) <= SIDEBAR_ITEM_FIELDS, item
+		assert item["type"] == "Link"
+		assert item["link_type"] in SIDEBAR_LINK_TYPES
+		assert item["link_to"]
+		assert item["icon"]
+	assert (items[0]["link_type"], items[0]["link_to"]) == ("Workspace", read_json(WORKSPACE)["name"])
+
+
+def test_the_rail_of_erpnext_gets_one_entry_for_the_sidebar_with_the_icon_of_the_app():
+	dock = read_json(DOCK)
+	assert set(dock) <= DOCUMENT_KEYS | DOCK_FIELDS
+	# A standard dock is named after its app (Dock.autoname); mounted on ERPNext, its entry joins ERPNext's rail.
+	assert {key: dock[key] for key in ("doctype", "name", "app", "standard", "user", "mount_on")} == {
+		"doctype": "Dock",
+		"name": NAME,
+		"app": NAME,
+		"standard": 1,
+		"user": "",
+		"mount_on": "erpnext",
+	}
+	(entry,) = dock["items"]
+	assert set(entry) <= DOCK_ITEM_FIELDS
+	# An entry of an app's own dock needs an icon and a title of its own (Dock.validate_added_rows).
+	assert {key: entry[key] for key in ("link_type", "link_to", "icon", "title")} == {
+		"link_type": "Sidebar",
+		"link_to": read_json(SIDEBAR)["name"],
+		"icon": NAME,
+		"title": "Stempelwerk",
+	}
+
+
+def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
+	named = [
+		read_json(WORKSPACE)["icon"],
+		read_json(SIDEBAR)["header_icon"],
+		read_json(DOCK)["items"][0]["icon"],
+	]
+	assert named == [NAME, NAME, NAME]
+	assert {symbol_of(icon) for icon in named} <= included_symbols()
+
+
+# The billing page
+
+PAGE_NAME = "stempelwerk-billing"
+# Frappe imports a standard Page from <module folder>/page/<scrubbed name>/<scrubbed name>.json and the desk loads
+# the script of the same name beside it.
+PAGE = MODULE_FOLDER / "page" / "stempelwerk_billing" / "stempelwerk_billing.json"
+PAGE_SCRIPT = PAGE.with_suffix(".js")
+BUNDLE = "billing.bundle.js"
+
+
+def test_the_billing_page_lies_where_frappe_imports_it_from():
+	page = read_json(PAGE)
+	scrubbed = page["name"].lower().replace("-", "_").replace(" ", "_")
+	assert PAGE.parent.name == PAGE.stem == scrubbed
+	assert PAGE.parent.parent.name == "page"
+	assert PAGE.parents[2] == MODULE_FOLDER
+	assert (PAGE.parent / "__init__.py").is_file()
+	assert (PAGE.parent.parent / "__init__.py").is_file()
+	assert PAGE_SCRIPT.is_file()
+
+
+def test_the_billing_page_is_a_standard_page_of_the_module_for_the_roles_of_the_billing_page():
+	page = read_json(PAGE)
+	assert {
+		key: page[key]
+		for key in ("doctype", "name", "page_name", "title", "module", "standard", "system_page")
+	} == {
+		"doctype": "Page",
+		"name": PAGE_NAME,
+		"page_name": PAGE_NAME,
+		"title": "Billing",
+		"module": MODULE,
+		"standard": "Yes",
+		"system_page": 0,
+	}
+	assert all(set(row) == {"role"} for row in page["roles"])
+	assert sorted(row["role"] for row in page["roles"]) == ["Accounts Manager", "Accounts User"]
+	# The script comes from the file beside the document; nothing is run or styled from the document itself.
+	assert (page["script"], page["style"], page["content"]) == (None, None, None)
+
+
+def test_the_page_script_hands_the_wrapper_to_the_bundle_and_fails_politely_without_it():
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert f'frappe.pages["{PAGE_NAME}"].on_page_load = function (wrapper) {{' in script
+	assert f'frappe.pages["{PAGE_NAME}"].on_page_show = function (wrapper) {{' in script
+	assert "frappe.ui.make_app_page({" in script
+	assert '__("Billing")' in script
+	assert f'.require("{BUNDLE}")' in script
+	# Without the bundle in the manifest, or when it fails to load or lacks the page, a notice is shown.
+	assert f'manifest["{BUNDLE}"]' in script
+	assert ".catch(unavailable)" in script
+	assert script.count("unavailable()") >= 2
+	# The desk runs page scripts in its global scope: a name declared there would clash on the next load.
+	assert re.findall(r"^(?:const|let|var|function|class)\b", script, re.MULTILINE) == []
+
+
+def test_the_workspace_and_the_sidebar_lead_to_the_billing_page():
+	shortcuts = read_json(WORKSPACE)["shortcuts"]
+	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [
+		("Page", PAGE_NAME, "Billing")
+	]
+	links = [(item["link_type"], item["link_to"]) for item in read_json(SIDEBAR)["items"]]
+	assert ("Page", PAGE_NAME) in links
+
+
+def test_a_billing_run_is_named_by_a_naming_series_of_its_own():
+	# A series of its own keeps its counter in a row of the table Series that the removal can take
+	# (stempelwerk.install.BILLING_RUN_SERIES); a "format:" name shares its counter with every other one.
+	doctype = read_json(MODULE_FOLDER / "doctype" / "billing_run" / "billing_run.json")
+	assert (doctype["autoname"], doctype["naming_rule"]) == ("SW-RUN-.YYYY.-.#####", "Expression (old style)")

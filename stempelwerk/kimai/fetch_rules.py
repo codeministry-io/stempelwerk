@@ -1,0 +1,483 @@
+"""The decisions of the fetch from Kimai, without a Frappe import, so each one is tested without a bench.
+
+stempelwerk.kimai.fetch reads the settings, Kimai and the site and writes the Timesheets; what it asks Kimai for,
+what the one Timesheet of an entry holds, when a stored Timesheet counts as changed, which drafts go and what a run
+reports is decided here.
+
+The values a Timesheet takes follow ERPNext v16.61.0 (erpnext/projects/doctype/timesheet/ and timesheet_detail/):
+
+- On save, `Timesheet.validate` recomputes `hours` from `to_time - from_time` whenever both are set
+  (timesheet.py:105-110 calling timesheet_detail.py:60-63), and only then moves `to_time` to `from_time + hours`
+  (timesheet.py:229 calling timesheet_detail.py:46-53). The row therefore gets `to_time = from_time + the seconds
+  the app computed`, in naive wall-clock arithmetic, so the hours ERPNext derives are exactly those seconds even
+  across a change of the clock; the break is not part of the row, which spans the working time only.
+- `hours` and `billing_hours` are Float fields. The float of seconds / 3600 is exact for every whole number of
+  minutes divisible into 3600 and otherwise off by far less than a microsecond; the exact seconds stay in the
+  Kimai references, which every later calculation can read.
+- `billing_hours` is only filled from `hours` while it is zero (timesheet_detail.py:65-72), so the app sets it
+  itself on every save; a duration changed in Kimai would otherwise keep the old billed hours.
+"""
+
+import dataclasses
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta, tzinfo
+from enum import StrEnum
+from types import MappingProxyType
+
+from stempelwerk import settings_rules
+from stempelwerk.kimai.client import TimesheetQuery
+from stempelwerk.kimai.fetch_result import Detail, Reason
+from stempelwerk.kimai.records import KimaiEntry, KimaiPage, KimaiRecordError
+from stempelwerk.mapping.rules import (
+	PROJECT_OF_OTHER_CUSTOMER,
+	MappingKind,
+	MappingResult,
+	MappingTable,
+	project_conflicts,
+	resolve_parts,
+)
+from stempelwerk.timesheet_fields import (
+	KimaiReferences,
+	Stale,
+	State,
+	dump_references,
+	kimai_id_value,
+	load_references,
+	parse_kimai_id,
+	references_of,
+)
+
+SECONDS_PER_HOUR = 3600
+
+# The fewest entries of a clean read that let one user stand for "the token sees only its own entries". Below it, a
+# quiet week of a team may well be one person's work; from a handful on, one name is worth the one request to
+# /api/users/me that tells whether it is the token's own.
+OWN_ONLY_MINIMUM = 5
+
+
+class Refusal(StrEnum):
+	"""Why a run does not start; the error code of the fetch log."""
+
+	DISABLED = "fetch_disabled"
+	INCOMPLETE = "settings_incomplete"
+
+
+def refusal(
+	*,
+	enabled: bool,
+	address: str | None,
+	token: str | None,
+	start_date: object,
+	company: str | None,
+	default_item: str | None,
+	interval: object,
+) -> Refusal | None:
+	"""Whether the saved settings let a run start. The settings form already refuses incomplete switched-on
+	settings; this check repeats it, because a run must not trust that nothing changed the record since, and adds
+	the company, which every Timesheet needs and the form does not require."""
+	if not enabled:
+		return Refusal.DISABLED
+	checked = settings_rules.check(
+		enabled=True,
+		address=address,
+		token=token,
+		start_date=start_date,
+		default_item=default_item,
+		interval=interval,
+	)
+	if checked.problems or not (company or "").strip():
+		return Refusal.INCOMPLETE
+	return None
+
+
+def query(start_date: date) -> TimesheetQuery:
+	"""The complete open set: every stopped, billable, not exported entry of every user that begins on or after
+	the start date. The begin is naive, the wall-clock midnight of the API user's zone, as the client requires."""
+	return TimesheetQuery(
+		begin=datetime.combine(start_date, time.min),
+		user="all",
+		active=False,
+		exported=False,
+		billable=True,
+		full=True,
+	)
+
+
+def running_query(start_date: date) -> TimesheetQuery:
+	"""The running entries of the same set, only to count them: one entry per page, whose X-Total-Count header
+	gives the number without reading them."""
+	return TimesheetQuery(
+		begin=datetime.combine(start_date, time.min),
+		user="all",
+		active=True,
+		exported=False,
+		billable=True,
+		full=False,
+		size=1,
+	)
+
+
+def local_naive(moment: datetime, zone: tzinfo) -> datetime:
+	"""An aware moment as the naive wall-clock time of the site's zone, the form of every Datetime in Frappe."""
+	return moment.astimezone(zone).replace(tzinfo=None)
+
+
+def hours_of(seconds: int) -> float:
+	"""The hours ERPNext stores for a whole number of seconds."""
+	if type(seconds) is not int or seconds < 0:
+		raise ValueError(f"seconds must be a non-negative whole number, got {seconds!r}")
+	return seconds / SECONDS_PER_HOUR
+
+
+# The pages of a run
+
+
+@dataclass(frozen=True, slots=True)
+class Collected:
+	"""What the pages of a run held: the finished entries in the order read, each id once, the refusals of the
+	parser, and the running entries that turned up although the query excludes them."""
+
+	entries: tuple[KimaiEntry, ...]
+	refused: tuple[KimaiRecordError, ...]
+	running: int
+
+	@property
+	def clean(self) -> bool:
+		"""Whether every entry Kimai sent was read. Only a clean read may tell that an entry left the open set."""
+		return not self.refused
+
+
+def collect(pages: Iterable[KimaiPage]) -> Collected:
+	"""The entries of every page. An entry may turn up on two pages when the set moves between two requests
+	(see KimaiClient.timesheet_pages); it is the same entry, and the copy read last is the newer one."""
+	entries: dict[int, KimaiEntry] = {}
+	refused: list[KimaiRecordError] = []
+	running = 0
+	for page in pages:
+		refused.extend(page.refused)
+		for entry in page.entries:
+			if entry.running:
+				running += 1
+				continue
+			entries.pop(entry.id, None)
+			entries[entry.id] = entry
+	return Collected(entries=tuple(entries.values()), refused=tuple(refused), running=running)
+
+
+def users_of(entries: Iterable[KimaiEntry]) -> frozenset[int]:
+	"""The ids of the Kimai users the entries belong to, each once."""
+	return frozenset(entry.user.id for entry in entries)
+
+
+def sole_user(collected: Collected) -> int | None:
+	"""The one Kimai user of a clean read of at least OWN_ONLY_MINIMUM entries, else None.
+
+	Kimai 2.74.0 lists only the API user's own entries for `user=all` when its role lacks view_other_timesheet, and
+	says nothing about it (src/API/TimesheetController.php:141-166). When the one user named here is the token's own
+	(KimaiClient.me), the run warns. A read that refused entries is left alone: a refused entry may belong to anyone."""
+	if not collected.clean or len(collected.entries) < OWN_ONLY_MINIMUM:
+		return None
+	users = users_of(collected.entries)
+	return next(iter(users)) if len(users) == 1 else None
+
+
+# The one Timesheet of an entry
+
+
+@dataclass(frozen=True, slots=True)
+class Draft:
+	"""What the Timesheet of one entry holds after a run: the fields of the Timesheet and of its one row."""
+
+	kimai_id: str
+	employee: str | None
+	customer: str | None
+	company: str | None
+	state: State
+	missing_part: str
+	references: str
+	from_time: datetime
+	to_time: datetime
+	hours: float
+	activity_type: str | None
+	project: str | None
+	description: str
+	is_billable: int
+
+
+# The values a stored Timesheet is compared on. Hours and the end follow from the begin and the seconds in the
+# references, and ERPNext rounds the hours it derives, so comparing them would find a change that is none. The
+# description is compared through the digest in the references (see `changed`), as Frappe stores it sanitised.
+COMPARED = (
+	"employee",
+	"customer",
+	"company",
+	"state",
+	"missing_part",
+	"references",
+	"from_time",
+	"activity_type",
+	"project",
+	"description",
+	"is_billable",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class Resolution:
+	"""What the mapping decides for one Timesheet: its targets, its company and its state. The fetch writes it with
+	the rest of the entry; a saved, changed or deleted mapping row writes it alone onto the open drafts it concerns,
+	from their stored references. The names are those of Draft, so one function writes either onto a Timesheet."""
+
+	employee: str | None
+	customer: str | None
+	company: str | None
+	state: State
+	missing_part: str
+	activity_type: str | None
+	project: str | None
+
+
+# The values of a stored Timesheet that a Resolution decides, keyed as COMPARED names them.
+RESOLVED = ("employee", "customer", "company", "state", "missing_part", "activity_type", "project")
+
+
+def resolution_for(
+	result: MappingResult,
+	*,
+	settings_company: str | None,
+	project_company: str | None,
+	project_customer: str | None,
+	kept_state: str | None,
+) -> Resolution:
+	"""The resolution of a mapping result. `kept_state` is the state stored on the Timesheet, if it has one: a
+	person's exclusion stays, every other state is decided anew; the targets and the missing part of an excluded
+	Timesheet still follow the mapping, so taking it back in later finds it current. The company is the project's,
+	else the settings' (plan, open point "company of the invoice")."""
+	conflict = result.mapped and project_conflicts(result, project_customer)
+	if kept_state == State.EXCLUDED:
+		state = State.EXCLUDED
+	elif conflict or not result.mapped:
+		state = State.UNMAPPED
+	else:
+		state = State.READY
+	return Resolution(
+		employee=result.employee,
+		customer=result.customer,
+		company=project_company or settings_company,
+		state=state,
+		missing_part=PROJECT_OF_OTHER_CUSTOMER if conflict else result.reason,
+		activity_type=result.activity_type,
+		project=result.project,
+	)
+
+
+def draft_for(
+	entry: KimaiEntry,
+	result: MappingResult,
+	*,
+	zone: tzinfo,
+	settings_company: str | None,
+	project_company: str | None,
+	project_customer: str | None,
+	kept_state: str | None,
+) -> Draft:
+	"""The Timesheet of a finished entry: its resolution (see resolution_for) and what Kimai says of the entry."""
+	references = references_of(entry)
+	resolved = resolution_for(
+		result,
+		settings_company=settings_company,
+		project_company=project_company,
+		project_customer=project_customer,
+		kept_state=kept_state,
+	)
+	from_time = local_naive(entry.begin, zone)
+	return Draft(
+		kimai_id=kimai_id_value(entry.id),
+		employee=resolved.employee,
+		customer=resolved.customer,
+		company=resolved.company,
+		state=resolved.state,
+		missing_part=resolved.missing_part,
+		references=dump_references(references),
+		from_time=from_time,
+		to_time=from_time + timedelta(seconds=references.seconds),
+		hours=hours_of(references.seconds),
+		activity_type=resolved.activity_type,
+		project=resolved.project,
+		description=entry.description,
+		is_billable=1,
+	)
+
+
+def resolve_stored(
+	entry_id: int, references: KimaiReferences, table: MappingTable, *, employee_required: bool
+) -> MappingResult:
+	"""Where a kept entry belongs, from the references stored on its Timesheet instead of a fresh read of Kimai; the
+	same decision as mapping.rules.resolve on the entry the references were taken from."""
+	parts = {kind: (references.of(kind).id, references.of(kind).name) for kind in MappingKind}
+	return resolve_parts(entry_id, parts, table, employee_required=employee_required)
+
+
+def concerns(references: KimaiReferences, kind: MappingKind | str, kimai_id: int) -> bool:
+	"""Whether a mapping row of this kind and Kimai id decides part of the entry the references belong to. Only
+	those Timesheets are resolved again when the row is saved, changed or deleted."""
+	return references.of(kind).id == kimai_id
+
+
+def _plain(value: object) -> object:
+	# The database gives NULL where the app wrote an empty text, and a Check comes back as 0 or 1.
+	if value is None:
+		return ""
+	if isinstance(value, bool):
+		return int(value)
+	return value
+
+
+# Compared by _kimai_changed, from what Kimai sent last time.
+_FROM_KIMAI = ("references", "description")
+
+
+def changed(draft: Draft, stored: Mapping[str, object]) -> bool:
+	"""Whether the stored values, keyed by the names of COMPARED, differ from the draft.
+
+	The description is judged by what Kimai sent last time, not by what Frappe stored: on save Frappe sanitises a
+	text field with markup (frappe/model/document.py:3355-3391, _sanitize_content, at v16.61.0), so "&" comes back as
+	"&amp;" and a tag may be gone, and comparing the stored text would find a change on every run."""
+	if any(
+		_plain(getattr(draft, name)) != _plain(stored.get(name))
+		for name in COMPARED
+		if name not in _FROM_KIMAI
+	):
+		return True
+	return _kimai_changed(draft, stored.get("references"), stored.get("description"))
+
+
+def _kimai_changed(draft: Draft, references: object, description: object) -> bool:
+	"""Whether the references and the description Kimai sends now differ from those stored. References with the
+	digest of the description answer it alone; references without one (version 1) compare the stored text once, and
+	the next save stores the digest."""
+	if _plain(references) == draft.references:
+		return False
+	try:
+		kept = load_references(references)
+	except ValueError:
+		return True
+	if kept.description_digest is not None:
+		return True
+	fresh = dataclasses.replace(load_references(draft.references), description_digest=None)
+	return fresh != kept or _plain(draft.description) != _plain(description)
+
+
+def resolution_changed(resolution: Resolution, stored: Mapping[str, object]) -> bool:
+	"""Whether the stored values, keyed by the names of RESOLVED, differ from the resolution. A Timesheet that
+	already holds it is not saved again, so it keeps its modified time and gets no new version."""
+	return any(_plain(getattr(resolution, name)) != _plain(stored.get(name)) for name in RESOLVED)
+
+
+def vanished(stored: Iterable[str], fetched: Iterable[int], *, clean: bool) -> tuple[str, ...]:
+	"""The stored Kimai ids of drafts whose entry the run did not read, in a stable order. After a read that was
+	not clean nothing goes: a refused entry may well be one of them. A value the app would not have written is
+	left alone, since it cannot be told apart from a Timesheet a person keyed."""
+	if not clean:
+		return ()
+	seen = set(fetched)
+	gone = []
+	for value in stored:
+		try:
+			entry_id = parse_kimai_id(value)
+		except ValueError:
+			continue
+		if entry_id not in seen:
+			gone.append(value)
+	return tuple(gone)
+
+
+# The details of a run
+
+
+class Problem(StrEnum):
+	"""Why an entry's Timesheet was not saved, as a stable code at the start of the detail's text. The texts never
+	carry ERPNext's own message, which may name a person, a customer or a project."""
+
+	OVERLAP = "overlap"
+	MISSING_LINK = "missing_link"
+	MANDATORY = "mandatory"
+	VALIDATION = "validation"
+	ERROR = "error"
+	BILLED_CHANGED = "billed_changed"
+	CANCELLED = "timesheet_cancelled"
+	NOT_REMOVED = "not_removed"
+	STALE_GONE = "stale_gone"
+	STALE_CHANGED = "stale_changed"
+
+
+PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
+	{
+		Problem.OVERLAP: "overlaps another Timesheet of the same person (Projects Settings)",
+		Problem.MISSING_LINK: "a mapped ERPNext record no longer exists",
+		Problem.MANDATORY: "ERPNext requires a value the entry does not give",
+		Problem.VALIDATION: "ERPNext refused the Timesheet",
+		Problem.ERROR: "unexpected error while saving the Timesheet",
+		Problem.BILLED_CHANGED: "changed in Kimai after it went onto an invoice; the change was not applied",
+		Problem.CANCELLED: "its Timesheet is cancelled and holds the Kimai id",
+		Problem.NOT_REMOVED: "left Kimai's open set, but ERPNext refused to delete its draft",
+		Problem.STALE_GONE: (
+			"left Kimai's open set while its submitted Timesheet is on no invoice; never billed until it is back"
+		),
+		Problem.STALE_CHANGED: (
+			"changed in Kimai or in its mapping while its submitted Timesheet is on no invoice; never billed until it"
+			" matches again"
+		),
+	}
+)
+
+_STALE = MappingProxyType({Problem.STALE_GONE: Stale.GONE, Problem.STALE_CHANGED: Stale.CHANGED})
+
+
+def stale_reason(problem: Problem) -> Stale | None:
+	"""The stale reason a problem leaves on a submitted Timesheet that no invoice lists, or None."""
+	return _STALE.get(problem)
+
+
+@dataclass(frozen=True)
+class Look:
+	"""What one read of the site says about a submitted Timesheet: whether a draft or submitted invoice lists it and
+	whether its export flag is pending."""
+
+	invoiced: bool
+	pending: bool
+
+
+def marks_stale(problem: Problem, *, before: Look, after: Look) -> bool:
+	"""Whether a submitted Timesheet takes the stale mark of `problem`: only when it was free before Kimai's open set
+	was read and is still free after it.
+
+	The look before the read keeps a Timesheet freed by a cancel during the read on its invoice for this run, as its
+	entry may have been exported still when Kimai answered; the look after keeps one that a person put on an invoice
+	during the read off the mark, as its entry may have been exported by that submit. Free means on no invoice; for
+	"gone" its export flag must not be pending either, as a pending release alone keeps an entry out of the open set.
+	A changed Timesheet is marked whatever the flag: left unmarked, it would stay billable with values Kimai no longer
+	has."""
+	if problem not in _STALE:
+		raise ValueError(f"{problem.value} leaves no stale mark")
+	if before.invoiced or after.invoiced:
+		return False
+	if problem is Problem.STALE_GONE:
+		return not (before.pending or after.pending)
+	return True
+
+
+def not_saved(entry_id: int, problem: Problem) -> Detail:
+	return Detail(entry_id, Reason.NOT_SAVED, f"{problem.value}: {PROBLEM_TEXTS[problem]}")
+
+
+def own_only(text: str) -> Detail:
+	"""The warning that every entry read is the token's own; `text` is the translated sentence of
+	messages.own_entries_text, which names the permission and never the token."""
+	return Detail(None, Reason.OWN_ONLY, text)
+
+
+def unreadable(error: KimaiRecordError) -> Detail:
+	"""The detail of a refused entry: its id and the path of the field, never the value, which may be personal."""
+	return Detail(error.entry_id, Reason.UNREADABLE, f"unreadable: field {error.field} could not be read")

@@ -11,3 +11,5 @@ __pycache__/
 .ruff_cache/
 .coverage
 node_modules/
+.claude/worktrees/
+dist/

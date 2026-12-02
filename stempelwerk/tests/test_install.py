@@ -1,0 +1,350 @@
+"""Installing, migrating and removing the app on a site: the app and its hooks are in place, it brings no role of
+its own, a second install or migrate changes nothing, the menu of the app is on the site, and removing takes away
+everything the app added to stock DocTypes and every entry on the rail of the desk that leads to the app.
+
+What is left after `bench uninstall-app` can only be seen once the app is gone from the site, outside this test
+run; stempelwerk/tests/ci.py checks that site, and the site with the app before it.
+
+after_uninstall commits, as bench uninstall-app needs. A test that let it commit would take the app's dock, its
+Scheduled Job Type and whatever else the removal deletes off the shared test site for good: later tests would miss
+them, and the check after the real removal would pass for them without proving anything. So every test here runs the
+hook with its commit held back and lets the rollback restore the site, and after every test the site is checked for
+everything an installed app has (ci.installed_kinds)."""
+
+from contextlib import contextmanager
+from unittest import mock
+
+import frappe
+from frappe.tests import IntegrationTestCase
+
+from stempelwerk import install
+from stempelwerk.tests import ci
+
+HOOKS = ("after_install", "after_migrate", "after_uninstall")
+
+# The tests register a field of their own for the length of one test, so the hooks create, change and remove a field
+# without touching the fields the app keeps on Timesheet (stempelwerk/timesheet_fields.py), which hold the Kimai ids
+# of the site. Timesheet is the DocType the app extends.
+PROBE_DOCTYPE = "Timesheet"
+PROBE = {
+	"fieldname": f"{install.PREFIX}install_probe",
+	"label": "Install Probe",
+	"fieldtype": "Data",
+	"insert_after": "note",
+	"read_only": 1,
+}
+PROBE_NAME = f"{PROBE_DOCTYPE}-{PROBE['fieldname']}"
+
+# A stock DocType whose records of the kinds in install.TRACES the removal must leave alone.
+CONTROL = "Note"
+# What a bare record of each kind in install.TRACES needs besides the DocType it names, all invented.
+TRACE_VALUES = {
+	"Deleted Document": {"deleted_name": "invented", "data": "{}"},
+	"Version": {"docname": "invented", "data": "{}"},
+	"Comment": {"comment_type": "Comment", "reference_name": "invented", "content": "An invented remark."},
+	"DocShare": {"share_name": "invented", "everyone": 1, "read": 1},
+	"Property Setter": {
+		"doctype_or_field": "DocField",
+		"field_name": "invented_trace",
+		"property": "hidden",
+		"value": "1",
+		"property_type": "Check",
+	},
+	"Custom Field": {"fieldname": "invented_trace", "label": "Invented Trace", "fieldtype": "Data"},
+	"Custom DocPerm": {"role": "System Manager", "permlevel": 0, "read": 1},
+}
+
+
+def additions() -> dict[str, list[dict]]:
+	"""Every Custom Field and Property Setter that belongs to the app by its module or by the prefix of its field
+	name, with the time each was last changed, so that a write which changes no value still shows."""
+	return {
+		doctype: frappe.get_all(
+			doctype,
+			or_filters={"module": install.MODULE, fieldname: ["like", f"{install.PREFIX}%"]},
+			fields=["*"],
+			order_by="name",
+		)
+		for doctype, fieldname in (("Custom Field", "fieldname"), ("Property Setter", "field_name"))
+	}
+
+
+def probe_field():
+	return frappe.db.get_value(
+		"Custom Field",
+		{"dt": PROBE_DOCTYPE, "fieldname": PROBE["fieldname"]},
+		["name", "label", "module"],
+		as_dict=True,
+	)
+
+
+def has_dock() -> bool:
+	# Dock arrived during Frappe 16, so a site of an earlier minor version has none.
+	return bool(frappe.db.exists("DocType", "Dock"))
+
+
+def rows_to_the_sidebar() -> list[str]:
+	"""The docks that hold an entry opening the sidebar of the app."""
+	return frappe.get_all(
+		"Dock Item",
+		filters={"parenttype": "Dock", "link_type": "Sidebar", "link_to": install.SIDEBAR},
+		pluck="parent",
+		order_by="parent",
+	)
+
+
+class InstallTest(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		# Registered first, so it runs after the rollback and every other cleanup of the test: no test may leave the
+		# site without something the installed app has.
+		self.addCleanup(ci.assert_present, ci.installed_kinds())
+
+	def uninstall(self):
+		"""Run after_uninstall with its commit held back, so the rollback of the test gives the site back everything
+		the hook deleted. The hook must still commit once, or bench uninstall-app would lose what it deleted."""
+		with mock.patch.object(frappe.local.db, "commit") as held_back:
+			install.after_uninstall()
+		held_back.assert_called_once_with()
+
+	def tearDown(self):
+		frappe.db.rollback()
+		super().tearDown()
+
+	@contextmanager
+	def registered(self, **changes):
+		"""The probe field, with these changes, as the only entry of the registry. Adding a custom field alters the
+		table of its DocType, which commits on MariaDB, so the cleanup removes the field and its column by hand
+		instead of trusting the rollback of the test."""
+		self.addCleanup(self.remove_probe)
+		with mock.patch.object(install, "CUSTOM_FIELDS", {PROBE_DOCTYPE: ({**PROBE, **changes},)}):
+			yield
+
+	def remove_probe(self):
+		if frappe.db.exists("Custom Field", PROBE_NAME):
+			frappe.delete_doc("Custom Field", PROBE_NAME, ignore_permissions=True, force=True)
+		frappe.db.sql_ddl(f"alter table `tab{PROBE_DOCTYPE}` drop column if exists `{PROBE['fieldname']}`")
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- undoes what the altered table already committed
+		frappe.clear_cache(doctype=PROBE_DOCTYPE)
+
+	def test_the_app_is_installed_with_its_module(self):
+		self.assertIn(install.APP, frappe.get_installed_apps())
+		self.assertEqual(frappe.db.get_value("Module Def", install.MODULE, "app_name"), install.APP)
+
+	def test_the_hooks_of_the_app_call_the_install_module(self):
+		for hook in HOOKS:
+			with self.subTest(hook=hook):
+				self.assertEqual(
+					frappe.get_hooks(hook, app_name=install.APP), [f"stempelwerk.install.{hook}"]
+				)
+				self.assertIs(frappe.get_attr(f"stempelwerk.install.{hook}"), getattr(install, hook))
+
+	def test_the_app_brings_no_role_of_its_own(self):
+		"""The billing page is for the Accounts Manager and the Accounts User of ERPNext."""
+		self.assertEqual(
+			frappe.get_all("Role", filters={"name": ["like", f"%{install.APP}%"]}, pluck="name"), []
+		)
+
+	def test_every_registered_field_extends_a_stock_doctype_under_the_prefix_of_the_app(self):
+		"""The prefix keeps the fields apart from those of other apps on the same DocType, and the module is set by
+		the install module alone, so that removing the app also finds a field through its module."""
+		for doctype, fields in install.CUSTOM_FIELDS.items():
+			with self.subTest(doctype=doctype):
+				self.assertTrue(frappe.db.exists("DocType", doctype))
+				self.assertNotEqual(frappe.db.get_value("DocType", doctype, "module"), install.MODULE)
+				for field in fields:
+					self.assertTrue(field["fieldname"].startswith(install.PREFIX), field["fieldname"])
+					self.assertNotIn("module", field)
+
+	def test_the_installed_app_holds_every_registered_field_and_a_second_install_or_migrate_changes_nothing(
+		self,
+	):
+		install.after_install()
+		before = additions()
+		self.assertEqual(
+			install.remaining(), [f"{dt}-{fieldname}" for dt, fieldname in install.owned_fields()]
+		)
+		install.after_install()
+		install.after_migrate()
+		install.after_migrate()
+		self.assertEqual(additions(), before)
+
+	def test_a_registered_field_is_created_once_in_the_module_of_the_app_and_gone_after_removal(self):
+		with self.registered():
+			install.after_install()
+			self.assertEqual(probe_field().module, install.MODULE)
+			self.assertTrue(frappe.get_meta(PROBE_DOCTYPE).get_field(PROBE["fieldname"]))
+			self.assertEqual(install.remaining(), [PROBE_NAME])
+			before = additions()
+
+			install.after_migrate()
+			install.after_migrate()
+			install.after_install()
+			self.assertEqual(additions(), before)
+
+			self.uninstall()
+			self.assertEqual(install.remaining(), [])
+			self.assertIsNone(probe_field())
+			self.assertIsNone(frappe.get_meta(PROBE_DOCTYPE).get_field(PROBE["fieldname"]))
+
+	def test_a_changed_definition_reaches_the_site_with_the_next_migrate(self):
+		with self.registered():
+			install.after_install()
+		with self.registered(label="Install Probe Renamed"):
+			install.after_migrate()
+			self.assertEqual(probe_field().label, "Install Probe Renamed")
+			self.assertEqual(install.remaining(), [PROBE_NAME])
+
+	def test_removal_also_takes_a_registered_field_whose_module_was_cleared(self):
+		"""Frappe deletes what links to the module of the app; a field moved out of it on the site, for example in
+		Customize Form, is found by its name in the registry."""
+		with self.registered():
+			install.after_install()
+			frappe.db.set_value("Custom Field", PROBE_NAME, "module", None)
+			self.uninstall()
+			self.assertIsNone(probe_field())
+
+	def test_the_menu_of_the_app_is_on_the_site_with_its_icon(self):
+		"""Frappe imports the workspace and the sidebar from the module folder and the dock from the app folder."""
+		self.assertEqual(
+			frappe.get_hooks("app_include_icons", app_name=install.APP),
+			["/assets/stempelwerk/icons/module-icons.svg"],
+		)
+		self.assertEqual(
+			frappe.db.get_value("Workspace", "Stempelwerk", ["module", "icon", "public"], as_dict=True),
+			{"module": install.MODULE, "icon": "stempelwerk", "public": 1},
+		)
+		self.assertEqual(
+			frappe.db.get_value("Sidebar", install.SIDEBAR, ["module", "app", "header_icon"], as_dict=True),
+			{"module": install.MODULE, "app": install.APP, "header_icon": "stempelwerk"},
+		)
+		if not has_dock():
+			self.skipTest("this Frappe has no Dock")
+		dock = frappe.get_doc("Dock", install.APP)
+		self.assertEqual((dock.app, dock.standard, dock.mount_on), (install.APP, 1, "erpnext"))
+		self.assertEqual(
+			[(row.link_type, row.link_to, row.icon) for row in dock.items],
+			[("Sidebar", install.SIDEBAR, "stempelwerk")],
+		)
+
+	def test_removal_takes_the_dock_of_the_app_and_every_entry_that_opens_its_sidebar(self):
+		"""Frappe deletes the sidebar with the module but without its on_trash, and keeps every Dock, which names an
+		app and no module: the app's own dock, and an entry a user put on the rail of another app."""
+		if not has_dock():
+			self.skipTest("this Frappe has no Dock")
+		for layer in frappe.get_all(
+			"Dock", filters={"app": "erpnext", "user": "Administrator"}, pluck="name"
+		):
+			frappe.delete_doc("Dock", layer, ignore_permissions=True, force=True)
+		pinned = frappe.get_doc(
+			{
+				"doctype": "Dock",
+				"app": "erpnext",
+				"user": "Administrator",
+				"standard": 0,
+				"items": [
+					{
+						"link_type": "Sidebar",
+						"link_to": install.SIDEBAR,
+						"icon": "stempelwerk",
+						"title": "Stempelwerk",
+						"added": 1,
+					}
+				],
+			}
+		).insert(ignore_permissions=True)
+		self.assertEqual(rows_to_the_sidebar(), sorted([install.APP, pinned.name]))
+
+		self.uninstall()
+
+		self.assertEqual(frappe.get_all("Dock", filters={"app": install.APP}, pluck="name"), [])
+		self.assertEqual(rows_to_the_sidebar(), [])
+		# The user's own layer of the other app is theirs; only the entry that led to the app is gone.
+		self.assertTrue(frappe.db.exists("Dock", pinned.name))
+
+	def test_removal_on_a_site_without_the_fields_finds_nothing_to_do(self):
+		with self.registered():
+			self.assertEqual(install.remaining(), [])
+			self.uninstall()
+			self.assertEqual(install.remaining(), [])
+
+	def test_the_registries_of_the_app_name_what_the_site_holds(self):
+		"""The removal finds the records about the app by these names after Frappe has deleted the DocTypes, so they
+		must be every DocType of the module, and the fields of TRACES must exist."""
+		module = frappe.get_all("DocType", filters={"module": install.MODULE}, fields=["name", "issingle"])
+		self.assertEqual(sorted(doctype.name for doctype in module), sorted(install.DOCTYPES))
+		self.assertEqual(
+			sorted(doctype.name for doctype in module if doctype.issingle), sorted(install.SINGLES)
+		)
+		self.assertEqual(frappe.db.get_value("Workspace", install.WORKSPACE, "module"), install.MODULE)
+		self.assertEqual(frappe.db.get_value("Page", install.PAGE, "module"), install.MODULE)
+		for doctype, fieldname in install.TRACES:
+			with self.subTest(doctype=doctype):
+				self.assertTrue(frappe.db.has_column(doctype, fieldname))
+
+	def trace(self, doctype: str, fieldname: str, named: str) -> str:
+		"""A bare record of the DocType that names the given DocType, written as a row without its controller, so no
+		custom field alters a table and nothing is committed."""
+		doc = frappe.get_doc({"doctype": doctype, fieldname: named, **TRACE_VALUES[doctype]})
+		doc.name = frappe.generate_hash(length=12)
+		doc.db_insert()
+		return doc.name
+
+	def test_removal_takes_every_record_that_names_a_doctype_of_the_app(self):
+		"""Frappe drops the tables and deletes the DocTypes of the app, but the records in install.TRACES name a
+		DocType and no module, so bench uninstall-app leaves them (frappe/installer.py at v16.61.0). The same kind of
+		record about a stock DocType stays."""
+		# A bare custom field or property setter in the meta of a DocType would outlive the rollback in the cache.
+		for doctype in (*install.DOCTYPES, CONTROL):
+			self.addCleanup(frappe.clear_cache, doctype=doctype)
+		made = {
+			(doctype, named): self.trace(doctype, fieldname, named)
+			for doctype, fieldname in install.TRACES
+			for named in (*install.DOCTYPES, CONTROL)
+		}
+		self.uninstall()
+		for (doctype, named), name in made.items():
+			with self.subTest(doctype=doctype, named=named):
+				self.assertEqual(bool(frappe.db.exists(doctype, name)), named == CONTROL)
+
+	def test_removal_takes_the_property_setters_of_a_registered_field_that_frappe_deleted_first(self):
+		"""Deleting a custom field as a document takes its Property Setters (on_trash in custom_field.py at
+		v16.61.0), but bench uninstall-app deletes the fields of the module first and without their on_trash
+		(_delete_linked_documents in frappe/installer.py at v16.61.0), so the hook finds the field gone and the
+		Property Setter, which Customize Form saves without a module, still there."""
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		setter = {"doc_type": PROBE_DOCTYPE, "field_name": PROBE["fieldname"]}
+		with self.registered():
+			install.after_install()
+			make_property_setter(PROBE_DOCTYPE, PROBE["fieldname"], "hidden", "1", "Check")
+			self.assertTrue(frappe.db.exists("Property Setter", setter))
+			frappe.delete_doc("Custom Field", PROBE_NAME, ignore_on_trash=True, force=True)
+			self.assertTrue(frappe.db.exists("Property Setter", setter))
+			self.uninstall()
+			self.assertFalse(frappe.db.exists("Property Setter", setter))
+
+	def test_removal_takes_what_users_saved_for_the_views_of_the_app(self):
+		"""Frappe keeps a user's settings per key in __UserSettings and in the cache, which it writes back to the
+		table (frappe/model/utils/user_settings.py at v16.61.0); the billing page saves under its own name."""
+		from frappe.model.utils.user_settings import (
+			clear_user_settings_cache,
+			sync_user_settings,
+			update_user_settings,
+		)
+
+		for key in install.user_settings_keys():
+			# The cache is outside the transaction the rollback undoes.
+			self.addCleanup(clear_user_settings_cache, key)
+		update_user_settings(install.PAGE, {"invented": 1})
+		update_user_settings(install.MAPPING, {"invented": 1})
+		sync_user_settings()
+		saved = ci.found_user_settings()
+		for key in (install.PAGE, install.MAPPING):
+			with self.subTest(key=key):
+				self.assertIn(f"table {key}::Administrator", saved)
+				self.assertIn(f"cache {key}::Administrator", saved)
+
+		self.uninstall()
+
+		self.assertEqual(ci.found_user_settings(), [])

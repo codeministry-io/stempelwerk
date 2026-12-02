@@ -1,0 +1,51 @@
+{
+ "actions": [],
+ "creation": "2026-12-01 12:00:00.000000",
+ "description": "One entry a fetch from Kimai did not take, with the reason.",
+ "doctype": "DocType",
+ "editable_grid": 0,
+ "engine": "InnoDB",
+ "field_order": [
+  "entry_id",
+  "reason",
+  "text"
+ ],
+ "fields": [
+  {
+   "fieldname": "entry_id",
+   "fieldtype": "Int",
+   "label": "Kimai Entry",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "reason",
+   "fieldtype": "Select",
+   "label": "Reason",
+   "options": "Unreadable\nNot saved\nExport mark\nOwn entries only",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "text",
+   "fieldtype": "Data",
+   "label": "Text",
+   "in_list_view": 1,
+   "columns": 6,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Kimai Fetch Log Detail",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

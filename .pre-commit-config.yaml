@@ -1,0 +1,39 @@
+default_stages: [pre-commit]
+# Report every finding in one run instead of stopping at the first failing hook.
+fail_fast: false
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Markdown uses two trailing spaces as a hard line break. docs/architecture.html is one generated,
+      # self-contained diagram whose check compares its bytes with the receipt of its render, so no hook rewrites it.
+      - id: trailing-whitespace
+        exclude: '\.md$|^docs/architecture\.html$'
+      - id: end-of-file-fixer
+        exclude: '^docs/architecture\.html$'
+      - id: mixed-line-ending
+        args: ['--fix=lf']
+      - id: check-merge-conflict
+      - id: check-ast
+      - id: debug-statements
+      - id: check-json
+      - id: check-toml
+      - id: check-yaml
+      # The one file above the default of 500 kB: the diagram carries its viewer, so it opens without a network.
+      - id: check-added-large-files
+        exclude: '^docs/architecture\.html$'
+      - id: check-executables-have-shebangs
+      - id: detect-private-key
+      # Changes reach main only through a reviewed pull request.
+      - id: no-commit-to-branch
+        args: ['--branch', 'main']
+
+  # The Frappe app, with the settings of pyproject.toml: tabs, 110 characters, double quotes.
+  # The rev matches the ruff pin in requirements-dev.txt, so the hook and a direct `ruff` call agree.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: ['--fix']
+      - id: ruff-format

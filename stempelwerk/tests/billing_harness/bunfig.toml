@@ -1,0 +1,13 @@
+# The tests run against the page's own modules under stempelwerk/public/js/billing; setup.js stands in for the
+# one global of the desk those modules use, the translation function `__`, and loads the single-file components.
+[test]
+preload = ["./setup.js"]
+root = "."
+# The page's modules are tested completely, as the repository keeps its modules without a Frappe import. The
+# components are rendered to HTML, not driven: their decisions live in the pure modules beside them, which stay
+# at 100 %, and what only a browser shows (focus, clicks, the desk's controls) is checked in one.
+coverage = true
+coverageSkipTestFiles = true
+# fixtures.js is the harness's stand-in server, tooling like setup.js and render.js, not a module of the page.
+coveragePathIgnorePatterns = ["setup.js", "render.js", "fixtures.js", "**/*.vue"]
+coverageThreshold = { lines = 1.0, functions = 1.0 }

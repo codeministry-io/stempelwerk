@@ -1,0 +1,21 @@
+<!-- The icon of the module Stempelwerk, a punched card: on the rail of the desk, in the header of its sidebar
+     and wherever Frappe draws an icon by name. Frappe inserts this sprite into the page and draws a symbol as
+     <use href="#icon-NAME">, so each symbol is one filled shape in currentColor and the surface that holds it
+     sets the colour in both themes. stroke="none" keeps the stroke that Frappe's .icon class gives every icon
+     off the shape, so the punches stay open.
+
+     icon-stempelwerk     16 grid on whole pixels, for 16 to 22 pixels (sidebar header, rail tile)
+     icon-stempelwerk-lg  24 grid, round punches, from 32 pixels up -->
+
+<svg id="stempelwerk-module-symbols" aria-hidden="true" style="display: none;" class="icon" xmlns="http://www.w3.org/2000/svg">
+	<!-- Card with a cut corner; square punches 2 by 2 at 5,5 and 8,5; total bar x 5, y 9, 6 by 2, radius 1,
+	     with a tick one pixel up at its right end. -->
+	<symbol id="icon-stempelwerk" viewBox="0 0 16 16" stroke="none">
+		<path fill="currentColor" fill-rule="evenodd" d="M4 1H10L14 5V13A2 2 0 0 1 12 15H4A2 2 0 0 1 2 13V3A2 2 0 0 1 4 1Z M5 5H7V7H5Z M8 5H10V7H8Z M6 9H9V8H11V10A1 1 0 0 1 10 11H6A1 1 0 0 1 6 9Z"/>
+	</symbol>
+	<!-- Card with a cut corner; round punches r 1.5 at 9,9 and 13,9; total bar x 7.5, y 14, 9 by 3, radius 1.5,
+	     with a tick rising to y 12 at its right end. -->
+	<symbol id="icon-stempelwerk-lg" viewBox="0 0 24 24" stroke="none">
+		<path fill="currentColor" fill-rule="evenodd" d="M6 2H15L20 7V20A2 2 0 0 1 18 22H6A2 2 0 0 1 4 20V4A2 2 0 0 1 6 2Z M7.5 9A1.5 1.5 0 1 0 10.5 9A1.5 1.5 0 1 0 7.5 9Z M11.5 9A1.5 1.5 0 1 0 14.5 9A1.5 1.5 0 1 0 11.5 9Z M9 14H14.5V13A1 1 0 0 1 16.5 13V15.5A1.5 1.5 0 0 1 15 17H9A1.5 1.5 0 0 1 9 14Z"/>
+	</symbol>
+</svg>

@@ -1,0 +1,133 @@
+[project]
+name = "stempelwerk"
+# A neutral author: the repository is public, so no person, company or address appears here.
+authors = [{ name = "Stempelwerk contributors" }]
+description = "Bills time tracked in Kimai from ERPNext: finished Kimai time entries become Timesheets and Sales Invoice drafts"
+requires-python = ">=3.14"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+# flit reads the version from stempelwerk/__init__.py, so it is kept in one place only.
+dynamic = ["version"]
+# frappe and erpnext are installed and managed by bench, see [tool.bench.frappe-dependencies]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/codeministry-io/stempelwerk"
+Repository = "https://github.com/codeministry-io/stempelwerk.git"
+"Bug Reports" = "https://github.com/codeministry-io/stempelwerk/issues"
+
+[build-system]
+requires = ["flit_core >=3.12,<5"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.frappe-dependencies]
+frappe = ">=16.0.0,<17.0.0"
+erpnext = ">=16.0.0,<17.0.0"
+
+# bench run-tests imports every test_*.py of the app, the tests without a bench among them, and those import pytest,
+# which neither Frappe nor ERPNext bring. `bench setup requirements --dev` installs it into the bench; the version
+# matches the pytest pin in requirements-dev.txt.
+[tool.bench.dev-dependencies]
+pytest = "9.2.0"
+
+[tool.ruff]
+line-length = 110
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+  "F",   # pyflakes
+  "E",   # pycodestyle errors
+  "W",   # pycodestyle warnings
+  "I",   # import order
+  "UP",  # modern syntax
+  "B",   # bugbear
+  "RUF", # ruff's own rules
+  "S",   # bandit security checks
+  "SIM", # simplifications
+  "C4",  # comprehensions
+  "T20", # no print statements in library code
+]
+ignore = [
+  "E101", # indentation contains mixed spaces and tabs (Frappe uses tabs)
+  "W191", # indentation contains tabs
+  "E501", # line length is enforced by the formatter
+]
+# Frappe's generated DocType type hints live in frappe.types.DF; ruff treats it like the typing module.
+typing-modules = ["frappe.types.DF"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**/*.py" = ["S101", "S105", "S106", "S314"] # assert is fine in tests, their secrets are invented and they parse the app's own XML
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "tab"
+docstring-code-format = true
+
+[tool.pytest.ini_options]
+# Only the modules without a Frappe import run without a bench; the Frappe tests run with `bench run-tests`.
+# Each test module of that kind is listed here by name once it exists, so a Frappe test is never collected by
+# accident outside a bench.
+testpaths = [
+  "stempelwerk/tests/test_about.py",
+  "stempelwerk/tests/test_translations.py",
+  "stempelwerk/tests/test_rounding.py",
+  "stempelwerk/tests/test_kimai_records.py",
+  "stempelwerk/tests/test_kimai_client.py",
+  "stempelwerk/tests/test_app_files.py",
+  "stempelwerk/tests/test_report.py",
+  "stempelwerk/tests/test_mapping_rules.py",
+  "stempelwerk/tests/test_grouping.py",
+  "stempelwerk/tests/test_kimai_paging.py",
+  "stempelwerk/tests/test_preview.py",
+  "stempelwerk/tests/test_settings_rules.py",
+  "stempelwerk/tests/test_timesheet_fields.py",
+  "stempelwerk/tests/test_kimai_export.py",
+  "stempelwerk/tests/test_overview.py",
+  "stempelwerk/tests/test_fake_kimai.py",
+  "stempelwerk/tests/test_kimai_messages.py",
+  "stempelwerk/tests/test_fetch_result.py",
+  "stempelwerk/tests/test_boundary.py",
+  "stempelwerk/tests/test_api_contract.py",
+  "stempelwerk/tests/test_run_rules.py",
+  "stempelwerk/tests/test_fetch_rules.py",
+  "stempelwerk/tests/test_open_entries.py",
+  "stempelwerk/tests/test_billing_page_contract.py",
+  "stempelwerk/tests/test_draft_plan.py",
+  "stempelwerk/tests/test_export_rules.py",
+  "stempelwerk/tests/test_batch_rules.py",
+  "stempelwerk/tests/test_report_files.py",
+]
+addopts = "--strict-markers"
+
+[tool.coverage.run]
+# The modules without a Frappe import, which the tests without a bench reach completely. They are listed module by
+# module as they are added; a module that imports Frappe is tested with a bench and stays out of this list.
+source = [
+  "stempelwerk.about",
+  "stempelwerk.billing.rounding",
+  "stempelwerk.kimai.records",
+  "stempelwerk.kimai.client",
+  "stempelwerk.billing.report",
+  "stempelwerk.mapping.rules",
+  "stempelwerk.billing.grouping",
+  "stempelwerk.billing.preview",
+  "stempelwerk.settings_rules",
+  "stempelwerk.timesheet_fields",
+  "stempelwerk.kimai.messages",
+  "stempelwerk.kimai.fetch_result",
+  "stempelwerk.api_contract",
+  "stempelwerk.billing.run_rules",
+  "stempelwerk.kimai.fetch_rules",
+  "stempelwerk.billing.open_entries",
+  "stempelwerk.billing.draft_plan",
+  "stempelwerk.billing.export_rules",
+  "stempelwerk.billing.batch_rules",
+  "stempelwerk.invoice_fields",
+]
+branch = true
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
