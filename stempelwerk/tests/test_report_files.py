@@ -90,7 +90,7 @@ def test_the_template_escapes_every_value_itself():
 def test_the_rounding_rule_of_a_draft_is_kept_in_a_registered_field_of_the_sales_invoice():
 	assert "invoice_fields.DOCTYPE: invoice_fields.FIELDS," in INSTALL
 	assert invoice_fields.DOCTYPE == "Sales Invoice"
-	(field,) = invoice_fields.FIELDS
+	field, _report_file = invoice_fields.FIELDS
 	assert field["fieldname"] == invoice_fields.ROUNDING_RULE
 	assert field["fieldname"].startswith(PREFIX)
 	# A Data field: the value is a rule's stored value, read back only through parse_rule.
@@ -104,6 +104,61 @@ def test_the_rounding_rule_of_a_draft_is_kept_in_a_registered_field_of_the_sales
 	assert "module" not in field
 	with pytest.raises(TypeError):
 		field["label"] = "Changed"
+
+
+HIDDEN = {"read_only": 1, "hidden": 1, "no_copy": 1, "print_hide": 1, "translatable": 0}
+
+
+def test_the_report_file_of_the_app_is_remembered_in_a_registered_field_of_the_sales_invoice():
+	"""The File's name and not a pattern of its file name: a person may rename the attachment, or attach a file that
+	happens to be called alike, and neither may decide which File the submit replaces."""
+	rule, field = invoice_fields.FIELDS
+	assert field["fieldname"] == invoice_fields.REPORT_FILE
+	assert field["fieldname"].startswith(PREFIX)
+	assert field["insert_after"] == rule["fieldname"]
+	# A Data field and no Link: a Link to the File would keep Frappe from deleting the File it names.
+	assert field["fieldtype"] == "Data"
+	assert {key: field[key] for key in HIDDEN} == HIDDEN
+	assert field["label"] == "Activity Report File"
+	assert "module" not in field
+
+
+def test_the_timesheets_of_each_line_are_kept_in_a_registered_field_of_the_item_row():
+	assert "invoice_fields.ITEM_DOCTYPE: invoice_fields.ITEM_FIELDS," in INSTALL
+	assert invoice_fields.ITEM_DOCTYPE == "Sales Invoice Item"
+	(field,) = invoice_fields.ITEM_FIELDS
+	assert field["fieldname"] == invoice_fields.ITEM_TIMESHEETS
+	assert field["fieldname"].startswith(PREFIX)
+	assert field["fieldtype"] == "Small Text"
+	assert field["insert_after"] == "description"
+	assert {key: field[key] for key in HIDDEN} == HIDDEN
+	assert field["label"] == "Billed Timesheets"
+	assert "module" not in field
+	with pytest.raises(TypeError):
+		field["label"] = "Changed"
+
+
+def test_the_timesheets_of_a_line_are_written_one_per_line_and_read_back():
+	text = invoice_fields.timesheets_text(("TS-2026-00002", "TS-2026-00001"))
+	assert text == "TS-2026-00002\nTS-2026-00001"
+	assert invoice_fields.read_timesheets(text) == ("TS-2026-00002", "TS-2026-00001")
+	assert invoice_fields.timesheets_text(()) == ""
+
+
+@pytest.mark.parametrize("value", [None, "", "  \n\r\n "])
+def test_a_line_without_timesheets_reads_as_none(value):
+	"""A line a person added (travel, a flat fee) has no value in the field."""
+	assert invoice_fields.read_timesheets(value) == ()
+
+
+def test_the_timesheets_of_a_line_are_read_without_blanks_and_line_endings():
+	assert invoice_fields.read_timesheets(" TS-1\r\n\nTS-2 \r") == ("TS-1", "TS-2")
+
+
+@pytest.mark.parametrize("name", ["", "  ", "TS-1\nTS-2", "TS-1\r"])
+def test_a_timesheet_name_that_would_not_read_back_is_refused(name):
+	with pytest.raises(ValueError):
+		invoice_fields.timesheets_text(("TS-0", name))
 
 
 @pytest.mark.parametrize("rule", list(RoundingRule))

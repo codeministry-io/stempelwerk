@@ -17,10 +17,13 @@ from stempelwerk.billing.report import (
 	ActivityReport,
 	BilledEntry,
 	InvoiceDifferences,
+	LineComparison,
+	LineDifference,
 	ProjectSubtotal,
 	ReportRow,
 	ReportTotals,
 	build_report,
+	compare_lines,
 	hours_places,
 	invoice_differences,
 	report_view,
@@ -518,6 +521,74 @@ def test_the_differences_take_a_report_and_quantities_as_decimals():
 		invoice_differences(list(MONTH), [], quantity_digits=3, method=None)
 	with pytest.raises(TypeError):
 		invoice_differences(report, [(1.5, ("TS-0001",))], quantity_digits=3, method=None)
+	with pytest.raises(TypeError):
+		compare_lines(list(MONTH), [], quantity_digits=3, method=None)
+	with pytest.raises(TypeError):
+		compare_lines(report, [(1.5, ("TS-0001",))], quantity_digits=3, method=None)
+
+
+# --- comparing a submitted invoice with its report ---------------------------------------------------------------
+
+
+def test_a_line_that_bills_no_timesheet_is_no_difference():
+	"""A line a person added for travel or a flat fee bills no Timesheet: it is not the report's business, so it is
+	neither a wrong line nor a reason to warn. Before, its quantity was compared with no seconds and named."""
+	report = build_report(MONTH, BERLIN)
+	lines = [
+		line_of(report, ["TS-0001", "TS-0003", "TS-0005"]),
+		(Decimal("1.5"), ()),
+		line_of(report, ["TS-0002", "TS-0004"]),
+	]
+	assert not invoice_differences(report, lines, quantity_digits=3, method=None)
+	assert compare_lines(report, lines, quantity_digits=3, method=None) == LineComparison(
+		changed=(), unlisted=(), unbilled=(), twice=()
+	)
+
+
+def test_a_changed_quantity_names_the_line_with_both_hours():
+	report = build_report(MONTH, BERLIN)
+	good = line_of(report, ["TS-0001", "TS-0003", "TS-0005"])
+	quantity, references = line_of(report, ["TS-0002", "TS-0004"])
+	found = compare_lines(
+		report,
+		[good, (Decimal("2"), ()), (quantity + Decimal("0.5"), references)],
+		quantity_digits=3,
+		method=None,
+	)
+	assert found.changed == (LineDifference(number=3, invoice=quantity + Decimal("0.5"), report=quantity),)
+	assert (found.unlisted, found.unbilled, found.twice) == ((), (), ())
+	assert found
+
+
+def test_a_timesheet_row_removed_from_the_invoice_is_named_and_its_line_no_longer_adds_up():
+	"""The report is built from the Timesheets the invoice still lists; a line that names a Timesheet that is gone
+	from that table bills hours the report no longer carries."""
+	values = [value for value in MONTH if value.reference != "TS-0004"]
+	report = build_report(values, BERLIN)
+	full = build_report(MONTH, BERLIN)
+	kept = line_of(report, ["TS-0001", "TS-0003", "TS-0005"])
+	quantity, references = line_of(full, ["TS-0002", "TS-0004"])
+	found = compare_lines(report, [kept, (quantity, references)], quantity_digits=3, method=None)
+	assert found.unlisted == ("TS-0004",)
+	assert found.changed == (
+		LineDifference(number=2, invoice=quantity, report=line_of(report, ["TS-0002"])[0]),
+	)
+	assert (found.unbilled, found.twice) == ((), ())
+
+
+def test_a_timesheet_on_no_line_and_one_on_two_lines_are_told_apart():
+	report = build_report(MONTH, BERLIN)
+	lines = [
+		line_of(report, ["TS-0001", "TS-0003"]),
+		line_of(report, ["TS-0003", "TS-0002", "TS-0004"]),
+	]
+	found = compare_lines(report, lines, quantity_digits=3, method=None)
+	assert found.unbilled == ("TS-0005",)
+	assert found.twice == ("TS-0003",)
+	assert (found.changed, found.unlisted) == ((), ())
+	assert found
+	assert LineComparison(changed=(), unlisted=(), unbilled=(), twice=("TS-0003",))
+	assert LineComparison(changed=(), unlisted=("TS-0003",), unbilled=(), twice=())
 
 
 # --- what the print format shows ---------------------------------------------------------------------------------
