@@ -1,5 +1,5 @@
 """An entry without a complete mapping is kept as a draft Timesheet in the state Unmapped, with what is known and the
-missing part named, and becomes Ready on the next run once the mapping is added.
+missing part named, and becomes Mapped on the next run once the mapping is added.
 
 This is also the bench evidence for the open point of the spec: ERPNext saves a draft Timesheet without an activity
 type and without a project (erpnext/projects/doctype/timesheet/timesheet.py:183-196 at v16.61.0 checks the
@@ -82,11 +82,11 @@ class FetchUnmappedTest(FetchCase):
 		result = self.run_fetch()
 
 		doc = self.timesheet(entry_id)
-		self.assertEqual(doc.get(STATE), State.READY)
+		self.assertEqual(doc.get(STATE), State.MAPPED)
 		self.assertFalse(doc.employee)
 		self.assertEqual(result.counters.unmapped, 0)
 
-	def test_the_entry_is_ready_after_the_mapping_was_added_and_the_next_run_keeps_it_so(self):
+	def test_the_entry_is_mapped_after_the_mapping_was_added_and_the_next_run_keeps_it_so(self):
 		self.unmap("Activity", self.kimai_activity)
 		entry_id = self.entry()
 		self.run_fetch()
@@ -98,12 +98,12 @@ class FetchUnmappedTest(FetchCase):
 		result = self.run_fetch()
 
 		doc = self.timesheet(entry_id)
-		self.assertEqual(doc.get(STATE), State.READY)
+		self.assertEqual(doc.get(STATE), State.MAPPED)
 		self.assertFalse(doc.get(MISSING_PART))
 		self.assertEqual(doc.time_logs[0].activity_type, self.activity_type)
 		self.assertEqual((result.counters.unchanged, result.counters.unmapped), (1, 0))
 
-	def test_a_project_of_another_customer_is_not_ready(self):
+	def test_a_project_of_another_customer_is_not_mapped(self):
 		other_customer = site_data.customer(name="Fetch Test Other Customer")
 		foreign_project = site_data.project(name="Fetch Test Foreign Project", customer=other_customer)
 		self.map("Project", self.kimai_project, foreign_project)

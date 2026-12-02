@@ -1,7 +1,7 @@
 {
  "actions": [],
  "creation": "2026-12-01 12:00:00.000000",
- "description": "Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and what invoice drafts are created with.",
+ "description": "Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and which company the Timesheets belong to.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
@@ -14,10 +14,8 @@
   "fetch_interval",
   "column_break_fetching",
   "start_date",
-  "section_invoicing",
+  "section_timesheets",
   "company",
-  "column_break_invoicing",
-  "default_item",
   "section_employees",
   "require_employee_mapping",
   "section_kimai_actions",
@@ -80,31 +78,19 @@
    "label": "Start date",
    "default": "Today",
    "mandatory_depends_on": "eval:doc.enabled",
-   "description": "Time entries that began before this day are never fetched. Set it to the day you start billing from ERPNext, so that time already billed in your previous system does not come back."
+   "description": "Time entries that began before this day are never fetched. Set it to the day you start working with ERPNext, so that time already settled in your previous system does not come back."
   },
   {
-   "fieldname": "section_invoicing",
+   "fieldname": "section_timesheets",
    "fieldtype": "Section Break",
-   "label": "Invoice drafts"
+   "label": "Timesheets"
   },
   {
    "fieldname": "company",
    "fieldtype": "Link",
    "label": "Company",
    "options": "Company",
-   "description": "The company invoice drafts are created for when the project of a time entry names no company."
-  },
-  {
-   "fieldname": "column_break_invoicing",
-   "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "default_item",
-   "fieldtype": "Link",
-   "label": "Default invoice item",
-   "options": "Item",
-   "mandatory_depends_on": "eval:doc.enabled",
-   "description": "The item the hours are billed with on an invoice draft, for example a service item for consulting."
+   "description": "The company a Timesheet belongs to when the project of its time entry names no company."
   },
   {
    "fieldname": "section_employees",
@@ -116,7 +102,7 @@
    "fieldtype": "Check",
    "label": "Users must be mapped to employees",
    "default": "1",
-   "description": "When ticked, a time entry is billed only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to bill the entries of users without an employee as well."
+   "description": "When ticked, a time entry counts as mapped only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to accept the entries of users without an employee as well."
   },
   {
    "fieldname": "section_kimai_actions",

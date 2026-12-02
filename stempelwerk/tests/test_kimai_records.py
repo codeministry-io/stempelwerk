@@ -2,7 +2,7 @@
 
 The input is what `GET /api/timesheets?full=true` of Kimai 2.74.0 returns, already decoded from JSON. Every entry
 either becomes an immutable value with an exact duration in whole seconds and its time zone kept, or is refused with
-the entry id and the field that could not be read: an entry that is only guessed at could end up on an invoice."""
+the entry id and the field that could not be read: an entry that is only guessed at could end up on a Timesheet a person relies on."""
 
 import copy
 import dataclasses
@@ -169,7 +169,7 @@ def test_values_are_immutable_and_slotted():
 def test_duration_is_exact_whole_seconds_from_begin_end_and_break():
 	entry = parse_entry(kimai_entry(begin="2026-11-03T09:00:07+0100", end="2026-11-03T09:20:00+0100"))
 
-	# 19 minutes 53 seconds less 15 minutes of break: no float on the way, no rounding to minutes.
+	# 19 minutes 53 seconds less 15 minutes of break: no float on the way, nothing rounded to minutes.
 	assert entry.duration == 293
 	assert type(entry.duration) is int
 
@@ -216,7 +216,7 @@ def test_iso_offsets_in_basic_and_extended_form_are_read(begin, offset):
 
 
 def test_reported_duration_that_differs_is_exposed_next_to_the_computed_one():
-	# Kimai's rounding rules may round the stored duration, so 2:15 h of work can be reported as 2:30 h.
+	# Kimai's own rules may round the stored duration, so 2:15 h of work can be reported as 2:30 h.
 	entry = parse_entry(kimai_entry(duration=9000))
 
 	assert entry.duration == 8100

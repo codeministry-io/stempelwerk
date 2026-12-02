@@ -1,4 +1,4 @@
-"""The fetch from Kimai as the site runs it: queued from the billing page or by the scheduler, one run at a time,
+"""The fetch from Kimai as the site runs it: queued from the page or by the scheduler, one run at a time,
 each run written to the fetch log.
 
 `run` is the fetch itself: it reads the complete open set of Kimai and keeps one draft Timesheet per entry, and it
@@ -209,7 +209,7 @@ def _unexpected(started):
 
 
 def _publish(requester: str | None) -> None:
-	"""Send the fetch_status answer to every user of the billing page and to the person who asked.
+	"""Send the fetch_status answer to every user of the page and to the person who asked.
 
 	Every user of the page gets it, not only the one who pressed the button: a scheduled run has no one who asked,
 	and a page open elsewhere would otherwise show a stale last fetch and miss the new entries. The answer holds only
@@ -288,7 +288,6 @@ def _run(settings, token, started):
 		token=token,
 		start_date=settings.start_date,
 		company=settings.company,
-		default_item=settings.default_item,
 		interval=settings.fetch_interval,
 	)
 	if refused is fetch_rules.Refusal.DISABLED:
@@ -485,7 +484,7 @@ class _Writer:
 	def keep(self, entry):
 		from stempelwerk.kimai import fetch_rules
 		from stempelwerk.mapping.rules import resolve
-		from stempelwerk.timesheet_fields import STATE, State, kimai_id_value
+		from stempelwerk.timesheet_fields import State, kimai_id_value
 
 		result = resolve(entry, self.table, employee_required=self.employee_required)
 		project_customer, project_company = self._project(result.project)
@@ -498,7 +497,6 @@ class _Writer:
 				settings_company=self.settings_company,
 				project_company=project_company,
 				project_customer=project_customer,
-				kept_state=row.get(STATE) if row else None,
 			)
 		except ValueError:
 			# References the app could not store with certainty: never written, only reported; a submitted Timesheet
@@ -732,8 +730,7 @@ def project_values(project: str | None) -> tuple[str | None, str | None]:
 
 
 def _fill(doc, draft, now):
-	"""Write the draft into the Timesheet and its one row. The exclusion reason is never written here: it is a
-	person's."""
+	"""Write the draft into the Timesheet and its one row."""
 	from stempelwerk.timesheet_fields import KIMAI_ID, LAST_SEEN, REFERENCES
 
 	doc.update({KIMAI_ID: draft.kimai_id, REFERENCES: draft.references, LAST_SEEN: now})
@@ -755,7 +752,7 @@ def _fill(doc, draft, now):
 def write_resolution(doc, resolution) -> None:
 	"""Write what the mapping decides onto a Timesheet with exactly one row: the fetch passes its Draft, a saved
 	mapping row a fetch_rules.Resolution, which share these names, so both put a resolution on a Timesheet the same
-	way. Only the app's fields; the exclusion reason is a person's and stays. The rates are cleared so that ERPNext
+	way. Only the app's fields. The rates are cleared so that ERPNext
 	fills them anew from Activity Cost or Activity Type (timesheet_detail.py:74-89, update_cost, keeps a rate that
 	is already set), as the spec decides; a new activity type or employee therefore brings its own rate."""
 	from stempelwerk.timesheet_fields import MISSING_PART, STATE

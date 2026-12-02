@@ -5,7 +5,7 @@ standard library only, without I/O, logging or state, so the rules that decide w
 completely without a bench.
 
 An entry that cannot be read with certainty is refused with a `KimaiRecordError` naming the entry and the field, and
-never completed by a guess: what is guessed here could end up on an invoice. Fields the app does not read are
+never completed by a guess: what is guessed here could end up on a Timesheet a person relies on. Fields the app does not read are
 ignored, because Kimai documents that the attribute set of its API is not stable. Kimai's rates are not modelled;
 the app prices hours from ERPNext.
 """

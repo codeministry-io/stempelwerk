@@ -2,8 +2,8 @@
 
 Each finished Kimai time entry becomes one draft Timesheet with one row. The Kimai id on that Timesheet is what
 makes a repeated fetch find the Timesheet it made before instead of making a second one; the other fields carry
-where the entry stands for billing. The states "on a draft" and "billed" are not stored: they are derived from the
-invoices, so they can never disagree with ERPNext.
+whether the entry is mapped, whether it still matches Kimai and whether Kimai knows it as exported. What ERPNext
+does with the Timesheet afterwards is not stored here, so it can never disagree with ERPNext.
 
 Nobody edits these fields in the desk, and a duplicated or amended Timesheet leaves them behind. install.py
 registers them in CUSTOM_FIELDS and sets their module, so install, migrate and uninstall handle them. The module is
@@ -21,7 +21,7 @@ from stempelwerk.mapping.rules import MappingKind
 
 DOCTYPE = "Timesheet"
 # The last entry of field_order of Timesheet in ERPNext (erpnext/projects/doctype/timesheet/timesheet.json at
-# v16.61.0), so the section of the app comes after every field of ERPNext, at the end of the tab "Billing".
+# v16.61.0), so the section of the app comes after every field of ERPNext, at the end of the last tab.
 AFTER = "amended_from"
 
 SECTION = "stempelwerk_section"
@@ -38,8 +38,7 @@ KIMAI_ID = "stempelwerk_kimai_id"
 STATE = "stempelwerk_state"
 # The machine-readable reason of mapping.rules.missing_reason, such as "Project,User".
 MISSING_PART = "stempelwerk_missing_part"
-EXCLUSION_REASON = "stempelwerk_exclusion_reason"
-# Why a submitted Timesheet that is on no invoice no longer matches Kimai (Stale); empty while it matches.
+# Why a submitted Timesheet no longer matches Kimai (Stale); empty while it matches.
 STALE = "stempelwerk_stale_reason"
 LAST_SEEN = "stempelwerk_last_seen"
 # Set when the fetch has stored the Timesheet and the entry is still to be marked as exported in Kimai.
@@ -50,19 +49,18 @@ REFERENCES = "stempelwerk_kimai_references"
 
 
 class State(StrEnum):
-	"""Where a fetched entry stands for billing. The values are the select options of the state field and are
-	stored, so they never change."""
+	"""Whether the mapping gives a fetched entry everything a Timesheet needs. The values are the select options
+	of the state field and are stored, so they never change."""
 
 	UNMAPPED = "Unmapped"
-	READY = "Ready"
-	EXCLUDED = "Excluded"
+	MAPPED = "Mapped"
 
 
 class Stale(StrEnum):
-	"""Why a submitted Timesheet that no invoice lists is left out of billing until Kimai matches it again. ERPNext
-	refuses to edit or delete a submitted Timesheet, so the fetch cannot bring it up to date; it marks it instead,
-	and the billing reader never offers a marked one. Kept apart from the state, so a person's exclusion survives.
-	The values are the select options of the field and are stored, so they never change."""
+	"""Why a submitted Timesheet no longer matches Kimai. ERPNext refuses to edit or delete a submitted Timesheet,
+	so the fetch cannot bring it up to date; it marks it instead, for the person who works with it. Kept apart from
+	the state, which says only whether the entry is mapped. The values are the select options of the field and are
+	stored, so they never change."""
 
 	GONE = "Gone from Kimai"
 	CHANGED = "Changed"
@@ -98,10 +96,10 @@ _FIELDS = (
 	{
 		"fieldname": STATE,
 		"fieldtype": "Select",
-		"label": "Billing State",
-		"description": "Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excluded: a person left the entry out of billing.",
+		"label": "Mapping State",
+		"description": "Unmapped: a Kimai value has no mapping yet. Mapped: customer, project, activity type and employee are known.",
 		# The empty first option keeps the state empty on a Timesheet a person creates in the desk.
-		"options": "\nUnmapped\nReady\nExcluded",
+		"options": "\nUnmapped\nMapped",
 		**_COMMON,
 	},
 	{
@@ -112,17 +110,10 @@ _FIELDS = (
 		**_COMMON,
 	},
 	{
-		"fieldname": EXCLUSION_REASON,
-		"fieldtype": "Small Text",
-		"label": "Exclusion Reason",
-		"description": "Why a person left the entry out of billing.",
-		**_COMMON,
-	},
-	{
 		"fieldname": STALE,
 		"fieldtype": "Select",
 		"label": "Stale Reason",
-		"description": "Set on a submitted Timesheet that no invoice lists and that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. Such a Timesheet is never billed; the fetch clears the reason once Kimai matches it again.",
+		"description": "Set on a submitted Timesheet that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. The fetch clears the reason once Kimai matches it again.",
 		"options": "\nGone from Kimai\nChanged",
 		**_COMMON,
 		**_AFTER_SUBMIT,
@@ -153,7 +144,7 @@ _FIELDS = (
 	},
 	{
 		# The ids and names of the entry's user, customer, project and activity and its durations, as JSON, so the
-		# billing page can say which Kimai value is not mapped without asking Kimai again.
+		# page can say which Kimai value is not mapped without asking Kimai again.
 		"fieldname": REFERENCES,
 		"fieldtype": "Long Text",
 		"label": "Kimai References",

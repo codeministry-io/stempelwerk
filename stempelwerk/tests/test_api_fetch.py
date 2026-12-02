@@ -1,4 +1,4 @@
-"""The fetch methods of the billing page on a real site: fetch_status names the last run, fetch_now queues one fetch
+"""The fetch methods of the page on a real site: fetch_status names the last run, fetch_now queues one fetch
 and the run publishes its fetch_status answer as the realtime event.
 
 The queue itself is patched: a job left in a real queue would outlive the test's transaction and run against the

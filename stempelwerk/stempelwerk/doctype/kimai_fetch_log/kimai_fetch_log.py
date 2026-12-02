@@ -22,7 +22,7 @@ from stempelwerk.kimai.fetch_result import Counters, FetchResult, Outcome, Reaso
 DOCTYPE = install.FETCH_LOG
 DETAIL = install.FETCH_LOG_DETAIL
 
-# How long a record of a run is kept. Ninety days cover a quarter of billing questions; at the shortest interval of
+# How long a record of a run is kept. Ninety days cover the questions of a quarter; at the shortest interval of
 # fifteen minutes that is under nine thousand small records. It stays a constant until a bookkeeper needs another
 # period: a setting would be one more thing to explain for a number nobody has asked to change.
 RETENTION_DAYS = 90

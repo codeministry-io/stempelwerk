@@ -1,5 +1,5 @@
 """A second fetch creates nothing new: it finds the Timesheet of each entry by its Kimai id, takes over what changed in
-Kimai while the entry is unbilled, leaves an excluded entry excluded, never touches a submitted Timesheet but reports
+Kimai while the entry is unbilled, never touches a submitted Timesheet but reports
 the change, and removes the draft of an entry that left Kimai's open set, but only after a clean read. A submitted
 Timesheet is never edited; it is marked stale instead (test_fetch_freed covers it in full)."""
 
@@ -13,12 +13,9 @@ from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fetch_case import FetchCase
 from stempelwerk.timesheet_fields import (
-	EXCLUSION_REASON,
 	REFERENCES,
 	STALE,
-	STATE,
 	Stale,
-	State,
 	description_digest,
 	load_references,
 )
@@ -90,22 +87,6 @@ class FetchTwiceTest(FetchCase):
 
 		self.assertEqual(self.timesheet(entry_id).time_logs[0].project, other_project)
 
-	def test_an_excluded_entry_keeps_its_state_and_reason_but_takes_over_changes(self):
-		entry_id = self.entry(description="Invented first text")
-		self.run_fetch()
-		name = self.timesheet(entry_id).name
-		frappe.db.set_value(
-			"Timesheet", name, {STATE: State.EXCLUDED.value, EXCLUSION_REASON: "Invented goodwill"}
-		)
-		self.kimai.update_entry(entry_id, description="Invented second text")
-
-		self.run_fetch()
-
-		doc = self.timesheet(entry_id)
-		self.assertEqual(doc.get(STATE), State.EXCLUDED)
-		self.assertEqual(doc.get(EXCLUSION_REASON), "Invented goodwill")
-		self.assertEqual(doc.time_logs[0].description, "Invented second text")
-
 	def test_a_description_with_markup_is_unchanged_on_the_second_fetch(self):
 		entry_id = self.entry(description=MARKUP)
 		self.run_fetch()
@@ -157,7 +138,7 @@ class FetchTwiceTest(FetchCase):
 		self.assertEqual(doc.docstatus, 1)
 		self.assertEqual(frappe.utils.get_datetime(doc.modified), modified)
 		self.assertEqual(doc.time_logs[0].description, "Invented billed text")
-		# On no invoice: it must not stay billable with the old text, so it is marked.
+		# It must not pass for current with the old text, so it is marked.
 		self.assertEqual(doc.get(STALE), Stale.CHANGED)
 		self.assertEqual(result.counters.not_saved, 1)
 		[detail] = result.details
@@ -202,16 +183,11 @@ class FetchTwiceTest(FetchCase):
 
 	def test_nothing_is_removed_when_a_promised_page_answers_404(self):
 		# The set shrinks between page 1 and page 2: Kimai answers the promised page 2 with 404. The drafts of the
-		# entries on page 2 were never read and must stay, with a person's exclusion.
+		# entries on page 2 were never read and must stay.
 		fillers = [self.entry(billable=False) for _ in range(499)]
 		unread = self.entry()
-		excluded = self.entry()
+		other = self.entry()
 		self.run_fetch()
-		frappe.db.set_value(
-			"Timesheet",
-			self.timesheet(excluded).name,
-			{STATE: State.EXCLUDED, EXCLUSION_REASON: "Invented reason"},
-		)
 		for filler in fillers:
 			self.kimai.update_entry(filler, billable=True)
 		self.kimai.before_page(2, lambda fake: fake.entries.pop(fillers[0]))
@@ -222,7 +198,7 @@ class FetchTwiceTest(FetchCase):
 		self.assertEqual(result.error_code, ErrorCode.PAGING_INCONSISTENT.value)
 		self.assertEqual(result.counters.removed, 0)
 		self.assertTrue(self.has_timesheet(unread))
-		self.assertEqual(self.timesheet(excluded).get(EXCLUSION_REASON), "Invented reason")
+		self.assertTrue(self.has_timesheet(other))
 		self.assertEqual(self.kimai_timesheets(), 2)
 
 	def test_nothing_is_removed_when_kimai_fails(self):

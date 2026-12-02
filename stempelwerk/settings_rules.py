@@ -56,7 +56,6 @@ class Problem(StrEnum):
 	TOKEN_INVALID = "token_invalid"  # noqa: S105 -- a code, not a token
 	INTERVAL_UNKNOWN = "interval_unknown"
 	START_DATE_MISSING = "start_date_missing"
-	DEFAULT_ITEM_MISSING = "default_item_missing"
 
 
 @dataclass(frozen=True)
@@ -78,7 +77,6 @@ def check(
 	address: str | None,
 	token: str | None,
 	start_date: object,
-	default_item: str | None,
 	interval: object,
 	stored_address: object = NOT_SAVING,
 ) -> Checked:
@@ -153,8 +151,6 @@ def check(
 		problems.append(Problem.INTERVAL_UNKNOWN)
 	if enabled and not start_date:
 		problems.append(Problem.START_DATE_MISSING)
-	if enabled and not default_item:
-		problems.append(Problem.DEFAULT_ITEM_MISSING)
 
 	return Checked(address=address, problems=tuple(problems))
 

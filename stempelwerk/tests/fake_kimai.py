@@ -255,7 +255,7 @@ class FakeKimai:
 
 		A naive `begin` is a wall-clock time in `zone`, the time zone the entry was recorded in; an aware one keeps its
 		own offset. `minutes` is the working time, the break comes on top of it. `reported_duration` overrides the
-		duration Kimai reports, as after its rounding."""
+		duration Kimai reports, as after Kimai rounded it."""
 		entry_id = self._new_id("entry")
 		if activity is not None and self.activities[activity].project is not None:
 			bound = self.activities[activity].project
@@ -589,7 +589,7 @@ class FakeKimai:
 		Expanded (full=true) user, project and activity are objects, otherwise their ids (the virtual properties of
 		lines 46-48). begin and end are written in the time zone the entry was recorded in (getBegin and getEnd as
 		accessors, lines 108 and 119; the zone in line 126). The rate fields (groups Timesheet_Rate and
-		Timesheet_Entity_Rate, filtered by RateExclusionStrategy) are left out, as Stempelwerk prices from ERPNext."""
+		Timesheet_Entity_Rate, which Kimai serves only to who may see rates) are left out, as Stempelwerk prices from ERPNext."""
 		data = {
 			"id": entry.id,
 			"begin": entry.begin.strftime(_KIMAI_DATETIME),

@@ -381,8 +381,8 @@ def test_the_workspace_shows_every_shortcut_it_defines_and_no_other():
 	assert shown == sorted(shortcut["label"] for shortcut in workspace["shortcuts"])
 
 
-def test_the_workspace_is_for_the_roles_of_the_billing_page():
-	# install.py: the app creates no role; the billing page is for the accounting roles of ERPNext.
+def test_the_workspace_is_for_the_accounting_roles_of_erpnext():
+	# install.py: the app creates no role of its own.
 	roles = read_json(WORKSPACE)["roles"]
 	assert all(set(row) == {"role"} for row in roles)
 	assert sorted(row["role"] for row in roles) == ["Accounts Manager", "Accounts User"]
@@ -449,73 +449,159 @@ def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
 	assert {symbol_of(icon) for icon in named} <= included_symbols()
 
 
-# The billing page
+# Nothing of the invoicing flow
+#
+# The app imports time entries as Timesheets and marks them in Kimai; ERPNext bills them with its own means. What
+# once turned them into invoices is gone, and this guard keeps it from coming back: no file, no DocType, no page, no
+# print format, no hook, no field and no setting for an invoice draft, its preview, the rounding and grouping of its
+# lines, the exclusion of entries, a batch run or an activity report.
 
-PAGE_NAME = "stempelwerk-billing"
-# Frappe imports a standard Page from <module folder>/page/<scrubbed name>/<scrubbed name>.json and the desk loads
-# the script of the same name beside it.
-PAGE = MODULE_FOLDER / "page" / "stempelwerk_billing" / "stempelwerk_billing.json"
-PAGE_SCRIPT = PAGE.with_suffix(".js")
-BUNDLE = "billing.bundle.js"
-
-
-def test_the_billing_page_lies_where_frappe_imports_it_from():
-	page = read_json(PAGE)
-	scrubbed = page["name"].lower().replace("-", "_").replace(" ", "_")
-	assert PAGE.parent.name == PAGE.stem == scrubbed
-	assert PAGE.parent.parent.name == "page"
-	assert PAGE.parents[2] == MODULE_FOLDER
-	assert (PAGE.parent / "__init__.py").is_file()
-	assert (PAGE.parent.parent / "__init__.py").is_file()
-	assert PAGE_SCRIPT.is_file()
-
-
-def test_the_billing_page_is_a_standard_page_of_the_module_for_the_roles_of_the_billing_page():
-	page = read_json(PAGE)
-	assert {
-		key: page[key]
-		for key in ("doctype", "name", "page_name", "title", "module", "standard", "system_page")
-	} == {
-		"doctype": "Page",
-		"name": PAGE_NAME,
-		"page_name": PAGE_NAME,
-		"title": "Billing",
-		"module": MODULE,
-		"standard": "Yes",
-		"system_page": 0,
-	}
-	assert all(set(row) == {"role"} for row in page["roles"])
-	assert sorted(row["role"] for row in page["roles"]) == ["Accounts Manager", "Accounts User"]
-	# The script comes from the file beside the document; nothing is run or styled from the document itself.
-	assert (page["script"], page["style"], page["content"]) == (None, None, None)
-
-
-def test_the_page_script_hands_the_wrapper_to_the_bundle_and_fails_politely_without_it():
-	script = PAGE_SCRIPT.read_text(encoding="utf-8")
-	assert f'frappe.pages["{PAGE_NAME}"].on_page_load = function (wrapper) {{' in script
-	assert f'frappe.pages["{PAGE_NAME}"].on_page_show = function (wrapper) {{' in script
-	assert "frappe.ui.make_app_page({" in script
-	assert '__("Billing")' in script
-	assert f'.require("{BUNDLE}")' in script
-	# Without the bundle in the manifest, or when it fails to load or lacks the page, a notice is shown.
-	assert f'manifest["{BUNDLE}"]' in script
-	assert ".catch(unavailable)" in script
-	assert script.count("unavailable()") >= 2
-	# The desk runs page scripts in its global scope: a name declared there would clash on the next load.
-	assert re.findall(r"^(?:const|let|var|function|class)\b", script, re.MULTILINE) == []
+ROOT = APP.parent
+# The words of the removed flow, as a text of the app would have to spell them.
+REMOVED = re.compile(
+	r"invoic|billing|batch|preview|\brounding|grouping|exclu(?:sion|ded)|\bexclude\b|activity[ _]report|default_item|wkhtmltopdf",
+	re.IGNORECASE,
+)
+# A path says less than a text, so a file is also refused for a word a text may use: a Timesheet is a draft, too.
+REMOVED_PATH = re.compile(rf"{REMOVED.pattern}|draft|report", re.IGNORECASE)
+# The two fields of ERPNext's Timesheet Detail the fetch fills (erpnext/projects/doctype/timesheet_detail at
+# v16.61.0). They are ERPNext's names and say nothing about the app.
+ERPNEXT_NAMES = ("billing_hours", "billing_rate")
+# The tests that name a word of the removed flow to prove its absence, each with what it proves.
+GUARDS = {
+	"tests/test_app_files.py": "this guard",
+	"tests/test_no_invoicing.py": "no statement and no source names the invoice",
+	"tests/test_fetch_rules.py": "no detail of a fetch names an invoice",
+	"tests/test_export_rules.py": "no target and no detail of the export mark names an invoice",
+	"tests/test_timesheet_fields.py": "no description of a field names an invoice",
+}
+TEXT = {
+	".py",
+	".json",
+	".js",
+	".vue",
+	".html",
+	".css",
+	".csv",
+	".txt",
+	".svg",
+	".md",
+	".toml",
+	".mjs",
+	".yml",
+}
+NO_SOURCE = {"__pycache__", "node_modules", "dist", "shots"}
+DOCTYPES = {"stempelwerk_settings", "kimai_mapping", "kimai_fetch_log", "kimai_fetch_log_detail"}
+SETTINGS = MODULE_FOLDER / "doctype" / "stempelwerk_settings" / "stempelwerk_settings.json"
+OUTSIDE = (ROOT / "pyproject.toml", ROOT / ".github" / "workflows" / "app.yml")
 
 
-def test_the_workspace_and_the_sidebar_lead_to_the_billing_page():
-	shortcuts = read_json(WORKSPACE)["shortcuts"]
-	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [
-		("Page", PAGE_NAME, "Billing")
-	]
-	links = [(item["link_type"], item["link_to"]) for item in read_json(SIDEBAR)["items"]]
-	assert ("Page", PAGE_NAME) in links
+def app_files() -> list[Path]:
+	return sorted(
+		path
+		for path in APP.rglob("*")
+		if path.is_file() and not NO_SOURCE & set(path.parts) and not path.name.startswith(".")
+	)
 
 
-def test_a_billing_run_is_named_by_a_naming_series_of_its_own():
-	# A series of its own keeps its counter in a row of the table Series that the removal can take
-	# (stempelwerk.install.BILLING_RUN_SERIES); a "format:" name shares its counter with every other one.
-	doctype = read_json(MODULE_FOLDER / "doctype" / "billing_run" / "billing_run.json")
-	assert (doctype["autoname"], doctype["naming_rule"]) == ("SW-RUN-.YYYY.-.#####", "Expression (old style)")
+def named(text: str) -> list[str]:
+	"""The words of the removed flow a text holds, ERPNext's own field names taken out first."""
+	for name in ERPNEXT_NAMES:
+		text = text.replace(name, "")
+	return REMOVED.findall(text)
+
+
+def texts_of(value: object) -> list[str]:
+	"""Every key and every text of a document, however deep."""
+	if isinstance(value, dict):
+		return [text for key, item in value.items() for text in (key, *texts_of(item))]
+	if isinstance(value, list | tuple):
+		return [text for item in value for text in texts_of(item)]
+	return [value] if isinstance(value, str) else []
+
+
+def test_the_guard_finds_each_word_of_the_removed_flow_and_spares_the_names_of_erpnext():
+	assert named("The Sales Invoice draft and its preview") == ["Invoic", "preview"]
+	assert len(named("billing page, Billing Run, batch, rounding rule, grouping")) == 5
+	assert len(named("excluded, an exclusion, exclude and include")) == 3
+	assert named("EXCLUDE_SELECT_OPTIONS of Frappe; the query leaves them out; surrounding space") == []
+	assert len(named("Activity Report activity_report default_item wkhtmltopdf")) == 4
+	assert named('row.billing_hours = hours; "billing_rate": 0') == []
+	assert named("a Timesheet draft that is mapped and marked as exported") == []
+	assert REMOVED_PATH.search("tests/draft_case.py") and REMOVED_PATH.search("billing/report.py")
+	assert not REMOVED_PATH.search("kimai/export_rules.py")
+	assert texts_of({"a": [{"b": "c"}, 1], "d": None}) == ["a", "b", "c", "d"]
+
+
+def test_no_file_and_no_folder_is_named_after_the_removed_flow():
+	files = app_files()
+	assert len(files) > 50
+	# A guard is named after what it keeps away.
+	names = [str(path.relative_to(APP)) for path in files]
+	assert [name for name in names if name not in GUARDS and REMOVED_PATH.search(name)] == []
+
+
+def test_no_text_of_the_app_names_the_removed_flow():
+	found = []
+	for path in [*app_files(), *OUTSIDE]:
+		relative = str(path.relative_to(APP if APP in path.parents else ROOT))
+		if path.suffix not in TEXT or relative in GUARDS:
+			continue
+		for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+			if named(line):
+				found.append(f"{relative}:{number}")
+	assert found == []
+	# Every guard that is spared still exists, so the list cannot hide a file that came back under its name.
+	assert all((APP / name).is_file() for name in GUARDS)
+
+
+def test_the_module_holds_the_doctypes_of_the_import_and_no_print_format():
+	assert {path.name for path in (MODULE_FOLDER / "doctype").iterdir() if path.is_dir()} - {
+		"__pycache__"
+	} == DOCTYPES
+	assert not (MODULE_FOLDER / "print_format").exists()
+	assert not (APP / "billing").exists()
+
+
+def test_no_hook_belongs_to_the_removed_flow():
+	values = {name: value for name, value in vars(hooks).items() if not name.startswith("__")}
+	assert [name for name, value in values.items() if named(name) or named(repr(value))] == []
+	# Nothing renders a print format of the app, and no DocType of the app lets a linked document go.
+	assert "jinja" not in values
+	assert "ignore_links_on_delete" not in values
+	assert set(values.get("doc_events", {})) <= {"Timesheet"}
+	scheduled = [method for methods in hooks.scheduler_events["cron"].values() for method in methods]
+	assert scheduled == ["stempelwerk.kimai.fetch.scheduled"]
+
+
+def test_the_fields_on_the_timesheet_know_mapped_and_unmapped_and_nothing_of_an_invoice():
+	from stempelwerk import timesheet_fields
+
+	assert [state.value for state in timesheet_fields.State] == ["Unmapped", "Mapped"]
+	state = next(field for field in timesheet_fields.FIELDS if field["fieldname"] == timesheet_fields.STATE)
+	assert (state["label"], state["options"]) == ("Mapping State", "\nUnmapped\nMapped")
+	assert [field["fieldname"] for field in timesheet_fields.FIELDS if named(field["fieldname"])] == []
+	assert [text for field in timesheet_fields.FIELDS for text in texts_of(dict(field)) if named(text)] == []
+
+
+def test_the_settings_hold_the_company_under_timesheets_and_no_item():
+	settings = read_json(SETTINGS)
+	assert [text for text in texts_of(settings) if named(text)] == []
+	fields = settings["fields"]
+	assert [field["fieldname"] for field in fields] == settings["field_order"]
+	assert "Item" not in {field.get("options") for field in fields}
+	# The section a field stands in is the last Section Break before it.
+	section = None
+	for field in fields:
+		if field["fieldtype"] == "Section Break":
+			section = field
+		if field["fieldname"] == "company":
+			break
+	assert (section["fieldname"], section["label"]) == ("section_timesheets", "Timesheets")
+
+
+def test_the_menu_leads_to_nothing_of_the_removed_flow():
+	for path in (WORKSPACE, SIDEBAR, DOCK):
+		assert [text for text in texts_of(read_json(path)) if named(text)] == [], path.name
+	pages = MODULE_FOLDER / "page"
+	assert [path.name for path in pages.iterdir() if path.is_dir() and REMOVED_PATH.search(path.name)] == []

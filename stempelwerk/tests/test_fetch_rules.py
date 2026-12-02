@@ -111,7 +111,6 @@ def draft(**changes) -> Draft:
 		"settings_company": "Invented Company",
 		"project_company": None,
 		"project_customer": "Invented Customer Ltd",
-		"kept_state": None,
 	}
 	values.update(changes)
 	the_entry = values.pop("entry", entry())
@@ -127,7 +126,6 @@ class TestRefusal:
 			"token": "invented-token",
 			"start_date": date(2026, 11, 1),
 			"company": "Invented Company",
-			"default_item": "Invented Service",
 			"interval": "Hourly",
 		}
 		values.update(changes)
@@ -148,7 +146,6 @@ class TestRefusal:
 			{"start_date": None},
 			{"company": None},
 			{"company": "  "},
-			{"default_item": ""},
 			{"interval": "Weekly"},
 		],
 	)
@@ -243,7 +240,7 @@ class TestCollect:
 
 
 class TestDraft:
-	def test_a_mapped_entry_is_ready_with_every_value(self):
+	def test_a_mapped_entry_is_mapped_with_every_value(self):
 		made = draft(entry=entry(break_seconds=900))
 		assert made.kimai_id == "4711"
 		assert (made.employee, made.customer, made.company) == (
@@ -251,7 +248,7 @@ class TestDraft:
 			"Invented Customer Ltd",
 			"Invented Company",
 		)
-		assert (made.state, made.missing_part) == (State.READY, "")
+		assert (made.state, made.missing_part) == (State.MAPPED, "")
 		assert made.from_time == datetime(2026, 11, 3, 9, 0)
 		# The row holds the working time from the begin on: the break is not part of it.
 		assert made.to_time == datetime(2026, 11, 3, 10, 30)
@@ -289,26 +286,17 @@ class TestDraft:
 		assert (made.state, made.missing_part, made.activity_type) == (State.UNMAPPED, "Activity", None)
 		assert made.project == "PROJ-0031"
 
-	def test_a_project_of_another_customer_is_not_ready(self):
+	def test_a_project_of_another_customer_is_not_mapped(self):
 		made = draft(project_customer="Another Customer")
 		assert (made.state, made.missing_part) == (State.UNMAPPED, PROJECT_OF_OTHER_CUSTOMER)
 
 	def test_a_project_without_a_customer_does_not_contradict_the_customer(self):
-		assert draft(project_customer=None).state is State.READY
+		assert draft(project_customer=None).state is State.MAPPED
 
 	def test_missing_parts_win_over_the_conflict(self):
 		missing = (MissingPart(MappingKind.CUSTOMER, 12, "Invented Customer Ltd"),)
 		made = draft(result=mapped(customer=None, missing=missing), project_customer="Another Customer")
 		assert made.missing_part == "Customer"
-
-	def test_an_excluded_entry_stays_excluded_whatever_its_mapping_says(self):
-		missing = (MissingPart(MappingKind.USER, 7, "Ada Example"),)
-		made = draft(result=mapped(employee=None, missing=missing), kept_state="Excluded")
-		assert (made.state, made.missing_part) == (State.EXCLUDED, "User")
-
-	@pytest.mark.parametrize("kept", ["Ready", "Unmapped", "", None])
-	def test_another_kept_state_is_decided_anew(self, kept):
-		assert draft(kept_state=kept).state is State.READY
 
 	def test_a_running_entry_has_no_draft(self):
 		with pytest.raises(ValueError, match="running"):
@@ -472,7 +460,6 @@ def resolution(**changes) -> Resolution:
 		"settings_company": "Invented Company",
 		"project_company": None,
 		"project_customer": "Invented Customer Ltd",
-		"kept_state": None,
 	}
 	values.update(changes)
 	result = values.pop("result", mapped())
@@ -485,7 +472,6 @@ class TestResolution:
 			{},
 			{"project_company": "Project Company"},
 			{"project_customer": "Another Customer"},
-			{"kept_state": "Excluded"},
 			{
 				"result": mapped(
 					activity_type=None, missing=(MissingPart(MappingKind.ACTIVITY, 5, "Invented"),)
@@ -499,12 +485,12 @@ class TestResolution:
 				name: getattr(resolved, name) for name in RESOLVED
 			}
 
-	def test_a_mapped_result_is_ready_with_every_target(self):
+	def test_a_mapped_result_is_mapped_with_every_target(self):
 		assert resolution() == Resolution(
 			employee="HR-EMP-00007",
 			customer="Invented Customer Ltd",
 			company="Invented Company",
-			state=State.READY,
+			state=State.MAPPED,
 			missing_part="",
 			activity_type="Consulting",
 			project="PROJ-0031",
@@ -515,13 +501,9 @@ class TestResolution:
 		made = resolution(result=mapped(employee=None, missing=missing))
 		assert (made.state, made.missing_part, made.employee) == (State.UNMAPPED, "User", None)
 
-	def test_a_project_of_another_customer_is_not_ready(self):
+	def test_a_project_of_another_customer_is_not_mapped(self):
 		made = resolution(project_customer="Another Customer")
 		assert (made.state, made.missing_part) == (State.UNMAPPED, PROJECT_OF_OTHER_CUSTOMER)
-
-	def test_an_excluded_entry_stays_excluded_and_its_targets_follow_the_mapping(self):
-		made = resolution(result=mapped(project="PROJ-0032"), kept_state="Excluded")
-		assert (made.state, made.missing_part, made.project) == (State.EXCLUDED, "", "PROJ-0032")
 
 
 class TestStoredReferences:

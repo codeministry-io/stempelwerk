@@ -1,78 +1,86 @@
-"""The contract between the billing page and the server: what each method accepts, and the shape of what it answers.
+"""The contract between the page and the server: what each method accepts, and the shape of what it answers.
 
 This is the one file the page is built against. Arguments arrive from `frappe.call` as text: a form-encoded request
 carries strings only, a JSON body may carry a list or a number, and an argument the page leaves out arrives as None
 or as an empty string. Every reader below takes exactly the forms written in its docstring and refuses anything
 else with a ContractError, which carries a stable code and the name of the field, never a sentence: the Frappe layer
 (stempelwerk/api.py) turns the pair into a translated message. Nothing is guessed: a value that could mean two
-things is refused, because an invoice for the wrong period or customer costs more than a request sent again.
+things is refused, because a mapping to the wrong record costs more than a request sent again.
 
-A call the server refuses fails as Frappe fails any call: HTTP 417 for a ValidationError, with `exc_type` and the
-translated message in `_server_messages`. Where the refusal has a stable code, the error response also carries it
-at its top level, as REFUSAL_KEYS: `refusal`, the code, and `refused`, each refused Timesheet with its code, when
-there are any (stempelwerk.api.refusal_codes), so the page reacts to the code and shows the message as it is.
+A call the server refuses fails as Frappe fails any call: HTTP 417 for a ValidationError and 403 for a
+PermissionError, with `exc_type` and the translated message in `_server_messages`. Where the refusal has a stable
+code, the error response also carries it at its top level, as REFUSAL_KEYS: `refusal`, the code, and `refused`, each
+refused Timesheet with its code, when there are any (stempelwerk.api.refusal_codes), so the page reacts to the code
+and shows the message as it is. The codes this file knows are Refusal: `bad_<field>` for an argument a reader
+refused, and `not_permitted` for a user without a role of PAGE_ROLES or without the right the call needs. The layers
+below may add codes of their own.
 
-The answers are listed in METHODS as their top-level keys, and the small ones are built by the frozen values at the
-end, so the server cannot answer in a shape the page does not know. The larger answers (overview, entries, preview)
-are the plain values of stempelwerk.billing.preview with the period added, as the docstrings there describe.
+The answers are listed in METHODS as their top-level keys and built by the frozen values at the end, so the server
+cannot answer in a shape the page does not know. describe() gives all of it as plain values, for a tool that does
+not read Python.
+
+The overview in short, each point settled by a value or a reader below:
+
+- `period` is required: "YYYY-MM", a calendar month, or "YYYY-MM-DD..YYYY-MM-DD", two days with both included, the
+  first not after the last and at most MAX_PERIOD_DAYS in all. An entry belongs to the day its Timesheet starts.
+- `customer` is the name of an ERPNext Customer, or NO_CUSTOMER for the entries without one, or left out for all.
+- `state` is a StateFilter, left out for all. The marks are filtered by what the Timesheets hold, whether the
+  export mark is switched on or not; `export_mark` of the overview says whether it is, and the page hides the
+  tiles, the column and the texts of the mark when it is not.
+- `page` counts from 1, left out for 1, at most MAX_PAGE; a page holds PAGE_SIZE entries, the latest day and start
+  first. A page after the last is answered empty.
+- The totals and the missing kinds follow the period and the customer, never the state. The customers and the
+  total without a customer follow the period alone, so the list of the filter stays whole while one is chosen.
+- Neither method refuses because the import is switched off or not set up: what was imported stays readable, and
+  setup_status tells the page what to say.
 
 No Frappe import, so it is tested completely without a bench.
 """
 
+import calendar
 import datetime
-import json
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal
 from enum import StrEnum
 
-from stempelwerk.billing.grouping import Grouping, parse_grouping
-from stempelwerk.billing.preview import EntryState, Period, calendar_month, period_as_json
-from stempelwerk.billing.rounding import RoundedDuration, RoundingRule, clock, parse_rule, round_entry, total
-from stempelwerk.billing.run_rules import (
-	CustomerOutcome,
-	RunState,
-	UndoDecision,
-	UndoRefusal,
-	retry_refusal,
-	totals,
-)
 from stempelwerk.mapping.rules import MappingError, MappingKind, read_kimai_id
 
 # A Frappe document name is at most 140 characters, the length of the name column; a longer one names nothing.
 MAX_NAME = 140
-# The exclusion reason is kept in a Data field of the Timesheet, which holds 140 characters.
-MAX_REASON = 140
-# One request acts on at most this many Timesheets: the page selects within one customer and period, and a bound
-# keeps one request from holding a lock on the whole table.
-MAX_TIMESHEETS = 500
-# A selection the page adds up is read with GET, so its names travel in the query string. 200 names of a Timesheet
-# series, quoted and encoded as a JSON array, stay well below the 8 KiB a request line may take behind a common
-# reverse proxy (nginx's large_client_header_buffers), where 500 would not.
-MAX_SELECTION = 200
-# A custom period covers at most a year, so a typo in a year cannot make one request read every entry ever kept.
-MAX_PERIOD_DAYS = 366
 
-_MONTH = re.compile(r"[1-9][0-9]{3}-(0[1-9]|1[0-2])")
-_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+# The roles of the page: a user needs one of them for every method, and the right the method names besides
+# (stempelwerk.api.NEEDS). The app creates no role of its own.
+PAGE_ROLES = ("Accounts Manager", "Accounts User", "Projects Manager", "Projects User")
+
+# The value of `customer` that asks for the entries without an ERPNext customer. No Customer can have it as its
+# name: Frappe refuses a document name with < or > (frappe/model/naming.py, validate_name, at v16.62.0).
+NO_CUSTOMER = "<none>"
+
+# A period covers at most a year, so a typo in a year cannot make one request read every entry ever kept.
+MAX_PERIOD_DAYS = 366
+PERIOD_FORMS = ("YYYY-MM", "YYYY-MM-DD..YYYY-MM-DD")
+# The entries of one page of the list, and the last page a request may name.
+PAGE_SIZE = 100
+MAX_PAGE = 10_000
+
+# ASCII digits only: \d would take the digits of every script.
+_MONTH = re.compile(r"([1-9][0-9]{3})-(0[1-9]|1[0-2])")
+_DAY = r"[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}"
+_DAYS = re.compile(rf"({_DAY})\.\.({_DAY})")
+_PAGE = re.compile(r"[1-9][0-9]{0,4}")
 
 
 class Field(StrEnum):
 	"""The fields the page sends. Each value is the parameter name of the whitelisted methods."""
 
-	MONTH = "month"
-	FIRST = "first"
-	LAST = "last"
-	CUSTOMER = "customer"
-	RULE = "rule"
-	GROUPING = "grouping"
-	TIMESHEETS = "timesheets"
-	REASON = "reason"
 	KIND = "kind"
 	KIMAI_ID = "kimai_id"
 	TARGET = "target"
-	RUN = "run"
+	PERIOD = "period"
+	CUSTOMER = "customer"
+	STATE = "state"
+	PAGE = "page"
 
 
 class Code(StrEnum):
@@ -82,27 +90,37 @@ class Code(StrEnum):
 	NOT_TEXT = "not_text"
 	BLANK = "blank"
 	TOO_LONG = "too_long"
-	NOT_A_MONTH = "not_a_month"
-	NOT_A_DATE = "not_a_date"
-	BOTH_PERIODS = "both_periods"
-	REVERSED = "reversed"
 	UNKNOWN_CHOICE = "unknown_choice"
-	NOT_A_LIST = "not_a_list"
-	EMPTY_LIST = "empty_list"
-	TOO_MANY = "too_many"
-	DUPLICATE = "duplicate"
 	NOT_AN_ID = "not_an_id"
+	NOT_A_PERIOD = "not_a_period"
+	PERIOD_REVERSED = "period_reversed"
+	PERIOD_TOO_LONG = "period_too_long"
+	NOT_A_PAGE = "not_a_page"
+
+
+class Refusal(StrEnum):
+	"""The codes of `refusal` in an error response that the contract itself knows: one per field, for an argument
+	its reader refused, and the one for a user who may not make the call. The values are stable."""
+
+	BAD_KIND = "bad_kind"
+	BAD_KIMAI_ID = "bad_kimai_id"
+	BAD_TARGET = "bad_target"
+	BAD_PERIOD = "bad_period"
+	BAD_CUSTOMER = "bad_customer"
+	BAD_STATE = "bad_state"
+	BAD_PAGE = "bad_page"
+	NOT_PERMITTED = "not_permitted"
 
 
 class ContractError(ValueError):
-	"""A field the page sent that the contract refuses, with the code of the reason."""
+	"""A field the page sent that the contract refuses, with the code of the reason, and as `refusal` the code the
+	error response carries for the field, which refusal_of reads."""
 
-	def __init__(self, code: Code, field: Field, limit: int | None = None):
+	def __init__(self, code: Code, field: Field):
 		super().__init__(f"{field}: {code}")
 		self.code = code
 		self.field = field
-		# The bound a list went over, so the message names the bound of the method that refused it.
-		self.limit = limit
+		self.refusal = Refusal(f"bad_{Field(field).value}").value
 
 
 def _absent(value: object) -> bool:
@@ -121,118 +139,6 @@ def _text(field: Field, value: object, limit: int = MAX_NAME) -> str:
 	if len(text) > limit:
 		raise ContractError(Code.TOO_LONG, field)
 	return text
-
-
-def _day(field: Field, value: object) -> datetime.date:
-	text = _text(field, value)
-	# fromisoformat alone would also take "20261103" and week dates; the page sends one form only.
-	if not _DAY.fullmatch(text):
-		raise ContractError(Code.NOT_A_DATE, field)
-	try:
-		return datetime.date.fromisoformat(text)
-	except ValueError:
-		raise ContractError(Code.NOT_A_DATE, field) from None
-
-
-def read_period(month: object = None, first: object = None, last: object = None) -> Period:
-	"""The period of a request: either `month` as "YYYY-MM", the whole calendar month, or `first` and `last` as
-	"YYYY-MM-DD", both days included and at most MAX_PERIOD_DAYS apart. A month together with a day is refused
-	rather than one of them chosen, and so is a range that ends before it starts."""
-	if not _absent(month):
-		if not (_absent(first) and _absent(last)):
-			raise ContractError(Code.BOTH_PERIODS, Field.MONTH)
-		text = _text(Field.MONTH, month)
-		if not _MONTH.fullmatch(text):
-			raise ContractError(Code.NOT_A_MONTH, Field.MONTH)
-		year, number = text.split("-")
-		return calendar_month(int(year), int(number))
-	if _absent(first) and _absent(last):
-		raise ContractError(Code.MISSING, Field.MONTH)
-	start = _day(Field.FIRST, first)
-	end = _day(Field.LAST, last)
-	if end < start:
-		raise ContractError(Code.REVERSED, Field.LAST)
-	if (end - start).days >= MAX_PERIOD_DAYS:
-		raise ContractError(Code.TOO_LONG, Field.LAST)
-	return Period(start, end)
-
-
-def read_period_or_default(month: object = None, first: object = None, last: object = None) -> Period | None:
-	"""The period as read_period reads it, or None when the page sent no part of one: the layer then takes the
-	previous calendar month of the site's today, so no browser clock decides which month is billed. Half a period is
-	still refused as read_period refuses it. Only the overview takes this; every other method needs its period."""
-	if _absent(month) and _absent(first) and _absent(last):
-		return None
-	return read_period(month, first, last)
-
-
-def read_customer(value: object) -> str:
-	"""The name of an ERPNext Customer, without surrounding space; whether it exists is the layer's to check."""
-	return _text(Field.CUSTOMER, value)
-
-
-def read_customer_or_unassigned(value: object) -> str | None:
-	"""A customer as read_customer reads it, or None when the page sent none: the entries whose Kimai customer has no
-	ERPNext customer yet. Only `entries` takes this; a preview or a draft always names its customer, since nothing
-	without a customer is ever priced."""
-	return None if _absent(value) else read_customer(value)
-
-
-def read_reason(value: object) -> str:
-	"""Why entries are excluded: text of at most MAX_REASON characters that is not blank."""
-	return _text(Field.REASON, value, MAX_REASON)
-
-
-def read_run(value: object) -> str:
-	"""The name of a billing run."""
-	return _text(Field.RUN, value)
-
-
-def read_rule(value: object) -> RoundingRule:
-	"""The rounding rule by its stored value: "none", "6" or "15"."""
-	text = _text(Field.RULE, value)
-	try:
-		return parse_rule(text)
-	except ValueError:
-		raise ContractError(Code.UNKNOWN_CHOICE, Field.RULE) from None
-
-
-def read_grouping(value: object) -> Grouping:
-	"""The grouping by its stored value: "project", "activity", "project_activity" or "entry"."""
-	text = _text(Field.GROUPING, value)
-	try:
-		return parse_grouping(text)
-	except ValueError:
-		raise ContractError(Code.UNKNOWN_CHOICE, Field.GROUPING) from None
-
-
-def read_timesheets(value: object, limit: int = MAX_TIMESHEETS) -> tuple[str, ...]:
-	"""Timesheet names, as a JSON array of strings (what `frappe.call` sends for a list in a form) or as a list of
-	strings (a JSON body). One to `limit` names, MAX_TIMESHEETS unless a method bounds them lower, each once; a name
-	sent twice means the page lost track of its selection, so it is refused rather than folded."""
-	if _absent(value):
-		raise ContractError(Code.MISSING, Field.TIMESHEETS)
-	if isinstance(value, str):
-		try:
-			value = json.loads(value)
-		# A deeply nested array makes the decoder recurse too far; that is no list of names either.
-		except ValueError, RecursionError:
-			raise ContractError(Code.NOT_A_LIST, Field.TIMESHEETS) from None
-	if not isinstance(value, list | tuple):
-		raise ContractError(Code.NOT_A_LIST, Field.TIMESHEETS)
-	if not value:
-		raise ContractError(Code.EMPTY_LIST, Field.TIMESHEETS)
-	if len(value) > limit:
-		raise ContractError(Code.TOO_MANY, Field.TIMESHEETS, limit)
-	names = tuple(_text(Field.TIMESHEETS, name) for name in value)
-	if len(set(names)) != len(names):
-		raise ContractError(Code.DUPLICATE, Field.TIMESHEETS)
-	return names
-
-
-def read_selection(value: object) -> tuple[str, ...]:
-	"""The Timesheet names of a selection to add up, as read_timesheets reads them, at most MAX_SELECTION."""
-	return read_timesheets(value, MAX_SELECTION)
 
 
 @dataclass(frozen=True, slots=True)
@@ -261,39 +167,118 @@ def read_mapping(kind: object, kimai_id: object, target: object) -> MappingReque
 	return MappingRequest(mapped_kind, number, _text(Field.TARGET, target))
 
 
+# --- the requests of the overview -------------------------------------------------------------------------------
+
+
+class StateFilter(StrEnum):
+	"""The states the list is filtered by, one at a time; each is also a key of the totals. `mapped` and `unmapped`
+	are the mapping state of an entry, `mark_set` and `mark_pending` its Mark. The values are stable: the page keeps
+	them in its address."""
+
+	ALL = "all"
+	MAPPED = "mapped"
+	UNMAPPED = "unmapped"
+	MARK_SET = "mark_set"
+	MARK_PENDING = "mark_pending"
+
+
+@dataclass(frozen=True, slots=True)
+class Period:
+	"""The days a request covers, both included, and the text that named them."""
+
+	value: str
+	first: datetime.date
+	last: datetime.date
+
+	def as_json(self) -> dict:
+		return {"value": self.value, "first": self.first.isoformat(), "last": self.last.isoformat()}
+
+
+@dataclass(frozen=True, slots=True)
+class OverviewRequest:
+	"""What the overview is asked for: a period and, if any, a customer or NO_CUSTOMER."""
+
+	period: Period
+	customer: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class EntriesRequest:
+	"""What a page of entries is asked for: a period, a customer or NO_CUSTOMER if any, a state and the page."""
+
+	period: Period
+	customer: str | None
+	state: StateFilter
+	page: int
+
+
+def read_period(value: object) -> Period:
+	"""A period: "YYYY-MM", the whole calendar month, or "YYYY-MM-DD..YYYY-MM-DD", both days included, the first
+	not after the last, at most MAX_PERIOD_DAYS days in all. Years from 1000, ASCII digits, nothing left out."""
+	text = _text(Field.PERIOD, value)
+	month = _MONTH.fullmatch(text)
+	if month:
+		year, number = int(month[1]), int(month[2])
+		last_day = calendar.monthrange(year, number)[1]
+		return Period(text, datetime.date(year, number, 1), datetime.date(year, number, last_day))
+	days = _DAYS.fullmatch(text)
+	if not days:
+		raise ContractError(Code.NOT_A_PERIOD, Field.PERIOD)
+	try:
+		first, last = datetime.date.fromisoformat(days[1]), datetime.date.fromisoformat(days[2])
+	except ValueError:
+		raise ContractError(Code.NOT_A_PERIOD, Field.PERIOD) from None
+	if last < first:
+		raise ContractError(Code.PERIOD_REVERSED, Field.PERIOD)
+	if (last - first).days >= MAX_PERIOD_DAYS:
+		raise ContractError(Code.PERIOD_TOO_LONG, Field.PERIOD)
+	return Period(text, first, last)
+
+
+def _customer(value: object) -> str | None:
+	return None if _absent(value) else _text(Field.CUSTOMER, value)
+
+
+def read_overview(period: object, customer: object = None) -> OverviewRequest:
+	"""The request of overview: `period` as read_period reads it; `customer` the name of an ERPNext Customer, or
+	NO_CUSTOMER for the entries without one, or left out for every customer."""
+	return OverviewRequest(read_period(period), _customer(customer))
+
+
+def read_entries(
+	period: object, customer: object = None, state: object = None, page: object = None
+) -> EntriesRequest:
+	"""The request of entries: `period` and `customer` as read_overview reads them; `state` a value of StateFilter,
+	left out for "all"; `page` a whole number from 1 to MAX_PAGE or its ASCII digits without a leading zero, left
+	out for 1."""
+	days, named = read_period(period), _customer(customer)
+	chosen = StateFilter.ALL
+	if not _absent(state):
+		text = _text(Field.STATE, state)
+		if text not in StateFilter:
+			raise ContractError(Code.UNKNOWN_CHOICE, Field.STATE)
+		chosen = StateFilter(text)
+	number = 1
+	if not _absent(page):
+		if type(page) is int:
+			number = page
+		elif isinstance(page, str) and _PAGE.fullmatch(page):
+			number = int(page)
+		else:
+			raise ContractError(Code.NOT_A_PAGE, Field.PAGE)
+		if not 1 <= number <= MAX_PAGE:
+			raise ContractError(Code.NOT_A_PAGE, Field.PAGE)
+	return EntriesRequest(days, named, chosen, number)
+
+
 # --- the answers ------------------------------------------------------------------------------------------------
 
-# The realtime events the server publishes, each to named users (frappe.publish_realtime with user=). The fetch event
-# goes to the user who started the fetch and carries the fetch_status answer of the run once it ends. The batch event
-# carries {"run", "done", "total", "finished"} while the run goes and once it ends, and the message after each
-# customer also {"customer", "outcome"}: the customer just handled and its run_rules.Outcome value. That full message
-# goes to the person the job runs as and to the person who started the run; every other user of the page gets the
-# same event with the four keys alone, so their page reloads batch_status, which shows them what they may read.
+# The realtime event the server publishes to named users (frappe.publish_realtime with user=): it goes to the user
+# who started the fetch and carries the fetch_status answer of the run once it ends.
 FETCH_EVENT = "stempelwerk_fetch"
-BATCH_EVENT = "stempelwerk_batch"
 
-PERIOD_ARGUMENTS = (Field.MONTH.value, Field.FIRST.value, Field.LAST.value)
 # The last run of the fetch log, or None before the first run. "counts" holds the numbers the log keeps per run.
 LAST_RUN_KEYS = ("name", "started", "finished", "status", "counts", "error")
-TIMESHEET_KEYS = ("name", "state", "exclusion_reason")
-# The codes of the reasons an undo is refused: an invoice of the run has been submitted, the run has not ended yet,
-# or it has been undone already. The first is the one the undo answered from the start; the others were errors once.
-UNDO_BLOCKED_SUBMITTED = "submitted"
-UNDO_NOT_FINISHED = "not_finished"
-UNDO_ALREADY_UNDONE = "already_undone"
-# The run made a draft for a customer the user may not read: only someone who may read every one of them undoes it.
-UNDO_NOT_ALL_VISIBLE = "not_all_visible"
-UNDO_REASONS = (UNDO_BLOCKED_SUBMITTED, UNDO_NOT_FINISHED, UNDO_ALREADY_UNDONE, UNDO_NOT_ALL_VISIBLE)
-# The keys of a run in batch_status and of each run in batch_runs.
-RUN_KEYS = ("name", "state", "period", "rule", "grouping", "started_by", "started_on", "finished_on")
-RUN_LIST_KEYS = ("name", "state", "period", "started_on", "finished_on", "drafts", "skipped", "failed")
-OUTCOME_KEYS = ("customer", "outcome", "invoice", "reason_code", "reason_text", "amount", "hours", "entries")
-CURRENCY_KEYS = ("code", "symbol", "symbol_on_right", "precision", "number_format")
-# batch_runs answers the newest runs, at most this many: the dialog lists the last few, and the desk's list of
-# Billing Runs holds the rest.
-MAX_RUNS = 20
-# A Currency field of Frappe is a decimal(21,9) column, so no currency is written with more places.
-MAX_PRECISION = 9
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,63 +307,31 @@ METHODS: tuple[Method, ...] = (
 	Method(
 		"overview",
 		"GET",
-		(*PERIOD_ARGUMENTS, Field.RULE.value, Field.GROUPING.value),
-		(
-			"period",
-			"rule",
-			"grouping",
-			"unit",
-			"customers",
-			"unassigned",
-			"totals",
-			"unassigned_counts",
-			"unreadable",
-			"currency",
-		),
-		"Every customer with open entries: overview_as_json, period, Currency; no period: the site's last month.",
+		(Field.PERIOD.value, Field.CUSTOMER.value),
+		("period", "customer", "export_mark", "totals", "missing", "customers", "without_customer"),
+		"The imported entries of a period in numbers, as Overview: the period and the customer as asked; whether "
+		"the export mark is switched on; the entries and hours per state (TOTALS_KEYS) and the unmapped entries per "
+		"missing kind, both for the period and the customer; every customer of the period and the total without one.",
 	),
 	Method(
 		"entries",
 		"GET",
-		(Field.CUSTOMER.value, *PERIOD_ARGUMENTS, Field.RULE.value),
-		("period", "customer", "rule", "entries", "left_out", "missing_values", "counts", "currency"),
-		"The open entries of one customer as preview_as_json has them; no customer: the entries without one.",
-	),
-	Method(
-		"preview",
-		"GET",
-		(Field.CUSTOMER.value, *PERIOD_ARGUMENTS, Field.RULE.value, Field.GROUPING.value),
+		(Field.PERIOD.value, Field.CUSTOMER.value, Field.STATE.value, Field.PAGE.value),
 		(
 			"period",
 			"customer",
-			"status",
-			"rule",
-			"grouping",
-			"unit",
-			"entries",
-			"lines",
+			"state",
+			"page",
+			"page_size",
 			"total",
-			"totals",
-			"left_out",
-			"missing_values",
-			"counts",
-			"currency",
+			"remaining",
+			"more",
+			"entries",
+			"days",
 		),
-		"The invoice of one customer as the draft would get it: preview_as_json with period, customer, currency.",
-	),
-	Method(
-		"exclude",
-		"POST",
-		(Field.TIMESHEETS.value, Field.REASON.value),
-		("timesheets",),
-		"Excludes the entries with the reason; answers each Timesheet with TIMESHEET_KEYS.",
-	),
-	Method(
-		"include",
-		"POST",
-		(Field.TIMESHEETS.value,),
-		("timesheets",),
-		"Takes excluded entries back in; answers each Timesheet with TIMESHEET_KEYS.",
+		"One page of the imported entries of a period, a customer and a state, as EntriesPage: the request as "
+		"read, how many entries match in all and how many follow this page, the entries with ENTRY_KEYS, latest "
+		"day and start first, and for each day on the page the total of all its matching entries.",
 	),
 	Method(
 		"map",
@@ -388,62 +341,11 @@ METHODS: tuple[Method, ...] = (
 		"Saves the mapping and applies it to the open entries; answers the record and how many entries it mapped.",
 	),
 	Method(
-		"create_draft",
-		"POST",
-		(Field.CUSTOMER.value, *PERIOD_ARGUMENTS, Field.RULE.value, Field.GROUPING.value),
-		("invoice", "report"),
-		"Creates the Sales Invoice draft of one customer; answers its name and the URL of the attached report.",
-	),
-	Method(
-		"create_batch",
-		"POST",
-		(*PERIOD_ARGUMENTS, Field.RULE.value, Field.GROUPING.value),
-		("run",),
-		"Starts a billing run over every ready customer; progress follows as BATCH_EVENT.",
-		BATCH_EVENT,
-	),
-	Method(
-		"undo_batch",
-		"POST",
-		(Field.RUN.value,),
-		("run", "undone", "deleted", "blocked"),
-		"Deletes the drafts of a run, or answers why it cannot: blocked is None or UndoResult's {reason, invoice}.",
-	),
-	Method(
-		"batch_status",
-		"GET",
-		(Field.RUN.value,),
-		("run", "totals", "customers", "undo", "retry", "currency"),
-		"One billing run read again: RunStatus, with whether undo and retry are allowed and why not.",
-	),
-	Method(
-		"batch_runs",
-		"GET",
-		(),
-		("runs",),
-		"The newest billing runs, at most MAX_RUNS, newest first, each with RUN_LIST_KEYS.",
-	),
-	Method(
-		"retry_batch",
-		"POST",
-		(Field.RUN.value,),
-		("run",),
-		"Works the failed customers of a run that finished with errors again; progress follows as BATCH_EVENT.",
-		BATCH_EVENT,
-	),
-	Method(
 		"setup_status",
 		"GET",
 		(),
 		("enabled", "complete", "ready", "problems", "can_open_settings"),
-		"Whether billing is set up: SetupStatus, each problem a SetupProblem code; never any part of the token.",
-	),
-	Method(
-		"selection_total",
-		"GET",
-		(Field.TIMESHEETS.value, Field.RULE.value),
-		("entries", "recorded_seconds", "billed_seconds", "recorded_text", "billed_text"),
-		"How many of at most MAX_SELECTION open entries were selected, and their durations: SelectionTotal.",
+		"Whether the import is set up: SetupStatus, each problem a SetupProblem code; never any part of the token.",
 	),
 )
 
@@ -466,30 +368,6 @@ def refusal_of(error: BaseException) -> dict:
 
 
 @dataclass(frozen=True, slots=True)
-class SelectionTotal:
-	"""The answer of selection_total: how many entries are selected, and their recorded and billed seconds under the
-	rule, each entry rounded by rounding.round_entry and the results added by rounding.total, as the preview rounds
-	and adds. So the figure beside a selection never disagrees with the entries, and the page adds nothing itself."""
-
-	entries: int
-	duration: RoundedDuration
-
-	@classmethod
-	def of(cls, seconds: Iterable[int], rule: RoundingRule) -> SelectionTotal:
-		rounded = [round_entry(value, rule) for value in seconds]
-		return cls(entries=len(rounded), duration=total(rounded))
-
-	def as_json(self) -> dict:
-		return {
-			"entries": self.entries,
-			"recorded_seconds": self.duration.recorded,
-			"billed_seconds": self.duration.billed,
-			"recorded_text": clock(self.duration.recorded),
-			"billed_text": clock(self.duration.billed),
-		}
-
-
-@dataclass(frozen=True, slots=True)
 class FetchQueued:
 	"""The answer of fetch_now: whether a fetch was queued now, and the id of the job that runs it."""
 
@@ -498,23 +376,6 @@ class FetchQueued:
 
 	def as_json(self) -> dict:
 		return {"queued": self.queued, "job": self.job}
-
-
-@dataclass(frozen=True, slots=True)
-class TimesheetState:
-	"""One Timesheet after exclude or include."""
-
-	name: str
-	state: EntryState
-	exclusion_reason: str | None
-
-	def as_json(self) -> dict:
-		return {"name": self.name, "state": self.state.value, "exclusion_reason": self.exclusion_reason}
-
-
-def timesheets_as_json(states: Iterable[TimesheetState]) -> dict:
-	"""The answer of exclude and include."""
-	return {"timesheets": [state.as_json() for state in states]}
 
 
 @dataclass(frozen=True, slots=True)
@@ -528,252 +389,20 @@ class MapResult:
 		return {"mapping": self.mapping, "mapped": self.mapped}
 
 
-@dataclass(frozen=True, slots=True)
-class Draft:
-	"""The answer of create_draft: the Sales Invoice draft and the URL of its activity report, None until attached."""
-
-	invoice: str
-	report: str | None
-
-	def as_json(self) -> dict:
-		return {"invoice": self.invoice, "report": self.report}
-
-
-@dataclass(frozen=True, slots=True)
-class BatchStarted:
-	"""The answer of create_batch: the billing run that was started."""
-
-	run: str
-
-	def as_json(self) -> dict:
-		return {"run": self.run}
-
-
-_UNDO_CODES = {
-	UndoRefusal.INVOICE_SUBMITTED: UNDO_BLOCKED_SUBMITTED,
-	UndoRefusal.NOT_FINISHED: UNDO_NOT_FINISHED,
-	UndoRefusal.ALREADY_UNDONE: UNDO_ALREADY_UNDONE,
-	UndoRefusal.NOT_ALL_VISIBLE: UNDO_NOT_ALL_VISIBLE,
-}
-
-
-def undo_reason(refusal: UndoRefusal) -> str:
-	"""The code of UNDO_REASONS the page gets for a refusal of run_rules.may_undo."""
-	return _UNDO_CODES[UndoRefusal(refusal)]
-
-
-@dataclass(frozen=True, slots=True)
-class UndoResult:
-	"""The answer of undo_batch: the deleted drafts, or why the run cannot be undone. `blocked_by` names the submitted
-	invoice that locks the run; `reason` is a code of UNDO_REASONS, the submitted invoice's when left out with an
-	invoice given. A run still running or undone already is answered, not raised, so the page shows a state."""
-
-	run: str
-	deleted: tuple[str, ...]
-	blocked_by: str | None
-	reason: str | None = None
-
-	def __post_init__(self) -> None:
-		if self.reason is not None and self.reason not in UNDO_REASONS:
-			raise ValueError(f"{self.reason!r} is not a reason an undo is refused for")
-		if self.reason is not None and self.deleted:
-			raise ValueError("a refused undo deletes nothing")
-
-	@classmethod
-	def refused(cls, run: str, refusal: UndoRefusal, invoice: str | None = None) -> UndoResult:
-		return cls(run=run, deleted=(), blocked_by=invoice, reason=undo_reason(refusal))
-
-	def as_json(self) -> dict:
-		blocked = None
-		if self.blocked_by is not None or self.reason is not None:
-			blocked = {"reason": self.reason or UNDO_BLOCKED_SUBMITTED, "invoice": self.blocked_by}
-		return {
-			"run": self.run,
-			"undone": blocked is None,
-			"deleted": list(self.deleted),
-			"blocked": blocked,
-		}
-
-
-@dataclass(frozen=True, slots=True)
-class Currency:
-	"""The currency the amounts of an answer are in, and what the page needs to write them: the code, the symbol
-	(the code when the currency has none), whether the symbol stands after the amount, the decimal places, and the
-	number format as Frappe writes it ("#.###,##"). The amounts of the answers stay fixed-point text; this only says
-	how to show them, the way frappe.boot's sysdefaults describe the site's own currency."""
-
-	code: str
-	symbol: str | None
-	symbol_on_right: bool
-	precision: int
-	number_format: str
-
-	def __post_init__(self) -> None:
-		if not isinstance(self.code, str) or not self.code.strip():
-			raise ValueError(f"a currency has a code, got {self.code!r}")
-		if isinstance(self.precision, bool) or not isinstance(self.precision, int):
-			raise ValueError(f"the precision of a currency is a whole number, got {self.precision!r}")
-		if not 0 <= self.precision <= MAX_PRECISION:
-			raise ValueError(f"the precision of a currency lies between 0 and {MAX_PRECISION}")
-
-	def as_json(self) -> dict:
-		return {
-			"code": self.code,
-			"symbol": (self.symbol or "").strip() or self.code,
-			"symbol_on_right": bool(self.symbol_on_right),
-			"precision": self.precision,
-			"number_format": self.number_format,
-		}
-
-
-def _decimal(value: Decimal) -> str:
-	# Fixed-point text, as the billing answers write amounts: the page parses it back exactly.
-	return format(value, "f")
-
-
-def _moment(value: datetime.datetime | None) -> str | None:
-	# A Datetime field holds the naive wall-clock time of the site's zone; the page shows it as it is.
-	return None if value is None else value.isoformat()
-
-
-@dataclass(frozen=True, slots=True)
-class RunSummary:
-	"""What batch_status and batch_runs say about a run itself, as its record holds it."""
-
-	name: str
-	state: RunState
-	period: Period
-	rule: RoundingRule
-	grouping: Grouping
-	started_by: str | None
-	started_on: datetime.datetime | None
-	finished_on: datetime.datetime | None
-
-	def as_json(self) -> dict:
-		return {
-			"name": self.name,
-			"state": RunState(self.state).value,
-			"period": period_as_json(self.period),
-			"rule": RoundingRule(self.rule).value,
-			"grouping": Grouping(self.grouping).value,
-			"started_by": self.started_by,
-			"started_on": _moment(self.started_on),
-			"finished_on": _moment(self.finished_on),
-		}
-
-
-def _outcome_json(row: CustomerOutcome) -> dict:
-	return {
-		"customer": row.customer,
-		"outcome": row.outcome.value,
-		"invoice": row.invoice or None,
-		"reason_code": row.reason_code or None,
-		"reason_text": row.reason_text or None,
-		"amount": _decimal(row.amount),
-		"hours": _decimal(row.hours),
-		"entries": row.entries,
-	}
-
-
-@dataclass(frozen=True, slots=True)
-class RunStatus:
-	"""The answer of batch_status: the run, its totals and rows as run_rules derives them, and whether the page may
-	offer undo and retry, each with the code of the reason when not: undo's a code of UNDO_REASONS with the
-	submitted invoice that locks it, retry's a run_rules.RetryRefusal value. Undo is decided by may_undo from the
-	invoices' status of this moment, so the button is disabled with its reason before anyone clicks it.
-
-	`outcomes` are the rows the user may read, and the totals are made of them alone. `hidden_failed` counts the
-	failed customers whose rows the user may not read: a retry is then refused as not_all_visible, as the undo is
-	(run_rules.undo_for_reader), so nobody acts on a run they see only part of."""
-
-	summary: RunSummary
-	outcomes: tuple[CustomerOutcome, ...]
-	undo: UndoDecision
-	currency: Currency
-	hidden_failed: int = 0
-
-	def as_json(self) -> dict:
-		figures = totals(self.outcomes)
-		retry = retry_refusal(self.summary.state, self.outcomes, self.hidden_failed)
-		return {
-			"run": self.summary.as_json(),
-			"totals": {
-				"customers": figures.customers,
-				"drafts": figures.drafts,
-				"skipped": figures.skipped,
-				"failed": figures.failed,
-				"amount": _decimal(figures.amount),
-				"hours": _decimal(figures.hours),
-				"entries": figures.entries,
-			},
-			"customers": [_outcome_json(row) for row in self.outcomes],
-			"undo": {
-				"allowed": self.undo.allowed,
-				"reason": None if self.undo.refusal is None else undo_reason(self.undo.refusal),
-				"invoice": self.undo.blocking_invoice,
-			},
-			"retry": {"allowed": retry is None, "reason": None if retry is None else retry.value},
-			"currency": self.currency.as_json(),
-		}
-
-
-@dataclass(frozen=True, slots=True)
-class RunListRow:
-	"""One run of batch_runs: the run and the counts its record keeps."""
-
-	summary: RunSummary
-	drafts: int
-	skipped: int
-	failed: int
-
-	def as_json(self) -> dict:
-		run = self.summary.as_json()
-		return {
-			**{key: run[key] for key in RUN_LIST_KEYS[:5]},
-			"drafts": self.drafts,
-			"skipped": self.skipped,
-			"failed": self.failed,
-		}
-
-
-def runs_as_json(rows: Iterable[RunListRow]) -> dict:
-	"""The answer of batch_runs, refusing more than MAX_RUNS rows: the layer reads at most that many."""
-	values = [row.as_json() for row in rows]
-	if len(values) > MAX_RUNS:
-		raise ValueError(f"batch_runs answers at most {MAX_RUNS} runs, got {len(values)}")
-	return {"runs": values}
-
-
 class SetupProblem(StrEnum):
-	"""What keeps billing from working, as a stable code the page translates, in the order the page lists them. The
-	first six are the settings', the rest what an invoice needs from ERPNext."""
+	"""What keeps the import from working, as a stable code the page translates, in the order the page lists them."""
 
 	DISABLED = "disabled"
 	ADDRESS_MISSING = "address_missing"
 	TOKEN_MISSING = "token_missing"  # noqa: S105 -- a code, not a token
 	START_DATE_MISSING = "start_date_missing"
 	COMPANY_MISSING = "company_missing"
-	DEFAULT_ITEM_MISSING = "default_item_missing"
-	PRICE_LIST_MISSING = "price_list_missing"
-	PRICE_LIST_CURRENCY = "price_list_currency"
-	FISCAL_YEAR_MISSING = "fiscal_year_missing"
-
-
-_INCOMPLETE = frozenset(
-	{
-		SetupProblem.ADDRESS_MISSING,
-		SetupProblem.TOKEN_MISSING,
-		SetupProblem.START_DATE_MISSING,
-		SetupProblem.COMPANY_MISSING,
-		SetupProblem.DEFAULT_ITEM_MISSING,
-	}
-)
 
 
 @dataclass(frozen=True, slots=True)
 class SetupStatus:
-	"""The answer of setup_status: `enabled` and `complete` for the settings (complete: every value billing needs is
-	there, whether fetching is on or not), `ready` when nothing at all is in the way, the problems in the order of
+	"""The answer of setup_status: `enabled` for the switch of the fetch, `complete` when every value the import needs
+	is there, whether fetching is on or not, `ready` when nothing at all is in the way, the problems in the order of
 	SetupProblem, and whether the user may open the settings, so the page links there only for those who can."""
 
 	problems: frozenset[SetupProblem]
@@ -783,8 +412,297 @@ class SetupStatus:
 		found = {SetupProblem(problem) for problem in self.problems}
 		return {
 			"enabled": SetupProblem.DISABLED not in found,
-			"complete": not found & _INCOMPLETE,
+			"complete": not found - {SetupProblem.DISABLED},
 			"ready": not found,
 			"problems": [problem.value for problem in SetupProblem if problem in found],
 			"can_open_settings": bool(self.can_open_settings),
 		}
+
+
+# --- the answers of the overview --------------------------------------------------------------------------------
+
+# The keys of the values below, in the order they are written; describe() hands them to a page harness.
+PERIOD_KEYS = ("value", "first", "last")
+TOTAL_KEYS = ("entries", "hours")
+TOTALS_KEYS = ("all", "mapped", "unmapped", "stale", "mark_set", "mark_pending")
+CUSTOMER_KEYS = ("customer", "label", "entries", "hours", "unmapped")
+# The parts of an entry, each under the kind of its mapping in lower case, in the order of MappingKind.
+PARTS = tuple(kind.value.lower() for kind in MappingKind)
+ENTRY_KEYS = (
+	"timesheet",
+	"kimai_id",
+	"date",
+	"hours",
+	"description",
+	*PARTS,
+	"state",
+	"missing",
+	"stale",
+	"mark",
+	"marked_at",
+)
+PART_KEYS = ("value", "label", "kimai")
+KIMAI_KEYS = ("id", "name")
+DAY_KEYS = ("date", "entries", "hours")
+
+
+class EntryState(StrEnum):
+	"""Whether the mapping gives an entry everything its Timesheet needs."""
+
+	MAPPED = "mapped"
+	UNMAPPED = "unmapped"
+
+
+class StaleReason(StrEnum):
+	"""Why a submitted Timesheet no longer matches Kimai: its entry left the open set of Kimai, or the entry or its
+	mapping changed. It stands beside the state of an entry and is no filter."""
+
+	GONE = "gone"
+	CHANGED = "changed"
+
+
+class Mark(StrEnum):
+	"""The export mark of an entry in Kimai as the Timesheet knows it: `set` once Kimai took the mark of the app,
+	`pending` while the entry is stored and still to be marked, `none` for an entry the app neither marked nor is
+	about to."""
+
+	SET = "set"
+	PENDING = "pending"
+	NONE = "none"
+
+
+@dataclass(frozen=True, slots=True)
+class Total:
+	"""A number of entries and the sum of their hours. The hours are a number; the page writes them with two
+	decimals."""
+
+	entries: int
+	hours: float
+
+	def as_json(self) -> dict:
+		return {"entries": int(self.entries), "hours": float(self.hours)}
+
+
+@dataclass(frozen=True, slots=True)
+class Totals:
+	"""The totals of the overview: `all` for every entry of the period and the customer, the others for those of
+	them in the state of the name. `mapped` and `unmapped` add up to `all`; `stale` counts the entries with a
+	StaleReason, `mark_set` and `mark_pending` those with that Mark, whatever their mapping state."""
+
+	all: Total
+	mapped: Total
+	unmapped: Total
+	stale: Total
+	mark_set: Total
+	mark_pending: Total
+
+	def as_json(self) -> dict:
+		return {key: getattr(self, key).as_json() for key in TOTALS_KEYS}
+
+
+@dataclass(frozen=True, slots=True)
+class CustomerTotal:
+	"""A customer of the period for the filter: the name of the ERPNext Customer, which is the value of the
+	argument `customer`, the name to show, the entries and hours of the customer in the period, and how many of
+	the entries are unmapped."""
+
+	customer: str
+	label: str
+	total: Total
+	unmapped: int
+
+	def as_json(self) -> dict:
+		return {
+			"customer": self.customer,
+			"label": self.label,
+			**self.total.as_json(),
+			"unmapped": int(self.unmapped),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class Overview:
+	"""The answer of overview. `missing` counts, per kind, the unmapped entries of the period and the customer
+	that miss a mapping of the kind; an entry that misses two is counted under both, and a kind left out counts 0.
+	`customers` are in the order the filter lists them; `without_customer` is the total NO_CUSTOMER filters by."""
+
+	request: OverviewRequest
+	export_mark: bool
+	totals: Totals
+	missing: Mapping[MappingKind | str, int]
+	customers: tuple[CustomerTotal, ...]
+	without_customer: Total
+
+	def as_json(self) -> dict:
+		missing = {MappingKind(kind): int(count) for kind, count in self.missing.items()}
+		return {
+			"period": self.request.period.as_json(),
+			"customer": self.request.customer,
+			"export_mark": bool(self.export_mark),
+			"totals": self.totals.as_json(),
+			"missing": {kind.value: missing.get(kind, 0) for kind in MappingKind},
+			"customers": [customer.as_json() for customer in self.customers],
+			"without_customer": self.without_customer.as_json(),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiValue:
+	"""A customer, project, activity or user as Kimai names it: the id a mapping of the kind takes as `kimai_id`,
+	and the name to show."""
+
+	id: int
+	name: str
+
+	def as_json(self) -> dict:
+		return {"id": int(self.id), "name": self.name}
+
+
+@dataclass(frozen=True, slots=True)
+class Part:
+	"""One part of an entry: `value`, the name of the ERPNext document it is mapped to (Customer, Project, Activity
+	Type, Employee), and `label`, the name to show for it, both None while the part is not mapped; and `kimai`, the
+	Kimai value, None only when the references the Timesheet stores cannot be read."""
+
+	value: str | None
+	label: str | None
+	kimai: KimaiValue | None
+
+	def as_json(self) -> dict:
+		return {
+			"value": self.value,
+			"label": self.label,
+			"kimai": None if self.kimai is None else self.kimai.as_json(),
+		}
+
+
+def _moment(value: datetime.datetime | None) -> str | None:
+	# A Datetime field holds the naive wall-clock time of the site's zone; the page shows it as the desk does.
+	return None if value is None else value.isoformat(sep=" ", timespec="seconds")
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+	"""One imported entry, as a row of the list shows it: the name of its Timesheet, the Kimai id, the day it
+	starts as "YYYY-MM-DD", its hours as a number (the page writes them as h:mm), the description as plain text,
+	which the page never renders as markup, the four parts, the state, the kinds without a mapping in the order of
+	MappingKind (each is the `kind` to map, with `kimai.id` of the part of that kind as `kimai_id`), the stale
+	reason or None, the Mark, and when Kimai took the mark as "YYYY-MM-DD HH:MM:SS" in the site's zone, or None."""
+
+	timesheet: str
+	kimai_id: int
+	date: datetime.date
+	hours: float
+	description: str
+	customer: Part
+	project: Part
+	activity: Part
+	user: Part
+	state: EntryState | str
+	missing: tuple[MappingKind | str, ...]
+	stale: StaleReason | str | None
+	mark: Mark | str
+	marked_at: datetime.datetime | None
+
+	def as_json(self) -> dict:
+		missing = {MappingKind(kind) for kind in self.missing}
+		return {
+			"timesheet": self.timesheet,
+			"kimai_id": int(self.kimai_id),
+			"date": self.date.isoformat(),
+			"hours": float(self.hours),
+			"description": self.description,
+			**{part: getattr(self, part).as_json() for part in PARTS},
+			"state": EntryState(self.state).value,
+			"missing": [kind.value for kind in MappingKind if kind in missing],
+			"stale": None if self.stale is None else StaleReason(self.stale).value,
+			"mark": Mark(self.mark).value,
+			"marked_at": _moment(self.marked_at),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class Day:
+	"""A day with entries on the page, and the total of every entry of that day that matches the request, also
+	those on another page."""
+
+	date: datetime.date
+	total: Total
+
+	def as_json(self) -> dict:
+		return {"date": self.date.isoformat(), **self.total.as_json()}
+
+
+@dataclass(frozen=True, slots=True)
+class EntriesPage:
+	"""The answer of entries: the request as read, `total`, the entries that match it on all pages, `remaining`,
+	how many of them follow this page, `more`, whether any do, at most PAGE_SIZE entries, and the days of the page,
+	latest first as the entries are."""
+
+	request: EntriesRequest
+	total: int
+	entries: tuple[Entry, ...]
+	days: tuple[Day, ...]
+
+	def as_json(self) -> dict:
+		if len(self.entries) > PAGE_SIZE:
+			raise ValueError(f"a page holds at most {PAGE_SIZE} entries, got {len(self.entries)}")
+		remaining = max(0, int(self.total) - self.request.page * PAGE_SIZE)
+		return {
+			"period": self.request.period.as_json(),
+			"customer": self.request.customer,
+			"state": StateFilter(self.request.state).value,
+			"page": self.request.page,
+			"page_size": PAGE_SIZE,
+			"total": int(self.total),
+			"remaining": remaining,
+			"more": remaining > 0,
+			"entries": [entry.as_json() for entry in self.entries],
+			"days": [day.as_json() for day in self.days],
+		}
+
+
+def describe() -> dict:
+	"""The contract as plain values that JSON can carry: the roles, the bounds, every closed list of codes, the
+	keys of each value, and the methods of METHODS."""
+	return {
+		"roles": list(PAGE_ROLES),
+		"page_size": PAGE_SIZE,
+		"max_page": MAX_PAGE,
+		"max_period_days": MAX_PERIOD_DAYS,
+		"max_name": MAX_NAME,
+		"no_customer": NO_CUSTOMER,
+		"period_forms": list(PERIOD_FORMS),
+		"fetch_event": FETCH_EVENT,
+		"refusal_keys": list(REFUSAL_KEYS),
+		"state_filters": [state.value for state in StateFilter],
+		"entry_states": [state.value for state in EntryState],
+		"stale_reasons": [reason.value for reason in StaleReason],
+		"marks": [mark.value for mark in Mark],
+		"kinds": [kind.value for kind in MappingKind],
+		"setup_problems": [problem.value for problem in SetupProblem],
+		"codes": [code.value for code in Code],
+		"refusals": [refusal.value for refusal in Refusal],
+		"keys": {
+			"period": list(PERIOD_KEYS),
+			"total": list(TOTAL_KEYS),
+			"totals": list(TOTALS_KEYS),
+			"customer": list(CUSTOMER_KEYS),
+			"entry": list(ENTRY_KEYS),
+			"part": list(PART_KEYS),
+			"kimai": list(KIMAI_KEYS),
+			"day": list(DAY_KEYS),
+			"last_run": list(LAST_RUN_KEYS),
+		},
+		"methods": [
+			{
+				"name": method.name,
+				"verb": method.verb,
+				"arguments": list(method.arguments),
+				"answer": list(method.answer),
+				"realtime": method.realtime,
+				"doc": method.doc,
+			}
+			for method in METHODS
+		],
+	}

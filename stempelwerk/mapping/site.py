@@ -7,11 +7,10 @@ importable without a bench.
 What "applied" means: every open draft whose stored Kimai references name the Kimai thing of the row is resolved
 again from those references, by the same pure decisions the fetch makes (stempelwerk.kimai.fetch_rules), and
 written with the same function (stempelwerk.kimai.fetch.write_resolution). Kimai is not asked. Open is a draft
-Timesheet with a Kimai id that is on no Sales Invoice that is not cancelled; a submitted or cancelled Timesheet is
-never touched. A person's exclusion stays with its reason, while the targets of the excluded draft still follow the
-mapping, so taking it back in later finds them current. Kimai Mapping calls apply_mapping itself after a row is
+Timesheet with a Kimai id; a submitted Timesheet is never edited, only marked stale when the mapping no longer
+gives what it holds, and a cancelled one is never touched. Kimai Mapping calls apply_mapping itself after a row is
 inserted, after its target changed and after it is deleted, so a row edited in the desk behaves as one saved from
-the billing page.
+the page.
 
 Transactions: nothing here commits. Each draft is written inside a savepoint of its own, as in the fetch, so one
 Timesheet ERPNext refuses stays as it was and is counted, and the others are kept."""
@@ -30,9 +29,9 @@ _SAVEPOINT = "stempelwerk_apply_mapping"
 @dataclass(frozen=True, slots=True)
 class Applied:
 	"""What applying one mapping row did to the open drafts whose references name its Kimai thing: how many became
-	Ready by it, how many are Unmapped after it, and how many ERPNext refused to save, which stay as they were."""
+	Mapped by it, how many are Unmapped after it, and how many ERPNext refused to save, which stay as they were."""
 
-	ready: int
+	mapped: int
 	unmapped: int
 	not_saved: int
 
@@ -69,19 +68,16 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	settings = frappe.get_single(SETTINGS)
 	employee_required = bool(settings.require_employee_mapping)
 	table = mapping_table()
-	# The drafts and the submitted Timesheets that no invoice lists any more ("freed", see kimai.fetch): ERPNext
-	# lets no one edit a submitted Timesheet, so a freed one whose resolution changes is marked stale instead.
+	# The drafts and the submitted Timesheets: ERPNext lets no one edit a submitted Timesheet, so one whose
+	# resolution changes is marked stale instead.
 	drafts = frappe.get_all(
 		"Timesheet",
 		filters={"docstatus": ["<", 2], KIMAI_ID: ["is", "set"], REFERENCES: ["is", "set"]},
 		fields=["name", "docstatus", KIMAI_ID, REFERENCES],
 		order_by="name asc",
 	)
-	invoiced = on_invoice([row.name for row in drafts])
-	ready = unmapped = not_saved = 0
+	mapped = unmapped = not_saved = 0
 	for row in drafts:
-		if row.name in invoiced:
-			continue
 		try:
 			entry_id = parse_kimai_id(row[KIMAI_ID])
 			references = load_references(row[REFERENCES])
@@ -102,7 +98,6 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 			settings_company=settings.company,
 			project_company=project_company,
 			project_customer=project_customer,
-			kept_state=before,
 		)
 		if row.docstatus == 1:
 			if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):
@@ -123,38 +118,16 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 				not_saved += 1
 				continue
 			frappe.db.release_savepoint(_SAVEPOINT)
-		if resolution.state is State.READY and before != State.READY:
-			ready += 1
+		if resolution.state is State.MAPPED and before != State.MAPPED:
+			mapped += 1
 		elif resolution.state is State.UNMAPPED:
 			unmapped += 1
-	return Applied(ready=ready, unmapped=unmapped, not_saved=not_saved)
-
-
-def on_invoice(names: list[str]) -> set[str]:
-	"""The Timesheets among `names` that a draft or submitted Sales Invoice lists, or whose time log names an
-	invoice (ERPNext sets it on submit and clears it on cancel, sales_invoice.py:940-990, update_time_sheet, at
-	v16.61.0). A child row carries the docstatus of its invoice, so a cancelled invoice lists none. The app submits a
-	Timesheet when it puts it on an invoice, so a draft should never be one of them; if one is, it is left alone."""
-	import frappe
-
-	if not names:
-		return set()
-	rows = frappe.get_all(
-		"Sales Invoice Timesheet",
-		filters={"time_sheet": ["in", names], "docstatus": ["<", 2]},
-		pluck="time_sheet",
-	)
-	logs = frappe.get_all(
-		"Timesheet Detail",
-		filters={"parent": ["in", names], "parenttype": "Timesheet", "sales_invoice": ["is", "set"]},
-		pluck="parent",
-	)
-	return set(rows) | set(logs)
+	return Applied(mapped=mapped, unmapped=unmapped, not_saved=not_saved)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:
 	"""Save the Kimai Mapping record of the request and apply it to every open entry of the same Kimai thing, so
-	those entries become billable without a new fetch; answer the record and how many entries became Ready by it.
+	those entries are resolved without a new fetch; answer the record and how many entries became Mapped by it.
 
 	A row for the kind and Kimai id that exists already gets the new target. That is a change of the record, so it
 	asks for the right to write, which the DocType gives Accounts Manager and System Manager but not Accounts User:
@@ -183,4 +156,4 @@ def save_mapping(request: MappingRequest) -> MapResult:
 	# The controller applied the row when its target was set; an unchanged row is applied here, which also heals a
 	# draft a fetch wrote while the row was being saved.
 	applied = doc.flags.get(APPLIED_FLAG) or apply_mapping(request.kind, request.kimai_id)
-	return MapResult(mapping=doc.name, mapped=applied.ready)
+	return MapResult(mapping=doc.name, mapped=applied.mapped)

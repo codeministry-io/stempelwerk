@@ -5,16 +5,22 @@
 2. A module of the app imports only the standard library, frappe, erpnext and stempelwerk itself; a test module may
    import pytest besides.
 3. Only a module under stempelwerk/tests imports from stempelwerk.tests.
-4. A Frappe-layer module that sits in a package of pure modules (stempelwerk.billing, .kimai, .mapping) imports
+4. A Frappe-layer module that sits in a package of pure modules (stempelwerk.kimai, .mapping) imports
    frappe and erpnext only inside its functions, as stempelwerk.mapping.site does, so importing the package for its
    pure modules never needs a bench. Modules at the top of the app (install.py, api.py) and DocType controllers
    belong to Frappe anyway and may import it at module level.
 5. Every whitelisted function of stempelwerk/api.py names exactly one HTTP verb, starts with check_access, and calls
    the function of the same name in stempelwerk.operations, the plain counterpart for callers without the page.
+6. stempelwerk.operations offers exactly the operations of OPERATIONS, each with the parameters named there, and
+   importing it loads neither the page layer (stempelwerk.api) nor Frappe: followed through the app, no import at
+   module level reaches either. So the fetch and the mapping are functions any code of the site calls, and the
+   module is imported here, without a bench, to prove it.
 
 Each rule is a function over sources, so the small invented modules below prove that each one can fail."""
 
 import ast
+import importlib
+import inspect
 import sys
 import tomllib
 from collections.abc import Iterator, Mapping
@@ -30,6 +36,18 @@ FRAPPE = frozenset({"frappe", "erpnext"})
 ALLOWED = frozenset(sys.stdlib_module_names) | FRAPPE | {PACKAGE}
 ALLOWED_IN_TESTS = ALLOWED | {"pytest"}
 VERBS = (["GET"], ["POST"])
+OPERATIONS_MODULE = f"{PACKAGE}.operations"
+PAGE_LAYER = f"{PACKAGE}.api"
+# The operations and the parameters of each. A request is the value the contract reads the arguments of the page
+# into (stempelwerk.api_contract), so a caller without the page builds it with the same reader.
+OPERATIONS = {
+	"fetch_now": (),
+	"fetch_status": (),
+	"overview": ("request",),
+	"entries": ("request",),
+	"map": ("request",),
+	"setup_status": (),
+}
 
 # A module as the rules see it: its dotted name, whether it is a package file, and its source.
 Modules = Mapping[str, tuple[bool, str]]
@@ -215,6 +233,55 @@ def api_shape(api: str, operations: str) -> list[str]:
 	return problems
 
 
+def operations_offered(source: str, expected: Mapping[str, tuple[str, ...]]) -> list[str]:
+	"""Rule 6, the functions: exactly the expected ones are public, each with the expected parameters."""
+	found = {
+		node.name: tuple(argument.arg for argument in node.args.args)
+		for node in ast.parse(source).body
+		if isinstance(node, ast.FunctionDef) and not node.name.startswith("_")
+	}
+	problems = [f"operations.{name} is missing" for name in expected if name not in found]
+	for name, parameters in found.items():
+		if name not in expected:
+			problems.append(f"operations.{name} is not an operation of the app")
+		elif parameters != expected[name]:
+			problems.append(f"operations.{name} takes {parameters}, not {expected[name]}")
+	return problems
+
+
+def loaded_with(start: str, modules: Modules) -> dict[str, str]:
+	"""What importing `start` loads: every import at module level, followed through the modules of the app, each
+	with the module that imports it. An import inside a function is not followed, since it runs only on a call."""
+	loaded: dict[str, str] = {}
+	waiting = [start]
+	while waiting:
+		name = waiting.pop()
+		if name not in modules:
+			continue
+		is_package, source = modules[name]
+		for candidates, nested in imports(name, is_package, source):
+			if nested:
+				continue
+			target = resolve(candidates, modules)
+			# Importing a module imports the packages above it first.
+			parts = target.split(".")
+			for depth in range(1, len(parts) + 1):
+				found = ".".join(parts[:depth])
+				if found not in loaded and found != start:
+					loaded[found] = name
+					waiting.append(found)
+	return loaded
+
+
+def page_or_frappe_loaded(start: str, modules: Modules, page: str) -> list[str]:
+	"""Rule 6, the imports: importing `start` loads neither the page layer nor Frappe."""
+	return [
+		f"{start} loads {found} through {importer}"
+		for found, importer in sorted(loaded_with(start, modules).items())
+		if found == page or top(found) in FRAPPE
+	]
+
+
 # The rules on the app
 
 
@@ -224,9 +291,9 @@ def modules():
 
 
 def test_the_rules_see_the_modules_of_the_app(modules):
-	assert {"stempelwerk.api", "stempelwerk.operations", "stempelwerk.billing.preview"} <= set(modules)
-	assert "stempelwerk.billing" in modules and modules["stempelwerk.billing"][0]
-	assert "stempelwerk.billing.preview" in pure_modules()
+	assert {"stempelwerk.api", "stempelwerk.operations", "stempelwerk.kimai.fetch_rules"} <= set(modules)
+	assert "stempelwerk.kimai" in modules and modules["stempelwerk.kimai"][0]
+	assert "stempelwerk.kimai.fetch_rules" in pure_modules()
 
 
 def test_pure_modules_never_import_frappe_or_erpnext(modules):
@@ -247,6 +314,28 @@ def test_frappe_layer_modules_beside_pure_ones_import_frappe_inside_functions(mo
 
 def test_every_whitelisted_method_names_its_verb_checks_access_and_has_a_plain_counterpart(modules):
 	assert api_shape(modules["stempelwerk.api"][1], modules["stempelwerk.operations"][1]) == []
+
+
+def test_operations_offers_the_fetch_the_mapping_the_overview_and_the_setup(modules):
+	assert operations_offered(modules[OPERATIONS_MODULE][1], OPERATIONS) == []
+
+
+def test_importing_the_operations_loads_neither_the_page_layer_nor_frappe(modules):
+	assert PAGE_LAYER in modules
+	assert page_or_frappe_loaded(OPERATIONS_MODULE, modules, PAGE_LAYER) == []
+
+
+def test_the_fetch_and_the_mapping_are_callable_as_functions_without_the_page():
+	# Imported here, where the tests run without a bench: no page, no request and no site are needed to get the
+	# functions. Calling them needs a site, which the Frappe tests of each operation provide.
+	operations = importlib.import_module(OPERATIONS_MODULE)
+	offered = {
+		name: tuple(inspect.signature(getattr(operations, name)).parameters)
+		for name in OPERATIONS
+		if inspect.isfunction(getattr(operations, name, None))
+	}
+	assert offered == OPERATIONS
+	assert all(getattr(operations, name).__module__ == OPERATIONS_MODULE for name in OPERATIONS)
 
 
 # Each rule can fail
@@ -363,3 +452,36 @@ def test_rule_five_finds_each_way_a_method_breaks_it():
 		"d has no plain counterpart in operations",
 	]
 	assert api_shape("def helper():\n\tpass\n", "") == ["api.py whitelists nothing"]
+
+
+def test_rule_six_finds_a_missing_a_foreign_and_a_differently_called_operation():
+	source = "def fetch_now():\n\tpass\ndef map(kind, target):\n\tpass\ndef bill():\n\tpass\ndef _helper():\n\tpass\n"
+	assert operations_offered(source, {"fetch_now": (), "map": ("request",), "overview": ("request",)}) == [
+		"operations.overview is missing",
+		"operations.map takes ('kind', 'target'), not ('request',)",
+		"operations.bill is not an operation of the app",
+	]
+	assert operations_offered("def fetch_now():\n\tpass\n", {"fetch_now": ()}) == []
+
+
+def test_rule_six_follows_module_level_imports_to_the_page_layer_and_to_frappe():
+	sources = invented(
+		app__operations="from app.pkg import fetch\nfrom app import site\nimport json\n",
+		app__pkg="",
+		app__pkg__fetch="from app import api\n\ndef f():\n\timport frappe\n",
+		app__site="def f():\n\tfrom app import api\n",
+		app__api="import frappe\n",
+		app="",
+	)
+	assert page_or_frappe_loaded("app.operations", sources, "app.api") == [
+		"app.operations loads app.api through app.pkg.fetch",
+		"app.operations loads frappe through app.api",
+	]
+	del sources["app.pkg.fetch"]
+	sources["app.pkg"] = (True, "import erpnext.accounts\n")
+	assert page_or_frappe_loaded("app.operations", sources, "app.api") == [
+		"app.operations loads erpnext through app.pkg",
+		"app.operations loads erpnext.accounts through app.pkg",
+	]
+	sources["app.pkg"] = (True, "")
+	assert page_or_frappe_loaded("app.operations", sources, "app.api") == []
