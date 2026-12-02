@@ -337,8 +337,10 @@ METHODS: tuple[Method, ...] = (
 		"map",
 		"POST",
 		(Field.KIND.value, Field.KIMAI_ID.value, Field.TARGET.value),
-		("mapping", "mapped"),
-		"Saves the mapping and applies it to the open entries; answers the record and how many entries it mapped.",
+		("mapping", "mapped", "unmapped", "not_saved", "affected", "affected_total", "affected_more"),
+		"Saves the mapping and applies it, without a fetch, to every Timesheet of the same Kimai value, as MapResult: "
+		"the record, how many entries it mapped, how many still wait and how many it could not change, and each "
+		"Timesheet it reached with AFFECTED_KEYS, at most MAX_AFFECTED of them.",
 	),
 	Method(
 		"setup_status",
@@ -348,6 +350,9 @@ METHODS: tuple[Method, ...] = (
 		"Whether the import is set up: SetupStatus, each problem a SetupProblem code; never any part of the token.",
 	),
 )
+
+# The most Timesheets the answer of map names; a mapping that reaches more says so and the page reads the list anew.
+MAX_AFFECTED = 500
 
 # The keys a refused call adds to its error response, beside Frappe's own exc_type and _server_messages.
 REFUSAL_KEYS = ("refusal", "refused")
@@ -379,14 +384,55 @@ class FetchQueued:
 
 
 @dataclass(frozen=True, slots=True)
+class Affected:
+	"""One Timesheet a mapping reached, as the page changes its row: the name of the Timesheet, which is `timesheet`
+	of an entry, its state and its missing kinds after the mapping, in the order of MappingKind, and the stale
+	reason, None for a draft and "changed" for a submitted Timesheet, which nobody may edit and which therefore
+	keeps the state and the missing kinds it had."""
+
+	timesheet: str
+	state: EntryState | str
+	missing: tuple[MappingKind | str, ...]
+	stale: StaleReason | str | None
+
+	def as_json(self) -> dict:
+		missing = {MappingKind(kind) for kind in self.missing}
+		return {
+			"timesheet": self.timesheet,
+			"state": EntryState(self.state).value,
+			"missing": [kind.value for kind in MappingKind if kind in missing],
+			"stale": None if self.stale is None else StaleReason(self.stale).value,
+		}
+
+
+@dataclass(frozen=True, slots=True)
 class MapResult:
-	"""The answer of map: the Kimai Mapping record and the number of open entries it made mapped."""
+	"""The answer of map: the Kimai Mapping record; `mapped`, the drafts it made mapped; `unmapped`, the drafts of
+	the Kimai value that still miss another mapping; `not_saved`, the Timesheets it could not change, a submitted one
+	that is stale now or a draft ERPNext refused to save; and `affected`, every Timesheet of the Kimai value whose
+	row the page shows differently now or may show as it is: each draft with the state it has after the mapping,
+	whether the mapping changed it or it stood so already, and each submitted Timesheet the mapping made stale. A
+	draft ERPNext refused is not among them. The list is in the order of the Timesheet names and holds at most
+	MAX_AFFECTED; `affected_total` counts them all, and `affected_more` says that the list was cut, after which the
+	page reads its entries again instead of changing rows."""
 
 	mapping: str
 	mapped: int
+	unmapped: int = 0
+	not_saved: int = 0
+	affected: tuple[Affected, ...] = ()
 
 	def as_json(self) -> dict:
-		return {"mapping": self.mapping, "mapped": self.mapped}
+		total = len(self.affected)
+		return {
+			"mapping": self.mapping,
+			"mapped": int(self.mapped),
+			"unmapped": int(self.unmapped),
+			"not_saved": int(self.not_saved),
+			"affected": [row.as_json() for row in self.affected[:MAX_AFFECTED]],
+			"affected_total": total,
+			"affected_more": total > MAX_AFFECTED,
+		}
 
 
 class SetupProblem(StrEnum):
@@ -444,6 +490,7 @@ ENTRY_KEYS = (
 PART_KEYS = ("value", "label", "kimai")
 KIMAI_KEYS = ("id", "name")
 DAY_KEYS = ("date", "entries", "hours")
+AFFECTED_KEYS = ("timesheet", "state", "missing", "stale")
 
 
 class EntryState(StrEnum):
@@ -671,6 +718,7 @@ def describe() -> dict:
 		"max_page": MAX_PAGE,
 		"max_period_days": MAX_PERIOD_DAYS,
 		"max_name": MAX_NAME,
+		"max_affected": MAX_AFFECTED,
 		"no_customer": NO_CUSTOMER,
 		"period_forms": list(PERIOD_FORMS),
 		"fetch_event": FETCH_EVENT,
@@ -693,6 +741,7 @@ def describe() -> dict:
 			"kimai": list(KIMAI_KEYS),
 			"day": list(DAY_KEYS),
 			"last_run": list(LAST_RUN_KEYS),
+			"affected": list(AFFECTED_KEYS),
 		},
 		"methods": [
 			{
