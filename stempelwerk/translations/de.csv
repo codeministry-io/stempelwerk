@@ -329,6 +329,7 @@ Nothing has been fetched from Kimai yet.,Aus Kimai wurde noch nichts abgerufen.
 Retry,Erneut
 The last fetch failed.,Der letzte Abruf ist fehlgeschlagen.
 The last fetch failed: {0},Der letzte Abruf ist fehlgeschlagen: {0}
+The state of the fetch could not be read: {0},Der Stand des Abrufs konnte nicht gelesen werden: {0}
 The state of the fetch is not known yet.,Der Stand des Abrufs ist noch nicht bekannt.
 only the API token's own entries,nur eigene Einträge des API-Tokens
 {0} not saved,{0} nicht gespeichert

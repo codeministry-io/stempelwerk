@@ -1,6 +1,7 @@
 // What the fetch status says in each state, from the store's `fetch` (the last run of the fetch_status answer),
-// `fetching` (a fetch is under way: asked for here, running or queued), `fetch_error` and whether the export mark
-// is switched on. FetchStatus.vue only binds the line to its markup. The colour always comes with a text: green
+// `fetching` (a fetch is under way: asked for here, running or queued), `fetch_error` (a fetch the server refused
+// to start), `fetch_read_error` (the state of the fetch could not be read) and whether the export mark is switched
+// on. FetchStatus.vue only binds the line to its markup. The colour always comes with a text: green
 // only when nothing is open, orange for what is open, red for a failure, blue during a run, gray before any.
 
 // The list of fetch runs in the desk, where "Details" leads: the path the desk's router makes for the DocType
@@ -48,6 +49,8 @@ function shown(state, indicator, headline, extra = {}) {
 		text: [headline, ...counts].join(" · "),
 		details: extra.details || null,
 		retry: Boolean(extra.retry),
+		// What "Retry" does: read the state of the fetch again instead of fetching.
+		reread: Boolean(extra.reread),
 		busy: state === "running",
 	};
 }
@@ -56,9 +59,17 @@ function shown(state, indicator, headline, extra = {}) {
 // "12 minutes ago"; the component passes the desk's, the tests their own.
 // "Details" leads to the log of the fetches and is offered only to a user who can read it (`can_read_fetch_log`,
 // the rule of the page's menu); the line itself says the same to everybody.
-export function fetch_line({ fetch, fetching, fetch_error, export_mark, can_read_fetch_log }, relative) {
+//
+// A state that could not be read is no failed fetch: nothing is known about the fetch, and its "Retry" reads the
+// state again (`reread`). A fetch started for it would mark entries in Kimai for the sake of a failed read. It
+// stands before the last run the page knows, which may be old by now.
+export function fetch_line({ fetch, fetching, fetch_error, fetch_read_error, export_mark, can_read_fetch_log }, relative) {
 	if (fetching) return shown("running", "blue", __("Fetching from Kimai…"));
 	if (fetch_error) return shown("failed", "red", fetch_error, { retry: true });
+	if (fetch_read_error) {
+		const headline = __("The state of the fetch could not be read: {0}", [fetch_read_error]);
+		return shown("unread", "red", headline, { retry: true, reread: true });
+	}
 	if (fetch === undefined) return shown("unknown", "gray", __("The state of the fetch is not known yet."));
 	if (fetch === null) return shown("never", "gray", __("Nothing has been fetched from Kimai yet."));
 	const details = can_read_fetch_log === true ? details_href(fetch) : null;

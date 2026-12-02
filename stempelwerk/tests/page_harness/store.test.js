@@ -253,7 +253,7 @@ describe("failures", () => {
 		await start();
 		expect(state.setup).toBeNull();
 		expect(state.setup_error).toEqual({ message: "Not permitted.", type: "PermissionError" });
-		expect(state.fetch_error).toBe("No status.");
+		expect(state.fetch_read_error).toBe("No status.");
 		expect(state.fetch).toBeUndefined();
 	});
 
@@ -948,7 +948,8 @@ describe("a fetch whose result never arrives", () => {
 		await time.tick();
 		expect(state).toMatchObject({
 			fetching: false,
-			fetch_error: "The server could not be reached. Try again.",
+			fetch_read_error: "The server could not be reached. Try again.",
+			fetch_error: null,
 			announcement: "The server could not be reached. Try again.",
 		});
 		expect(time.running()).toEqual([]);

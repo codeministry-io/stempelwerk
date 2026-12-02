@@ -201,6 +201,10 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
   filters and without a reload of the page; the rows it brings glow once. In case the event never arrives, the page
   reads `fetch_status` again every five seconds while a fetch is under way, one request at a time, and stops when
   none runs or waits; after twelve failed reads in a row it shows the failure with "Retry" instead.
+- **A fetch status that could not be read** is told apart from a failed fetch: the line says that the state of the
+  fetch could not be read, and its "Retry" reads `fetch_status` again. Only the "Retry" of a fetch that failed, or
+  that the server refused to start, fetches again; a read that failed never starts a fetch, which would mark
+  entries in Kimai.
 
 ### State totals
 

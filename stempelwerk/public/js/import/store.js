@@ -62,7 +62,8 @@ function route_key(route, parts) {
 // The result of a fetch comes as a realtime event, which may never arrive: the socket is down, or the browser let
 // the tab sleep through it. So while a fetch is under way its state is read again every FETCH_POLL_EVERY
 // milliseconds, one request at a time, until the server says that none runs or waits. A read that fails is tried
-// again with the next tick; after FETCH_POLL_FAILURES failures in a row the reading ends and the failure is shown.
+// again with the next tick; after FETCH_POLL_FAILURES failures in a row the reading ends and the failure is shown,
+// as a state that could not be read (`fetch_read_error`).
 export const FETCH_POLL_EVERY = 5000;
 export const FETCH_POLL_FAILURES = 12;
 
@@ -116,7 +117,11 @@ export function create_store({
 		setup_error: null,
 		// The last run of the fetch log: undefined before it was read, null before the first run.
 		fetch: undefined,
+		// Why the last fetch asked for here did not start, as the server said it.
 		fetch_error: null,
+		// Why the state of the fetch could not be read. Kept apart from `fetch_error`: trying this one again reads
+		// the state again (read_fetch) and must not start a fetch, which changes Kimai.
+		fetch_read_error: null,
 		// A fetch is under way: asked for here, or running or queued as the server says.
 		fetching: false,
 		// Whether the export mark is switched on, as the state of the fetch says it; null before it was read.
@@ -252,6 +257,7 @@ export function create_store({
 		if ("export_mark" in status) state.fetch_mark = Boolean(status.export_mark);
 		state.fetching = Boolean(status.running || status.queued);
 		state.fetch_error = null;
+		state.fetch_read_error = null;
 		follow_fetch();
 	}
 
@@ -297,7 +303,7 @@ export function create_store({
 			poll_failures += 1;
 			if (poll_failures < FETCH_POLL_FAILURES) return;
 			state.fetching = false;
-			state.fetch_error = answer.error.message;
+			state.fetch_read_error = answer.error.message;
 			follow_fetch();
 			announce(answer.error.message);
 			return;
@@ -314,7 +320,7 @@ export function create_store({
 			take_fetch({ last_run: null, ...answer.value });
 			return;
 		}
-		state.fetch_error = answer.error.message;
+		state.fetch_read_error = answer.error.message;
 	}
 
 	function request_focus(key) {
@@ -442,6 +448,10 @@ export function create_store({
 			announce(answer.error.message);
 			return false;
 		},
+
+		// Reads the state of the fetch again, the retry of a read that failed. It asks Kimai nothing and starts no
+		// fetch; a fetch it finds running or waiting is followed like any other.
+		read_fetch: () => load_fetch(),
 
 		// The realtime event of a finished fetch, which carries the fetch_status answer of the run (take_result).
 		// `queued` in the event says that another fetch still waits.

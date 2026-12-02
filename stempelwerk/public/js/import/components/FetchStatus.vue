@@ -5,7 +5,7 @@
 			<span v-if="layout === 'mobile' && line.counts.length" class="stempelwerk-import__fetch-counts">{{ line.counts.join(" · ") }}</span>
 		</p>
 		<a v-if="line.details" class="stempelwerk-import__fetch-link" :href="line.details">{{ __("Details") }}</a>
-		<button v-if="line.retry" type="button" class="btn btn-default btn-sm stempelwerk-import__fetch-retry" @click="store.fetch_now()">{{ __("Retry") }}</button>
+		<button v-if="line.retry" type="button" class="btn btn-default btn-sm stempelwerk-import__fetch-retry" :data-retry="line.reread ? 'read' : 'fetch'" @click="line.reread ? store.read_fetch() : store.fetch_now()">{{ __("Retry") }}</button>
 		<button
 			type="button"
 			:class="['btn', 'btn-primary', layout === 'desktop' ? 'btn-sm' : null, 'stempelwerk-import__fetch-now']"
@@ -29,7 +29,8 @@
 // The state of the fetch from Kimai and "Fetch now", the one action of the page, which stands beside its status
 // in every width: a line with a 44 pixel symbol below 768 pixels, a line in the middle of the toolbar with a
 // primary button from there, a pill from 1200. The line comes from fetch_status.js; its colour always stands
-// beside its text. "Details" leads to the log of the fetches and shows only for a user who can read it. While a fetch is under way, asked for here, running or queued, the button is busy. The result
+// beside its text. "Retry" fetches again after a fetch that failed and
+// only reads the state again when it was the state that could not be read. "Details" leads to the log of the fetches and shows only for a user who can read it. While a fetch is under way, asked for here, running or queued, the button is busy. The result
 // arrives through the store's realtime handler and is announced in the page's one live region, so this component
 // holds no region of its own and shows no toast.
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
@@ -65,6 +66,7 @@ const line = computed(() => {
 			fetch: state.fetch,
 			fetching: state.fetching,
 			fetch_error: state.fetch_error,
+			fetch_read_error: state.fetch_read_error,
 			export_mark: export_mark.value,
 			can_read_fetch_log: state.can_read_fetch_log,
 		},

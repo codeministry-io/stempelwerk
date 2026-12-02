@@ -53,6 +53,7 @@ describe("the line of the last fetch", () => {
 			text: `${WHEN} · 214 read`,
 			details: `${FETCH_LOG_ROUTE}/FETCH-2026-00012`,
 			retry: false,
+			reread: false,
 			busy: false,
 		});
 	});
@@ -115,6 +116,7 @@ describe("a fetch under way", () => {
 			text: "Fetching from Kimai…",
 			details: null,
 			retry: false,
+			reread: false,
 			busy: true,
 		});
 	});
