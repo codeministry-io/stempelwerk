@@ -121,6 +121,14 @@ while the settings send no projects, a project in use that has its row. Once no 
 hidden, and it is shown again when one is back; the save or the delete of a project notes its customer for that. A
 customer that is out of use is hidden whatever its projects say.
 
+Nothing else that nobody released arrives in Kimai (`stempelwerk/tests/test_sync_only_released.py`). The save of
+such a record notes nothing, the run asks for the release again when it reads a noted record, since the release may
+be gone by then, and the reconciliation leaves the record out of its plan, whatever Kimai holds under its name. A
+project that is only looked at because its release was taken away takes no customer along either: moved under a
+customer that is not in Kimai and not released, it stays where it was in Kimai and is reported once, until the
+project or the customer is released. What the sync does keep up for a record whose release was taken away is its
+row: the record is hidden, and a later change of its name still reaches the hidden record of Kimai.
+
 ### The token
 
 The API token lives in a Password field, which Frappe stores encrypted; the form shows it masked, and saving again

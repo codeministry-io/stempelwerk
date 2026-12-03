@@ -216,6 +216,8 @@ PROJECT_WITHOUT_CUSTOMER = "project_without_customer"
 CUSTOMER_SWITCHED_OFF = "customer_switched_off"
 CUSTOMER_DISABLED = "customer_disabled"
 CUSTOMER_NOT_SYNCED = "customer_not_synced"
+# What a project waits for when its customer is not released and the project, not released either, takes none along.
+NOT_RELEASED = "not_released"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
 # A record with a mapping whose values are what Kimai holds already: nothing is sent and nothing is reported.
 UNCHANGED = "unchanged"
@@ -678,7 +680,10 @@ def _work(state: _State, note) -> Outcome:
 		if not erpnext_customer:
 			# Kimai has no project without a customer, and nothing a run could send changes that.
 			return _refuse(note.kind, note.record, note, PROJECT_WITHOUT_CUSTOMER, {})
-		customer = _customer_in_kimai(state, erpnext_customer)
+		# Only a project that goes to Kimai by its own right takes its customer along. One that is looked at for
+		# the release it lost does not: its move under a customer nobody released creates no customer in Kimai.
+		along = site.syncs(doctype, values[fields.FIELD])
+		customer = _customer_in_kimai(state, erpnext_customer, along=along)
 		if isinstance(customer, _Unsent):
 			if customer.refusal:
 				return _refuse(note.kind, note.record, note, customer.code, customer.facts)
@@ -880,7 +885,7 @@ def _known(kind: str, kimai_id: int):
 	)
 
 
-def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
+def _customer_in_kimai(state: _State, customer: str, *, along: bool = True) -> int | _Unsent:
 	"""The Kimai id of a customer of ERPNext for a project that is sent under it, or the reason the project cannot
 	be sent.
 
@@ -892,6 +897,11 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	in Kimai either, and a customer this run could not send before is not tried a second time. A customer that
 	several customers of Kimai are mapped to, which a person may do by hand, leaves open under which of them the
 	project belongs; none is guessed.
+
+	`along` says whether the project brings that release: one the settings send does, and one that is only looked
+	at because its release was taken away (`_work`) does not. Under such a project a customer is created only when
+	the settings send the customer itself, so that where only released records go, none that nobody released
+	arrives in Kimai except as the customer of a released project.
 
 	Each of these is a refusal of the project, reported once, and none of them is final: the next run asks here
 	again and finds the mapping a person made, the settings that send customers now, or the customer in use
@@ -907,6 +917,8 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	# `True` stands for the release the project brings; only the mode Off says no to it.
 	if not site.syncs(doctype, True):
 		return _Unsent(CUSTOMER_SWITCHED_OFF, True, {"customer": customer})
+	if not along and not site.syncs(doctype, frappe.db.get_value(doctype, customer, fields.FIELD)):
+		return _Unsent(CUSTOMER_NOT_SYNCED, True, {"customer": customer, "code": NOT_RELEASED})
 	if customer in state.failed_customers:
 		return _customer_unsent(customer)
 	# The note before the values, as the run reads them of every record (`_forget_note`).
