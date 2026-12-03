@@ -78,7 +78,8 @@ class KimaiMapping(Document):
 
 	def keep_what_the_sync_wrote(self):
 		"""Take "Sent Fingerprint" and "Hidden in Kimai" back to what the row holds in the database, whatever the
-		document names, and empty and untick them for a new row and for one whose target changes.
+		document names; empty and untick them for a new row, and empty the fingerprint of a row whose target
+		changes.
 
 		Both are the master data sync's own knowledge of Kimai, and the sync reads the fingerprint as "the sync sent
 		this record" (stempelwerk.sync.hooks.synced). The fields are read only, but that is a property of the form
@@ -88,11 +89,12 @@ class KimaiMapping(Document):
 		(stempelwerk.mapping.site.note_sent, `frappe.db.set_value`), so no save has a reason to change them, and
 		none is let through.
 
-		What the row remembers was said about the record it pointed at. A person who points it at another record
+		The fingerprint was said about the record the row pointed at. A person who points the row at another record
 		makes a row by hand: the sync never sent that record, and with the fingerprint kept it would count as sent,
 		so that a run would rename the record of Kimai after it and, where only released records go, hide it for a
-		release nobody ever gave. The kind and the Kimai id of a saved row never change
-		(`check_kind_and_kimai_id_unchanged`)."""
+		release nobody ever gave. Whether Kimai hides the record is said about the record of Kimai, and the kind
+		and the Kimai id of a saved row never change (`check_kind_and_kimai_id_unchanged`): it stays, so that a
+		customer Kimai hides is still shown before a project goes under it."""
 		kept = (
 			None
 			if self.is_new()
@@ -100,10 +102,11 @@ class KimaiMapping(Document):
 				self.doctype, self.name, ["target", "sent_fingerprint", "hidden_in_kimai"], as_dict=True
 			)
 		)
-		if kept and kept.target == self.target:
-			self.sent_fingerprint, self.hidden_in_kimai = kept.sent_fingerprint, kept.hidden_in_kimai
-		else:
+		if not kept:
 			self.sent_fingerprint, self.hidden_in_kimai = None, 0
+			return
+		self.sent_fingerprint = kept.sent_fingerprint if kept.target == self.target else None
+		self.hidden_in_kimai = kept.hidden_in_kimai
 
 	def set_target_doctype(self):
 		try:
