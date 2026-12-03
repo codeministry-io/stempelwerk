@@ -735,6 +735,16 @@ class FormScriptTest(PlanCase):
 		self.assertRegex(script, r"writes\s*(===|<=|<)\s*[01]|!\s*\w+\.writes")
 		self.assertIn('"stale"', script)
 
+	def test_the_script_numbers_its_readings_of_the_plan_and_holds_read_again_while_one_is_under_way(self):
+		"""As far as the file shows it; the stand-in desk of the harness drives two readings whose answers cross
+		(stempelwerk/tests/page_harness/settings_form.test.js)."""
+		script = self.script()
+
+		# An answer is taken only when its number is still the one of the dialog.
+		self.assertRegex(script, r"dialog\.plan_request\s*(\+=\s*1|=\s*[^;]*\+\s*1)")
+		self.assertRegex(script, r"!==\s*dialog\.plan_request")
+		self.assertRegex(script, r"get_secondary_btn\(\)\.prop\(\"disabled\"")
+
 	def test_the_script_does_not_promise_a_record_of_a_run_that_had_nothing_to_do(self):
 		script = self.script()
 

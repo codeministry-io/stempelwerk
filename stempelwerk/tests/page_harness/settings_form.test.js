@@ -180,3 +180,84 @@ test("sync now says that a run is queued or running already", () => {
 		{ message: "A run of the master data sync is queued or running already.", indicator: "blue" },
 	]);
 });
+
+function plan(name, record) {
+	return { plan: name, writes: 1, remaining: 0, kinds: [kind("Activity", { create: [row({ record })] })] };
+}
+
+test("while a plan is read it cannot be read again, and afterwards it can", () => {
+	const { calls, dialog, answer } = open();
+
+	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, true]);
+	answer(calls[0], plan("first", "A-1"));
+
+	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([false, false]);
+});
+
+test("a plan that could not be read can be read again and not confirmed", () => {
+	const { calls, dialog, fail } = open();
+
+	fail(calls[0]);
+
+	expect(dialog.lines).toEqual(["The plan could not be read. The message says why."]);
+	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, false]);
+});
+
+test("of two readings under way only the later one is shown and remembered, whichever answers last", () => {
+	for (const order of [
+		[0, 1],
+		[1, 0],
+	]) {
+		const { calls, dialog, answer } = open();
+		// A second click that got through although the button is off while the first reading is under way.
+		dialog.options.secondary_action();
+		expect(calls.map((call) => call.method)).toEqual([PLAN, PLAN]);
+		const answers = [plan("older", "A-old"), plan("newer", "A-new")];
+
+		for (const index of order) answer(calls[index], answers[index]);
+
+		expect(dialog.lines).toEqual([
+			"Activity types",
+			"Map to the record Kimai holds (0)",
+			"Create in Kimai (1)",
+			"A-new",
+			"Left open (0)",
+		]);
+		expect(dialog.secondary.disabled).toBe(false);
+		// The confirmation names the plan on the screen.
+		dialog.options.primary_action();
+		expect(calls[2].args).toEqual({ plan: "newer" });
+	}
+});
+
+test("the answer of an older reading does not switch the buttons on while the later one is under way", () => {
+	const { calls, dialog, answer, fail } = open();
+	dialog.options.secondary_action();
+
+	answer(calls[0], plan("older", "A-old"));
+
+	expect(dialog.lines).toEqual(["Reading the records of ERPNext and of Kimai …"]);
+	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, true]);
+	dialog.options.primary_action();
+	expect(calls.length).toBe(2);
+
+	fail(calls[1]);
+	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, false]);
+});
+
+test("a confirmation reads the plan again below what it did", () => {
+	const { calls, dialog, answer } = open(plan("first", "A-1"));
+
+	dialog.options.primary_action();
+	expect(calls[1].method).toBe("stempelwerk.api.sync_confirm");
+	expect(dialog.primary.disabled).toBe(true);
+	answer(calls[1], { status: "done", mapped: 0, created: 1, failed: 0, stopped: null, message: null, failures: [], failures_total: 0, failures_more: false });
+	answer(calls[2], { plan: "second", writes: 0, remaining: 0, kinds: [] });
+
+	expect(dialog.lines).toEqual([
+		"Mapped: 0. Created in Kimai: 1. Failed: 0.",
+		"The Kimai Sync Log holds the record of this reconciliation.",
+		"Nothing would be written: no record to map and none to create.",
+	]);
+	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, false]);
+});
