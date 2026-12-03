@@ -112,6 +112,7 @@ function reconcile() {
 		secondary_action: () => load_plan(dialog),
 	});
 	dialog.shown_plan = null;
+	dialog.plan_request = 0;
 	dialog.show();
 	load_plan(dialog);
 }
@@ -131,10 +132,20 @@ function can_confirm(dialog, enabled) {
 	dialog.get_primary_btn().prop("disabled", !enabled);
 }
 
+function can_read_again(dialog, enabled) {
+	dialog.get_secondary_btn().prop("disabled", !enabled);
+}
+
 function load_plan(dialog, notice) {
 	const body = body_of(dialog);
+	// Each reading has its number, and only the answer of the latest one is taken: a second reading started while
+	// the first is under way would otherwise add its plan below the first, and the plan the confirmation names
+	// would be the one that happened to answer last.
+	dialog.plan_request += 1;
+	const request = dialog.plan_request;
 	dialog.shown_plan = null;
 	can_confirm(dialog, false);
+	can_read_again(dialog, false);
 	body.replaceChildren();
 	if (notice) body.appendChild(notice);
 	const waiting = element("p", __("Reading the records of ERPNext and of Kimai …"), "text-muted");
@@ -142,6 +153,7 @@ function load_plan(dialog, notice) {
 	frappe.call({
 		method: SYNC_PLAN,
 		callback: (r) => {
+			if (request !== dialog.plan_request) return;
 			waiting.remove();
 			if (!r.message) return;
 			dialog.shown_plan = r.message.plan;
@@ -150,7 +162,12 @@ function load_plan(dialog, notice) {
 			can_confirm(dialog, r.message.writes > 0);
 		},
 		error: () => {
+			if (request !== dialog.plan_request) return;
 			waiting.textContent = __("The plan could not be read. The message says why.");
+		},
+		always: () => {
+			if (request !== dialog.plan_request) return;
+			can_read_again(dialog, true);
 		},
 	});
 }

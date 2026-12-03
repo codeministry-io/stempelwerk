@@ -388,7 +388,9 @@ The form of the Stempelwerk Settings offers "Reconcile with Kimai" and "Sync now
 (`stempelwerk_settings.js`). The dialog asks the server for the plan and shows it per kind in three lists, each
 with its count: the records to map, the ones to create in Kimai and the ones left open with the sentence of the
 reason. Nothing is written until "Confirm and write" is pressed, and the button is off while the plan would write
-nothing.
+nothing. "Read again" is off while a plan is being read, and of two readings under way the dialog takes the answer
+of the later one alone, so the plan on the screen is the plan a confirmation names. The dialog writes every name
+with `textContent`, so a name of Kimai or of ERPNext is never read as markup.
 
 **A plan is the rows its answer lists.** An answer lists at most 100 rows per list (`MAX_SYNC_ROWS` in
 `stempelwerk/api_contract.py`), and a plan holds no other row: of each list the first 100 in the order of the
@@ -400,7 +402,7 @@ before its customer; the projects that wait make room for the next ones. The row
 is read after a confirmation holds them: a site with thousands of records is reconciled plan by plan, and the
 dialog reads the next plan by itself after each confirmation. A record whose confirmation fails every time keeps
 its place at the head of its list; 100 such records of one list would keep the ones behind them from ever being
-listed, until they are renamed, mapped by hand or taken out of use. The dialog writes every name with `textContent`, so a name of Kimai or of ERPNext is never read as markup.
+listed, until they are renamed, mapped by hand or taken out of use.
 
 | Method of `stempelwerk.api` | Verb | Argument | Answer |
 |---|---|---|---|
@@ -590,7 +592,12 @@ A code of the rules without a sentence of its own gets the general one, "This re
   rebuilt in the fake of the tests ([kimai.md](kimai.md)). The trial run against a test instance is still open.
 - **The dialog of the reconciliation was not exercised in a browser.** The tests cover the three methods on a site,
   and of the form script that it calls only these methods, sends the checksum of the plan it showed and builds
-  nothing from markup (`stempelwerk/tests/test_reconcile_plan.py`).
+  nothing from markup (`stempelwerk/tests/test_reconcile_plan.py`). The script itself runs in the tests on a
+  stand-in for `frappe`, `document` and the dialog of the desk
+  (`stempelwerk/tests/page_harness/settings_form.test.js`): what it shows of a plan row by row, what it says after
+  "Sync now", which plan a confirmation names and what it does with two readings whose answers cross. What a real
+  desk does with it, the dialog of Frappe, its buttons, the freeze during a confirmation and the look, is not
+  exercised.
 - **A switch from "Released only" to "All" shows a hidden record up to 15 minutes late.** Changing the settings
   notes no record; the next scheduled run finds the records that were hidden for their release and shows them.
 - **A change of a name that came without a save is not noticed.** The scheduled run compares the visibility alone.
