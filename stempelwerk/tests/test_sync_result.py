@@ -245,6 +245,9 @@ RECORD_CODES = (
 	"customer_not_synced",
 	"customer_ambiguous",
 	"kimai_record_gone",
+	"create_switched_off",
+	"update_switched_off",
+	"hide_switched_off",
 	"mapped_ambiguous",
 )
 RUN_CODES = ("not_configured", "time_budget", "job_timeout", "unexpected_error")

@@ -230,8 +230,11 @@ def test_the_fields_are_the_settings_of_the_feature_in_the_order_of_the_form(doc
 		("company", "Link", "Company"),
 		("require_employee_mapping", "Check", None),
 		("sync_customers", "Select", "Off\nReleased only\nAll"),
+		("sync_create", "Check", None),
 		("sync_projects", "Select", "Off\nReleased only\nAll"),
+		("sync_update", "Check", None),
 		("sync_activity_types", "Select", "Off\nReleased only\nAll"),
+		("sync_hide", "Check", None),
 		("mark_after_import", "Check", None),
 		("release_on_delete", "Check", None),
 	]
@@ -280,18 +283,21 @@ def test_the_master_data_sync_is_a_section_with_one_mode_per_kind_shipped_off(do
 	start = names.index("section_master_data_sync")
 	assert [
 		(field["fieldname"], field["fieldtype"], field.get("label"))
-		for field in doctype["fields"][start : start + 6]
+		for field in doctype["fields"][start : start + 9]
 	] == [
 		("section_master_data_sync", "Section Break", "Master data sync"),
 		("sync_customers", "Select", "Customers"),
+		("sync_create", "Check", "Create in Kimai"),
 		("column_break_sync_projects", "Column Break", None),
 		("sync_projects", "Select", "Projects"),
+		("sync_update", "Check", "Change in Kimai"),
 		("column_break_sync_activity_types", "Column Break", None),
 		("sync_activity_types", "Select", "Activity types"),
+		("sync_hide", "Check", "Hide and show in Kimai"),
 	]
 	fields = fields_of(doctype)
 	assert [fields[name]["default"] for name in SYNC_FIELDS] == ["Off", "Off", "Off"]
-	assert doctype["fields"][start + 6]["fieldtype"] == "Section Break"
+	assert doctype["fields"][start + 9]["fieldtype"] == "Section Break"
 
 
 def test_the_modes_are_exactly_three_and_each_kind_has_its_field():
@@ -678,3 +684,13 @@ def test_the_new_server_problem_follows_the_token_in_the_order_of_the_form():
 		members.index(Problem.STORED_TOKEN_NEEDS_ADDRESS)
 		== members.index(Problem.NEW_ADDRESS_NEEDS_TOKEN) + 1
 	)
+
+
+def test_the_actions_of_the_master_data_sync_are_three_switches_that_ship_ticked(doctype):
+	fields = fields_of(doctype)
+	assert settings_rules.SYNC_ACTIONS == ("sync_create", "sync_update", "sync_hide")
+	assert [(fields[name]["fieldtype"], fields[name]["default"]) for name in settings_rules.SYNC_ACTIONS] == [
+		("Check", "1")
+	] * 3
+	# Read like the switches of the section "Actions in Kimai": on unless someone saved it unticked.
+	assert [switch_on(stored) for stored in (None, "1", "0")] == [True, True, False]

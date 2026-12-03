@@ -398,3 +398,18 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 		self.assertEqual(self.creates(), created)
 		self.assertEqual(self.mapped(), {"Customer": [records["Customer"]], "Project": [], "Activity": []})
 		self.assertEqual(self.noted(), [])
+
+	def test_a_record_kept_back_while_create_is_off_is_created_once_when_it_is_on(self):
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL), sync_create=0)
+		self.one_of_each("Created Later")
+		for _ in range(2):
+			run.run()
+		self.assertEqual(self.held_in_kimai(), {"Customer": 0, "Project": 0, "Activity": 0})
+
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL), sync_create=1)
+		for _ in range(2):
+			run.run()
+
+		self.assertEqual(self.held_in_kimai(), {"Customer": 1, "Project": 1, "Activity": 1})
+		self.assertEqual(self.creates(), {"Customer": 1, "Project": 1, "Activity": 1})
+		self.assertEqual(self.noted(), [])

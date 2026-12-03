@@ -454,3 +454,90 @@ def test_the_time_of_a_run_is_a_share_of_the_timeout_of_its_job():
 	assert rules.out_of_time(1209.9, rules.deadline(1000.0, 300)) is False
 	assert rules.out_of_time(1210.0, rules.deadline(1000.0, 300)) is True
 	assert rules.out_of_time(5000.0, None) is False
+
+
+# --- the parts of a change ----------------------------------------------------------------------------------------
+
+
+def held(name: str = "Invented Held Ltd", *, visible: bool = True) -> str:
+	"""The fingerprint the mapping keeps of a customer Kimai holds under this name."""
+	return rules.fingerprint(rules.payload(Kind.CUSTOMER, name, visible=visible))
+
+
+def wanted(name: str = "Invented Held Ltd", *, visible: bool = True) -> Payload:
+	return rules.payload(Kind.CUSTOMER, name, visible=visible)
+
+
+@pytest.mark.parametrize(
+	("sent", "hidden", "name", "visible"),
+	[
+		(wanted("Invented Renamed Ltd"), False, True, False),
+		(wanted(visible=False), False, False, True),
+		(wanted("Invented Renamed Ltd", visible=False), False, True, True),
+		(wanted(visible=True), True, False, True),
+		(wanted("Invented Renamed Ltd", visible=False), True, True, False),
+	],
+)
+def test_the_parts_of_a_change_are_what_differs_from_what_kimai_holds(sent, hidden, name, visible):
+	known = held(visible=not hidden)
+
+	assert rules.parts(sent, known=known, hidden=hidden, update=True, hide=True) == rules.Parts(
+		name=name, visible=visible, off=None
+	)
+
+
+@pytest.mark.parametrize("known", [None, ""])
+def test_a_mapping_without_a_fingerprint_says_nothing_so_both_parts_count_as_changed(known):
+	assert rules.parts(wanted(), known=known, hidden=False, update=True, hide=True) == rules.Parts(
+		name=True, visible=True
+	)
+	assert rules.parts(wanted(), known=known, hidden=False, update=False, hide=True) == rules.Parts(
+		name=False, visible=True, off="update_switched_off"
+	)
+
+
+def test_a_project_moved_to_another_customer_is_a_change_of_the_name_part():
+	known = rules.fingerprint(rules.payload(Kind.PROJECT, "Invented Website", visible=True, customer=107))
+	moved = rules.payload(Kind.PROJECT, "Invented Website", visible=True, customer=108)
+
+	assert rules.parts(moved, known=known, hidden=False, update=True, hide=True) == rules.Parts(
+		name=True, visible=False
+	)
+
+
+@pytest.mark.parametrize(
+	("update", "hide", "expected"),
+	[
+		(True, True, rules.Parts(name=True, visible=True, off=None)),
+		(False, True, rules.Parts(name=False, visible=True, off="update_switched_off")),
+		(True, False, rules.Parts(name=True, visible=False, off="hide_switched_off")),
+		(False, False, rules.Parts(name=False, visible=False, off="update_switched_off")),
+	],
+)
+def test_a_change_of_both_parts_sends_only_the_part_whose_action_is_on(update, hide, expected):
+	sent = wanted("Invented Renamed Ltd", visible=False)
+
+	assert rules.parts(sent, known=held(), hidden=False, update=update, hide=hide) == expected
+
+
+def test_a_part_that_did_not_change_is_not_held_back_by_its_switch():
+	renamed = wanted("Invented Renamed Ltd")
+	hidden = wanted(visible=False)
+
+	assert rules.parts(renamed, known=held(), hidden=False, update=True, hide=False) == rules.Parts(
+		name=True, visible=False
+	)
+	assert rules.parts(hidden, known=held(), hidden=False, update=False, hide=True) == rules.Parts(
+		name=False, visible=True
+	)
+	assert rules.parts(hidden, known=held(), hidden=False, update=True, hide=False) == rules.Parts(
+		name=False, visible=False, off="hide_switched_off"
+	)
+
+
+def test_the_codes_of_the_switched_off_actions_are_stable():
+	assert (rules.CREATE_SWITCHED_OFF, rules.UPDATE_SWITCHED_OFF, rules.HIDE_SWITCHED_OFF) == (
+		"create_switched_off",
+		"update_switched_off",
+		"hide_switched_off",
+	)

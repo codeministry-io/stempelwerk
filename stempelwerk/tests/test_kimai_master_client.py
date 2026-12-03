@@ -1123,3 +1123,87 @@ def test_an_id_or_a_visible_that_cannot_be_read_is_refused_before_any_request(
 		getattr(client, call)(record, visible)
 
 	assert kimai.requests == []
+
+
+# --- the name alone -----------------------------------------------------------------------------------------------
+
+RENAME_CALLS = [
+	("rename_customer", "customers", "customer", Call.UPDATE_CUSTOMER),
+	("rename_project", "projects", "project", Call.UPDATE_PROJECT),
+	("rename_activity", "activities", "activity", Call.UPDATE_ACTIVITY),
+]
+
+
+def rename(client, kimai, call: str, kind: str, record: object, name: object):
+	"""Call the rename of a kind; a project is sent with the customer it has."""
+	if kind == "project":
+		customer = kimai.project(record).customer if record in kimai.projects else 100
+		return getattr(client, call)(record, name, customer)
+	return getattr(client, call)(record, name)
+
+
+@pytest.mark.parametrize(("call", "path", "kind", "named"), RENAME_CALLS)
+def test_a_record_is_renamed_by_a_change_that_does_not_name_visible(call, path, kind, named):
+	kimai, client, recorder = setup()
+	record = one_of(kimai, kind)
+	getattr(kimai, kind)(record).visible = False
+
+	renamed = rename(client, kimai, call, kind, record, "Invented Renamed Alone")
+
+	assert (renamed.id, renamed.name, renamed.visible) == (record, "Invented Renamed Alone", False)
+	(request,) = recorder.sent
+	assert (request.method, request.url) == ("PATCH", f"{BASE_URL}/api/{path}/{record}")
+	expected = {"name": "Invented Renamed Alone"}
+	if kind == "project":
+		expected["customer"] = kimai.project(record).customer
+	assert json.loads(request.body) == expected
+
+
+def test_a_project_is_moved_to_another_customer_by_its_rename():
+	kimai, client, _ = setup()
+	project = one_of(kimai, "project")
+	other = kimai.add_customer("Invented Next Ltd")
+
+	moved = client.rename_project(project, "Invented Shown Project", other)
+
+	assert (moved.customer, kimai.project(project).customer, kimai.project(project).visible) == (
+		other,
+		other,
+		True,
+	)
+
+
+@pytest.mark.parametrize(("call", "path", "kind", "named"), RENAME_CALLS)
+def test_renaming_without_the_permission_names_the_permission_to_edit(call, path, kind, named):
+	kimai, client, _ = setup()
+	record = one_of(kimai, kind)
+	kimai.revoke(f"edit_{kind}")
+
+	error = refused(lambda: rename(client, kimai, call, kind, record, "Invented Renamed Alone"))
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, named)
+
+
+@pytest.mark.parametrize(("call", "path", "kind", "named"), RENAME_CALLS)
+@pytest.mark.parametrize(
+	("record", "name"), [(0, "Invented Named"), (True, "Invented Named"), (100, None), (100, "  ")]
+)
+def test_an_id_or_a_name_that_cannot_be_read_is_refused_before_any_rename(
+	call, path, kind, named, record, name
+):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError):
+		rename(client, kimai, call, kind, record, name)
+
+	assert kimai.requests == []
+
+
+def test_a_project_is_not_renamed_under_a_customer_id_that_cannot_be_read():
+	kimai, client, _ = setup()
+	project = one_of(kimai, "project")
+
+	with pytest.raises(ValueError):
+		client.rename_project(project, "Invented Named", "100")
+
+	assert kimai.requests == []

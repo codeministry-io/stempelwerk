@@ -44,6 +44,12 @@ def send(kimai: FakeKimai, method: str, path: str, payload: dict | None = None):
 	)
 
 
+def site_data_activity(name: str) -> str:
+	from stempelwerk.tests import site_data
+
+	return site_data.activity_type(name)
+
+
 def deletes(kimai: FakeKimai) -> dict[tuple[str, str], int]:
 	"""The deletes the fake Kimai received, by route, whatever it answered."""
 	return {key: count for key, count in kimai.counts().items() if key[0] == "DELETE"}
@@ -306,3 +312,29 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 			*self.kimai.activities.values(),
 		]
 		self.assertEqual([record.visible for record in records], [False, False, False])
+
+	def test_no_setting_of_the_actions_makes_the_sync_send_a_delete(self):
+		self.kimai.permissions |= SYNC_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
+		frappe.db.delete("Kimai Mapping", {"kind": ["in", ["Customer", "Project", "Activity"]]})
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+		actions = ("sync_create", "sync_update", "sync_hide")
+
+		for off in (None, *actions):
+			with self.subTest(off=off):
+				switches = {**dict.fromkeys(actions, 1), **({off: 0} if off else {})}
+				self.switch(**dict.fromkeys(SWITCHES.values(), ALL), **switches)
+				self.assertEqual(
+					frappe.db.get_single_value("Stempelwerk Settings", off or "sync_hide"), int(not off)
+				)
+				label = f"Invented Without {off or 'Nothing Off'}"
+				kept = site_data_activity(f"{label} Kept Consulting")
+				gone = site_data_activity(f"{label} Gone Consulting")
+				run.run()
+				frappe.db.set_value("Activity Type", kept, "disabled", 1)
+				self.touch("Activity Type", kept)
+				if frappe.db.exists("Kimai Mapping", {"kind": "Activity", "target": gone}):
+					frappe.delete_doc("Activity Type", gone, ignore_permissions=True)
+				run.run()
+
+		self.assertEqual(deletes(self.kimai), {})
+		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST", "PATCH"})

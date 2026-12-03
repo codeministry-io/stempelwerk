@@ -456,3 +456,33 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 		)
 		self.assertEqual([note["action"] for note in self.notes()], ["Hide"])
 		self.assert_no_token()
+
+	def test_a_part_of_a_change_that_fails_with_the_token_in_its_text_and_the_refusals_of_the_switches(self):
+		records = self.one_of_each("Parts With A Token")
+		self.keep(run.run_locked())
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL), sync_create=0, sync_hide=0)
+		site_data.activity_type("Invented Uncreated With A Token Consulting")
+		frappe.db.set_value(
+			"Customer", records["Customer"], {"customer_name": "Invented Part Renamed", "disabled": 1}
+		)
+		frappe.get_doc("Customer", records["Customer"]).save(ignore_permissions=True)
+		self.answering(
+			"PATCH",
+			lambda fake: fake.answer_next(
+				400,
+				{
+					"code": 400,
+					"message": f"Validation Failed for Bearer {TOKEN}",
+					"errors": {"children": {"name": {"errors": [f"Refused with {TOKEN}"]}}},
+				},
+			),
+		)
+
+		result = self.keep(run.run_locked())
+
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes],
+			[("Customer", "failed", "record_refused"), ("Activity", "failed", "create_switched_off")],
+		)
+		self.assertIn(MASK, result.outcomes[0].text)
+		self.assert_no_token()
