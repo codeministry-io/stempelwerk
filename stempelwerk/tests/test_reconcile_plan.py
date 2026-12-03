@@ -1,5 +1,5 @@
-"""The reconciliation as the form of the settings calls it: a preview that shows per kind what would be mapped,
-created in Kimai and left open and that writes nothing, a confirmation that names the preview it confirms and
+"""The reconciliation as the form of the settings calls it: a plan that shows per kind what would be mapped,
+created in Kimai and left open and that writes nothing, a confirmation that names the plan it confirms and
 carries out exactly that, and "Sync now", which queues a run. All three are for the System Manager alone.
 
 The fake Kimai keeps every request, so "writes nothing" is counted there and in the tables of the site. The form
@@ -23,7 +23,7 @@ from stempelwerk.tests.test_sync_switch import NOTE, SETTINGS
 
 SYSTEM_MANAGER = "stempelwerk-system-manager@example.com"
 ACCOUNTS_MANAGER = "stempelwerk-accounts-manager@example.com"
-SYNC_METHODS = ("sync_preview", "sync_confirm", "sync_now")
+SYNC_METHODS = ("sync_plan", "sync_confirm", "sync_now")
 PARTS = ("map", "create", "open")
 FORM_SCRIPT = (
 	Path(api.__file__).resolve().parent
@@ -32,7 +32,7 @@ FORM_SCRIPT = (
 	/ "stempelwerk_settings"
 	/ "stempelwerk_settings.js"
 )
-A_PREVIEW = "0123456789abcdef" * 4
+A_PLAN = "0123456789abcdef" * 4
 
 
 def user(email: str, role: str) -> None:
@@ -49,7 +49,7 @@ def user(email: str, role: str) -> None:
 		).insert(ignore_permissions=True)
 
 
-class PreviewCase(ReconcileCase):
+class PlanCase(ReconcileCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
@@ -64,32 +64,32 @@ class PreviewCase(ReconcileCase):
 	def some_of_each(self) -> dict:
 		"""Records of each kind that are to be mapped, to be created and left open, and what the fake Kimai holds
 		for them."""
-		known = self.kimai.add_customer("Invented Previewed Customer Ltd")
+		known = self.kimai.add_customer("Invented Planned Customer Ltd")
 		held = {
 			"Customer": known,
-			"Project": self.kimai.add_project("Invented Previewed Website", customer=known),
-			"Activity": self.kimai.add_activity("Invented Previewed Consulting", visible=False),
-			"foreign": self.kimai.add_customer("Invented Foreign Previewed Customer Ltd"),
+			"Project": self.kimai.add_project("Invented Planned Website", customer=known),
+			"Activity": self.kimai.add_activity("Invented Planned Consulting", visible=False),
+			"foreign": self.kimai.add_customer("Invented Foreign Planned Customer Ltd"),
 			"doubled": [
-				self.kimai.add_activity("Invented Doubled Previewed Consulting"),
-				self.kimai.add_activity("Invented Doubled Previewed Consulting"),
+				self.kimai.add_activity("Invented Doubled Planned Consulting"),
+				self.kimai.add_activity("Invented Doubled Planned Consulting"),
 			],
 		}
-		customer = site_data.customer("Invented Previewed Customer Ltd")
-		new_customer = site_data.customer("Invented New Previewed Customer Ltd")
+		customer = site_data.customer("Invented Planned Customer Ltd")
+		new_customer = site_data.customer("Invented New Planned Customer Ltd")
 		return {
 			"held": held,
 			"map": {
 				"Customer": customer,
-				"Project": site_data.project("Invented Previewed Website", customer),
-				"Activity": site_data.activity_type("Invented Previewed Consulting"),
+				"Project": site_data.project("Invented Planned Website", customer),
+				"Activity": site_data.activity_type("Invented Planned Consulting"),
 			},
 			"create": {
 				"Customer": new_customer,
-				"Project": site_data.project("Invented New Previewed Website", new_customer),
-				"Activity": site_data.activity_type("Invented New Previewed Consulting"),
+				"Project": site_data.project("Invented New Planned Website", new_customer),
+				"Activity": site_data.activity_type("Invented New Planned Consulting"),
 			},
-			"open": site_data.activity_type("Invented Doubled Previewed Consulting"),
+			"open": site_data.activity_type("Invented Doubled Planned Consulting"),
 		}
 
 	def state_of_the_site(self) -> dict:
@@ -116,14 +116,14 @@ class PreviewCase(ReconcileCase):
 		return {row.target: row.kimai_id for row in rows}
 
 
-class PreviewTest(PreviewCase):
-	def test_the_preview_shows_per_kind_what_it_would_map_create_and_leave_open(self):
+class PlanTest(PlanCase):
+	def test_the_plan_shows_per_kind_what_it_would_map_create_and_leave_open(self):
 		records = self.some_of_each()
 
-		answer = api.sync_preview()
+		answer = api.sync_plan()
 
-		self.assertEqual(tuple(answer), ("preview", "writes", "kinds"))
-		self.assertRegex(answer["preview"], r"\A[0-9a-f]{64}\Z")
+		self.assertEqual(tuple(answer), ("plan", "writes", "kinds"))
+		self.assertRegex(answer["plan"], r"\A[0-9a-f]{64}\Z")
 		self.assertEqual(answer["writes"], 6)
 		self.assertEqual([one["kind"] for one in answer["kinds"]], list(KINDS))
 		for kind in KINDS:
@@ -156,18 +156,18 @@ class PreviewTest(PreviewCase):
 		(foreign,) = self.kind(answer, "Customer")["open"]
 		self.assertEqual(
 			(foreign["kimai_id"], foreign["kimai_name"], foreign["reason"]),
-			(records["held"]["foreign"], "Invented Foreign Previewed Customer Ltd", "foreign"),
+			(records["held"]["foreign"], "Invented Foreign Planned Customer Ltd", "foreign"),
 		)
 		# Every row left open says why in a sentence, and a row to map or to create needs none.
 		self.assertTrue(all(row["text"] for one in answer["kinds"] for row in one["open"]))
 		self.assertFalse(any(row["text"] for one in answer["kinds"] for row in (*one["map"], *one["create"])))
 
-	def test_the_preview_writes_nothing_to_erpnext_or_kimai(self):
+	def test_the_plan_writes_nothing_to_erpnext_or_kimai(self):
 		self.some_of_each()
 		site, kimai = self.state_of_the_site(), self.state_of_kimai()
 
-		first = api.sync_preview()
-		second = api.sync_preview()
+		first = api.sync_plan()
+		second = api.sync_plan()
 
 		self.assertEqual(first, second)
 		self.assertEqual([request.method for request in self.kimai.requests if request.method != "GET"], [])
@@ -179,7 +179,7 @@ class PreviewTest(PreviewCase):
 		self.some_of_each()
 		self.switch(sync_activity_types="All")
 
-		answer = api.sync_preview()
+		answer = api.sync_plan()
 
 		self.assertEqual([one["takes_part"] for one in answer["kinds"]], [False, False, True])
 		self.assertEqual(answer["writes"], 2)
@@ -193,8 +193,8 @@ class PreviewTest(PreviewCase):
 			self.kimai.add_customer(f"Invented Many Foreign Customer {number}")
 
 		with patch.object(api_contract, "MAX_SYNC_ROWS", 3):
-			answer = api.sync_preview()
-			done = api.sync_confirm(preview=answer["preview"])
+			answer = api.sync_plan()
+			done = api.sync_confirm(plan=answer["plan"])
 
 		activities, customers = self.kind(answer, "Activity"), self.kind(answer, "Customer")
 		self.assertEqual(
@@ -213,7 +213,7 @@ class PreviewTest(PreviewCase):
 		held = self.kimai.add_customer(hostile)
 		self.kimai.add_customer(hostile)
 
-		answer = api.sync_preview()
+		answer = api.sync_plan()
 
 		rows = self.kind(answer, "Customer")["open"]
 		self.assertEqual((rows[0]["kimai_id"], rows[0]["kimai_name"]), (held, hostile))
@@ -227,7 +227,7 @@ class PreviewTest(PreviewCase):
 		self.kimai.fail_next(ErrorCode.UNREACHABLE)
 
 		with self.assertRaises(frappe.ValidationError) as refused:
-			api.sync_preview()
+			api.sync_plan()
 
 		self.assertNotIsInstance(refused.exception, frappe.PermissionError)
 		self.assertIn("Kimai", str(refused.exception))
@@ -237,17 +237,17 @@ class PreviewTest(PreviewCase):
 		frappe.db.set_single_value(SETTINGS, "kimai_url", "")
 
 		with self.assertRaises(frappe.ValidationError):
-			api.sync_preview()
+			api.sync_plan()
 
 		self.assertEqual(self.kimai.requests, [])
 
 
-class ConfirmTest(PreviewCase):
-	def test_the_confirmed_run_does_what_the_preview_showed_and_nothing_else(self):
+class ConfirmTest(PlanCase):
+	def test_the_confirmed_run_does_what_the_plan_showed_and_nothing_else(self):
 		records = self.some_of_each()
-		preview = api.sync_preview()
+		plan = api.sync_plan()
 
-		done = api.sync_confirm(preview=preview["preview"])
+		done = api.sync_confirm(plan=plan["plan"])
 
 		self.assertEqual(tuple(done), api_contract.METHODS[-2].answer)
 		self.assertEqual(
@@ -263,13 +263,13 @@ class ConfirmTest(PreviewCase):
 		)
 		for kind in KINDS:
 			with self.subTest(kind=kind):
-				shown, mapped = self.kind(preview, kind), self.mapped(kind)
+				shown, mapped = self.kind(plan, kind), self.mapped(kind)
 				to_map = {row["record"]: row["kimai_id"] for row in shown["map"]}
 				to_create = [row["record"] for row in shown["create"]]
 				self.assertEqual({record: mapped[record] for record in to_map}, to_map)
 				self.assertEqual(sorted(mapped), sorted([*to_map, *to_create]))
 				self.assertEqual(len(mapped), shown["map_total"] + shown["create_total"])
-				# Each created record is a new one of Kimai under the name the preview showed.
+				# Each created record is a new one of Kimai under the name the plan showed.
 				store = getattr(
 					self.kimai, {"Customer": "customers", "Project": "projects"}.get(kind, "activities")
 				)
@@ -279,13 +279,13 @@ class ConfirmTest(PreviewCase):
 		self.assertEqual(self.sent("POST"), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.sent("PATCH"), {"Customer": 0, "Project": 0, "Activity": 0})
 		# What was left open is open still, and nothing is left to write.
-		after = api.sync_preview()
+		after = api.sync_plan()
 		self.assertEqual(after["writes"], 0)
 		for kind in KINDS:
-			self.assertEqual(self.kind(after, kind)["open"], self.kind(preview, kind)["open"])
+			self.assertEqual(self.kind(after, kind)["open"], self.kind(plan, kind)["open"])
 		self.assertEqual(len(self.logs()), 1)
 
-	def test_a_preview_that_is_out_of_date_is_refused_and_nothing_is_written(self):
+	def test_a_plan_that_is_out_of_date_is_refused_and_nothing_is_written(self):
 		def mapped_by_hand(customer: str) -> None:
 			frappe.get_doc(
 				{
@@ -308,13 +308,13 @@ class ConfirmTest(PreviewCase):
 				self.switch(**EVERY_KIND, sync_create=1)
 				customer = site_data.customer(f"Invented Stale Customer Ltd {number}")
 				site_data.activity_type(f"Invented Stale Consulting {number}")
-				preview = api.sync_preview()
-				self.assertGreater(preview["writes"], 0)
+				plan = api.sync_plan()
+				self.assertGreater(plan["writes"], 0)
 				change(customer)
 				site, kimai = self.state_of_the_site(), self.state_of_kimai()
 				writes = self.writes()
 
-				done = api.sync_confirm(preview=preview["preview"])
+				done = api.sync_confirm(plan=plan["plan"])
 
 				self.assertEqual(
 					(done["status"], done["mapped"], done["created"], done["failed"]), ("stale", 0, 0, 0)
@@ -323,32 +323,33 @@ class ConfirmTest(PreviewCase):
 				self.assertEqual(self.writes(), writes)
 				self.assertEqual(self.state_of_kimai(), kimai)
 				self.assertEqual(self.state_of_the_site(), site)
-				self.assertNotEqual(api.sync_preview()["preview"], preview["preview"])
+				self.assertNotEqual(api.sync_plan()["plan"], plan["plan"])
 				self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
 
-	def test_a_preview_nobody_made_is_refused_like_one_out_of_date(self):
-		site_data.activity_type("Invented Unpreviewed Consulting")
+	def test_a_plan_nobody_made_is_refused_like_one_out_of_date(self):
+		site_data.activity_type("Invented Unplanned Consulting")
 
-		done = api.sync_confirm(preview=A_PREVIEW)
+		done = api.sync_confirm(plan=A_PLAN)
 
 		self.assertEqual((done["status"], self.writes(), self.mapped("Activity")), ("stale", 0, {}))
 
-	def test_a_confirmation_that_names_no_preview_is_refused_by_the_contract(self):
+	def test_a_confirmation_that_names_no_plan_is_refused_by_the_contract(self):
 		site_data.activity_type("Invented Unnamed Consulting")
-		for value in (None, "", "yes", A_PREVIEW.upper(), A_PREVIEW + "0", ["0" * 64]):
+		# A value that is no text never reaches the method: Frappe refuses it by the type the method names.
+		for value in (None, "", "yes", A_PLAN.upper(), A_PLAN + "0"):
 			with self.subTest(value=value), self.assertRaises(frappe.ValidationError):
-				api.sync_confirm(preview=value)
-			self.assertEqual(frappe.local.response.pop("refusal"), "bad_preview")
+				api.sync_confirm(plan=value)
+			self.assertEqual(frappe.local.response.pop("refusal"), "bad_plan")
 		self.assertEqual(self.kimai.requests, [])
 
 	def test_while_a_run_holds_the_lock_the_confirmation_says_so_and_writes_nothing(self):
 		site_data.activity_type("Invented Busy Consulting")
-		preview = api.sync_preview()
+		plan = api.sync_plan()
 		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(run._release, lock)
 
-		done = api.sync_confirm(preview=preview["preview"])
+		done = api.sync_confirm(plan=plan["plan"])
 
 		self.assertEqual((done["status"], done["created"], self.writes()), ("busy", 0, 0))
 		self.assertTrue(done["message"])
@@ -356,10 +357,10 @@ class ConfirmTest(PreviewCase):
 	def test_what_failed_is_named_with_its_reason_and_the_list_is_cut_at_the_bound(self):
 		records = [site_data.activity_type(f"Invented Failing Consulting {number}") for number in range(2)]
 		self.kimai.revoke("create_activity")
-		preview = api.sync_preview()
+		plan = api.sync_plan()
 
 		with patch.object(api_contract, "MAX_SYNC_ROWS", 1):
-			done = api.sync_confirm(preview=preview["preview"])
+			done = api.sync_confirm(plan=plan["plan"])
 
 		self.assertEqual((done["status"], done["created"], done["failed"]), ("done", 0, 2))
 		self.assertEqual((done["failures_total"], done["failures_more"]), (2, True))
@@ -371,18 +372,18 @@ class ConfirmTest(PreviewCase):
 		)
 		self.assertIn("create_activity", failure["text"])
 
-	def test_a_confirmation_that_runs_out_of_time_says_so_and_the_next_preview_offers_the_rest(self):
+	def test_a_confirmation_that_runs_out_of_time_says_so_and_the_next_plan_offers_the_rest(self):
 		for number in range(3):
 			site_data.activity_type(f"Invented Slow Consulting {number}")
-		preview = api.sync_preview()
+		plan = api.sync_plan()
 		ticks = iter([0.0, 0.0, 10_000.0, 10_000.0])
 
 		with patch.object(run, "clock", lambda: next(ticks)):
-			done = api.sync_confirm(preview=preview["preview"])
+			done = api.sync_confirm(plan=plan["plan"])
 
 		self.assertEqual((done["status"], done["created"], done["stopped"]), ("done", 1, "time_budget"))
 		self.assertTrue(done["message"])
-		self.assertEqual(api.sync_preview()["writes"], 2)
+		self.assertEqual(api.sync_plan()["writes"], 2)
 
 	def test_no_answer_holds_the_token(self):
 		"""The token as the name of a record of Kimai, in the reasons of a refused create and in the text of a
@@ -390,7 +391,7 @@ class ConfirmTest(PreviewCase):
 		self.kimai.add_customer(f"Invented {TOKEN} Customer")
 		site_data.customer("Invented Refused With A Token Ltd")
 		site_data.activity_type("Invented Token Consulting")
-		answers = [api.sync_preview()]
+		answers = [api.sync_plan()]
 		answer = self.kimai.transport()
 		waiting = [
 			{
@@ -411,12 +412,12 @@ class ConfirmTest(PreviewCase):
 			)
 
 		with patch.object(kimai_site, "transport", refusing):
-			answers.append(api.sync_confirm(preview=answers[0]["preview"]))
+			answers.append(api.sync_confirm(plan=answers[0]["plan"]))
 		with (
 			patch.object(kimai_site, "transport", failing),
 			self.assertRaises(frappe.ValidationError) as refused,
 		):
-			api.sync_preview()
+			api.sync_plan()
 		answers.append(str(refused.exception))
 		with patch("frappe.enqueue", return_value=MagicMock()):
 			answers.append(api.sync_now())
@@ -427,7 +428,7 @@ class ConfirmTest(PreviewCase):
 		self.assertNotIn(TOKEN, text)
 
 
-class SyncNowTest(PreviewCase):
+class SyncNowTest(PlanCase):
 	def test_sync_now_queues_the_run_once(self):
 		with (
 			patch("frappe.enqueue", return_value=MagicMock()) as enqueue,
@@ -453,9 +454,9 @@ class SyncNowTest(PreviewCase):
 			self.assertEqual(api.sync_now(), {"queued": False, "job": run.JOB_ID})
 
 
-class AccessTest(PreviewCase):
+class AccessTest(PlanCase):
 	def call(self, name: str):
-		arguments = {"preview": A_PREVIEW} if name == "sync_confirm" else {}
+		arguments = {"plan": A_PLAN} if name == "sync_confirm" else {}
 		with patch("frappe.enqueue", return_value=MagicMock()):
 			return getattr(api, name)(**arguments)
 
@@ -464,7 +465,7 @@ class AccessTest(PreviewCase):
 		self.assertEqual(api_contract.SYNC_ROLE, "System Manager")
 		self.assertNotIn(api_contract.SYNC_ROLE, api_contract.PAGE_ROLES)
 		verbs = {method.name: method.verb for method in api_contract.METHODS if method.name in SYNC_METHODS}
-		# The preview reads only, yet it sends the stored token to Kimai, so no link may start it.
+		# The plan reads only, yet it sends the stored token to Kimai, so no link may start it.
 		self.assertEqual(verbs, dict.fromkeys(SYNC_METHODS, "POST"))
 
 	def test_a_system_manager_who_holds_no_other_role_may_call_all_three(self):
@@ -472,12 +473,12 @@ class AccessTest(PreviewCase):
 		frappe.set_user(SYSTEM_MANAGER)
 		self.assertNotIn("Accounts Manager", frappe.get_roles())
 
-		preview = api.sync_preview()
-		done = api.sync_confirm(preview=preview["preview"])
+		plan = api.sync_plan()
+		done = api.sync_confirm(plan=plan["plan"])
 		queued = self.call("sync_now")
 
 		self.assertEqual(
-			(preview["writes"], done["status"], done["created"], queued["queued"]), (1, "done", 1, True)
+			(plan["writes"], done["status"], done["created"], queued["queued"]), (1, "done", 1, True)
 		)
 
 	def test_an_accounts_manager_who_may_write_the_settings_reaches_none_of_them(self):
@@ -505,15 +506,16 @@ class AccessTest(PreviewCase):
 	def test_the_operations_answer_code_of_the_site_what_the_methods_answer(self):
 		site_data.activity_type("Invented Operated Consulting")
 
-		preview = operations.sync_preview()
-		done = operations.sync_confirm(preview["preview"])
+		plan = operations.sync_plan()
+		asked = api.sync_plan()
+		done = operations.sync_confirm(plan["plan"])
 
-		self.assertEqual(preview, api.sync_preview())
+		self.assertEqual(plan, asked)
 		self.assertEqual((done["status"], done["created"]), ("done", 1))
 		self.assertEqual(reconcile.plan().writes, 0)
 
 
-class FormScriptTest(PreviewCase):
+class FormScriptTest(PlanCase):
 	"""The dialog of the form, read as a file. What a browser does with it is not exercised here."""
 
 	def script(self) -> str:
@@ -525,7 +527,7 @@ class FormScriptTest(PreviewCase):
 		self.assertEqual(
 			named,
 			{
-				"stempelwerk.api.sync_preview",
+				"stempelwerk.api.sync_plan",
 				"stempelwerk.api.sync_confirm",
 				"stempelwerk.api.sync_now",
 				"stempelwerk.stempelwerk.doctype.stempelwerk_settings.stempelwerk_settings.check_connection",
@@ -550,13 +552,13 @@ class FormScriptTest(PreviewCase):
 				self.assertNotIn(markup, script)
 		self.assertIn("textContent", script)
 
-	def test_the_script_offers_the_dialog_to_the_system_manager_and_confirms_with_the_preview_it_showed(self):
+	def test_the_script_offers_the_dialog_to_the_system_manager_and_confirms_with_the_plan_it_showed(self):
 		script = self.script()
 
 		self.assertIn('frappe.user.has_role("System Manager")', script)
 		self.assertIn("frappe.ui.Dialog", script)
-		# The confirmation sends the checksum of the preview on the screen, and the button is off while the
-		# preview would write nothing.
-		self.assertRegex(script, r"args:\s*\{\s*preview:")
+		# The confirmation sends the checksum of the plan on the screen, and the button is off while the
+		# plan would write nothing.
+		self.assertRegex(script, r"args:\s*\{\s*plan:")
 		self.assertRegex(script, r"writes\s*(===|<=|<)\s*[01]|!\s*\w+\.writes")
 		self.assertIn('"stale"', script)
