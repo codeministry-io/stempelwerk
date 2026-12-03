@@ -256,3 +256,28 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 		self.assertEqual(
 			(len(self.kimai.customers), len(self.kimai.projects), len(self.kimai.activities)), before
 		)
+
+	def test_hiding_and_showing_a_mapped_record_sends_no_delete_to_kimai(self):
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL))
+		self.kimai.permissions |= SYNC_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
+		frappe.db.delete("Kimai Mapping", {"kind": ["in", ["Customer", "Project", "Activity"]]})
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+		names = {doctype: self.record(doctype, f"Invented {doctype} Hidden In Kimai") for doctype in SWITCHES}
+		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
+		self.assertEqual(run.run().created, 3)
+		out_of_use = {"Customer": ("disabled", 1, 0), "Project": ("status", "Cancelled", "Open")}
+		out_of_use["Activity Type"] = out_of_use["Customer"]
+
+		counted = []
+		for step in (1, 2):
+			for doctype, name in names.items():
+				frappe.db.set_value(doctype, name, out_of_use[doctype][0], out_of_use[doctype][step])
+				self.touch(doctype, name)
+			result = run.run()
+			counted.append((result.hidden, result.updated))
+
+		self.assertEqual(counted, [(3, 0), (0, 3)])
+		self.assertEqual(deletes(self.kimai), {})
+		self.assertEqual(
+			(len(self.kimai.customers), len(self.kimai.projects), len(self.kimai.activities)), (1, 1, 1)
+		)

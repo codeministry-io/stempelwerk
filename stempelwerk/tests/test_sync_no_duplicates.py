@@ -362,3 +362,23 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 		self.assertEqual(self.creates(), created)
 		self.assertEqual({kind: len(targets) for kind, targets in self.mapped().items()}, held)
 		self.assertEqual(self.noted(), [])
+
+	def test_a_record_hidden_and_shown_again_stays_one_record_of_kimai(self):
+		records = self.one_of_each("Hidden Later")
+		run.run()
+		held, created = self.held_in_kimai(), self.creates()
+		out_of_use = {"Customer": ("disabled", 1, 0), "Project": ("is_active", "No", "Yes")}
+		out_of_use["Activity"] = out_of_use["Customer"]
+
+		counted = []
+		for step in (1, 2):
+			for kind, record in records.items():
+				frappe.db.set_value(DOCTYPES[kind], record, out_of_use[kind][0], out_of_use[kind][step])
+				self.touch(DOCTYPES[kind], record)
+			result = run.run()
+			counted.append((result.hidden, result.updated, result.created, result.adopted))
+
+		self.assertEqual(counted, [(3, 0, 0, 0), (0, 3, 0, 0)])
+		self.assertEqual(self.held_in_kimai(), held)
+		self.assertEqual(self.creates(), created)
+		self.assertEqual(self.noted(), [])

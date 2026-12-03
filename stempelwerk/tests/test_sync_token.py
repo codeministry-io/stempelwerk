@@ -419,3 +419,22 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 		self.assertTrue(frappe.db.exists(NOTE, {"kind": "Activity", "record": activity}))
 		self.assertNotIn(TOKEN, json.dumps(frappe.get_all(MAPPING, fields=["*"]), default=str))
 		self.assert_no_token()
+
+	def test_a_hide_kimai_refuses_with_the_token_in_its_text(self):
+		records = self.one_of_each("Hidden With A Token")
+		self.keep(run.run_locked())
+		frappe.db.set_value("Customer", records["Customer"], "disabled", 1)
+		frappe.get_doc("Customer", records["Customer"]).save(ignore_permissions=True)
+		self.answering(
+			"PATCH",
+			lambda fake: fake.answer_next(403, {"code": 403, "message": f"Forbidden for Bearer {TOKEN}"}),
+		)
+
+		result = self.keep(run.run_locked())
+
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes],
+			[("Customer", "failed", "permission_missing")],
+		)
+		self.assertNotIn(TOKEN, json.dumps(frappe.get_all(MAPPING, fields=["*"]), default=str))
+		self.assert_no_token()

@@ -116,15 +116,39 @@ def test_a_customer_and_an_activity_type_are_shown_unless_disabled(kind, disable
 
 @pytest.mark.parametrize(
 	("status", "visible"),
-	[("Open", True), (None, True), ("", True), ("Cancelled", True), ("Completed", False)],
+	[
+		("Open", True),
+		("On hold", True),
+		(None, True),
+		("", True),
+		(["Completed"], True),
+		("Cancelled", False),
+		("Completed", False),
+	],
 )
-def test_a_project_is_shown_unless_completed(status, visible):
+def test_a_project_is_shown_unless_completed_or_cancelled(status, visible):
 	assert rules.visible(Kind.PROJECT, status=status) is visible
+	assert rules.visible(Kind.PROJECT, status=status, is_active="Yes") is visible
+
+
+@pytest.mark.parametrize(
+	("is_active", "visible"),
+	[("Yes", True), (None, True), ("", True), ("no", True), (0, True), ("No", False)],
+)
+def test_a_project_is_shown_unless_it_is_not_active(is_active, visible):
+	assert rules.visible(Kind.PROJECT, status="Open", is_active=is_active) is visible
+	assert rules.visible(Kind.PROJECT, status="Completed", is_active=is_active) is False
 
 
 def test_the_status_says_nothing_about_a_customer_and_the_flag_nothing_about_a_project():
-	assert rules.visible(Kind.CUSTOMER, status="Completed") is True
+	assert rules.visible(Kind.CUSTOMER, status="Completed", is_active="No") is True
+	assert rules.visible(Kind.ACTIVITY, status="Cancelled", is_active="No") is True
 	assert rules.visible(Kind.PROJECT, disabled=1) is True
+
+
+def test_what_hides_a_project_is_named_once():
+	assert rules.HIDDEN_PROJECT_STATUSES == ("Completed", "Cancelled")
+	assert rules.INACTIVE_PROJECT == "No"
 
 
 # --- the payload --------------------------------------------------------------------------------------------------
