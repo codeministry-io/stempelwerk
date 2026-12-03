@@ -690,9 +690,10 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 			state.failed_customers.update(
 				one.record for one in done if one.kind == rules.Kind.CUSTOMER and one.result == FAILED
 			)
-			# A note passed over for a call that is left asked Kimai nothing and says nothing about any permission:
-			# the counts of the other calls stay as they are.
-			if not all(_passed_over(one) for one in done):
+			# A note passed over for a call that is left says nothing about any permission, and the counts of the
+			# other calls stay as they are, unless Kimai refused a call on the way to it, the show of the customer
+			# of a project (`_show`): that refusal is counted like any other, and it starts no other count again.
+			if state.denied or not all(_passed_over(one) for one in done):
 				state.refusals = rules.refusals_in_a_row(
 					state.refusals, state.denied, (one.code for one in done)
 				)

@@ -148,7 +148,8 @@ Kimai shows it, for another. The three refused records stand in the log with the
 left are counted under "Still open" and tried by the next run. A project whose customer would have to be created
 waits as `customer_not_synced` once the create of customers is left. A note that asked Kimai nothing, because it
 is refused as before, unchanged, of a kind that is switched off or passed over for a call that is left, neither
-counts nor starts the count again; any other answer of Kimai does start it again (`refusals_in_a_row` and
+counts nor starts the count again, except that a refused show of the customer of a project counts for the customer
+even when the project is passed over; any other answer of Kimai does start it again (`refusals_in_a_row` and
 `refused_too_often` in `rules.py`, `run` and `_left` in `run.py`). A reconciliation, which a person
 waits for, still ends at the third refusal of a call in a row. A single failed record never ends a run either; it
 keeps its note, and the run goes on with the next one. The timeout of the queue is the one exception a run lets pass, and it
@@ -221,7 +222,8 @@ or needed by a project, is shown first, and that change stands in the log before
 (`_show_customer` in `run.py`). It is not shown while customers are Off, while "Hide and show in Kimai" is off, or
 when its own change failed in the same run. A customer that could not be shown, because Kimai refused the change
 or did not answer, is asked for once per run: its next projects in that run send no second request, and a refusal
-for a missing permission counts toward the three in a row after which the run sends no more changes of customers
+for a missing permission counts toward the three in a row after which the run sends no more changes of customers,
+also when the project itself is passed over because the run sends no more changes of projects
 (`stempelwerk/tests/test_sync_permissions.py`). A project that would then be created under the hidden customer is
 refused before Kimai is asked, as `customer_hidden`; a project Kimai holds under that customer already is still
 taken over. No such project needs a save to get going: every run asks again, and the first one after the customer
