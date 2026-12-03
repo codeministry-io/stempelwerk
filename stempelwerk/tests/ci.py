@@ -47,7 +47,7 @@ EXAMPLE_FIELD = "invented_note"
 # For each DocType in install.TRACES, the DocTypes of the app its examples name. The copy of the settings appears
 # only at the removal, when Frappe deletes the single document, so the check after it covers that one.
 EXAMPLE_TRACES = {
-	"Deleted Document": [install.FETCH_LOG],
+	"Deleted Document": [install.FETCH_LOG, install.SYNC_ITEM, install.SYNC_LOG],
 	"Version": [install.MAPPING],
 	"Comment": [install.MAPPING],
 	"DocShare": [install.MAPPING],
@@ -372,6 +372,8 @@ def make_examples():
 
 	from stempelwerk.kimai.fetch_result import FetchResult
 	from stempelwerk.stempelwerk.doctype.kimai_fetch_log import kimai_fetch_log
+	from stempelwerk.stempelwerk.doctype.kimai_sync_log import kimai_sync_log
+	from stempelwerk.sync.result import CREATED, Outcome, Result
 
 	frappe.set_user("Administrator")
 
@@ -422,6 +424,17 @@ def make_examples():
 	moment = datetime.now(UTC)
 	log = kimai_fetch_log.store(FetchResult(started=moment, finished=moment))
 	frappe.delete_doc(install.FETCH_LOG, log, ignore_permissions=True)
+
+	# A note of the master data sync that was deleted as a document, which leaves a copy with the name of its record.
+	note = frappe.get_doc({"doctype": install.SYNC_ITEM, "kind": "Customer", "record": EXAMPLE_CUSTOMER})
+	note.insert(ignore_permissions=True)
+	frappe.delete_doc(install.SYNC_ITEM, note.name, ignore_permissions=True)
+
+	# A record of the sync log that someone deleted, which leaves a copy with the names of the records of its run.
+	sync_log = kimai_sync_log.store(
+		Result(outcomes=(Outcome("Customer", EXAMPLE_CUSTOMER, CREATED),), started=moment, finished=moment)
+	)
+	frappe.delete_doc(install.SYNC_LOG, sync_log, ignore_permissions=True)
 
 	# What the list of a DocType and a page save for their user, written from the cache to the table as Frappe does.
 	update_user_settings(install.MAPPING, {"invented": 1})

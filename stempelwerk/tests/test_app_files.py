@@ -735,7 +735,15 @@ TEXT = {
 	".yml",
 }
 NO_SOURCE = {"__pycache__", "node_modules", "dist", "shots"}
-DOCTYPES = {"stempelwerk_settings", "kimai_mapping", "kimai_fetch_log", "kimai_fetch_log_detail"}
+DOCTYPES = {
+	"stempelwerk_settings",
+	"kimai_mapping",
+	"kimai_fetch_log",
+	"kimai_fetch_log_detail",
+	"kimai_sync_item",
+	"kimai_sync_log",
+	"kimai_sync_log_detail",
+}
 SETTINGS = MODULE_FOLDER / "doctype" / "stempelwerk_settings" / "stempelwerk_settings.json"
 OUTSIDE = (ROOT / "pyproject.toml", ROOT / ".github" / "workflows" / "app.yml")
 
@@ -813,9 +821,9 @@ def test_no_hook_belongs_to_the_removed_flow():
 	# Nothing renders a print format of the app, and no DocType of the app lets a linked document go.
 	assert "jinja" not in values
 	assert "ignore_links_on_delete" not in values
-	assert set(values.get("doc_events", {})) <= {"Timesheet"}
+	assert set(values.get("doc_events", {})) <= {"Timesheet", "Customer", "Project", "Activity Type"}
 	scheduled = [method for methods in hooks.scheduler_events["cron"].values() for method in methods]
-	assert scheduled == ["stempelwerk.kimai.fetch.scheduled"]
+	assert scheduled == ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]
 
 
 def test_the_fields_on_the_timesheet_know_mapped_and_unmapped_and_nothing_of_an_invoice():

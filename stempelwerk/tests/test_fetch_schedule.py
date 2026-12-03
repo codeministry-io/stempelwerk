@@ -184,7 +184,10 @@ class FetchScheduleTest(FetchCase):
 	def test_the_hook_calls_the_scheduled_fetch_every_15_minutes(self):
 		self.assertEqual(list(hooks.scheduler_events), ["cron"])
 		self.assertEqual(list(hooks.scheduler_events["cron"]), [CRON])
-		self.assertEqual(hooks.scheduler_events["cron"][CRON], [fetch.SCHEDULED])
+		# The entry of the master data sync stands beside it, in the same cadence (stempelwerk.sync.run.scheduled).
+		self.assertEqual(
+			hooks.scheduler_events["cron"][CRON], [fetch.SCHEDULED, "stempelwerk.sync.run.scheduled"]
+		)
 		self.assertEqual(fetch.SCHEDULED, "stempelwerk.kimai.fetch.scheduled")
 		# The record comes from sync_jobs, which migrate runs, but whether it is on the site when this test runs
 		# depends on the order of the tests: test_install calls after_uninstall, which deletes it through

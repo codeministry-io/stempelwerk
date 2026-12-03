@@ -21,9 +21,11 @@ class KimaiMapping(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
+		hidden_in_kimai: DF.Check
 		kimai_id: DF.Int
 		kimai_name: DF.Data | None
 		kind: DF.Literal["Customer", "Project", "Activity", "User"]
+		sent_fingerprint: DF.Data | None
 		target: DF.DynamicLink
 		target_doctype: DF.Link | None
 	# end: auto-generated types
@@ -36,6 +38,7 @@ class KimaiMapping(Document):
 		super()._validate_links()
 
 	def validate(self):
+		self.keep_what_the_sync_wrote()
 		self.check_kind_and_kimai_id_unchanged()
 		self.set_target_doctype()
 		try:
@@ -72,6 +75,38 @@ class KimaiMapping(Document):
 		# is gone (frappe/model/delete_doc.py:178 and 197-198 at v16.61.0), and the drafts must be resolved against
 		# the table without it.
 		site.apply_mapping(self.kind, self.kimai_id)
+
+	def keep_what_the_sync_wrote(self):
+		"""Take "Sent Fingerprint" and "Hidden in Kimai" back to what the row holds in the database, whatever the
+		document names; empty and untick them for a new row, and empty the fingerprint of a row whose target
+		changes.
+
+		Both are the master data sync's own knowledge of Kimai, and the sync reads the fingerprint as "the sync sent
+		this record" (stempelwerk.sync.hooks.synced). The fields are read only, but that is a property of the form
+		alone: Frappe stores the value of a read only field that an insert or a save over the API names
+		(Document._validate and validate_set_only_once, frappe/model/document.py:1066 and 1141 at v16.61.0, look at
+		no `read_only`). The sync never writes them through this controller: it sets them past it
+		(stempelwerk.mapping.site.note_sent, `frappe.db.set_value`), so no save has a reason to change them, and
+		none is let through.
+
+		The fingerprint was said about the record the row pointed at. A person who points the row at another record
+		makes a row by hand: the sync never sent that record, and with the fingerprint kept it would count as sent,
+		so that a run would rename the record of Kimai after it and, where only released records go, hide it for a
+		release nobody ever gave. Whether Kimai hides the record is said about the record of Kimai, and the kind
+		and the Kimai id of a saved row never change (`check_kind_and_kimai_id_unchanged`): it stays, so that a
+		customer Kimai hides is still shown before a project goes under it."""
+		kept = (
+			None
+			if self.is_new()
+			else frappe.db.get_value(
+				self.doctype, self.name, ["target", "sent_fingerprint", "hidden_in_kimai"], as_dict=True
+			)
+		)
+		if not kept:
+			self.sent_fingerprint, self.hidden_in_kimai = None, 0
+			return
+		self.sent_fingerprint = kept.sent_fingerprint if kept.target == self.target else None
+		self.hidden_in_kimai = kept.hidden_in_kimai
 
 	def set_target_doctype(self):
 		try:

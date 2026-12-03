@@ -2,14 +2,14 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Stempelwerk: from an hour tracked in Kimai to a Timesheet in ERPNext",
+    "title": "Stempelwerk: hours from Kimai into Timesheets, master data from ERPNext to Kimai",
     "locale": "en",
     "output": "docs/architecture.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "ae56b94ffec9d189f752ffb2cfabdebd2ec8c575"
+      "revision": "0a1fd7082ac95622b5873bd3a5a80f28e5d44293"
     }
   },
   "components": [
@@ -18,20 +18,20 @@
       "type": "external",
       "label": "Kimai",
       "sublabel": "REST API 2.74",
-      "pos": [
-        40,
-        220
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "docs/kimai.md",
           "line": 1,
           "end_line": 12
         }
+      ],
+      "pos": [
+        40,
+        204
+      ],
+      "size": [
+        140,
+        96
       ]
     },
     {
@@ -39,32 +39,33 @@
       "type": "backend",
       "label": "Kimai client",
       "sublabel": "https only, Bearer",
-      "pos": [
-        310,
-        220
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 488,
-          "end_line": 500
-        },
-        {
-          "path": "stempelwerk/kimai/client.py",
-          "line": 601,
-          "end_line": 652,
+          "line": 715,
+          "end_line": 791,
           "label": "timesheet_pages"
         },
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 679,
-          "end_line": 715,
+          "line": 793,
+          "end_line": 877,
           "label": "set_exported"
+        },
+        {
+          "path": "stempelwerk/kimai/client.py",
+          "line": 879,
+          "end_line": 1246,
+          "label": "customers, projects, activities"
         }
+      ],
+      "pos": [
+        310,
+        204
+      ],
+      "size": [
+        140,
+        96
       ]
     },
     {
@@ -72,6 +73,20 @@
       "type": "backend",
       "label": "Fetch",
       "sublabel": "open entries",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 406,
+          "end_line": 433,
+          "label": "run"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 441,
+          "end_line": 546,
+          "label": "_run"
+        }
+      ],
       "pos": [
         580,
         220
@@ -79,20 +94,6 @@
       "size": [
         140,
         64
-      ],
-      "sources": [
-        {
-          "path": "stempelwerk/kimai/fetch.py",
-          "line": 242,
-          "end_line": 265,
-          "label": "run"
-        },
-        {
-          "path": "stempelwerk/kimai/fetch.py",
-          "line": 274,
-          "end_line": 373,
-          "label": "_run"
-        }
       ]
     },
     {
@@ -100,19 +101,11 @@
       "type": "database",
       "label": "Timesheets",
       "sublabel": "one per Kimai entry",
-      "pos": [
-        850,
-        220
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "stempelwerk/install.py",
-          "line": 57,
-          "end_line": 59,
+          "line": 68,
+          "end_line": 72,
           "label": "CUSTOM_FIELDS"
         },
         {
@@ -121,6 +114,14 @@
           "end_line": 66,
           "label": "State and Stale"
         }
+      ],
+      "pos": [
+        850,
+        220
+      ],
+      "size": [
+        140,
+        64
       ]
     },
     {
@@ -128,14 +129,6 @@
       "type": "backend",
       "label": "Overview",
       "sublabel": "totals and entries",
-      "pos": [
-        1120,
-        220
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "stempelwerk/overview/site.py",
@@ -152,9 +145,17 @@
         {
           "path": "stempelwerk/overview/rules.py",
           "line": 153,
-          "end_line": 183,
+          "end_line": 186,
           "label": "states of an entry"
         }
+      ],
+      "pos": [
+        1120,
+        220
+      ],
+      "size": [
+        140,
+        64
       ]
     },
     {
@@ -162,6 +163,20 @@
       "type": "frontend",
       "label": "Import overview",
       "sublabel": "page in the desk",
+      "sources": [
+        {
+          "path": "stempelwerk/api.py",
+          "line": 114,
+          "end_line": 142,
+          "label": "check_access"
+        },
+        {
+          "path": "stempelwerk/api_contract.py",
+          "line": 363,
+          "end_line": 473,
+          "label": "METHODS"
+        }
+      ],
       "pos": [
         1120,
         50
@@ -169,20 +184,6 @@
       "size": [
         140,
         64
-      ],
-      "sources": [
-        {
-          "path": "stempelwerk/api.py",
-          "line": 102,
-          "end_line": 116,
-          "label": "check_access"
-        },
-        {
-          "path": "stempelwerk/api_contract.py",
-          "line": 297,
-          "end_line": 345,
-          "label": "METHODS"
-        }
       ]
     },
     {
@@ -190,14 +191,6 @@
       "type": "external",
       "label": "Person",
       "sublabel": "reads, maps, bills",
-      "pos": [
-        1390,
-        50
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "stempelwerk/api_contract.py",
@@ -205,13 +198,42 @@
           "end_line": 54,
           "label": "PAGE_ROLES"
         }
+      ],
+      "pos": [
+        1390,
+        50
+      ],
+      "size": [
+        140,
+        64
       ]
     },
     {
       "id": "settings",
       "type": "security",
       "label": "Settings",
-      "sublabel": "token and switches",
+      "sublabel": "token, switches, sync modes",
+      "tag": "Password field",
+      "sources": [
+        {
+          "path": "stempelwerk/settings_rules.py",
+          "line": 79,
+          "end_line": 182,
+          "label": "check"
+        },
+        {
+          "path": "stempelwerk/kimai/site.py",
+          "line": 23,
+          "end_line": 86,
+          "label": "client, switches and sync modes"
+        },
+        {
+          "path": "stempelwerk/settings_rules.py",
+          "line": 273,
+          "end_line": 330,
+          "label": "modes and actions of the sync"
+        }
+      ],
       "pos": [
         310,
         50
@@ -219,21 +241,6 @@
       "size": [
         140,
         64
-      ],
-      "tag": "Password field",
-      "sources": [
-        {
-          "path": "stempelwerk/settings_rules.py",
-          "line": 74,
-          "end_line": 155,
-          "label": "check"
-        },
-        {
-          "path": "stempelwerk/kimai/site.py",
-          "line": 23,
-          "end_line": 57,
-          "label": "client and switch"
-        }
       ]
     },
     {
@@ -241,6 +248,26 @@
       "type": "messagebus",
       "label": "Scheduler",
       "sublabel": "Frappe worker",
+      "sources": [
+        {
+          "path": "stempelwerk/hooks.py",
+          "line": 30,
+          "end_line": 32,
+          "label": "scheduler_events"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 175,
+          "end_line": 194,
+          "label": "fetch: scheduled"
+        },
+        {
+          "path": "stempelwerk/sync/run.py",
+          "line": 383,
+          "end_line": 402,
+          "label": "sync: scheduled"
+        }
+      ],
       "pos": [
         580,
         50
@@ -248,20 +275,6 @@
       "size": [
         140,
         64
-      ],
-      "sources": [
-        {
-          "path": "stempelwerk/hooks.py",
-          "line": 26,
-          "end_line": 26,
-          "label": "scheduler_events"
-        },
-        {
-          "path": "stempelwerk/kimai/fetch.py",
-          "line": 114,
-          "end_line": 132,
-          "label": "scheduled"
-        }
       ]
     },
     {
@@ -269,6 +282,26 @@
       "type": "backend",
       "label": "Mapping",
       "sublabel": "Kimai to ERPNext",
+      "sources": [
+        {
+          "path": "stempelwerk/mapping/site.py",
+          "line": 59,
+          "end_line": 154,
+          "label": "apply_mapping"
+        },
+        {
+          "path": "stempelwerk/mapping/rules.py",
+          "line": 112,
+          "end_line": 146,
+          "label": "MappingTable"
+        },
+        {
+          "path": "stempelwerk/mapping/site.py",
+          "line": 167,
+          "end_line": 206,
+          "label": "rows the sync writes"
+        }
+      ],
       "pos": [
         850,
         50
@@ -276,20 +309,6 @@
       "size": [
         140,
         64
-      ],
-      "sources": [
-        {
-          "path": "stempelwerk/mapping/site.py",
-          "line": 48,
-          "end_line": 125,
-          "label": "apply_mapping"
-        },
-        {
-          "path": "stempelwerk/mapping/rules.py",
-          "line": 112,
-          "end_line": 145,
-          "label": "MappingTable"
-        }
       ]
     },
     {
@@ -297,6 +316,26 @@
       "type": "backend",
       "label": "Export mark",
       "sublabel": "after the commit",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/export.py",
+          "line": 88,
+          "end_line": 135,
+          "label": "settle"
+        },
+        {
+          "path": "stempelwerk/kimai/export.py",
+          "line": 190,
+          "end_line": 240,
+          "label": "release_for_delete"
+        },
+        {
+          "path": "stempelwerk/kimai/export.py",
+          "line": 344,
+          "end_line": 390,
+          "label": "_settle_one"
+        }
+      ],
       "pos": [
         580,
         400
@@ -304,26 +343,6 @@
       "size": [
         140,
         64
-      ],
-      "sources": [
-        {
-          "path": "stempelwerk/kimai/export.py",
-          "line": 62,
-          "end_line": 81,
-          "label": "settle"
-        },
-        {
-          "path": "stempelwerk/kimai/export.py",
-          "line": 104,
-          "end_line": 153,
-          "label": "release_for_delete"
-        },
-        {
-          "path": "stempelwerk/kimai/export.py",
-          "line": 253,
-          "end_line": 287,
-          "label": "_settle_one"
-        }
       ]
     },
     {
@@ -331,19 +350,11 @@
       "type": "backend",
       "label": "Delete hook",
       "sublabel": "Timesheet on_trash",
-      "pos": [
-        850,
-        400
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "stempelwerk/hooks.py",
-          "line": 30,
-          "end_line": 30,
+          "line": 50,
+          "end_line": 55,
           "label": "doc_events"
         },
         {
@@ -352,6 +363,14 @@
           "end_line": 30,
           "label": "on_trash"
         }
+      ],
+      "pos": [
+        850,
+        400
+      ],
+      "size": [
+        140,
+        64
       ]
     },
     {
@@ -359,14 +378,6 @@
       "type": "external",
       "label": "Sales Invoice",
       "sublabel": "ERPNext's own means",
-      "pos": [
-        1390,
-        400
-      ],
-      "size": [
-        140,
-        64
-      ],
       "sources": [
         {
           "path": "stempelwerk/tests/test_erpnext_billing.py",
@@ -374,6 +385,172 @@
           "end_line": 13,
           "label": "ERPNext bills an imported Timesheet"
         }
+      ],
+      "pos": [
+        1390,
+        400
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "masters",
+      "type": "database",
+      "label": "Master data",
+      "sublabel": "Customer, Project, Activity",
+      "tag": "Sync to Kimai",
+      "sources": [
+        {
+          "path": "stempelwerk/sync/fields.py",
+          "line": 1,
+          "end_line": 56,
+          "label": "the release field"
+        },
+        {
+          "path": "stempelwerk/hooks.py",
+          "line": 45,
+          "end_line": 55,
+          "label": "doc_events"
+        }
+      ],
+      "pos": [
+        1120,
+        570
+      ],
+      "size": [
+        170,
+        64
+      ]
+    },
+    {
+      "id": "synchooks",
+      "type": "backend",
+      "label": "Save hooks",
+      "sublabel": "note, never call",
+      "sources": [
+        {
+          "path": "stempelwerk/sync/hooks.py",
+          "line": 39,
+          "end_line": 63,
+          "label": "on_update"
+        },
+        {
+          "path": "stempelwerk/sync/hooks.py",
+          "line": 120,
+          "end_line": 173,
+          "label": "on_trash"
+        },
+        {
+          "path": "stempelwerk/sync/hooks.py",
+          "line": 175,
+          "end_line": 228,
+          "label": "note"
+        }
+      ],
+      "pos": [
+        850,
+        570
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "notes",
+      "type": "database",
+      "label": "Sync notes",
+      "sublabel": "Kimai Sync Item",
+      "sources": [
+        {
+          "path": "stempelwerk/stempelwerk/doctype/kimai_sync_item"
+        },
+        {
+          "path": "stempelwerk/sync/run.py",
+          "line": 732,
+          "end_line": 744,
+          "label": "_notes"
+        }
+      ],
+      "pos": [
+        580,
+        570
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "syncrun",
+      "type": "backend",
+      "label": "Sync run",
+      "sublabel": "adopt, create, hide",
+      "sources": [
+        {
+          "path": "stempelwerk/sync/run.py",
+          "line": 503,
+          "end_line": 545,
+          "label": "run_locked"
+        },
+        {
+          "path": "stempelwerk/sync/run.py",
+          "line": 660,
+          "end_line": 713,
+          "label": "run"
+        },
+        {
+          "path": "stempelwerk/sync/run.py",
+          "line": 1287,
+          "end_line": 1385,
+          "label": "_send"
+        }
+      ],
+      "pos": [
+        310,
+        570
+      ],
+      "size": [
+        140,
+        64
+      ],
+      "tag": "queued, every 15 min"
+    },
+    {
+      "id": "reconcile",
+      "type": "backend",
+      "label": "Reconciliation",
+      "sublabel": "plan, then confirm",
+      "tag": "System Manager",
+      "sources": [
+        {
+          "path": "stempelwerk/sync/reconcile.py",
+          "line": 80,
+          "end_line": 119,
+          "label": "shown"
+        },
+        {
+          "path": "stempelwerk/sync/reconcile.py",
+          "line": 129,
+          "end_line": 172,
+          "label": "confirm"
+        },
+        {
+          "path": "stempelwerk/api.py",
+          "line": 252,
+          "end_line": 274,
+          "label": "sync_plan, sync_confirm, sync_now"
+        }
+      ],
+      "pos": [
+        310,
+        740
+      ],
+      "size": [
+        140,
+        64
       ]
     }
   ],
@@ -391,7 +568,12 @@
         "scheduler",
         "mapping",
         "export",
-        "trash"
+        "trash",
+        "masters",
+        "synchooks",
+        "notes",
+        "syncrun",
+        "reconcile"
       ]
     }
   ],
@@ -515,6 +697,49 @@
       "variant": "dashed",
       "fromSide": "bottom",
       "toSide": "top"
+    },
+    {
+      "id": "client-writes-masters",
+      "from": "client",
+      "to": "kimai",
+      "label": "writes masters",
+      "variant": "security"
+    },
+    {
+      "id": "masters-to-hooks",
+      "from": "masters",
+      "to": "synchooks",
+      "label": "saved or deleted",
+      "variant": "dashed"
+    },
+    {
+      "id": "hooks-to-notes",
+      "from": "synchooks",
+      "to": "notes",
+      "label": "notes if kind on"
+    },
+    {
+      "id": "run-to-notes",
+      "from": "syncrun",
+      "to": "notes",
+      "label": "works off"
+    },
+    {
+      "id": "run-to-client",
+      "from": "syncrun",
+      "to": "client",
+      "label": "lists, creates, changes",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "reconcile-to-run",
+      "from": "reconcile",
+      "to": "syncrun",
+      "label": "confirmed plan",
+      "fromSide": "top",
+      "toSide": "bottom"
     }
   ],
   "cards": [
@@ -531,8 +756,8 @@
       "dot": "amber",
       "title": "Export mark",
       "items": [
-        "Set only after the Timesheets of a run are committed: the one thing the app writes to Kimai",
-        "If Kimai fails, the mark stays pending and the next fetch catches up",
+        "Set only after the Timesheets of a run are committed",
+        "If Kimai fails or the entry changed there, the mark stays pending and the next fetch catches up",
         "Deleting a Timesheet takes the mark back first, or the delete is refused",
         "Both can be switched off in the settings"
       ]
@@ -547,12 +772,24 @@
       ]
     },
     {
+      "dot": "cyan",
+      "title": "Master data sync",
+      "items": [
+        "Off as shipped: a mode per kind (Off, Released only, All) and switches for creating, changing and hiding",
+        "A save only notes the record; a queued run and the scheduler, every 15 minutes, send it, customers before projects",
+        "A free Kimai record of the same name is taken over instead of created twice, and the run writes its Mapping row",
+        "The reconciliation, a dialog of the settings, writes exactly the rows of the plan a System Manager confirmed",
+        "Every run that did something leaves a record in the sync log, with the reason of each failed record"
+      ]
+    },
+    {
       "dot": "rose",
       "title": "Security and limits",
       "items": [
         "The token lives in a Password field and appears in no log",
         "A stored token is used only for the address it was saved with",
-        "The app creates no invoice: a person bills a Timesheet with ERPNext"
+        "The app creates no invoice: a person bills a Timesheet with ERPNext",
+        "The app never deletes a customer, a project or an activity in Kimai: it hides them"
       ]
     }
   ]

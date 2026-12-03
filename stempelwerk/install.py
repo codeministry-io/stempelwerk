@@ -15,6 +15,7 @@ from collections.abc import Mapping
 import frappe
 
 from stempelwerk import timesheet_fields
+from stempelwerk.sync import fields as sync_fields
 
 APP = "stempelwerk"
 MODULE = "Stempelwerk"
@@ -31,9 +32,16 @@ FETCH_LOG_DETAIL = "Kimai Fetch Log Detail"
 FETCH_LOG_SERIES = "KIMAI-FETCH-"
 # The rows that tie a Kimai customer, project, activity or user to a record in ERPNext.
 MAPPING = "Kimai Mapping"
+# The notes of the master data sync: the records of ERPNext that wait to be sent to Kimai. Their names are checksums,
+# so they leave no counter of a naming series.
+SYNC_ITEM = "Kimai Sync Item"
+# The log of the runs of the master data sync and its child table of details. Their names are hashes, so they leave
+# no counter of a naming series either.
+SYNC_LOG = "Kimai Sync Log"
+SYNC_LOG_DETAIL = "Kimai Sync Log Detail"
 # Every DocType of the app. The records that other DocTypes keep about them name them, not the module, so the
 # removal needs the names after Frappe has deleted the DocTypes; a bench test compares the list with the module.
-DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL)
+DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, SYNC_ITEM, SYNC_LOG, SYNC_LOG_DETAIL)
 # The DocTypes among them that keep their values in the table Singles instead of a table of their own.
 SINGLES = (SETTINGS,)
 # The workspace of the module and the page "Import overview". Frappe removes both with the module; the name of the
@@ -59,6 +67,8 @@ TRACES = (
 # so they are tested without a bench.
 CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {
 	timesheet_fields.DOCTYPE: timesheet_fields.FIELDS,
+	# The check field "Sync to Kimai" on Customer, Project and Activity Type.
+	**sync_fields.FIELDS,
 }
 
 
@@ -121,7 +131,7 @@ def ensure_switches():
 	}
 	if not stored:
 		return
-	for fieldname in settings_rules.SWITCHES:
+	for fieldname in (*settings_rules.SWITCHES, *settings_rules.SYNC_ACTIONS):
 		if fieldname not in stored:
 			frappe.db.set_single_value(SETTINGS, fieldname, 1, update_modified=False)
 

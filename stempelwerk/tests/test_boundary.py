@@ -47,6 +47,9 @@ OPERATIONS = {
 	"entries": ("request",),
 	"map": ("request",),
 	"setup_status": (),
+	"sync_plan": (),
+	"sync_confirm": ("plan",),
+	"sync_now": (),
 }
 
 # A module as the rules see it: its dotted name, whether it is a package file, and its source.

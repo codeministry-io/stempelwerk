@@ -13,7 +13,8 @@ inserted, after its target changed and after it is deleted, so a row edited in t
 the page.
 
 Transactions: nothing here commits. Each draft is written inside a savepoint of its own, as in the fetch, so one
-Timesheet ERPNext refuses stays as it was and is counted, and the others are kept."""
+Timesheet ERPNext refuses stays as it was and is counted, and the others are kept. The timeout of the queue is not
+such a refusal and passes (stempelwerk.kimai.site.queue_timeout)."""
 
 from dataclasses import dataclass
 
@@ -61,6 +62,7 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	import frappe
 
 	from stempelwerk.kimai import fetch, fetch_rules
+	from stempelwerk.kimai import site as kimai_site
 	from stempelwerk.kimai.site import SETTINGS
 	from stempelwerk.timesheet_fields import (
 		KIMAI_ID,
@@ -127,6 +129,11 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 				# The fields are the app's, not a person's: the mapping that changes them is checked by its own
 				# permissions, and the Timesheets follow it whoever saved it.
 				doc.save(ignore_permissions=True)
+			except kimai_site.queue_timeout():
+				# A row the master data sync writes is applied inside its job (write_synced): the timeout of the
+				# queue is no Timesheet ERPNext refused, and the job ends here.
+				frappe.db.rollback(save_point=_SAVEPOINT)
+				raise
 			except Exception:
 				frappe.db.rollback(save_point=_SAVEPOINT)
 				# A refused save leaves its messages behind; they may name people and must not reach a response.
@@ -155,6 +162,47 @@ def _affected(name: str, state: object, missing_part: object, stale: StaleReason
 		return Affected(name, State(state).value.lower(), parse_missing_reason(missing_part or ""), stale)
 	except ValueError, MappingError:
 		return None
+
+
+def write_synced(kind: MappingKind | str, kimai_id: int, kimai_name: str, target: str) -> Applied:
+	"""Write the Kimai Mapping record of a record the master data sync created in Kimai or took over there, and
+	answer what applying it did to the open entries of that Kimai thing.
+
+	The row is the app's own statement that the two records are one, so it is written whoever saved the record of
+	ERPNext: the run of the sync works in the name of that person, who may hold no right on Kimai Mapping at all.
+	Everything else is the mapping's own way: the controller checks the row as it checks one from the desk, a
+	second row for the same Kimai thing is refused, and saving the row applies it (KimaiMapping.on_update), so the
+	Timesheets that waited for it are resolved without a new fetch."""
+	import frappe
+
+	doc = frappe.get_doc(
+		{
+			"doctype": DOCTYPE,
+			"kind": MappingKind(kind).value,
+			"kimai_id": kimai_id,
+			"kimai_name": kimai_name,
+			"target": target,
+		}
+	).insert(ignore_permissions=True)
+	return doc.flags.get(APPLIED_FLAG)
+
+
+def note_sent(
+	kind: MappingKind | str, kimai_id: int, kimai_name: str, fingerprint: str | None, *, hidden: bool
+) -> None:
+	"""Keep on the Kimai Mapping record of a Kimai thing what the master data sync knows Kimai to hold after it
+	created, took over or changed the record there: the name as Kimai answered it and the checksum of the values
+	(stempelwerk.sync.rules.fingerprint), by which a later save of the record sends a change only when there is
+	one, and whether Kimai hides the record (`hidden`). None of them decides how an entry is resolved, so the row is written past its controller and no draft is
+	resolved again."""
+	import frappe
+
+	frappe.db.set_value(
+		DOCTYPE,
+		document_name(MappingKind(kind), kimai_id),
+		{"kimai_name": kimai_name, "sent_fingerprint": fingerprint, "hidden_in_kimai": int(hidden)},
+		update_modified=False,
+	)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:

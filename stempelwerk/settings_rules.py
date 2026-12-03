@@ -1,5 +1,6 @@
 """The rules of the Stempelwerk Settings: which values are required once fetching is switched on, how the Kimai
-address is cleaned up, the closed set of fetch intervals, and whether a scheduled fetch is due.
+address is cleaned up, the closed set of fetch intervals, whether a scheduled fetch is due, and which kinds of
+master data go to Kimai.
 
 The controller of the DocType calls `check` and turns each `Problem` into a translated message; keeping the
 decision here, without a Frappe import, lets it be tested completely without a bench. A problem is a stable code,
@@ -8,9 +9,11 @@ guard finds it.
 """
 
 import urllib.parse
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
+from types import MappingProxyType
 
 from stempelwerk.kimai.client import KimaiError, is_secure_address, normalise_base_url
 
@@ -56,6 +59,8 @@ class Problem(StrEnum):
 	TOKEN_INVALID = "token_invalid"  # noqa: S105 -- a code, not a token
 	INTERVAL_UNKNOWN = "interval_unknown"
 	START_DATE_MISSING = "start_date_missing"
+	SYNC_MODE_UNKNOWN = "sync_mode_unknown"
+	SYNC_NEEDS_CONNECTION = "sync_needs_connection"
 
 
 @dataclass(frozen=True)
@@ -79,6 +84,7 @@ def check(
 	start_date: object,
 	interval: object,
 	stored_address: object = NOT_SAVING,
+	sync_modes: Iterable[object] = (),
 ) -> Checked:
 	"""Check the settings as the form or the REST API sends them.
 
@@ -95,6 +101,12 @@ def check(
 	a token typed in the same save; an emptied token is fine too, as Frappe then deletes the stored one. When no
 	address was stored, the kept token was saved for no server at all (a first setup in two saves, or an address
 	emptied in an earlier save): that is its own problem, as there is no "other" server to name.
+
+	`sync_modes` are the values of the three fields of the master data sync (SYNC_SWITCHES). A field without a value
+	is a kind switched off and is accepted, as settings saved before the fields existed hold none; any other value
+	outside SyncMode is refused. A kind that is not off needs the address and the token, whether fetching is on or
+	not: the sync writes to the same Kimai with the same token. With fetching on, the missing address or token is
+	named by the problems of the fetch already, and an address that cannot be read by its own.
 	"""
 	problems: list[Problem] = []
 
@@ -151,6 +163,16 @@ def check(
 		problems.append(Problem.INTERVAL_UNKNOWN)
 	if enabled and not start_date:
 		problems.append(Problem.START_DATE_MISSING)
+
+	sync_modes = tuple(sync_modes)
+	if any(not _is_empty(mode) and not _is_sync_mode(mode) for mode in sync_modes):
+		problems.append(Problem.SYNC_MODE_UNKNOWN)
+	if (
+		not enabled
+		and any(sync_mode(mode) is not SyncMode.OFF for mode in sync_modes)
+		and (not address or _is_empty(token))
+	):
+		problems.append(Problem.SYNC_NEEDS_CONNECTION)
 
 	return Checked(address=address, problems=tuple(problems))
 
@@ -246,3 +268,68 @@ def switch_on(stored: object) -> bool:
 	without a stored value (Database.get_single_value, frappe/database/database.py:931-942 at v16.61.0), which would
 	switch off what nobody switched off, so the app reads the stored value itself and asks here."""
 	return stored is None or str(stored).strip() not in {"0", "False"}
+
+
+class SyncMode(StrEnum):
+	"""Which records of one kind of master data go to Kimai. The values are what the settings field stores, so they
+	never change; they are words because the form shows them translated."""
+
+	OFF = "Off"
+	RELEASED_ONLY = "Released only"
+	ALL = "All"
+
+
+# The fields of the section "Master data sync", by the DocType of ERPNext whose records each one decides about.
+SYNC_CUSTOMERS = "sync_customers"
+SYNC_PROJECTS = "sync_projects"
+SYNC_ACTIVITY_TYPES = "sync_activity_types"
+SYNC_SWITCHES: Mapping[str, str] = MappingProxyType(
+	{"Customer": SYNC_CUSTOMERS, "Project": SYNC_PROJECTS, "Activity Type": SYNC_ACTIVITY_TYPES}
+)
+
+
+# The switches of the actions of the master data sync, in the same section: whether it creates records in Kimai,
+# changes the name of a record and the customer of a project there, and hides and shows records there. The names
+# are those of the fields of the settings. Each ships ticked and is read like a switch of the section "Actions in
+# Kimai" (switch_on): the kinds ship switched off, so switching a kind on is all it takes to sync it in full, and
+# an action is off only once someone saved it unticked.
+SYNC_CREATE = "sync_create"
+SYNC_UPDATE = "sync_update"
+SYNC_HIDE = "sync_hide"
+SYNC_ACTIONS = (SYNC_CREATE, SYNC_UPDATE, SYNC_HIDE)
+
+
+def _is_sync_mode(stored: object) -> bool:
+	# A tuple, not the enum's own lookup: a value written past the form may be a list, which cannot be hashed, and
+	# True and 1 are no words of the set.
+	return isinstance(stored, str) and stored in tuple(SyncMode)
+
+
+def sync_mode(stored: object) -> SyncMode:
+	"""The mode of a kind, given the stored value of its field, or None when the settings hold none.
+
+	The sync ships switched off, and it stays off unless the stored value is exactly a word of the set: settings
+	never saved, settings saved before the field existed and a value written past the form all read as off, so
+	nothing reaches Kimai that nobody switched on."""
+	return SyncMode(stored) if _is_sync_mode(stored) else SyncMode.OFF
+
+
+def sync_notes(stored: object, released: object = None) -> bool:
+	"""Whether a record of a kind goes to Kimai, given the stored value of the field of its kind and the value of
+	the record's own field "Sync to Kimai" (stempelwerk.sync.fields).
+
+	"All" sends every record and "Off" none, whatever the record's field says. "Released only" sends the records a
+	person released one by one: the field of the record must hold exactly a tick, as a Check stores it. A record
+	whose field was never set, or holds anything else, is not released, so nothing goes to Kimai that nobody
+	released. The save that notes a record and the run that sends it both ask here, since the mode and the release
+	can change between the two."""
+	mode = sync_mode(stored)
+	if mode is SyncMode.RELEASED_ONLY:
+		return is_released(released)
+	return mode is SyncMode.ALL
+
+
+def is_released(value: object) -> bool:
+	"""Whether the field "Sync to Kimai" of a record holds a tick: 1 as the database gives it, "1" as a form
+	sends it, or True. Everything else, a missing value among it, is no release."""
+	return type(value) in (int, str, bool) and str(value).strip() in {"1", "True"}

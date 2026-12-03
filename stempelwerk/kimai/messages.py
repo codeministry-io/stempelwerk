@@ -85,6 +85,11 @@ def text(code: ErrorCode, _: Translate) -> str:
 				"The export mark of the time entry was changed in Kimai at the same moment, so it did not end up as "
 				"wanted. Check the entry in Kimai before trying again."
 			)
+		case ErrorCode.RECORD_REFUSED:
+			return _(
+				"Kimai refused the record, because a value of it does not fit the rules of Kimai. Change the record "
+				"in ERPNext; it is sent again once it has changed."
+			)
 	raise LookupError(f"no text for the Kimai error code {code!r}")
 
 
@@ -117,6 +122,51 @@ def permission_text(call: Call, _: Translate) -> str:
 			return _(
 				"Kimai refused to take back the export mark of a time entry, as an exported entry is locked. Give "
 				"the role of the user of the API token the permission edit_exported_timesheet in Kimai."
+			)
+		case Call.CUSTOMERS:
+			return _(
+				"Kimai accepted the API token, but its user may not list the customers. "
+				"Give the role of this user the permission api_access in Kimai."
+			)
+		case Call.CREATE_CUSTOMER:
+			return _(
+				"Kimai refused to create a customer. Give the role of the user of the API token the permission "
+				"create_customer in Kimai."
+			)
+		case Call.UPDATE_CUSTOMER:
+			return _(
+				"Kimai refused to change a customer. Give the role of the user of the API token the permission "
+				"edit_customer in Kimai."
+			)
+		case Call.ACTIVITIES:
+			return _(
+				"Kimai accepted the API token, but its user may not list the activities. "
+				"Give the role of this user the permission api_access in Kimai."
+			)
+		case Call.CREATE_ACTIVITY:
+			return _(
+				"Kimai refused to create an activity. Give the role of the user of the API token the permission "
+				"create_activity in Kimai."
+			)
+		case Call.UPDATE_ACTIVITY:
+			return _(
+				"Kimai refused to change an activity. Give the role of the user of the API token the permission "
+				"edit_activity in Kimai."
+			)
+		case Call.PROJECTS:
+			return _(
+				"Kimai accepted the API token, but its user may not list the projects. "
+				"Give the role of this user the permission api_access in Kimai."
+			)
+		case Call.CREATE_PROJECT:
+			return _(
+				"Kimai refused to create a project. Give the role of the user of the API token the permission "
+				"create_project in Kimai."
+			)
+		case Call.UPDATE_PROJECT:
+			return _(
+				"Kimai refused to change a project. Give the role of the user of the API token the permission "
+				"edit_project in Kimai."
 			)
 	raise LookupError(f"no text for the Kimai call {call!r}")
 
@@ -208,13 +258,17 @@ def describe(error: KimaiError, _: Translate) -> str:
 
 	The client masks the token in every detail, so what is added here is secret-free; the redirect target comes from
 	the answering server all the same, so it is escaped before it reaches the page. A refused call is described
-	with the permission that call needs."""
+	with the permission that call needs, and a refused record with the reasons Kimai gave."""
 	if error.code is ErrorCode.PERMISSION_MISSING and error.call is not None:
 		return permission_text(error.call, _)
 	message = text(error.code, _)
 	if error.code is ErrorCode.REDIRECTED and error.detail:
 		target = _("Kimai redirected to this address: {0}").format(html.escape(error.detail))
 		return f"{message} {target}"
+	if error.code is ErrorCode.RECORD_REFUSED and error.detail:
+		# The reasons are texts of Kimai, so they are escaped like the target of a redirect.
+		reason = _("Kimai gave this reason: {0}").format(html.escape(error.detail))
+		return f"{message} {reason}"
 	if error.code in _STATUS_HELPS and error.status is not None:
 		status = _("Kimai answered with HTTP status {0}.").format(error.status)
 		return f"{message} {status}"

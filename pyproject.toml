@@ -89,6 +89,12 @@ testpaths = [
   "stempelwerk/tests/test_export_rules.py",
   "stempelwerk/tests/test_overview_rules.py",
   "stempelwerk/tests/test_page_harness.py",
+  "stempelwerk/tests/test_kimai_master_client.py",
+  "stempelwerk/tests/test_sync_rules.py",
+  "stempelwerk/tests/test_sync_fields.py",
+  "stempelwerk/tests/test_sync_result.py",
+  "stempelwerk/tests/test_reconcile_rules.py",
+  "stempelwerk/tests/test_sync_timeout_passes.py",
 ]
 addopts = "--strict-markers"
 
@@ -108,6 +114,10 @@ source = [
   "stempelwerk.kimai.fetch_rules",
   "stempelwerk.kimai.export_rules",
   "stempelwerk.overview.rules",
+  "stempelwerk.sync.rules",
+  "stempelwerk.sync.fields",
+  "stempelwerk.sync.result",
+  "stempelwerk.sync.reconcile_rules",
 ]
 branch = true
 

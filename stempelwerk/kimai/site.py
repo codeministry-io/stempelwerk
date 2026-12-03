@@ -44,17 +44,57 @@ def switch(fieldname: str) -> bool:
 	"""Whether a switch of the section "Actions in Kimai" is on, as last saved (settings_rules.SWITCHES). The stored
 	value is read as it stands in the table of the single documents, where a switch nobody ever saved has no row:
 	such a switch is on, as it ships (settings_rules.switch_on)."""
-	import frappe
 
 	from stempelwerk import settings_rules
 
 	if fieldname not in settings_rules.SWITCHES:
 		raise ValueError(f"not a switch of the settings: {fieldname!r}")
+	return settings_rules.switch_on(_stored(fieldname))
+
+
+def syncs(doctype: str, released: object = None) -> bool:
+	"""Whether a record of this DocType of ERPNext, Customer, Project or Activity Type, goes to Kimai, as the field
+	of its kind in the section "Master data sync" was last saved (settings_rules.SYNC_SWITCHES) and given the value
+	of the record's own field "Sync to Kimai" (`released`), which counts in the mode "Released only" alone. A field
+	of the settings nobody ever saved has no row: such a kind is off, as it ships (settings_rules.sync_notes)."""
+	from stempelwerk import settings_rules
+
+	if doctype not in settings_rules.SYNC_SWITCHES:
+		raise ValueError(f"no kind of master data the app syncs: {doctype!r}")
+	return settings_rules.sync_notes(_stored(settings_rules.SYNC_SWITCHES[doctype]), released)
+
+
+def sync_mode(doctype: str):
+	"""The mode of the kind of this DocType of ERPNext, as the field of its kind in the section "Master data sync"
+	was last saved: Off, Released only or All (settings_rules.SyncMode), and Off for a field nobody ever saved."""
+	from stempelwerk import settings_rules
+
+	if doctype not in settings_rules.SYNC_SWITCHES:
+		raise ValueError(f"no kind of master data the app syncs: {doctype!r}")
+	return settings_rules.sync_mode(_stored(settings_rules.SYNC_SWITCHES[doctype]))
+
+
+def sync_action(fieldname: str) -> bool:
+	"""Whether an action of the master data sync is on, as last saved: creating, changing, or hiding and showing
+	in Kimai (settings_rules.SYNC_ACTIONS). Read like a switch of the section "Actions in Kimai": an action nobody
+	ever saved has no row and is on, as it ships (settings_rules.switch_on)."""
+	from stempelwerk import settings_rules
+
+	if fieldname not in settings_rules.SYNC_ACTIONS:
+		raise ValueError(f"not an action of the master data sync: {fieldname!r}")
+	return settings_rules.switch_on(_stored(fieldname))
+
+
+def _stored(fieldname: str) -> str | None:
+	"""The value of a field of the settings as it stands in the table of the single documents, or None when the
+	settings hold none: no default of the field is put in its place, which Frappe's own readers would do."""
+	import frappe
+
 	# The table has no creation time to order by, which the query builder of get_value would add.
 	rows = frappe.db.sql(
 		"select `value` from `tabSingles` where `doctype` = %s and `field` = %s", (SETTINGS, fieldname)
 	)
-	return settings_rules.switch_on(rows[0][0] if rows else None)
+	return rows[0][0] if rows else None
 
 
 def queue_timeout() -> type[Exception]:

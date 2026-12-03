@@ -356,3 +356,135 @@ Move to an entry of the list first.,Gehen Sie zuerst auf einen Eintrag der Liste
 This entry needs no mapping.,Dieser Eintrag braucht keine Zuordnung.
 There is no unmapped entry after this one.,Nach diesem Eintrag gibt es keinen nicht zugeordneten.
 There is no unmapped entry before this one.,Vor diesem Eintrag gibt es keinen nicht zugeordneten.
+Master data sync,Stammdaten-Sync
+Projects,Projekte
+Activity types,Tätigkeitsarten
+Off,Aus
+Released only,Nur freigeschaltete
+"Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Kunden aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jeden. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+"Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Projekte aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jedes. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+"Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+"Choose for each kind of master data whether none, the released or all records go to Kimai.","Bitte wählen Sie für jede Art von Stammdaten, ob keine, die freigeschalteten oder alle Datensätze nach Kimai gehen."
+Enter the Kimai address and the API token before you switch the master data sync on.,"Bitte geben Sie die Kimai-Adresse und das API-Token ein, bevor Sie den Stammdaten-Sync einschalten."
+Kimai Sync Item,Kimai-Sync-Vormerkung
+"A customer, project or activity type of ERPNext that waits to be sent to Kimai. Stempelwerk writes a row when such a record is saved and takes it away once Kimai holds the record; nobody writes these rows by hand.","Ein Kunde, ein Projekt oder eine Tätigkeitsart aus ERPNext, die darauf wartet, an Kimai gesendet zu werden. Stempelwerk schreibt eine Zeile, wenn ein solcher Datensatz gespeichert wird, und entfernt sie, sobald Kimai den Datensatz hat; von Hand schreibt niemand diese Zeilen."
+"Whether the record is a customer, a project or an activity type in ERPNext.","Ob der Datensatz in ERPNext ein Kunde, ein Projekt oder eine Tätigkeitsart ist."
+Record,Datensatz
+"The name of the record in ERPNext. It is kept as plain text, so that this row never stands in the way of renaming or deleting the record.","Der Name des Datensatzes in ERPNext. Er steht als einfacher Text hier, damit diese Zeile dem Umbenennen oder Löschen des Datensatzes nie im Weg steht."
+"The number of the record in Kimai, where Stempelwerk knew it when it wrote this row; 0 when it did not.","Die Nummer des Datensatzes in Kimai, sofern Stempelwerk sie beim Schreiben dieser Zeile kannte; sonst 0."
+Upsert,Anlegen oder aktualisieren
+Hide,Ausblenden
+"What is to happen in Kimai: Upsert creates the record there or brings it up to date, Hide makes it invisible there. Nothing is ever deleted in Kimai.","Was in Kimai geschehen soll: „Anlegen oder aktualisieren“ legt den Datensatz dort an oder bringt ihn auf den aktuellen Stand, „Ausblenden“ macht ihn dort unsichtbar. In Kimai wird nie etwas gelöscht."
+Refused,Abgelehnt
+"Pending waits for the next sync. Refused was turned down, by Kimai or by a rule of Stempelwerk, and is sent again only once the record or what stood in its way has changed.","„Offen“ wartet auf den nächsten Sync. „Abgelehnt“ wurde zurückgewiesen, von Kimai oder von einer Regel von Stempelwerk, und wird erst wieder gesendet, wenn sich der Datensatz oder das Hindernis geändert hat."
+"Why the last attempt failed, as a stable code.","Warum der letzte Versuch scheiterte, als fester Code."
+Sent Fingerprint,Gesendeter Fingerabdruck
+"A checksum of what was refused, by which Stempelwerk sees whether anything has changed since.","Eine Prüfsumme dessen, was abgelehnt wurde; an ihr erkennt Stempelwerk, ob sich seitdem etwas geändert hat."
+Saves,Speicherungen
+"How often the record was saved again while this row waited. A sync that finds a higher number than it started with leaves the row for the next sync.","Wie oft der Datensatz erneut gespeichert wurde, während diese Zeile wartete. Ein Sync, der eine höhere Zahl vorfindet als zu seinem Beginn, lässt die Zeile für den nächsten Sync stehen."
+"Kimai accepted the API token, but its user may not list the customers. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Kunden nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+Kimai refused to create a customer. Give the role of the user of the API token the permission create_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_customer."
+Kimai refused to change a customer. Give the role of the user of the API token the permission edit_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_customer."
+"Kimai accepted the API token, but its user may not list the activities. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Tätigkeiten nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+Kimai refused to create an activity. Give the role of the user of the API token the permission create_activity in Kimai.,"Kimai hat es abgelehnt, eine Tätigkeit anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_activity."
+Kimai refused to change an activity. Give the role of the user of the API token the permission edit_activity in Kimai.,"Kimai hat es abgelehnt, eine Tätigkeit zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_activity."
+Sync to Kimai,Nach Kimai syncen
+"Releases this customer for Kimai. It counts while the Stempelwerk Settings send customers as Released only; with All every customer is sent, with Off none.","Schaltet diesen Kunden für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Kunden „Nur freigeschaltete“ senden; bei „Alle“ geht jeder Kunde nach Kimai, bei „Aus“ keiner."
+"Releases this project for Kimai. It counts while the Stempelwerk Settings send projects as Released only; with All every project is sent, with Off none.","Schaltet dieses Projekt für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Projekten „Nur freigeschaltete“ senden; bei „Alle“ geht jedes Projekt nach Kimai, bei „Aus“ keines."
+"Releases this activity type for Kimai. It counts while the Stempelwerk Settings send activity types as Released only; with All every activity type is sent, with Off none.","Schaltet diese Tätigkeitsart für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Tätigkeitsarten „Nur freigeschaltete“ senden; bei „Alle“ geht jede Tätigkeitsart nach Kimai, bei „Aus“ keine."
+Kimai Sync Log,Kimai-Sync-Protokoll
+"One record per run of the master data sync that had something to do: when it ran, how it ended, how many records it created, changed, hid, mapped and failed for, and the reason of each failed record. Stempelwerk writes these records itself; nobody can make or change one.","Ein Datensatz je Lauf des Stammdaten-Syncs, der etwas zu tun hatte: wann er lief, wie er endete, wie viele Datensätze er angelegt, geändert, ausgeblendet und zugeordnet hat, bei wie vielen er gescheitert ist und aus welchem Grund. Stempelwerk schreibt diese Datensätze selbst; niemand kann einen anlegen oder ändern."
+Status,Status
+"Partial means that some records could not be sent, or that the run used up its time; they are listed below or wait for the next run. Failed means that the run ended with an error.","„Teilweise“ heißt: Einige Datensätze konnten nicht gesendet werden, oder der Lauf hat seine Zeit aufgebraucht; sie stehen unten oder warten auf den nächsten Lauf. „Fehlgeschlagen“ heißt: Der Lauf endete mit einem Fehler."
+Created,Angelegt
+Records of ERPNext this run created in Kimai.,"Datensätze aus ERPNext, die dieser Lauf in Kimai angelegt hat."
+Updated,Geändert
+Records this run changed in Kimai.,"Datensätze, die dieser Lauf in Kimai geändert hat."
+Hidden,Ausgeblendet
+Records this run hid in Kimai.,"Datensätze, die dieser Lauf in Kimai ausgeblendet hat."
+"Records of ERPNext this run tied to a record of the same name that Kimai held already, instead of creating one.","Datensätze aus ERPNext, die dieser Lauf einem gleichnamigen, in Kimai schon vorhandenen Datensatz zugeordnet hat, statt einen anzulegen."
+Records this run could not send; each is listed below with its reason.,"Datensätze, die dieser Lauf nicht senden konnte; jeder steht unten mit seinem Grund."
+Records Not Sent,Nicht gesendete Datensätze
+Further Records Not Listed,"Weitere, nicht aufgeführte Datensätze"
+"Records that failed but are left out of the list above, so that the record stays small.","Gescheiterte Datensätze, die in der Liste oben fehlen, damit der Protokolldatensatz klein bleibt."
+Kimai Sync Log Detail,Kimai-Sync-Protokoll-Detail
+"One record a run of the master data sync could not send to Kimai, with the reason.","Ein Datensatz, den ein Lauf des Stammdaten-Syncs nicht an Kimai senden konnte, mit dem Grund."
+"The name of the customer, project or activity type in ERPNext.","Der Name des Kunden, des Projekts oder der Tätigkeitsart in ERPNext."
+Only the master data sync writes a sync log record.,Nur der Stammdaten-Sync schreibt einen Datensatz des Sync-Protokolls.
+A sync log record cannot be changed.,Ein Datensatz des Sync-Protokolls kann nicht geändert werden.
+"The name is empty, and Kimai needs one.","Der Name ist leer, und Kimai braucht einen."
+The name is shorter than the 2 characters Kimai asks for.,"Der Name ist kürzer als die 2 Zeichen, die Kimai verlangt."
+The name is longer than the 150 characters Kimai allows.,"Der Name ist länger als die 150 Zeichen, die Kimai erlaubt."
+"The name holds one of the characters <, >, "" or =, which Kimai refuses.","Der Name enthält eines der Zeichen <, >, "" oder =, die Kimai ablehnt."
+Kimai holds several records of this name that no mapping names yet. Map the right one by hand or rename the others in Kimai.,"Kimai enthält mehrere Datensätze dieses Namens, die noch keine Zuordnung nennt. Ordnen Sie den richtigen von Hand zu oder benennen Sie die anderen in Kimai um."
+An unexpected error stopped this record. The Error Log holds the details.,Ein unerwarteter Fehler hat diesen Datensatz aufgehalten. Die Einzelheiten stehen im Fehlerprotokoll.
+This record could not be sent to Kimai.,Dieser Datensatz konnte nicht an Kimai gesendet werden.
+The Kimai address or the API token is missing in the Stempelwerk Settings.,In den Stempelwerk-Einstellungen fehlt die Kimai-Adresse oder das API-Token.
+The run used up the time of its job and stopped. The records it did not get to stay noted for the next run.,"Der Lauf hat die Zeit seines Jobs aufgebraucht und angehalten. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
+The run took longer than its queue allows and was stopped. The records it did not get to stay noted for the next run.,"Der Lauf dauerte länger, als seine Queue erlaubt, und wurde abgebrochen. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
+An unexpected error ended the run. The Error Log holds the details.,Ein unerwarteter Fehler hat den Lauf beendet. Die Einzelheiten stehen im Fehlerprotokoll.
+The run of the master data sync ended early.,Der Lauf des Stammdaten-Syncs endete vorzeitig.
+"Kimai accepted the API token, but its user may not list the projects. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber dessen Benutzer darf die Projekte nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+Kimai refused to create a project. Give the role of the user of the API token the permission create_project in Kimai.,"Kimai hat es abgelehnt, ein Projekt anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_project."
+Kimai refused to change a project. Give the role of the user of the API token the permission edit_project in Kimai.,"Kimai hat es abgelehnt, ein Projekt zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_project."
+"The project has no customer, and Kimai has no project without one. It is sent once it has a customer.","Das Projekt hat keinen Kunden, und Kimai kennt kein Projekt ohne Kunden. Es wird gesendet, sobald es einen Kunden hat."
+"The customer of the project is not in Kimai, and the Stempelwerk Settings send no customers. Switch the customers on in the section Master data sync, or map the customer by hand.","Der Kunde des Projekts ist nicht in Kimai, und die Stempelwerk-Einstellungen senden keine Kunden. Schalten Sie die Kunden im Abschnitt Stammdaten-Sync ein, oder ordnen Sie den Kunden von Hand zu."
+"The customer of the project is disabled and not in Kimai, so the project is not sent.","Der Kunde des Projekts ist deaktiviert und nicht in Kimai, deshalb wird das Projekt nicht gesendet."
+"Kimai hides the customer of the project and takes no new project under a hidden customer. The project is sent once Kimai shows the customer again.","Kimai blendet den Kunden des Projekts aus und nimmt unter einem ausgeblendeten Kunden kein neues Projekt an. Das Projekt wird gesendet, sobald Kimai den Kunden wieder einblendet."
+"The customer of the project could not be sent to Kimai, so the project was not sent either.","Der Kunde des Projekts konnte nicht an Kimai gesendet werden, deshalb wurde auch das Projekt nicht gesendet."
+"Several customers of Kimai are mapped to the customer of the project, so it is open under which of them the project belongs. Create the project in Kimai and map it by hand.","Dem Kunden des Projekts sind mehrere Kimai-Kunden zugeordnet, deshalb ist offen, unter welchen das Projekt gehört. Legen Sie das Projekt in Kimai an und ordnen Sie es von Hand zu."
+"Kimai refused the record, because a value of it does not fit the rules of Kimai. Change the record in ERPNext; it is sent again once it has changed.","Kimai hat den Datensatz abgelehnt, weil einer seiner Werte nicht zu den Regeln von Kimai passt. Ändern Sie den Datensatz in ERPNext; er wird erneut gesendet, sobald er sich geändert hat."
+Kimai gave this reason: {0},Kimai nannte diesen Grund: {0}
+Still open,Noch offen
+"Records that still waited to be sent to Kimai when this run ended, the refused ones among them. The list Kimai Sync Item names each.","Datensätze, die am Ende dieses Laufs noch darauf warteten, an Kimai gesendet zu werden, die abgelehnten eingeschlossen. Die Liste Kimai-Sync-Vormerkung nennt jeden einzelnen."
+"A checksum of what the master data sync last knew Kimai to hold for this row, by which Stempelwerk sees whether a saved record has anything new for Kimai. Empty for a row made by hand.","Eine Prüfsumme dessen, was Kimai nach dem Wissen des Stammdaten-Syncs zuletzt für diese Zeile hielt; an ihr erkennt Stempelwerk, ob ein gespeicherter Datensatz etwas Neues für Kimai hat. Leer bei einer von Hand angelegten Zeile."
+"The record of Kimai this record is mapped to no longer exists there. Nothing was created in its place: remove the mapping, or map the record that stands for it now.","Der Kimai-Datensatz, dem dieser Datensatz zugeordnet ist, existiert dort nicht mehr. An seiner Stelle wurde nichts angelegt: Entfernen Sie die Zuordnung oder ordnen Sie den Datensatz zu, der jetzt dafür steht."
+"Several records of Kimai are mapped to this record, so it is open which of them a change belongs to. None of them was changed.","Diesem Datensatz sind mehrere Kimai-Datensätze zugeordnet, deshalb ist offen, zu welchem eine Änderung gehört. Keiner von ihnen wurde geändert."
+Hidden in Kimai,In Kimai ausgeblendet
+"Whether the master data sync last knew Kimai to hide this record. Stempelwerk sets it when it hides or shows the record there; it says nothing for a row made by hand.","Ob Kimai diesen Datensatz nach dem Wissen des Stammdaten-Syncs zuletzt ausgeblendet hatte. Stempelwerk setzt es, wenn es den Datensatz dort aus- oder einblendet; bei einer von Hand angelegten Zeile sagt es nichts aus."
+Create in Kimai,In Kimai anlegen
+Change in Kimai,In Kimai ändern
+Hide and show in Kimai,In Kimai aus- und einblenden
+"Creates a record in Kimai for a record of ERPNext that Kimai does not hold yet. Switched off, nothing is created in Kimai; a record Kimai holds already under the same name is still taken over.","Legt in Kimai einen Datensatz für einen ERPNext-Datensatz an, den Kimai noch nicht hat. Ausgeschaltet wird in Kimai nichts angelegt; ein Datensatz, den Kimai unter demselben Namen schon hat, wird weiterhin übernommen."
+"Sends a changed name, and the changed customer of a project, to the record in Kimai. Switched off, Kimai keeps the name and the customer it has.","Sendet einen geänderten Namen und den geänderten Kunden eines Projekts an den Datensatz in Kimai. Ausgeschaltet behält Kimai den Namen und den Kunden, die es hat."
+"Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai.","Blendet in Kimai einen Datensatz aus, der in ERPNext nicht mehr in Gebrauch, gelöscht oder nicht mehr freigeschaltet ist, und blendet ihn wieder ein, sobald er zurück ist. Ausgeschaltet wird in Kimai nichts aus- oder eingeblendet."
+"Kimai does not hold this record yet, and Create in Kimai is switched off in the Stempelwerk Settings. The record is created once the switch is on.","Kimai hat diesen Datensatz noch nicht, und „In Kimai anlegen“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Der Datensatz wird angelegt, sobald der Schalter eingeschaltet ist."
+"The name, or the customer of the project, is not what Kimai holds, and Change in Kimai is switched off in the Stempelwerk Settings. The change is sent once the switch is on.","Der Name oder der Kunde des Projekts ist nicht der, den Kimai hat, und „In Kimai ändern“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Die Änderung wird gesendet, sobald der Schalter eingeschaltet ist."
+"The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the Stempelwerk Settings. That is done once the switch is on.","Der Datensatz soll in Kimai aus- oder eingeblendet werden, und „In Kimai aus- und einblenden“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Das geschieht, sobald der Schalter eingeschaltet ist."
+No record of ERPNext that takes part has this name. The record of Kimai is left as it is; map it by hand if it belongs to a record of ERPNext.,"Kein Datensatz in ERPNext, der am Abgleich teilnimmt, hat diesen Namen. Der Datensatz in Kimai bleibt, wie er ist; ordnen Sie ihn von Hand zu, wenn er zu einem Datensatz in ERPNext gehört."
+"The record of Kimai with this name is mapped to another record already, so nothing was mapped and no second record of the name was created. Rename one of the two, or create the record in Kimai and map it by hand.","Der Datensatz in Kimai mit diesem Namen ist schon einem anderen Datensatz zugeordnet; deshalb wurde nichts zugeordnet und kein zweiter Datensatz dieses Namens angelegt. Benennen Sie einen der beiden um, oder legen Sie den Datensatz in Kimai an und ordnen Sie ihn von Hand zu."
+"Several records of ERPNext have this name, so it is open which of them the record of Kimai belongs to. Map them by hand or rename them.","Mehrere Datensätze in ERPNext haben diesen Namen; es ist offen, zu welchem von ihnen der Datensatz in Kimai gehört. Ordnen Sie sie von Hand zu oder benennen Sie sie um."
+"The customer of the project is left open itself or takes no part, so the project is left open as well.","Der Kunde des Projekts bleibt selbst offen oder nimmt nicht teil, deshalb bleibt auch das Projekt offen."
+The reconciliation used up the time of its request and stopped. Start it again for the records it did not get to.,"Der Erstabgleich hat die Zeit seiner Anfrage aufgebraucht und angehalten. Starten Sie ihn erneut für die Datensätze, die er nicht mehr erreicht hat."
+A run of the master data sync is queued or running already.,Ein Lauf des Stammdaten-Syncs ist schon eingereiht oder läuft.
+"A run of the master data sync is under way, so nothing was written. Try again in a moment.","Ein Lauf des Stammdaten-Syncs ist im Gange, deshalb wurde nichts geschrieben. Versuchen Sie es gleich noch einmal."
+Confirm and write,Bestätigen und schreiben
+Create in Kimai ({0}),In Kimai anlegen ({0})
+In ERPNext: {0},Datensatz in ERPNext: {0}
+In Kimai: {0},Datensatz in Kimai: {0}
+Left open ({0}),Offen gelassen ({0})
+Map to the record Kimai holds ({0}),Dem Datensatz in Kimai zuordnen ({0})
+Mapped: {0}. Created in Kimai: {1}. Failed: {2}.,Zugeordnet: {0}. In Kimai angelegt: {1}. Fehlgeschlagen: {2}.
+Nothing would be written: no record to map and none to create.,Es würde nichts geschrieben: kein Datensatz zuzuordnen und keiner anzulegen.
+Only a System Manager may reconcile the master data with Kimai or start the master data sync.,Nur ein System Manager darf die Stammdaten mit Kimai abgleichen oder den Stammdaten-Sync starten.
+Plan,Plan
+Read again,Neu lesen
+Reading the records of ERPNext and of Kimai …,Die Datensätze von ERPNext und Kimai werden gelesen …
+Reconcile with Kimai,Mit Kimai abgleichen
+Switched off in the section Master data sync; takes no part.,Im Abschnitt Stammdaten-Sync ausgeschaltet; nimmt nicht teil.
+Sync now,Jetzt syncen
+The Kimai Sync Log holds the record of this reconciliation.,Das Kimai-Sync-Protokoll enthält den Datensatz dieses Abgleichs.
+The master data sync uses the saved settings. Save your changes and go on?,Der Stammdaten-Sync nutzt die gespeicherten Einstellungen. Änderungen speichern und fortfahren?
+"The master data sync was queued, but no record waits for Kimai: the run has nothing to do and leaves no record in the Kimai Sync Log.","Der Stammdaten-Sync wurde eingereiht, aber kein Datensatz wartet auf Kimai: Der Lauf hat nichts zu tun und hinterlässt keinen Datensatz im Kimai-Sync-Protokoll."
+"The master data sync was queued. {0} records wait for Kimai; the Kimai Sync Log gets a record of the run if it creates, changes or fails to send any of them.","Der Stammdaten-Sync wurde eingereiht. {0} Datensätze warten auf Kimai; das Kimai-Sync-Protokoll erhält einen Datensatz zu diesem Lauf, wenn er einen davon anlegt, ändert oder nicht senden kann."
+The plan could not be read. The message says why.,Der Plan konnte nicht gelesen werden. Die Meldung nennt den Grund.
+"The records of ERPNext or of Kimai, or the settings, changed since this plan was shown, so nothing was written. Look at the plan as it is now and confirm again.","Die Datensätze von ERPNext oder Kimai oder die Einstellungen haben sich geändert, seit dieser Plan gezeigt wurde; deshalb wurde nichts geschrieben. Sehen Sie sich den Plan an, wie er jetzt ist, und bestätigen Sie erneut."
+Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschrieben …
+{0} (Kimai ID {1}),{0} (Kimai-ID {1})
+"{0} (Kimai ID {1}, hidden in Kimai)","{0} (Kimai-ID {1}, in Kimai ausgeblendet)"
+"{0}, under the customer this plan creates","{0}, unter dem Kunden, den dieser Plan anlegt"
+"{0}, under the customer with Kimai ID {1}","{0}, unter dem Kunden mit der Kimai-ID {1}"
+{0} must be the checksum the reconciliation answered. Open the reconciliation again.,"{0} muss die Prüfsumme sein, die der Abgleich geantwortet hat. Öffnen Sie den Abgleich erneut."
+… and {0} more,… und {0} weitere
+… and {0} more with a later plan,… und {0} weitere mit einem späteren Plan
+"This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."

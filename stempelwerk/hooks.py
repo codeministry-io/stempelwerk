@@ -23,11 +23,36 @@ after_uninstall = "stempelwerk.install.after_uninstall"
 # One entry at the shortest fetch interval; the method itself decides from the settings whether a fetch is due, so
 # changing the interval needs no migrate. Frappe turns the entry into a Scheduled Job Type on install and migrate
 # (sync_jobs in frappe/core/doctype/scheduled_job_type/scheduled_job_type.py at v16.61.0).
-scheduler_events = {"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled"]}}
+#
+# The master data sync runs in the same cadence: its entry works off what the saves noted and a run did not get
+# to, or could not send because Kimai did not answer (stempelwerk.sync.run.scheduled). It does nothing while every
+# kind is switched off or nothing is noted.
+scheduler_events = {
+	"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]}
+}
 
 # The export mark in Kimai follows the Timesheet: the fetch sets it once the Timesheet is stored
 # (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).
-doc_events = {"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"}}
+#
+# The master data sync follows Customer, Project and Activity Type: saving or renaming one notes it for Kimai
+# when its kind is switched on in the settings, deleting one that has a mapping removes the mapping and notes the
+# record of Kimai to be hidden, and each does nothing when the kind is not switched on (stempelwerk.sync.hooks). No
+# hook calls Kimai.
+#
+# Kimai Mapping is deliberately not in `ignore_links_on_delete`: the hook removes the rows of a deleted record
+# itself, before Frappe looks for links (stempelwerk.sync.hooks.on_trash), and while the kind of a record is
+# switched off its row keeps the delete from leaving a row without a target, as it did before the sync.
+_SYNC_EVENTS = {
+	"on_update": "stempelwerk.sync.hooks.on_update",
+	"after_rename": "stempelwerk.sync.hooks.after_rename",
+	"on_trash": "stempelwerk.sync.hooks.on_trash",
+}
+doc_events = {
+	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},
+	"Customer": _SYNC_EVENTS,
+	"Project": _SYNC_EVENTS,
+	"Activity Type": _SYNC_EVENTS,
+}
 
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext
 # (_run_before_test_hooks in frappe/testing/environment.py at v16.61.0), and a fresh test site has no Company. The
