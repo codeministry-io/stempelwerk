@@ -368,9 +368,11 @@ Rows are made in the Kimai Mapping list or with "Map" on an unmapped entry of th
 
 With the master data sync switched on, the app writes rows itself: one for every Customer, Project or Activity Type
 it created in Kimai or took over there by its name, by the run or by the reconciliation. Such a row carries a Sent
-Fingerprint, a checksum of what Kimai answered last, and "Hidden in Kimai"; both are read-only, empty on a row made
-by hand, and decide nothing about how an entry is resolved. A record that has a row is kept up to date in Kimai,
-and deleting the record removes its rows. All of it is described in
+Fingerprint, a checksum of what Kimai answered last, and "Hidden in Kimai"; both are read-only and written by the
+sync alone, since the controller takes them back to what the row held on every insert and save, whatever the form or
+the API names (`keep_what_the_sync_wrote`, `stempelwerk/tests/test_kimai_mapping_sync_fields.py`), empty on a row
+made by hand, and decide nothing about how an entry is resolved. A record that has a row is kept up to date in
+Kimai, and deleting the record removes its rows. All of it is described in
 [sync.md](sync.md#a-record-that-has-its-mapping).
 
 ## Roles
