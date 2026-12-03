@@ -43,6 +43,8 @@ class SyncFieldsOfAMappingTest(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
 		self.customer = site_data.customer("Kimai Mapping Sync Fields Customer")
+		# The tests of the class share a transaction: no row of the test before is left on the customer.
+		frappe.db.delete(DOCTYPE, {"target": self.customer})
 		self.clerk = user(CLERK, "Accounts User")
 		self.manager = user(MANAGER, "Accounts Manager")
 
