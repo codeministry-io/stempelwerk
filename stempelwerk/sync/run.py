@@ -25,6 +25,10 @@ that Kimai shows belongs to it (`_needed`); the save of a project notes its cust
 (stempelwerk.sync.hooks). A record the sync never sent, one mapped by hand among them, is left alone while it is
 not released.
 
+Whether Kimai shows a mapped record goes before a refusal of the rest: a record out of use whose name does not
+fit, or a project whose customer is gone or cannot go to Kimai, is hidden first and refused then
+(`_visibility_first`), so that nothing stays bookable in Kimai for a reason that has nothing to do with it.
+
 A record with a mapping is changed, never created: the name, whether Kimai shows it and, for a project, its
 customer go as one PATCH to the record of Kimai its mapping names. Kimai shows a record while it is in use in
 ERPNext (rules.visible): a disabled customer or activity type and an inactive, completed or cancelled project are
@@ -671,11 +675,16 @@ def _work(state: _State, note) -> Outcome:
 			released=False,
 			needed=note.kind == rules.Kind.CUSTOMER and _needed(note.record),
 		)
+
+	def first() -> Outcome | None:
+		# Whether Kimai shows a mapped record goes before a refusal of the rest (`_visibility_first`).
+		return _visibility_first(state, note, mapped[0], visible) if len(mapped) == 1 else None
+
 	name = values[NAME_FIELDS[doctype]]
 	problem = rules.name_problem(name)
 	if problem:
-		# Before anything is sent, the customer of a project among it.
-		return _refuse(note.kind, note.record, note, problem, {"name": name})
+		# Before anything else is sent, the customer of a project among it.
+		return first() or _refuse(note.kind, note.record, note, problem, {"name": name})
 	if len(mapped) > 1:
 		# Which of them the change belongs to is open, and the same name on all of them would be a guess.
 		return _refuse(note.kind, note.record, note, MAPPED_AMBIGUOUS, {"mapped": mapped})
@@ -685,12 +694,15 @@ def _work(state: _State, note) -> Outcome:
 		erpnext_customer = frappe.db.get_value(doctype, note.record, "customer")
 		if not erpnext_customer:
 			# Kimai has no project without a customer, and nothing a run could send changes that.
-			return _refuse(note.kind, note.record, note, PROJECT_WITHOUT_CUSTOMER, {})
+			return first() or _refuse(note.kind, note.record, note, PROJECT_WITHOUT_CUSTOMER, {})
 		# Only a project that goes to Kimai by its own right takes its customer along. One that is looked at for
 		# the release it lost does not: its move under a customer nobody released creates no customer in Kimai.
 		along = site.syncs(doctype, values[fields.FIELD])
 		customer = _customer_in_kimai(state, erpnext_customer, along=along)
 		if isinstance(customer, _Unsent):
+			ended = first()
+			if ended:
+				return ended
 			if customer.refusal:
 				return _refuse(note.kind, note.record, note, customer.code, customer.facts)
 			return _pending(note.kind, note.record, note, customer.code)
@@ -698,6 +710,59 @@ def _work(state: _State, note) -> Outcome:
 	if mapped:
 		return _update(state, note, name, visible, mapped[0], customer)
 	return _send(state, note, note.kind, note.record, name, customer)
+
+
+def _visibility_first(state: _State, note, kimai_id: int, visible: bool) -> Outcome | None:
+	"""Hide a mapped record in Kimai, or show it again, before the rest of it is refused: a name that does not
+	fit, a project without a customer or with one that cannot go to Kimai say nothing about whether the record is
+	in use, and a disabled customer or a completed project must not stay bookable in Kimai for them. One PATCH that
+	names `visible` alone, sent only when the mapping says Kimai has it the other way round and "Hide and show in
+	Kimai" is on. The change is counted before the refusal (`_State.along`).
+
+	Answers None when the refusal may follow, and otherwise what ends the work on the note: an outage, which leaves
+	the note pending so that the next run tries again, or a refusal of this very change by Kimai, which is
+	reported once and held against the note like any other."""
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
+
+	kind, record = note.kind, note.record
+	if visible != bool(_known(kind, kimai_id).hidden_in_kimai):
+		return None
+	if not site.sync_action(settings_rules.SYNC_HIDE):
+		return None
+	about = {"kimai_id": kimai_id, "visible": visible}
+	refused = rules.refusal_fingerprint(kind, RECORD_REFUSED, about)
+	gone = rules.refusal_fingerprint(kind, KIMAI_RECORD_GONE, about)
+	if note.state == REFUSED and (note.error_code, note.sent_fingerprint) in (
+		(RECORD_REFUSED, refused),
+		(KIMAI_RECORD_GONE, gone),
+	):
+		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
+	try:
+		changed = getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, visible)
+	except KimaiError as error:
+		return _change_failed(state, note, kimai_id, error, refused, gone)
+	except _NotConfigured:
+		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible)
+	state.along.append(Outcome(kind, record, UPDATED if changed.visible else HIDDEN))
+	return None
+
+
+def _change_failed(state: _State, note, kimai_id: int, error: KimaiError, refused: str, gone: str) -> Outcome:
+	"""What becomes of a note whose change of a mapped record Kimai did not take: a 400 is a refusal of the record,
+	held against the note by `refused`; a 404 the list of Kimai confirms is a record that is gone, by `gone`, and
+	never a create, since the mapping still says which record of Kimai this one was and a person decides what
+	takes its place; everything else is an outage."""
+	kind, record = note.kind, note.record
+	code = error.code.value
+	text = site.describe(error)
+	if error.code is ErrorCode.RECORD_REFUSED:
+		return _refuse(kind, record, note, code, {}, text=text, fingerprint=refused)
+	if error.code is ErrorCode.NOT_FOUND and _gone(state, kind, kimai_id):
+		return _refuse(kind, record, note, KIMAI_RECORD_GONE, {}, fingerprint=gone)
+	return _outage(state, note, code, text)
 
 
 def _needed(customer: str) -> bool:
@@ -769,15 +834,7 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 	try:
 		changed = _change(state, kind, kimai_id, payload, parts)
 	except KimaiError as error:
-		code = error.code.value
-		text = site.describe(error)
-		if error.code is ErrorCode.RECORD_REFUSED:
-			return _refuse(kind, record, note, code, {}, text=text, fingerprint=refused)
-		if error.code is ErrorCode.NOT_FOUND and _gone(state, kind, kimai_id):
-			# Never a create: the mapping still says which record of Kimai this one was, and a person decides
-			# what takes its place.
-			return _refuse(kind, record, note, KIMAI_RECORD_GONE, {}, fingerprint=gone)
-		return _outage(state, note, code, text)
+		return _change_failed(state, note, kimai_id, error, refused, gone)
 	except _NotConfigured:
 		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
 	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible)

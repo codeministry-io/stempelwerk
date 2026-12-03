@@ -235,6 +235,15 @@ customer leaves its projects as they are: Kimai asks for no order and stops list
 hide the record. The sync log counts the change that hid a record under Hidden and the one that shows it again
 under Updated.
 
+**Whether Kimai shows a record goes before a refusal of the rest.** A record with its row that is out of use, or
+in use again, while something else about it is refused, a name that does not fit, a project without a customer or
+with one that cannot go to Kimai, is first hidden or shown with a `PATCH` that names `visible` alone, when its row
+says Kimai has it the other way round and "Hide and show in Kimai" is on. The log then holds the change and the
+refusal of the same record, and the note stays Refused for the rest. So a disabled customer or a completed project
+does not stay bookable in Kimai for a reason that has nothing to do with it (`_visibility_first` in `run.py`,
+`stempelwerk/tests/test_sync_visibility_first.py`). A record that several rows point at is the exception: none of
+its Kimai records is changed.
+
 In the mode "All" the field "Sync to Kimai" says nothing, and with the kind Off nothing is sent. A record that was
 never released and that the sync never sent, one a person only mapped by hand among them, is left alone: the rule
 reads the checksum only the sync writes to the row (`synced` in `hooks.py`). For a record whose release was taken
