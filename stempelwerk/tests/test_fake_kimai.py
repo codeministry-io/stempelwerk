@@ -674,6 +674,27 @@ def test_an_activity_of_a_project_is_listed_only_while_project_and_customer_are_
 	assert len(body(call(fake, "GET", "activities", {"visible": 3}))) == 4
 
 
+def test_the_list_of_activities_holds_the_global_ones_alone_when_globals_asks_for_them():
+	"""`globals` leaves the activities without a project (src/API/ActivityController.php:84 and 96-99,
+	src/Repository/ActivityRepository.php:307-308 at 2.74.0); only "1" and "true" switch it on."""
+	fake = FakeKimai()
+	project = fake.add_project("Shown Project")
+	fake.add_activity("In A Shown Project", project=project)
+	free = fake.add_activity("Global Activity")
+	hidden = fake.add_activity("Hidden Global Activity", visible=False)
+
+	def ids(**query) -> list[int]:
+		return [row["id"] for row in body(call(fake, "GET", "activities", {"orderBy": "id", **query}))]
+
+	assert ids(globals=1) == ids(globals="true") == [free]
+	assert ids(globals=1, visible=3) == [free, hidden]
+	assert ids(globals=1, visible=2) == [hidden]
+	assert len(ids(globals=0)) == len(ids(globals="false")) == len(ids()) == 2
+	assert call(fake, "GET", "activities", {"globals": "yes"}).status == 400
+	with pytest.raises(NotImplementedError, match="'globals' of GET /api/customers"):
+		call(fake, "GET", "customers", {"globals": 1})
+
+
 def test_a_list_orders_by_name_or_id_in_either_direction():
 	fake = FakeKimai()
 	late = fake.add_customer("Alpha Example Ltd")

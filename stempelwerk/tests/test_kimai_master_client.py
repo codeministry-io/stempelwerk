@@ -1,5 +1,6 @@
-"""The calls of the client for customers, without a bench: it reads the whole list of customers, the hidden ones
-included, creates a customer and changes one, and refuses every answer that is not what Kimai 2.74.0 sends.
+"""The calls of the client for customers and for global activities, without a bench: it reads the whole list of
+each, the hidden ones included, creates a record and changes one, and refuses every answer that is not what Kimai
+2.74.0 sends.
 
 Every request goes to the fake Kimai (stempelwerk/tests/fake_kimai.py), which answers the routes as Kimai's source
 says; a recorder in front of it keeps the requests as the client built them, body and headers included. All data is
@@ -18,7 +19,7 @@ from stempelwerk.kimai.client import (
 	Request,
 	Response,
 )
-from stempelwerk.kimai.records import KimaiCustomerRecord
+from stempelwerk.kimai.records import KimaiActivityRecord, KimaiCustomerRecord
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 
 
@@ -394,4 +395,262 @@ def test_no_request_for_a_customer_is_anything_but_get_post_and_patch():
 		("GET", "/api/customers"),
 		("PATCH", "/api/customers/{id}"),
 		("POST", "/api/customers"),
+	]
+
+
+# --- activities ---------------------------------------------------------------------------------------------------
+
+
+def test_the_list_of_activities_holds_the_global_ones_alone_the_hidden_ones_included():
+	kimai, client, _ = setup()
+	project = kimai.add_project("Invented Project With Activities")
+	second = kimai.add_activity("Invented Beta Work")
+	kimai.add_activity("Invented Work Of A Project", project=project)
+	hidden = kimai.add_activity("Invented Hidden Work", visible=False)
+	first_by_name = kimai.add_activity("Invented Alpha Work")
+
+	activities = client.activities()
+
+	assert activities == (
+		KimaiActivityRecord(id=second, name="Invented Beta Work", visible=True, project=None),
+		KimaiActivityRecord(id=hidden, name="Invented Hidden Work", visible=False, project=None),
+		KimaiActivityRecord(id=first_by_name, name="Invented Alpha Work", visible=True, project=None),
+	)
+	(request,) = kimai.requests
+	assert (request.method, request.route) == ("GET", "/api/activities")
+	assert request.params == {"globals": "1", "visible": "3", "orderBy": "id", "order": "ASC"}
+
+
+def test_the_list_of_activities_is_complete_beyond_the_size_of_a_page_of_kimai():
+	kimai, client, _ = setup()
+	ids = [kimai.add_activity(f"Invented Work {number:03}") for number in range(620)]
+
+	assert [activity.id for activity in client.activities()] == ids
+	assert len(kimai.requests) == 1
+
+
+def test_an_activity_of_a_project_that_an_answer_holds_all_the_same_is_handed_on_with_its_project():
+	kimai, client, _ = setup()
+	kimai.answer_next(200, [{"id": 300, "name": "Invented Bound Work", "visible": True, "project": 200}])
+
+	assert client.activities() == (
+		KimaiActivityRecord(id=300, name="Invented Bound Work", visible=True, project=200),
+	)
+
+
+def test_a_refused_list_of_activities_names_the_api_permission():
+	kimai, client, _ = setup()
+	kimai.revoke("api_access")
+
+	error = refused(client.activities)
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, Call.ACTIVITIES)
+	assert error.message == PERMISSION_MESSAGES[Call.ACTIVITIES]
+	assert "api_access" in error.message
+
+
+@pytest.mark.parametrize(
+	"answer",
+	[
+		{"id": 300, "name": "Invented Alone Work", "visible": True, "project": None},
+		"activities",
+		[["id", 300]],
+		[{"name": "Invented Work Without Id", "visible": True, "project": None}],
+		[{"id": 300, "visible": True, "project": None}],
+		[{"id": 300, "name": "  ", "visible": True, "project": None}],
+		[{"id": 300, "name": "Invented Work", "visible": 1, "project": None}],
+		[{"id": 300, "name": "Invented Work Without Project", "visible": True}],
+		[{"id": 300, "name": "Invented Work", "visible": True, "project": "200"}],
+		[{"id": 300, "name": "Invented Work", "visible": True, "project": True}],
+		[{"id": 300, "name": "Invented Work", "visible": True, "project": 0}],
+		[{"id": 300, "name": "Invented Work", "visible": True, "project": {"id": 200}}],
+		[
+			{"id": 300, "name": "Invented Twin Work", "visible": True, "project": None},
+			{"id": 300, "name": "Invented Other Twin Work", "visible": True, "project": None},
+		],
+	],
+)
+def test_a_list_of_activities_of_a_foreign_shape_is_refused_as_a_whole(answer):
+	"""A row that does not say whether its activity belongs to a project spoils the list like any other row that
+	cannot be read: taken for a global one, it could be tied to an Activity Type it does not stand for."""
+	kimai, client, _ = setup()
+	kimai.add_activity("Invented Readable Work")
+	kimai.answer_next(200, answer)
+
+	error = refused(client.activities)
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+	assert "activity" in error.detail
+	assert "customer" not in error.detail
+
+
+def test_a_list_of_activities_cut_into_pages_is_refused():
+	kimai, client, _ = setup()
+	kimai.answer_next(
+		200,
+		[{"id": 300, "name": "Invented First Work", "visible": True, "project": None}],
+		{"x-page": "1", "x-total-count": "2", "x-total-pages": "2", "x-per-page": "1"},
+	)
+
+	error = refused(client.activities)
+
+	assert error.code is ErrorCode.PAGING_INCONSISTENT
+	assert "/api/activities" in error.detail
+
+
+def test_an_activity_is_created_global_with_its_name_and_visible_and_nothing_else():
+	kimai, client, recorder = setup()
+
+	created = client.create_activity("Invented New Work", True)
+
+	assert created == KimaiActivityRecord(id=created.id, name="Invented New Work", visible=True, project=None)
+	stored = kimai.activity(created.id)
+	assert (stored.name, stored.project, stored.visible) == ("Invented New Work", None, True)
+	(request,) = recorder.sent
+	assert (request.method, request.url) == ("POST", f"{BASE_URL}/api/activities")
+	assert json.loads(request.body) == {"name": "Invented New Work", "visible": True}
+	assert request.headers["Content-Type"] == "application/json"
+
+
+def test_an_activity_can_be_created_hidden():
+	kimai, client, _ = setup()
+
+	created = client.create_activity("Invented Hidden New Work", False)
+
+	assert created.visible is False
+	assert kimai.activity(created.id).visible is False
+
+
+def test_creating_an_activity_without_the_permission_names_create_activity():
+	kimai, client, _ = setup()
+	kimai.revoke("create_activity")
+
+	error = refused(lambda: client.create_activity("Invented Refused Work", True))
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, Call.CREATE_ACTIVITY)
+	assert error.message == PERMISSION_MESSAGES[Call.CREATE_ACTIVITY]
+	assert "create_activity" in error.message
+	assert kimai.activities == {}
+
+
+def test_a_name_of_an_activity_kimai_refuses_raises_and_creates_nothing():
+	kimai, client, _ = setup()
+
+	error = refused(lambda: client.create_activity("X", True))
+
+	assert (error.code, error.status) == (ErrorCode.UNEXPECTED_STATUS, 400)
+	assert kimai.activities == {}
+
+
+@pytest.mark.parametrize(
+	"answer",
+	[
+		[],
+		{"name": "Invented New Work", "visible": True, "project": None},
+		{"id": 300, "name": "Invented New Work", "visible": True},
+		{"id": 300, "name": "Invented New Work", "visible": True, "project": -2},
+		# An activity Kimai tied to a project is not the global one that was asked for.
+		{"id": 300, "name": "Invented New Work", "visible": True, "project": 200},
+	],
+)
+def test_an_answer_of_a_foreign_shape_to_the_create_of_an_activity_is_refused(answer):
+	kimai, client, _ = setup()
+	kimai.answer_next(200, answer)
+
+	error = refused(lambda: client.create_activity("Invented New Work", True))
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+@pytest.mark.parametrize(("name", "visible"), [(None, True), ("  ", True), ("Invented Work", 1)])
+def test_a_name_or_a_visible_of_an_activity_that_cannot_be_sent_is_refused_before_any_request(name, visible):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError):
+		client.create_activity(name, visible)
+	with pytest.raises(ValueError):
+		client.update_activity(kimai.add_activity("Invented Kept Work"), name, visible)
+
+	assert kimai.requests == []
+
+
+def test_an_activity_is_changed_in_its_name_and_visible_and_nothing_else():
+	kimai, client, recorder = setup()
+	project = kimai.add_project("Invented Project Of A Changed Activity")
+	activity = kimai.add_activity("Invented Old Work", project=project, number="A-0042")
+
+	changed = client.update_activity(activity, "Invented New Work", False)
+
+	assert changed == KimaiActivityRecord(
+		id=activity, name="Invented New Work", visible=False, project=project
+	)
+	stored = kimai.activity(activity)
+	assert (stored.name, stored.visible, stored.number, stored.project) == (
+		"Invented New Work",
+		False,
+		"A-0042",
+		project,
+	)
+	(request,) = recorder.sent
+	assert (request.method, request.url) == ("PATCH", f"{BASE_URL}/api/activities/{activity}")
+	assert json.loads(request.body) == {"name": "Invented New Work", "visible": False}
+
+
+def test_changing_an_activity_without_the_permission_names_edit_activity():
+	kimai, client, _ = setup()
+	activity = kimai.add_activity("Invented Kept Work")
+	kimai.revoke("edit_activity")
+
+	error = refused(lambda: client.update_activity(activity, "Invented Renamed Work", True))
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, Call.UPDATE_ACTIVITY)
+	assert error.message == PERMISSION_MESSAGES[Call.UPDATE_ACTIVITY]
+	assert "edit_activity" in error.message
+	assert kimai.activity(activity).name == "Invented Kept Work"
+
+
+def test_changing_an_activity_kimai_does_not_know_raises_with_its_status():
+	_, client, _ = setup()
+
+	assert refused(lambda: client.update_activity(987654, "Invented Gone Work", True)).status == 404
+
+
+@pytest.mark.parametrize("activity_id", [0, -1, True, "300", 1.0, None])
+def test_an_id_of_an_activity_that_is_no_positive_whole_number_is_refused_before_any_request(activity_id):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError, match="activity_id"):
+		client.update_activity(activity_id, "Invented Named Work", True)
+
+	assert kimai.requests == []
+
+
+def test_an_answer_about_another_activity_to_a_change_is_refused():
+	kimai, client, _ = setup()
+	activity = kimai.add_activity("Invented Asked Work")
+	other = kimai.add_activity("Invented Other Work")
+	kimai.answer_next(200, {"id": other, "name": "Invented Other Work", "visible": True, "project": None})
+
+	error = refused(lambda: client.update_activity(activity, "Invented Renamed Work", True))
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+def test_the_calls_for_activities_have_their_own_sentences():
+	calls = (Call.ACTIVITIES, Call.CREATE_ACTIVITY, Call.UPDATE_ACTIVITY)
+
+	assert len({PERMISSION_MESSAGES[call] for call in calls}) == 3
+	assert tuple(call.value for call in calls) == ("activities", "create_activity", "update_activity")
+
+
+def test_no_request_for_an_activity_is_anything_but_get_post_and_patch():
+	kimai, client, _ = setup()
+	activity = client.create_activity("Invented Round Trip Work", True)
+	client.update_activity(activity.id, "Invented Round Trip Renamed Work", False)
+	client.activities()
+
+	assert sorted(kimai.counts()) == [
+		("GET", "/api/activities"),
+		("PATCH", "/api/activities/{id}"),
+		("POST", "/api/activities"),
 	]
