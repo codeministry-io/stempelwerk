@@ -102,8 +102,9 @@ sources are in [kimai.md](kimai.md#what-the-master-data-sync-needs).
    that cannot be reached does not fail the save: the note stays and the reason goes to the Error Log.
 3. **The scheduled run catches up.** A scheduler entry runs every 15 minutes (`scheduler_events` in `hooks.py`,
    `scheduled` in `run.py`) for what no queued run has sent: the queue did not take the job, a run ran out of time,
-   or Kimai did not answer. While every kind is Off or nothing is noted it takes no lock, asks Kimai nothing and
-   writes no record. "Sync now" on the form of the settings queues the same run at once.
+   or Kimai did not answer. First it notes the records that went out of use or into use without a save
+   ([below](#a-change-without-a-save)). While every kind is Off or nothing is noted it takes no lock, asks Kimai
+   nothing and writes no record. "Sync now" on the form of the settings queues the same run at once.
 4. **One run at a time.** A run takes a lock of its own in the cache of the site (`stempelwerk_sync_lock`) without
    waiting and frees it on every path; a job that finds the lock taken ends at once, since the run that holds it
    also takes the notes that arrive while it works. The lock expires after 15 minutes for a worker that died
@@ -233,7 +234,8 @@ Kimai shows a record while it is in use in ERPNext (`visible` and `shown` in `ru
 | Activity Type | "Disabled" is ticked | `erpnext/projects/doctype/activity_type/activity_type.json:46-49` |
 | Any, in the mode "Released only" | "Sync to Kimai" is unticked on a record the sync sent before. The record keeps its row. | `shown` in `rules.py` |
 
-The record is shown again by the save that takes it into use again, or that ticks "Sync to Kimai" again. Hiding a
+The record is shown again by the save that takes it into use again, or that ticks "Sync to Kimai" again, and a
+change that came without a save is caught up by the scheduled run ([below](#a-change-without-a-save)). Hiding a
 customer leaves its projects as they are: Kimai asks for no order and stops listing them by itself
 ([kimai.md](kimai.md#showing-and-hiding)). The row says in "Hidden in Kimai" whether the sync last knew Kimai to
 hide the record. The sync log counts the change that hid a record under Hidden and the one that shows it again
@@ -253,6 +255,30 @@ never released and that the sync never sent, one a person only mapped by hand am
 reads the checksum only the sync writes to the row (`synced` in `hooks.py`). For a record whose release was taken
 away the sync still keeps its row up to date: the record is hidden, and a later change of its name reaches the
 hidden record of Kimai.
+
+### A change without a save
+
+Not every change of a record is a save. ERPNext sets the status of a project to Completed when its last task is
+completed, and back to Open when a task is opened again, and writes the project with `db_update`, which runs no
+`on_update`: `Project.update_project` and `update_percent_complete`
+(`erpnext/projects/doctype/project/project.py:231-235` and `248-286` at v16.61.0), called by `Task.on_update` and
+`Task.update_project` (`erpnext/projects/doctype/task/task.py:352-357` and `389-391`). An import or a script may set
+a field the same way, a mode may go from "Released only" to "All", and a change that should have shown a record
+may have failed with no note left.
+
+So every scheduled run compares, for each kind that is switched on, what Kimai should show with "Hidden in Kimai"
+of the row, and notes each record where the two differ; the run that follows sends the change like that of a saved
+record (`note_drift` and `_wanted` in `run.py`, `stempelwerk/tests/test_sync_drift.py`). Such a change reaches
+Kimai up to 15 minutes late.
+
+- Only a row that holds the checksum of the sync is compared. A row made by hand says nothing about Kimai and is
+  left alone until its record is saved.
+- A record that has a note already is left to that note, so a difference that may not be sent, with "Hide and
+  show in Kimai" off for instance, is reported once and not noted again.
+- One run notes at most 100 records (`DRIFT_NOTES`); the next one goes on.
+- The comparison reads the rows and the records of each kind that is switched on, every 15 minutes, and in the mode
+  "Released only" the projects of each customer in use that is not released.
+- Only the visibility is compared. A name changed past a save is not noticed until the record is saved.
 
 ### The customer of a released project
 
@@ -326,7 +352,7 @@ A record that takes no part is not listed, and a Kimai record only such a record
 
 | Finding | In the plan | Reason code |
 |---|---|---|
-| Exactly one free Kimai record has the name | Map. The row is written as the run writes one, and no call changes the Kimai record: a hidden one stays hidden until the next save of the record in ERPNext. | |
+| Exactly one free Kimai record has the name | Map. The row is written as the run writes one, and no call of the reconciliation changes the Kimai record: a hidden one stays hidden until the next scheduled run, which shows it when its record of ERPNext is in use ([A change without a save](#a-change-without-a-save)). | |
 | Kimai has no record of the name | Create in Kimai, then map. | |
 | Kimai has no record of the name, and "Create in Kimai" is off | Left open | `create_switched_off` |
 | Several Kimai records have the name | Left open, the record of ERPNext and each of the Kimai records | `ambiguous_name` |
@@ -510,8 +536,9 @@ A code of the rules without a sentence of its own gets the general one, "This re
 - **The dialog of the reconciliation was not exercised in a browser.** The tests cover the three methods on a site,
   and of the form script that it calls only these methods, sends the checksum of the plan it showed and builds
   nothing from markup (`stempelwerk/tests/test_reconcile_plan.py`).
-- **A switch from "Released only" to "All" shows no hidden record by itself.** A record that was hidden because its
-  release was taken away is shown again only at its next save: changing the settings notes no record.
+- **A switch from "Released only" to "All" shows a hidden record up to 15 minutes late.** Changing the settings
+  notes no record; the next scheduled run finds the records that were hidden for their release and shows them.
+- **A change of a name that came without a save is not noticed.** The scheduled run compares the visibility alone.
 - **A mapping blocks the delete in ERPNext while its kind is Off.** The app removes the rows of a deleted record
   only for a kind that goes to Kimai; otherwise Frappe refuses the delete for the link, as it did before the sync,
   and the row has to be removed by hand first. The same holds in the mode "Released only" for a record that is not
@@ -524,7 +551,7 @@ A code of the rules without a sentence of its own gets the general one, "This re
   project refused because its Kimai customer was hidden by hand there is an example: showing the customer in Kimai
   changes nothing on the site, so the project waits until it is saved with another name, visibility or customer,
   until a change of its customer went to Kimai through the sync, or until a reconciliation sends it.
-- **A record the reconciliation maps while Kimai hides it stays hidden** until its next save in ERPNext. The run
+- **A record the reconciliation maps while Kimai hides it stays hidden until the next scheduled run.** The run
   shows such a record at once.
 - **Several Kimai records mapped to one record of ERPNext are not kept up to date.** The mapping table allows it
   for the import; the sync then changes none of them (`mapped_ambiguous`), sends no project under such a customer

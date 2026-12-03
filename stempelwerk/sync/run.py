@@ -151,6 +151,9 @@ LOCK = "stempelwerk_sync_lock"
 # How long the lock outlives a worker that died while holding it: longer than the timeout Frappe gives a job on the
 # short and default queues (300 seconds), so a living run never loses it.
 LOCK_SECONDS = 15 * 60
+# How many records one scheduled run notes at most because Kimai shows them and should not, or the other way round
+# (`note_drift`); the rest is found by the next one.
+DRIFT_NOTES = 100
 # The title of the Error Log of a failure.
 ERROR_TITLE = "Stempelwerk master data sync"
 # What stands in the Error Log in place of a traceback the token could not be cut out of, and the text of the
@@ -342,8 +345,9 @@ def job() -> None:
 def scheduled() -> None:
 	"""The cron entry, in the cadence of the fetch (hooks.scheduler_events): one run under the lock for what the
 	saves noted and no run has sent, because the queue did not take the job of a save, a run ran out of time, or
-	Kimai did not answer. While every kind is switched off, or nothing is noted, it does nothing at all: it takes
-	no lock, asks Kimai nothing and writes no record. The scheduler queues it in the queue `default`, whose timeout
+	Kimai did not answer. Before that it notes the mapped records that went out of use or into use without a save
+	(`note_drift`). While every kind is switched off, or nothing is noted, it does nothing more: it takes no lock,
+	asks Kimai nothing and writes no record. The scheduler queues it in the queue `default`, whose timeout
 	the time of a run is taken from (stempelwerk.kimai.fetch.job_timeout)."""
 	import frappe
 
@@ -353,9 +357,89 @@ def scheduled() -> None:
 	# `True` stands for a released record: a kind sent as "Released only" is switched on.
 	if not any(site.syncs(doctype, True) for doctype in settings_rules.SYNC_SWITCHES):
 		return
+	note_drift()
 	if not frappe.db.count(DOCTYPE):
 		return
 	run_locked()
+
+
+def note_drift() -> int:
+	"""Note the records the sync sent or took over whose mapping says Kimai shows them while they should be
+	hidden, or hides them while they should be shown, and answer how many were noted; the run that follows sends
+	the change like that of a saved record.
+
+	A save notes its record, but not every change is a save. ERPNext sets the status of a project to Completed
+	when its last task is completed and writes it with `db_update`, which runs no `on_update` (Project.
+	update_project and update_percent_complete, erpnext/projects/doctype/project/project.py:231-235 and 248-286,
+	called by Task.on_update and Task.update_project, erpnext/projects/doctype/task/task.py:352-357 and 389-391, at
+	v16.61.0); a field may be set by an import or a script; the mode of a kind may go from "Released only" to
+	"All", which shows what was hidden for its release; and a change that showed a record may have failed with no
+	note left. So the scheduled run compares, for every kind that is switched on, what Kimai should show
+	(`_wanted`) with "Hidden in Kimai" of the mapping.
+
+	Only a mapping that holds the fingerprint of the sync is compared: one a person made by hand says nothing about
+	Kimai. A record that has a note already is left to that note, a refused one among them, so a difference that
+	may not be sent is reported once and not noted again. No more than DRIFT_NOTES records are noted per run."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, UPSERT
+
+	noted = 0
+	for kind in rules.Kind:
+		doctype = rules.doctype_of(kind)
+		if not site.syncs(doctype, True):
+			continue
+		mappings = frappe.get_all(
+			mapping_site.DOCTYPE,
+			filters={"kind": kind.value, "sent_fingerprint": ["is", "set"]},
+			fields=["target", "hidden_in_kimai"],
+			order_by="kimai_id asc",
+		)
+		if not mappings:
+			continue
+		records = {
+			record.name: record
+			for record in frappe.get_all(
+				doctype,
+				filters={"name": ["in", [mapping.target for mapping in mappings]]},
+				fields=["name", *USE_FIELDS[doctype], fields.FIELD],
+			)
+		}
+		waiting = set(frappe.get_all(DOCTYPE, filters={"kind": kind.value, "action": UPSERT}, pluck="record"))
+		for mapping in mappings:
+			values = records.get(mapping.target)
+			if not values or mapping.target in waiting:
+				continue
+			if _wanted(kind.value, mapping.target, values) != bool(mapping.hidden_in_kimai):
+				continue
+			if noted >= DRIFT_NOTES:
+				return noted
+			sync_hooks.note(kind.value, mapping.target)
+			waiting.add(mapping.target)
+			noted += 1
+	return noted
+
+
+def _wanted(kind: str, record: str, values) -> bool:
+	"""Whether Kimai should show a record that has its mapping: while it is in use in ERPNext (rules.visible) and,
+	where only released records of its kind go to Kimai, while it is released, or, for a customer, needed by a
+	project Kimai shows (rules.shown, `_needed`)."""
+	doctype = rules.doctype_of(kind)
+	visible = rules.visible(
+		kind,
+		disabled=values.get("disabled"),
+		status=values.get("status"),
+		is_active=values.get("is_active"),
+	)
+	released_only = site.sync_mode(doctype) is settings_rules.SyncMode.RELEASED_ONLY
+	if visible and released_only and not settings_rules.is_released(values[fields.FIELD]):
+		return rules.shown(
+			visible,
+			released_only=True,
+			released=False,
+			needed=kind == rules.Kind.CUSTOMER and _needed(record),
+		)
+	return visible
 
 
 def lock_key() -> bytes:
@@ -668,13 +752,8 @@ def _work(state: _State, note) -> Outcome:
 		# a Kimai Mapping refuses a disabled target. Taking it into use again is a save, which notes it again.
 		_forget_note(note)
 		return outcome(SKIPPED, RECORD_DISABLED)
-	if mapped and visible and released_only and not settings_rules.is_released(values[fields.FIELD]):
-		visible = rules.shown(
-			visible,
-			released_only=True,
-			released=False,
-			needed=note.kind == rules.Kind.CUSTOMER and _needed(note.record),
-		)
+	if mapped:
+		visible = _wanted(note.kind, note.record, values)
 
 	def first() -> Outcome | None:
 		# Whether Kimai shows a mapped record goes before a refusal of the rest (`_visibility_first`).
