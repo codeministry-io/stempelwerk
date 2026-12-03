@@ -592,22 +592,38 @@ class SyncNowTest(PlanCase):
 		):
 			answer = api.sync_now()
 
-		self.assertEqual(answer, {"queued": True, "job": run.JOB_ID})
+		self.assertEqual(answer, {"queued": True, "job": run.JOB_ID, "noted": 0})
 		enqueue.assert_called_once_with(run.JOB_METHOD, queue="short", job_id=run.JOB_ID, deduplicate=True)
 		self.assertEqual(self.kimai.requests, [])
+
+	def test_sync_now_answers_how_many_records_are_noted_for_kimai(self):
+		"""A run works off what is noted and leaves a record in the sync log only when it had something to do, so
+		the answer says whether there is anything."""
+		site_data.customer("Invented Noted Customer Ltd")
+		site_data.activity_type("Invented Noted Consulting")
+		self.assertEqual(len(self.notes()), 2)
+
+		with (
+			patch("frappe.enqueue", return_value=MagicMock()),
+			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
+		):
+			answer = api.sync_now()
+
+		self.assertEqual(answer, {"queued": True, "job": run.JOB_ID, "noted": 2})
+		self.assertEqual((self.kimai.requests, len(self.notes())), ([], 2))
 
 	def test_a_run_that_is_queued_or_running_already_is_not_queued_again(self):
 		with (
 			patch("frappe.enqueue") as enqueue,
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True),
 		):
-			self.assertEqual(api.sync_now(), {"queued": False, "job": run.JOB_ID})
+			self.assertEqual(api.sync_now(), {"queued": False, "job": run.JOB_ID, "noted": 0})
 		enqueue.assert_not_called()
 		with (
 			patch("frappe.enqueue", return_value=None),
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 		):
-			self.assertEqual(api.sync_now(), {"queued": False, "job": run.JOB_ID})
+			self.assertEqual(api.sync_now(), {"queued": False, "job": run.JOB_ID, "noted": 0})
 
 
 class AccessTest(PlanCase):
@@ -718,3 +734,10 @@ class FormScriptTest(PlanCase):
 		self.assertRegex(script, r"args:\s*\{\s*plan:")
 		self.assertRegex(script, r"writes\s*(===|<=|<)\s*[01]|!\s*\w+\.writes")
 		self.assertIn('"stale"', script)
+
+	def test_the_script_does_not_promise_a_record_of_a_run_that_had_nothing_to_do(self):
+		script = self.script()
+
+		# A run without a note, with skipped notes only or beside another run writes no record in the sync log.
+		self.assertNotIn("shows what it did", script)
+		self.assertIn("noted", script)

@@ -134,3 +134,49 @@ test("a plan that would write nothing cannot be confirmed", () => {
 	]);
 	expect(dialog.primary.disabled).toBe(true);
 });
+
+function sync_now(answer) {
+	const stand_in = desk();
+	stand_in.buttons["Sync now"]();
+	stand_in.answer(stand_in.calls[0], answer);
+	return stand_in;
+}
+
+test("the answer of sync now has the keys of the contract", () => {
+	const method = contract.methods.find((one) => one.name === "sync_now");
+
+	expect(method.answer).toEqual(["queued", "job", "noted"]);
+});
+
+test("sync now says how many records wait and when the sync log gets a record", () => {
+	const { calls, alerts } = sync_now({ queued: true, job: "stempelwerk_sync", noted: 4 });
+
+	expect(calls.map((call) => call.method)).toEqual(["stempelwerk.api.sync_now"]);
+	expect(alerts).toEqual([
+		{
+			message:
+				"The master data sync was queued. 4 records wait for Kimai; the Kimai Sync Log gets a record of the run if it creates, changes or fails to send any of them.",
+			indicator: "green",
+		},
+	]);
+});
+
+test("sync now says that a run without a noted record has nothing to do and leaves no record", () => {
+	const { alerts } = sync_now({ queued: true, job: "stempelwerk_sync", noted: 0 });
+
+	expect(alerts).toEqual([
+		{
+			message:
+				"The master data sync was queued, but no record waits for Kimai: the run has nothing to do and leaves no record in the Kimai Sync Log.",
+			indicator: "blue",
+		},
+	]);
+});
+
+test("sync now says that a run is queued or running already", () => {
+	const { alerts } = sync_now({ queued: false, job: "stempelwerk_sync", noted: 4 });
+
+	expect(alerts).toEqual([
+		{ message: "A run of the master data sync is queued or running already.", indicator: "blue" },
+	]);
+});

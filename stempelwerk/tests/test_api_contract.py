@@ -1094,4 +1094,6 @@ def test_a_confirmation_answers_how_it_ended_what_it_counted_and_what_failed_cut
 		)
 	with pytest.raises(ValueError):
 		contract.SyncConfirmed("finished").as_json()
-	assert contract.SyncQueued(False, "job").as_json() == {"queued": False, "job": "job"}
+	assert contract.SyncQueued(False, "job").as_json() == {"queued": False, "job": "job", "noted": 0}
+	# How many records are noted for Kimai: a run with none of them has nothing to do and leaves no record.
+	assert contract.SyncQueued(True, "job", 3).as_json() == {"queued": True, "job": "job", "noted": 3}
