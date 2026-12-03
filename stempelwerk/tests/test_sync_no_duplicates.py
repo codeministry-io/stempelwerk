@@ -17,9 +17,10 @@ from frappe.utils.background_jobs import JobTimeoutException
 
 from stempelwerk.kimai import site
 from stempelwerk.mapping import site as mapping_site
-from stempelwerk.sync import run
+from stempelwerk.sync import reconcile, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
+from stempelwerk.tests.test_reconcile import out_of_use
 from stempelwerk.tests.test_sync_switch import ALL, KINDS, NOTE, SWITCHES, SyncSwitchCase
 
 MAPPING = "Kimai Mapping"
@@ -428,3 +429,64 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 		self.assertEqual(self.held_in_kimai(), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.creates(), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.noted(), [])
+
+
+class ReconciliationTest(NoDuplicatesCase):
+	"""The reconciliation and the run beside each other: whichever comes first, a record of ERPNext is one record of
+	Kimai."""
+
+	def setUp(self):
+		super().setUp()
+		out_of_use()
+
+	def test_a_reconciliation_twice_and_a_run_behind_it_create_each_record_once(self):
+		records = self.one_of_each("Reconciled Before The Run")
+
+		reconcile.carry_out()
+		reconcile.carry_out()
+		run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+		self.assertEqual(self.notes(), [])
+
+	def test_a_reconciliation_behind_a_run_creates_nothing(self):
+		records = self.one_of_each("Reconciled After The Run")
+		run.run_locked()
+
+		result = reconcile.carry_out()
+
+		self.assertEqual((result.mapped, result.created), (0, 0))
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+
+	def test_a_reconciliation_maps_what_a_run_that_stopped_before_the_mapping_left_in_kimai(self):
+		records = self.one_of_each("Reconciled After A Stop")
+		timeout = JobTimeoutException("Task exceeded maximum timeout value (300 seconds)")
+		with (
+			patch.object(mapping_site, "write_synced", side_effect=timeout),
+			self.assertRaises(JobTimeoutException),
+		):
+			run.job()
+		self.assertEqual(self.held_in_kimai()["Customer"], 1)
+
+		result = reconcile.carry_out()
+
+		self.assertEqual((result.mapped, result.created), (1, 2))
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+
+	def test_a_reconciliation_that_stops_before_the_mapping_is_made_good_by_the_next_one(self):
+		records = self.one_of_each("Reconciled And Stopped")
+		with patch.object(mapping_site, "write_synced", side_effect=RuntimeError("invented stop")):
+			reconcile.carry_out()
+		self.assertEqual(self.mapped(), {"Customer": [], "Project": [], "Activity": []})
+
+		reconcile.carry_out()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})

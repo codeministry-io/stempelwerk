@@ -93,6 +93,7 @@ testpaths = [
   "stempelwerk/tests/test_sync_rules.py",
   "stempelwerk/tests/test_sync_fields.py",
   "stempelwerk/tests/test_sync_result.py",
+  "stempelwerk/tests/test_reconcile_rules.py",
 ]
 addopts = "--strict-markers"
 

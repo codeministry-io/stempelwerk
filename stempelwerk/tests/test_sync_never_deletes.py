@@ -16,8 +16,9 @@ import frappe
 
 from stempelwerk.kimai import client as client_module
 from stempelwerk.kimai.client import KimaiClient, Request
-from stempelwerk.sync import run
+from stempelwerk.sync import reconcile, run
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
+from stempelwerk.tests.test_reconcile import out_of_use
 from stempelwerk.tests.test_sync_switch import ALL, SWITCHES, SyncSwitchCase
 
 APP = Path(client_module.__file__).resolve().parents[1]
@@ -353,3 +354,31 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 		self.assertEqual([record.visible for record in self.kimai.activities.values()], [False])
 		self.assertEqual(deletes(self.kimai), {})
 		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST", "PATCH"})
+
+	def test_a_reconciliation_maps_and_creates_and_sends_no_delete_and_no_change(self):
+		"""With the permissions to delete granted: the reconciliation reads the lists and creates what is missing,
+		and a record of Kimai it does not map is neither deleted nor changed."""
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL))
+		self.kimai.permissions |= SYNC_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
+		frappe.db.delete("Kimai Mapping", {"kind": ["in", ["Customer", "Project", "Activity"]]})
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+		out_of_use()
+		foreign = self.kimai.add_customer("Invented Foreign Customer Never Deleted")
+		self.kimai.add_project("Invented Foreign Project Never Deleted", customer=foreign)
+		self.kimai.add_activity("Invented Doubled Activity Never Deleted")
+		self.kimai.add_activity("Invented Doubled Activity Never Deleted")
+		self.kimai.add_activity("Invented Known Activity Never Deleted", visible=False)
+		site_data_activity("Invented Doubled Activity Never Deleted")
+		site_data_activity("Invented Known Activity Never Deleted")
+		names = {doctype: self.record(doctype, f"Invented {doctype} Reconciled") for doctype in SWITCHES}
+		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
+
+		for _ in range(2):
+			result = reconcile.carry_out()
+
+		self.assertEqual((result.mapped, result.created), (0, 0))
+		self.assertEqual(deletes(self.kimai), {})
+		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST"})
+		self.assertEqual(
+			(len(self.kimai.customers), len(self.kimai.projects), len(self.kimai.activities)), (2, 2, 4)
+		)

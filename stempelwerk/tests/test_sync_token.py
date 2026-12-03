@@ -19,9 +19,10 @@ from stempelwerk.kimai import site
 from stempelwerk.kimai.client import MASK, ErrorCode, TransportError
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.stempelwerk.doctype.kimai_sync_log import kimai_sync_log
-from stempelwerk.sync import run
+from stempelwerk.sync import reconcile, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS, TOKEN
+from stempelwerk.tests.test_reconcile import out_of_use
 from stempelwerk.tests.test_sync_switch import ALL, NOTE, SWITCHES, SyncSwitchCase
 
 MAPPING = "Kimai Mapping"
@@ -532,4 +533,95 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 			[(one.kind, one.result, one.code) for one in result.outcomes],
 			[("Activity", "failed", "server_error")],
 		)
+		self.assert_no_token()
+
+
+class ReconciliationTest(SyncTokenCase):
+	"""The reconciliation, with the token placed where its paths could carry it out: the plan, the result, the sync
+	log, the Error Log and the error it ends with."""
+
+	def setUp(self):
+		super().setUp()
+		out_of_use()
+
+	def test_a_plan_and_a_reconciliation_that_maps_and_creates_hold_no_token(self):
+		self.kimai.add_customer("Invented Reconciled With A Token Customer Ltd")
+		self.one_of_each("Reconciled With A Token")
+
+		self.keep(repr(reconcile.plan()))
+		result = self.keep(reconcile.carry_out())
+
+		self.assertEqual((result.mapped, result.created), (1, 2))
+		self.assertEqual(len(self.logs()), 1)
+		self.assert_no_token()
+
+	def test_a_create_kimai_refuses_or_fails_with_the_token_in_its_text(self):
+		self.one_of_each("Reconciled And Refused")
+		answers = [
+			lambda fake: fake.answer_next(
+				400,
+				{
+					"code": 400,
+					"message": f"Validation Failed for Bearer {TOKEN}",
+					"errors": {"children": {"name": {"errors": [f"Refused with {TOKEN}"]}}},
+				},
+			),
+			lambda fake: fake.answer_next(500, {"code": 500, "message": f"Broken with {TOKEN}"}),
+		]
+		answer = self.kimai.transport()
+
+		def transport(request):
+			if request.method == "POST" and answers:
+				answers.pop(0)(self.kimai)
+			return answer(request)
+
+		self.transport(transport)
+
+		result = self.keep(reconcile.carry_out())
+
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes],
+			[
+				("Customer", "failed", "record_refused"),
+				("Project", "failed", "customer_not_synced"),
+				("Activity", "failed", "server_error"),
+			],
+		)
+		# The reason Kimai gave is in the sentence, with the mask where the token stood.
+		self.assertIn(f"Refused with {MASK}", result.outcomes[0].text)
+		self.assert_no_token()
+
+	def test_a_list_that_cannot_be_read_ends_it_with_an_error_that_holds_no_token(self):
+		self.one_of_each("Reconciled And Unread")
+
+		def failing(request):
+			raise TransportError(
+				ErrorCode.UNREACHABLE, f"invented: {ECHO} to https://kimai.example.com/?t={TOKEN}"
+			)
+
+		self.transport(failing)
+
+		for call in (reconcile.plan, reconcile.carry_out):
+			with self.assertRaises(Exception) as ended:
+				call()
+			self.keep(str(ended.exception) + repr(ended.exception) + str(vars(ended.exception)))
+			self.keep("".join(traceback.format_exception(ended.exception)))
+		self.keep(site.describe(ended.exception))
+
+		self.assertEqual(self.logs(), [])
+		self.assert_no_token()
+
+	def test_an_error_no_rule_foresaw_is_a_failed_record_and_a_traceback_without_the_token(self):
+		self.one_of_each("Reconciled And Crashing")
+		crash = RuntimeError(f"invented crash that quotes its request: {ECHO}")
+
+		with patch.object(mapping_site, "write_synced", side_effect=crash):
+			result = self.keep(reconcile.carry_out())
+
+		self.assertEqual({one.code for one in result.outcomes}, {"unexpected_error", "customer_not_synced"})
+		logs = self.error_logs()
+		self.assertEqual(len(logs), 2)
+		for log in logs:
+			self.assertIn("invented crash that quotes its request", log.error)
+			self.assertIn(MASK, log.error)
 		self.assert_no_token()
