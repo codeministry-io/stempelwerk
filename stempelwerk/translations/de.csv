@@ -376,10 +376,10 @@ Upsert,Anlegen oder aktualisieren
 Hide,Ausblenden
 "What is to happen in Kimai: Upsert creates the record there or brings it up to date, Hide makes it invisible there. Nothing is ever deleted in Kimai.","Was in Kimai geschehen soll: „Anlegen oder aktualisieren“ legt den Datensatz dort an oder bringt ihn auf den aktuellen Stand, „Ausblenden“ macht ihn dort unsichtbar. In Kimai wird nie etwas gelöscht."
 Refused,Abgelehnt
-Pending waits for the next sync. Refused was not accepted by Kimai and waits until the record changes.,"„Offen“ wartet auf den nächsten Sync. „Abgelehnt“ hat Kimai nicht angenommen; die Zeile wartet, bis sich der Datensatz ändert."
+"Pending waits for the next sync. Refused was turned down, by Kimai or by a rule of Stempelwerk, and is sent again only once the record or what stood in its way has changed.","„Offen“ wartet auf den nächsten Sync. „Abgelehnt“ wurde zurückgewiesen, von Kimai oder von einer Regel von Stempelwerk, und wird erst wieder gesendet, wenn sich der Datensatz oder das Hindernis geändert hat."
 "Why the last attempt failed, as a stable code.","Warum der letzte Versuch scheiterte, als fester Code."
 Sent Fingerprint,Gesendeter Fingerabdruck
-"A checksum of the values Kimai refused, by which Stempelwerk sees whether the record has changed since.","Eine Prüfsumme der Werte, die Kimai abgelehnt hat; an ihr erkennt Stempelwerk, ob sich der Datensatz seitdem geändert hat."
+"A checksum of what was refused, by which Stempelwerk sees whether anything has changed since.","Eine Prüfsumme dessen, was abgelehnt wurde; an ihr erkennt Stempelwerk, ob sich seitdem etwas geändert hat."
 Saves,Speicherungen
 "How often the record was saved again while this row waited. A sync that finds a higher number than it started with leaves the row for the next sync.","Wie oft der Datensatz erneut gespeichert wurde, während diese Zeile wartete. Ein Sync, der eine höhere Zahl vorfindet als zu seinem Beginn, lässt die Zeile für den nächsten Sync stehen."
 "Kimai accepted the API token, but its user may not list the customers. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Kunden nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
@@ -432,3 +432,7 @@ Kimai refused to change a project. Give the role of the user of the API token th
 "The customer of the project is disabled and not in Kimai, so the project is not sent.","Der Kunde des Projekts ist deaktiviert und nicht in Kimai, deshalb wird das Projekt nicht gesendet."
 "The customer of the project could not be sent to Kimai, so the project was not sent either.","Der Kunde des Projekts konnte nicht an Kimai gesendet werden, deshalb wurde auch das Projekt nicht gesendet."
 "Several customers of Kimai are mapped to the customer of the project, so it is open under which of them the project belongs. Create the project in Kimai and map it by hand.","Dem Kunden des Projekts sind mehrere Kimai-Kunden zugeordnet, deshalb ist offen, unter welchen das Projekt gehört. Legen Sie das Projekt in Kimai an und ordnen Sie es von Hand zu."
+"Kimai refused the record, because a value of it does not fit the rules of Kimai. Change the record in ERPNext; it is sent again once it has changed.","Kimai hat den Datensatz abgelehnt, weil einer seiner Werte nicht zu den Regeln von Kimai passt. Ändern Sie den Datensatz in ERPNext; er wird erneut gesendet, sobald er sich geändert hat."
+Kimai gave this reason: {0},Kimai nannte diesen Grund: {0}
+Still open,Noch offen
+"Records that still waited to be sent to Kimai when this run ended, the refused ones among them. The list Kimai Sync Item names each.","Datensätze, die am Ende dieses Laufs noch darauf warteten, an Kimai gesendet zu werden, die abgelehnten eingeschlossen. Die Liste Kimai-Sync-Vormerkung nennt jeden einzelnen."

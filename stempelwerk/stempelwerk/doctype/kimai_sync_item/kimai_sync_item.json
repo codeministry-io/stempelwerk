@@ -69,7 +69,7 @@
    "read_only": 1,
    "in_list_view": 1,
    "in_standard_filter": 1,
-   "description": "Pending waits for the next sync. Refused was not accepted by Kimai and waits until the record changes."
+   "description": "Pending waits for the next sync. Refused was turned down, by Kimai or by a rule of Stempelwerk, and is sent again only once the record or what stood in its way has changed."
   },
   {
    "fieldname": "error_code",
@@ -83,7 +83,7 @@
    "fieldtype": "Data",
    "label": "Sent Fingerprint",
    "read_only": 1,
-   "description": "A checksum of the values Kimai refused, by which Stempelwerk sees whether the record has changed since."
+   "description": "A checksum of what was refused, by which Stempelwerk sees whether anything has changed since."
   },
   {
    "fieldname": "changes",

@@ -23,7 +23,13 @@ after_uninstall = "stempelwerk.install.after_uninstall"
 # One entry at the shortest fetch interval; the method itself decides from the settings whether a fetch is due, so
 # changing the interval needs no migrate. Frappe turns the entry into a Scheduled Job Type on install and migrate
 # (sync_jobs in frappe/core/doctype/scheduled_job_type/scheduled_job_type.py at v16.61.0).
-scheduler_events = {"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled"]}}
+#
+# The master data sync runs in the same cadence: its entry works off what the saves noted and a run did not get
+# to, or could not send because Kimai did not answer (stempelwerk.sync.run.scheduled). It does nothing while every
+# kind is switched off or nothing is noted.
+scheduler_events = {
+	"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]}
+}
 
 # The export mark in Kimai follows the Timesheet: the fetch sets it once the Timesheet is stored
 # (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).

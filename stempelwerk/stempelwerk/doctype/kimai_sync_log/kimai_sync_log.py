@@ -44,6 +44,7 @@ COUNTER_FIELDS = {
 	"hidden": "records_hidden",
 	"mapped": "records_mapped",
 	"failed": "records_failed",
+	"open": "records_open",
 }
 
 
@@ -69,6 +70,7 @@ class KimaiSyncLog(Document):
 		records_failed: DF.Int
 		records_hidden: DF.Int
 		records_mapped: DF.Int
+		records_open: DF.Int
 		records_updated: DF.Int
 		started: DF.Datetime
 		status: DF.Literal["Success", "Partial", "Failed"]

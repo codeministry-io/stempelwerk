@@ -15,7 +15,7 @@ its text: the record is then not sent, only reported."""
 
 import hashlib
 import json
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -175,6 +175,21 @@ def fingerprint(sent: Payload) -> str:
 	once it has changed. 64 characters of lower-case hex, which fit the field of a note."""
 	canonical = json.dumps(
 		{"kind": sent.kind.value, **sent.values()}, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+	)
+	return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def refusal_fingerprint(kind: object, code: str, facts: Mapping[str, object]) -> str:
+	"""A checksum of a refusal that never reached Kimai: the kind of the record, the code of the reason and what
+	the reason was about (`facts`), a name that does not fit or the customer a project waits for. A note keeps it,
+	so that a run that meets the same refusal again says nothing, and one that meets another reports it. The same
+	64 characters as `fingerprint`; a value that is no text or number is written as its text."""
+	canonical = json.dumps(
+		{"kind": _kind(kind).value, "code": code, "facts": dict(facts)},
+		sort_keys=True,
+		separators=(",", ":"),
+		ensure_ascii=False,
+		default=str,
 	)
 	return hashlib.sha256(canonical.encode()).hexdigest()
 

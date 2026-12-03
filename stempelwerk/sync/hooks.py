@@ -34,8 +34,8 @@ def on_update(doc, method=None):
 
 def note(kind: str, record: str) -> None:
 	"""Write the note of a record, or count this save on the note it has already: a record saved twice before a run
-	waits once. A note a run refused, a project without a customer for instance, is set back to pending as well:
-	the save may be the change it waited for, and the run asks again.
+	waits once. The state of a note is left as it is. A refused one is looked at by every run anyway and sent once
+	what would be sent has changed (stempelwerk.sync.run), so a save that changes nothing sends nothing.
 
 	The count is what keeps a save from being lost to a run that is sending the record at that moment
 	(stempelwerk.sync.run, `_forget_note`). The note is read with a lock on its row, so the save and the run that
@@ -50,18 +50,14 @@ def note(kind: str, record: str) -> None:
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import (
 		DOCTYPE,
 		PENDING,
-		REFUSED,
 		UPSERT,
 		name_of,
 	)
 
 	name = name_of(kind, record)
-	noted = frappe.db.get_value(DOCTYPE, name, ["state", "changes"], as_dict=True, for_update=True)
+	noted = frappe.db.get_value(DOCTYPE, name, ["name", "changes"], as_dict=True, for_update=True)
 	if noted:
-		values = {"changes": (noted.changes or 0) + 1}
-		if noted.state == REFUSED:
-			values.update({"state": PENDING, "error_code": None, "sent_fingerprint": None})
-		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
+		frappe.db.set_value(DOCTYPE, name, "changes", (noted.changes or 0) + 1, update_modified=False)
 		return
 	frappe.get_doc(
 		{"doctype": DOCTYPE, "kind": kind, "record": record, "action": UPSERT, "state": PENDING}

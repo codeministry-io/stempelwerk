@@ -142,7 +142,10 @@ same sentence the client refuses it with (`client.is_secure_address`, used by th
 
 ## The schedule
 
-One scheduler entry runs every 15 minutes (`scheduler_events` in `stempelwerk/hooks.py`). It decides from the
+Two scheduler entries run every 15 minutes (`scheduler_events` in `stempelwerk/hooks.py`), one for the fetch and
+one for the master data sync. The entry of the sync (`scheduled` in `stempelwerk/sync/run.py`) sends what the saves
+noted and no run has sent yet, and does nothing while every kind is switched off or nothing is noted. The entry of
+the fetch decides from the
 settings whether a fetch is due (`is_due` in `stempelwerk/settings_rules.py`): the first run always is; after that a
 run is due once the chosen interval has passed since the start of the last run of any kind, less half a step
 (7.5 minutes) so that a run that started a few minutes late does not push the next one by a whole step. A stored

@@ -80,6 +80,7 @@ class ErrorCode(StrEnum):
 	TOO_MANY_PAGES = "too_many_pages"
 	ENTRY_GONE = "entry_gone"
 	EXPORT_CONFLICT = "export_conflict"
+	RECORD_REFUSED = "record_refused"
 
 
 MESSAGES: Mapping[ErrorCode, str] = {
@@ -129,6 +130,10 @@ MESSAGES: Mapping[ErrorCode, str] = {
 	ErrorCode.EXPORT_CONFLICT: (
 		"The export mark of the time entry was changed in Kimai at the same moment, so it did not end up as "
 		"wanted. Check the entry in Kimai before trying again."
+	),
+	ErrorCode.RECORD_REFUSED: (
+		"Kimai refused the record, because a value of it does not fit the rules of Kimai. Change the record in "
+		"ERPNext; it is sent again once it has changed."
 	),
 }
 
@@ -235,12 +240,30 @@ PERMISSION_MESSAGES: Mapping[Call, str] = {
 }
 
 
+# The calls that write one customer, project or activity. Kimai answers such a call with 400 and the errors of its
+# form when a value of the record does not fit (CustomerController.php:152-154 and 181-183 at 2.74.0, and the same
+# lines of the other two controllers), which says something about the record and nothing about the connection.
+WRITES = frozenset(
+	{
+		Call.CREATE_CUSTOMER,
+		Call.UPDATE_CUSTOMER,
+		Call.CREATE_PROJECT,
+		Call.UPDATE_PROJECT,
+		Call.CREATE_ACTIVITY,
+		Call.UPDATE_ACTIVITY,
+	}
+)
+# The reason of a refused record is cut to a length a person reads in a log.
+MAX_REFUSAL_DETAIL = 300
+
+
 class KimaiError(Exception):
 	"""Everything that can go wrong talking to Kimai.
 
 	`code` is for programs, `message` for people, `status` is the HTTP status when Kimai answered at all, and
 	`detail` is a secret-free reason for the log. `call` names the refused call of a PERMISSION_MISSING, whose
-	message then names the permission that call needs; without it the message names api_access.
+	message then names the permission that call needs; without it the message names api_access. A RECORD_REFUSED
+	names its call as well, and its `detail` holds the reasons Kimai gave, as Kimai worded them.
 	"""
 
 	def __init__(
@@ -903,7 +926,8 @@ class KimaiClient:
 		not name (CustomerController.php:150), so the name alone makes a valid customer, as Kimai's own test of
 		the call shows (tests/API/CustomerControllerTest.php:490-510, testPostActionWithLeastFields). A name Kimai
 		refuses, shorter than 2 or longer than 150 characters or with one of `<`, `>`, `"`, `=`
-		(src/Entity/Customer.php:49-51), is answered with 400 and raises UNEXPECTED_STATUS; nothing is created.
+		(src/Entity/Customer.php:49-51), is answered with 400 and raises RECORD_REFUSED with the reasons Kimai
+		gave; nothing is created.
 
 		The answer must be a customer with an id (records.parse_customer_record), otherwise NOT_KIMAI. Kimai has
 		no call that creates a customer only when no other one has its name; a caller that must not create a second
@@ -955,7 +979,7 @@ class KimaiClient:
 		(src/Entity/Project.php:183). A project needs a customer (Project.php:55-61), and the form takes only a
 		visible customer for a new project (src/Form/ProjectEditForm.php:41-48 and 113-116,
 		src/Repository/CustomerRepository.php:147-156): a customer Kimai does not know, or a hidden one, is
-		answered with 400 and raises UNEXPECTED_STATUS, and nothing is created.
+		answered with 400 and raises RECORD_REFUSED, and nothing is created.
 
 		The answer must be a project with an id under this very customer, otherwise NOT_KIMAI. Kimai has no call
 		that creates a project only when no other one has its name; a caller that must not create a second one
@@ -1126,6 +1150,14 @@ class KimaiClient:
 		status = response.status
 		if 200 <= status < 300:
 			return response
+		if status == 400 and call in WRITES:
+			raise KimaiError(
+				ErrorCode.RECORD_REFUSED,
+				status=status,
+				# Masked before it is cut, so no cut can leave a part of the token behind.
+				detail=self._mask(_form_errors(response))[:MAX_REFUSAL_DETAIL],
+				call=call,
+			)
 		raise KimaiError(
 			_status_code(status), status=status, detail=self._mask(_location(url, response)), call=call
 		)
@@ -1141,6 +1173,37 @@ class KimaiClient:
 
 	def _mask(self, text: str) -> str:
 		return text.replace(self._token, MASK)
+
+
+def _form_errors(response: Response) -> str:
+	"""The reasons Kimai gives for a form it refused, as one text, or an empty one when the answer holds none.
+
+	The 400 of an invalid form carries `errors.errors`, the errors of the form itself, and `errors.children`, one
+	entry per field with the errors of that field (tests/API/APIControllerBaseTestCase.php:286-305 at Kimai 2.74.0,
+	assertApiCallValidationError). Each reason is a text of Kimai, in the language of the API user; it is passed on
+	with the name of its field before it; the caller cuts it to MAX_REFUSAL_DETAIL. Whatever is not of that shape
+	is left out: the code of the error says that Kimai refused the record either way."""
+	try:
+		answer = json.loads(response.body)
+	except ValueError:
+		return ""
+	errors = answer.get("errors") if isinstance(answer, dict) else None
+	if not isinstance(errors, dict):
+		return ""
+	reasons = _texts(errors.get("errors"))
+	children = errors.get("children")
+	if isinstance(children, dict):
+		for field, child in children.items():
+			if isinstance(child, dict):
+				reasons.extend(f"{field}: {reason}" for reason in _texts(child.get("errors")))
+	return " ".join(reasons)
+
+
+def _texts(value: object) -> list[str]:
+	"""The texts of a list of an answer; anything else in it, and anything that is no list, gives none."""
+	if not isinstance(value, list):
+		return []
+	return [item.strip() for item in value if isinstance(item, str) and item.strip()]
 
 
 def _status_code(status: int) -> ErrorCode:

@@ -75,13 +75,16 @@ class Outcome:
 class Result:
 	"""What one run did: every note it took, in the order it took them, the code that ended it early, if one did,
 	with its sentence, and when the run started and finished. The notes a run did not get to are not listed; they
-	wait."""
+	wait, and `open` says how many do."""
 
 	outcomes: tuple[Outcome, ...] = ()
 	stopped: str | None = None
 	stopped_text: str | None = None
 	started: datetime | None = None
 	finished: datetime | None = None
+	# How many notes the site held when the run ended: the records that still wait, the refused ones among them.
+	# The run counts them (stempelwerk.sync.run); they are no outcome of it.
+	open: int = 0
 
 	def _count(self, result: str) -> int:
 		return sum(1 for outcome in self.outcomes if outcome.result == result)

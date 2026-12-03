@@ -20,8 +20,23 @@ A project of Kimai belongs to a customer, so a project is sent under the Kimai c
 over only a project of that customer. A customer that Kimai does not hold yet is sent first, in the same step
 (`_customer_in_kimai`), also when the customer itself is not released for Kimai while the customers are sent as
 "Released only": the release of the project carries its customer. While the settings send no customers at all, the
-project is not sent and says so. A project without a customer is not sent either; its note is set to Refused, so no
-later run reports it again, until a save of the project notes it anew (stempelwerk.sync.hooks.note).
+project is not sent and says so. A project without a customer is not sent either.
+
+What keeps a record from Kimai is one of two things, and a note says which (`state`). An outage says nothing about
+the record: Kimai does not answer, answers with an error of its own, or the token lacks a permission. The note
+stays pending with the code of the reason, and every run tries again; the scheduler starts one in the cadence of
+the fetch (`scheduled`), so what failed is caught up without a save. A refusal is about the record or about what it
+depends on: a name the app's own rule turns down (rules.name_problem), a record Kimai answers with 400 and the
+errors of its form (ErrorCode.RECORD_REFUSED), a project without a customer or with one that cannot go to Kimai,
+several records of Kimai with the name. The note is set to refused with the code and a fingerprint of what was
+refused (`_refuse`). Every run looks at a refused note again and goes the same way with it, up to the point where
+it was refused: where it meets the same refusal with the same fingerprint it says nothing and writes nothing, so
+the log names a refusal once; where the way is free, because the record, another record, a mapping or the settings
+changed, the record is sent. Looking again costs reads of the site and, for a name with several namesakes, the
+list of Kimai. A record Kimai itself refused is the one case where looking again would send: there the
+fingerprint of the values to send (rules.fingerprint) is held against the note before anything is sent, and the
+same values are not sent a second time. A customer that went ahead of a project without a note of its own gets
+one when it is refused, for the same reason.
 
 The mapping is written by the mapping's own code (stempelwerk.mapping.site.write_synced), so the Timesheets that
 wait for the customer are resolved the moment it exists. The note is deleted with it, in the same transaction, and
@@ -54,12 +69,13 @@ a save wait for a fetch of minutes, or drop its run.
 Frappe is imported inside the functions, so the package stays importable without a bench."""
 
 import contextlib
+import dataclasses
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from stempelwerk.kimai import fetch, site
-from stempelwerk.kimai.client import KimaiError
+from stempelwerk.kimai.client import ErrorCode, KimaiError
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.sync import fields, rules
 from stempelwerk.sync import result as sync_result
@@ -90,6 +106,8 @@ LOCK_SECONDS = 15 * 60
 ERROR_TITLE = "Stempelwerk master data sync"
 # The flag of the request that says the run is queued for the commit of its transaction already.
 QUEUED_FLAG = "stempelwerk_sync_queued"
+# What a run reads of a note.
+NOTE_FIELDS = ["name", "kind", "record", "action", "state", "changes", "error_code", "sent_fingerprint"]
 _SAVEPOINT = "stempelwerk_sync_note"
 _LOG_SAVEPOINT = "stempelwerk_sync_log"
 
@@ -122,6 +140,10 @@ CUSTOMER_SWITCHED_OFF = "customer_switched_off"
 CUSTOMER_DISABLED = "customer_disabled"
 CUSTOMER_NOT_SYNCED = "customer_not_synced"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
+# A refused note that a run looked at again and found as it was: nothing is sent and nothing is reported.
+REFUSED_UNCHANGED = "refused_unchanged"
+# Kimai answered the record with 400 and the errors of its form.
+RECORD_REFUSED = ErrorCode.RECORD_REFUSED.value
 
 
 @dataclass(slots=True)
@@ -138,6 +160,17 @@ class _State:
 	# could not send, which no project of the run tries again.
 	along: list = field(default_factory=list)
 	failed_customers: set = field(default_factory=set)
+
+
+@dataclass(frozen=True, slots=True)
+class _Unsent:
+	"""Why the customer of a project is not in Kimai and could not be sent there: the code of the reason, whether
+	it is a refusal, which waits for a change, or an outage, which the next run tries again, and what the refusal
+	was about."""
+
+	code: str
+	refusal: bool = False
+	facts: dict = field(default_factory=dict)
 
 
 class _NotConfigured(Exception):
@@ -192,6 +225,25 @@ def job() -> None:
 	run_locked()
 
 
+def scheduled() -> None:
+	"""The cron entry, in the cadence of the fetch (hooks.scheduler_events): one run under the lock for what the
+	saves noted and no run has sent, because the queue did not take the job of a save, a run ran out of time, or
+	Kimai did not answer. While every kind is switched off, or nothing is noted, it does nothing at all: it takes
+	no lock, asks Kimai nothing and writes no record. The scheduler queues it in the queue `default`, whose timeout
+	the time of a run is taken from (stempelwerk.kimai.fetch.job_timeout)."""
+	import frappe
+
+	from stempelwerk import settings_rules
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE
+
+	# `True` stands for a released record: a kind sent as "Released only" is switched on.
+	if not any(site.syncs(doctype, True) for doctype in settings_rules.SYNC_SWITCHES):
+		return
+	if not frappe.db.count(DOCTYPE):
+		return
+	run_locked()
+
+
 def lock_key() -> bytes:
 	"""The site's key of the lock in Frappe's cache."""
 	import frappe
@@ -216,7 +268,7 @@ def run_locked() -> Result | None:
 	started = datetime.now(UTC)
 	outcomes: list[Outcome] = []
 	try:
-		result = run(outcomes)
+		result = dataclasses.replace(run(outcomes), open=_open())
 		_store(result)
 		return result
 	except site.queue_timeout():
@@ -273,10 +325,20 @@ def _broken(started: datetime, outcomes: list[Outcome], code: str) -> None:
 				stopped_text=sync_result.run_text(code, _),
 				started=started,
 				finished=datetime.now(UTC),
+				open=_open(),
 			)
 		)
 	except Exception:
 		frappe.log_error(title=ERROR_TITLE)
+
+
+def _open() -> int:
+	"""How many notes the site holds: the records that still wait for Kimai, the refused ones among them."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE
+
+	return frappe.db.count(DOCTYPE)
 
 
 def _release(lock) -> None:
@@ -331,17 +393,23 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 
 
 def _notes() -> list:
-	"""The notes of the site in the order of the rules. A note whose kind is none of the three stops the
-	ordering; no code of the app writes one."""
+	"""The notes of the site in the order of the rules, the refused ones among them: a run looks at each again
+	(`_refuse`). A note whose kind is none of the three stops the ordering; no code of the app writes one."""
 	import frappe
 
-	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, PENDING
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE
 
-	# A refused note waits for a save of its record, which sets it back to pending (stempelwerk.sync.hooks.note).
-	notes = frappe.get_all(
-		DOCTYPE, filters={"state": PENDING}, fields=["name", "kind", "record", "action", "state", "changes"]
-	)
+	notes = frappe.get_all(DOCTYPE, fields=NOTE_FIELDS)
 	return rules.in_order(notes, kind=lambda note: note.kind, record=lambda note: note.record)
+
+
+def _note_of(kind: str, record: str):
+	"""The note of a record, or None when it has none."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, name_of
+
+	return frappe.db.get_value(DOCTYPE, name_of(kind, record), NOTE_FIELDS, as_dict=True)
 
 
 def _work_guarded(state: _State, note) -> Outcome:
@@ -383,16 +451,11 @@ def _commit() -> None:
 
 def _work(state: _State, note) -> Outcome:
 	import frappe
-	from frappe import _
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import UPSERT
 
 	def outcome(result: str, code: str | None = None) -> Outcome:
 		return Outcome(note.kind, note.record, result, code)
-
-	def failed(code: str, text: str | None = None) -> Outcome:
-		"""The record was not sent: the code of the reason and its sentence."""
-		return Outcome(note.kind, note.record, FAILED, code, text or sync_result.record_text(code, _))
 
 	if note.action != UPSERT:
 		# Hiding a record is not built yet.
@@ -422,29 +485,26 @@ def _work(state: _State, note) -> Outcome:
 	problem = rules.name_problem(name)
 	if problem:
 		# Before anything is sent, the customer of a project among it.
-		return failed(problem)
+		return _refuse(note.kind, note.record, note, problem, {"name": name})
 
 	customer = None
 	if note.kind == rules.Kind.PROJECT:
 		erpnext_customer = frappe.db.get_value(doctype, note.record, "customer")
 		if not erpnext_customer:
-			# Kimai has no project without a customer. Nothing a later run could send changes that, so the note
-			# waits as refused for the save that gives the project its customer.
-			_refuse_note(note, PROJECT_WITHOUT_CUSTOMER)
-			return failed(PROJECT_WITHOUT_CUSTOMER)
+			# Kimai has no project without a customer, and nothing a run could send changes that.
+			return _refuse(note.kind, note.record, note, PROJECT_WITHOUT_CUSTOMER, {})
 		customer = _customer_in_kimai(state, erpnext_customer)
-		if isinstance(customer, str):
-			return failed(customer)
+		if isinstance(customer, _Unsent):
+			if customer.refusal:
+				return _refuse(note.kind, note.record, note, customer.code, customer.facts)
+			return _pending(note.kind, note.record, note, customer.code)
 
-	sent = _send(state, note.kind, note.record, name, customer)
-	if sent.result != FAILED:
-		_forget_note(note)
-	return sent
+	return _send(state, note, note.kind, note.record, name, customer)
 
 
-def _customer_in_kimai(state: _State, customer: str) -> int | str:
-	"""The Kimai id of a customer of ERPNext for a project that is sent under it, or the code of the reason the
-	project cannot be sent.
+def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
+	"""The Kimai id of a customer of ERPNext for a project that is sent under it, or the reason the project cannot
+	be sent.
 
 	A customer with a mapping has its id there. One without is sent now, ahead of the project, by the same steps as
 	a noted customer (`_send`); its outcome joins those of the run (`_State.along`). Whether the customer itself is
@@ -453,46 +513,79 @@ def _customer_in_kimai(state: _State, customer: str) -> int | str:
 	to Kimai, whatever asks for it, and the project waits (decided fail closed). A disabled customer is not created
 	in Kimai either, and a customer this run could not send before is not tried a second time. A customer that
 	several customers of Kimai are mapped to, which a person may do by hand, leaves open under which of them the
-	project belongs; none is guessed."""
+	project belongs; none is guessed.
+
+	Each of these is a refusal of the project, reported once, and none of them is final: the next run asks here
+	again and finds the mapping a person made, the settings that send customers now, or the customer in use
+	again. Only a customer that failed at an outage leaves the project pending."""
 	import frappe
 
 	mapped = _kimai_ids_of(rules.Kind.CUSTOMER, customer)
 	if len(mapped) > 1:
-		return CUSTOMER_AMBIGUOUS
+		return _Unsent(CUSTOMER_AMBIGUOUS, True, {"customer": customer, "mapped": mapped})
 	if mapped:
 		return mapped[0]
 	doctype = rules.doctype_of(rules.Kind.CUSTOMER)
 	# `True` stands for the release the project brings; only the mode Off says no to it.
 	if not site.syncs(doctype, True):
-		return CUSTOMER_SWITCHED_OFF
+		return _Unsent(CUSTOMER_SWITCHED_OFF, True, {"customer": customer})
 	if customer in state.failed_customers:
-		return CUSTOMER_NOT_SYNCED
+		return _customer_unsent(customer)
+	# The note before the values, as the run reads them of every record (`_forget_note`).
+	note = _note_of(rules.Kind.CUSTOMER, customer)
 	values = frappe.db.get_value(doctype, customer, [NAME_FIELDS[doctype], "disabled"], as_dict=True)
 	if not values:
-		return CUSTOMER_NOT_SYNCED
+		return _Unsent(CUSTOMER_NOT_SYNCED)
 	if not rules.visible(rules.Kind.CUSTOMER, disabled=values.disabled):
-		return CUSTOMER_DISABLED
-	sent = _send(state, rules.Kind.CUSTOMER, customer, values[NAME_FIELDS[doctype]])
-	state.along.append(sent)
-	if sent.result == FAILED:
-		return CUSTOMER_NOT_SYNCED
-	return _kimai_ids_of(rules.Kind.CUSTOMER, customer)[0]
+		return _Unsent(CUSTOMER_DISABLED, True, {"customer": customer})
+	sent = _send(state, note, rules.Kind.CUSTOMER, customer, values[NAME_FIELDS[doctype]])
+	if sent.code != REFUSED_UNCHANGED:
+		state.along.append(sent)
+	if sent.result in (CREATED, ADOPTED):
+		return _kimai_ids_of(rules.Kind.CUSTOMER, customer)[0]
+	return _customer_unsent(customer)
 
 
-def _send(state: _State, kind: str, record: str, name: object, customer: int | None = None) -> Outcome:
+def _customer_unsent(customer: str) -> _Unsent:
+	"""Why a project waits for a customer that could not be sent: a refused customer is a refusal of the project
+	as well, about that very refusal, so the project is reported once with it and again when the customer is
+	refused for another reason; a customer that failed at an outage leaves the project pending."""
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
+
+	note = _note_of(rules.Kind.CUSTOMER, customer)
+	if note and note.state == REFUSED:
+		return _Unsent(
+			CUSTOMER_NOT_SYNCED,
+			True,
+			{"customer": customer, "code": note.error_code, "fingerprint": note.sent_fingerprint},
+		)
+	return _Unsent(CUSTOMER_NOT_SYNCED)
+
+
+def _send(state: _State, note, kind: str, record: str, name: object, customer: int | None = None) -> Outcome:
 	"""Bring one record of ERPNext that has no mapping to Kimai and write its mapping: take over the record of
-	Kimai with its name that no mapping names yet, or create one. `customer` is the Kimai id of the customer of a
-	project. Answers what became of the record; a failure that would meet the next record as well ends the run
-	(`_State.stopped`)."""
+	Kimai with its name that no mapping names yet, or create one. `note` is the note of the record, or None for a
+	customer that goes ahead of a project without one; `customer` is the Kimai id of the customer of a project.
+	Answers what became of the record; a failure that would meet the next record as well ends the run
+	(`_State.stopped`).
+
+	The values Kimai refused before are not sent again: the fingerprint of what would be sent is held against
+	the note first, before Kimai is asked anything."""
 	from frappe import _
 
-	def failed(code: str, text: str | None = None) -> Outcome:
-		return Outcome(kind, record, FAILED, code, text or sync_result.record_text(code, _))
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
 
 	try:
 		payload = rules.payload(kind, name, visible=True, customer=customer)
 	except rules.SyncRuleError as error:
-		return failed(error.code)
+		return _refuse(kind, record, note, error.code, {"name": name})
+	fingerprint = rules.fingerprint(payload)
+	if note and (note.state, note.error_code, note.sent_fingerprint) == (
+		REFUSED,
+		RECORD_REFUSED,
+		fingerprint,
+	):
+		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
 
 	try:
 		records = _listed(state, kind)
@@ -502,7 +595,8 @@ def _send(state: _State, kind: str, record: str, name: object, customer: int | N
 			mapped=_mapped_ids(kind),
 		)
 		if found.ambiguous:
-			return failed(AMBIGUOUS_NAME)
+			# About the values that would be sent: the same ones meet the same namesakes, or none any more.
+			return _refuse(kind, record, note, AMBIGUOUS_NAME, {}, fingerprint=fingerprint)
 		if found.kimai_id is None:
 			created = getattr(state.client, CLIENT_CALLS[kind][1])(**payload.values())
 			records.append(created)
@@ -513,19 +607,84 @@ def _send(state: _State, kind: str, record: str, name: object, customer: int | N
 			kimai_id, result = found.kimai_id, ADOPTED
 	except KimaiError as error:
 		code = error.code.value
-		# The sentence of the code with the permission of the refused call; the client keeps the token out of it.
+		# The sentence of the code with the permission of the refused call, or with the reasons Kimai gave for
+		# refusing the record; the client keeps the token out of it.
 		text = site.describe(error)
+		if error.code is ErrorCode.RECORD_REFUSED:
+			return _refuse(kind, record, note, code, {}, text=text, fingerprint=fingerprint)
 		if kind not in state.lists or rules.ends_run(code):
 			# Without the list no record of the kind can be sent in this run, and a failure of this kind meets the
 			# next note as well.
 			state.stopped, state.stopped_text = code, text
-		return failed(code, text)
+		return _pending(kind, record, note, code, text)
 	except _NotConfigured:
 		state.stopped = NOT_CONFIGURED
 		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
-		return failed(NOT_CONFIGURED, state.stopped_text)
+		return _pending(kind, record, note, NOT_CONFIGURED, state.stopped_text)
 	mapping_site.write_synced(kind, kimai_id, kimai_name, record)
+	if note:
+		_forget_note(note)
 	return Outcome(kind, record, result)
+
+
+def _refuse(
+	kind: str,
+	record: str,
+	note,
+	code: str,
+	facts: dict,
+	*,
+	text: str | None = None,
+	fingerprint: str | None = None,
+) -> Outcome:
+	"""A record that is refused, by a rule of the app or by Kimai: it is not sent, its note is set to refused with
+	the code and the fingerprint of the refusal, and the outcome is a failed one with the sentence of the reason.
+	The fingerprint is the one given, that of the values to send, or one of the code and `facts`
+	(rules.refusal_fingerprint).
+
+	A note that holds this very refusal already was reported by the run that set it: the outcome then is a
+	skipped one, which no log lists, and nothing is written. A record without a note, a customer that went ahead
+	of a project, gets one here, so that its refusal is known to the next run as well."""
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
+
+	fingerprint = fingerprint or rules.refusal_fingerprint(kind, code, facts)
+	if note and (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, code, fingerprint):
+		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
+	_mark(kind, record, note, REFUSED, code, fingerprint)
+	return Outcome(kind, record, FAILED, code, text or sync_result.record_text(code, _))
+
+
+def _pending(kind: str, record: str, note, code: str, text: str | None = None) -> Outcome:
+	"""A record that was not sent for a reason that says nothing about it: its note stays, or becomes, pending
+	with the code of the reason, the next run tries again, and the outcome is a failed one with the sentence of
+	the reason. A customer that went ahead of a project without a note gets none for it."""
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import PENDING
+
+	if note:
+		_mark(kind, record, note, PENDING, code)
+	return Outcome(kind, record, FAILED, code, text or sync_result.record_text(code, _))
+
+
+def _mark(kind: str, record: str, note, state: str, code: str, fingerprint: str | None = None) -> None:
+	"""Write the state of a note with the code of its reason, and the fingerprint of a refusal, when they are not
+	what the note holds already; without a note, write one. The number of saves on the note is left alone."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, UPSERT
+
+	values = {"state": state, "error_code": code, "sent_fingerprint": fingerprint}
+	if note is None:
+		frappe.get_doc(
+			{"doctype": DOCTYPE, "kind": kind, "record": record, "action": UPSERT, **values}
+		).insert(ignore_permissions=True, ignore_if_duplicate=True)
+		return
+	if all(note.get(fieldname) == value for fieldname, value in values.items()):
+		return
+	frappe.db.set_value(DOCTYPE, note.name, values, update_modified=False)
 
 
 def _candidates(kind: str, records: list, customer: int | None = None) -> list:
@@ -580,16 +739,6 @@ def _mapped_ids(kind: str) -> set[int]:
 	import frappe
 
 	return set(frappe.get_all(mapping_site.DOCTYPE, filters={"kind": kind}, pluck="kimai_id"))
-
-
-def _refuse_note(note, code: str) -> None:
-	"""Set a note to refused with the code of the reason: no run takes it until a save of its record sets it back
-	to pending (stempelwerk.sync.hooks.note)."""
-	import frappe
-
-	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, REFUSED
-
-	frappe.db.set_value(DOCTYPE, note.name, {"state": REFUSED, "error_code": code})
 
 
 def _forget_note(note) -> None:
