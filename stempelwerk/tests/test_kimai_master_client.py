@@ -1,4 +1,4 @@
-"""The calls of the client for customers and for global activities, without a bench: it reads the whole list of
+"""The calls of the client for customers, projects and global activities, without a bench: it reads the whole list of
 each, the hidden ones included, creates a record and changes one, and refuses every answer that is not what Kimai
 2.74.0 sends.
 
@@ -19,7 +19,7 @@ from stempelwerk.kimai.client import (
 	Request,
 	Response,
 )
-from stempelwerk.kimai.records import KimaiActivityRecord, KimaiCustomerRecord
+from stempelwerk.kimai.records import KimaiActivityRecord, KimaiCustomerRecord, KimaiProjectRecord
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 
 
@@ -653,4 +653,280 @@ def test_no_request_for_an_activity_is_anything_but_get_post_and_patch():
 		("GET", "/api/activities"),
 		("PATCH", "/api/activities/{id}"),
 		("POST", "/api/activities"),
+	]
+
+
+# --- projects -----------------------------------------------------------------------------------------------------
+
+
+def test_the_list_of_projects_holds_every_project_the_hidden_ones_and_those_of_a_hidden_customer_included():
+	kimai, client, _ = setup()
+	shown = kimai.add_customer("Invented Shown Ltd")
+	hidden_customer = kimai.add_customer("Invented Hidden Ltd", visible=False)
+	second = kimai.add_project("Invented Beta Project", customer=shown)
+	hidden = kimai.add_project("Invented Hidden Project", customer=shown, visible=False)
+	orphaned = kimai.add_project("Invented Alpha Project", customer=hidden_customer)
+
+	projects = client.projects()
+
+	assert projects == (
+		KimaiProjectRecord(id=second, name="Invented Beta Project", visible=True, customer=shown),
+		KimaiProjectRecord(id=hidden, name="Invented Hidden Project", visible=False, customer=shown),
+		KimaiProjectRecord(
+			id=orphaned, name="Invented Alpha Project", visible=True, customer=hidden_customer
+		),
+	)
+	(request,) = kimai.requests
+	assert (request.method, request.route) == ("GET", "/api/projects")
+	assert request.params == {"ignoreDates": "1", "visible": "3", "orderBy": "id", "order": "ASC"}
+
+
+def test_the_list_of_projects_is_complete_beyond_the_size_of_a_page_of_kimai():
+	kimai, client, _ = setup()
+	ids = [kimai.add_project(f"Invented Project {number:03}") for number in range(620)]
+
+	assert [project.id for project in client.projects()] == ids
+	assert len(kimai.requests) == 1
+
+
+def test_a_refused_list_of_projects_names_the_api_permission():
+	kimai, client, _ = setup()
+	kimai.revoke("api_access")
+
+	error = refused(client.projects)
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, Call.PROJECTS)
+	assert error.message == PERMISSION_MESSAGES[Call.PROJECTS]
+	assert "api_access" in error.message
+
+
+@pytest.mark.parametrize(
+	"answer",
+	[
+		{"id": 200, "name": "Invented Alone Project", "visible": True, "customer": 100},
+		"projects",
+		[["id", 200]],
+		[{"name": "Invented Project Without Id", "visible": True, "customer": 100}],
+		[{"id": 200, "visible": True, "customer": 100}],
+		[{"id": 200, "name": "Invented Project", "visible": "1", "customer": 100}],
+		[{"id": 200, "name": "Invented Project Without Customer", "visible": True}],
+		[{"id": 200, "name": "Invented Project", "visible": True, "customer": None}],
+		[{"id": 200, "name": "Invented Project", "visible": True, "customer": "100"}],
+		[{"id": 200, "name": "Invented Project", "visible": True, "customer": 0}],
+		[{"id": 200, "name": "Invented Project", "visible": True, "customer": {"id": 100}}],
+		[
+			{"id": 200, "name": "Invented Twin Project", "visible": True, "customer": 100},
+			{"id": 200, "name": "Invented Other Twin Project", "visible": True, "customer": 100},
+		],
+	],
+)
+def test_a_list_of_projects_of_a_foreign_shape_is_refused_as_a_whole(answer):
+	"""A row that does not name its customer spoils the list like any other row that cannot be read: a project is
+	taken over only under its customer."""
+	kimai, client, _ = setup()
+	kimai.add_project("Invented Readable Project")
+	kimai.answer_next(200, answer)
+
+	error = refused(client.projects)
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+	assert "project" in error.detail
+
+
+def test_a_list_of_projects_cut_into_pages_is_refused():
+	kimai, client, _ = setup()
+	kimai.answer_next(
+		200,
+		[{"id": 200, "name": "Invented First Project", "visible": True, "customer": 100}],
+		{"x-page": "1", "x-total-count": "2", "x-total-pages": "2", "x-per-page": "1"},
+	)
+
+	error = refused(client.projects)
+
+	assert error.code is ErrorCode.PAGING_INCONSISTENT
+	assert "/api/projects" in error.detail
+
+
+def test_a_project_is_created_under_its_customer_with_its_name_and_visible_and_nothing_else():
+	kimai, client, recorder = setup()
+	customer = kimai.add_customer("Invented Customer Of A New Project Ltd")
+
+	created = client.create_project("Invented New Project", True, customer)
+
+	assert created == KimaiProjectRecord(
+		id=created.id, name="Invented New Project", visible=True, customer=customer
+	)
+	stored = kimai.project(created.id)
+	assert (stored.name, stored.customer, stored.visible) == ("Invented New Project", customer, True)
+	(request,) = recorder.sent
+	assert (request.method, request.url) == ("POST", f"{BASE_URL}/api/projects")
+	assert json.loads(request.body) == {"name": "Invented New Project", "visible": True, "customer": customer}
+	assert request.headers["Content-Type"] == "application/json"
+
+
+def test_a_project_can_be_created_hidden():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Customer Of A Hidden Project Ltd")
+
+	created = client.create_project("Invented Hidden New Project", False, customer)
+
+	assert created.visible is False
+	assert kimai.project(created.id).visible is False
+
+
+def test_creating_a_project_without_the_permission_names_create_project():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Customer Of A Refused Project Ltd")
+	kimai.revoke("create_project")
+
+	error = refused(lambda: client.create_project("Invented Refused Project", True, customer))
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, Call.CREATE_PROJECT)
+	assert error.message == PERMISSION_MESSAGES[Call.CREATE_PROJECT]
+	assert "create_project" in error.message
+	assert kimai.projects == {}
+
+
+def test_a_project_kimai_refuses_raises_and_creates_nothing():
+	"""A name that does not fit, a customer Kimai does not know and a customer Kimai hides are each answered
+	with 400."""
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Customer Of Refused Projects Ltd")
+	hidden = kimai.add_customer("Invented Hidden Customer Of Refused Projects Ltd", visible=False)
+
+	for name, parent in (("X", customer), ("Invented Project", 987654), ("Invented Project", hidden)):
+		error = refused(lambda name=name, parent=parent: client.create_project(name, True, parent))
+		assert (error.code, error.status) == (ErrorCode.UNEXPECTED_STATUS, 400)
+
+	assert kimai.projects == {}
+
+
+@pytest.mark.parametrize(
+	"answer",
+	[
+		[],
+		{"name": "Invented New Project", "visible": True, "customer": 100},
+		{"id": 200, "name": "Invented New Project", "visible": True},
+		{"id": 200, "name": "Invented New Project", "visible": True, "customer": -2},
+		# A project Kimai put under another customer is not the one that was asked for.
+		{"id": 200, "name": "Invented New Project", "visible": True, "customer": 199},
+	],
+)
+def test_an_answer_of_a_foreign_shape_to_the_create_of_a_project_is_refused(answer):
+	kimai, client, _ = setup()
+	kimai.answer_next(200, answer)
+
+	error = refused(lambda: client.create_project("Invented New Project", True, 100))
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+@pytest.mark.parametrize(
+	("name", "visible", "customer"),
+	[
+		(None, True, 100),
+		("  ", True, 100),
+		("Invented Project", 1, 100),
+		("Invented Project", True, None),
+		("Invented Project", True, 0),
+		("Invented Project", True, True),
+		("Invented Project", True, "100"),
+	],
+)
+def test_a_project_that_cannot_be_sent_is_refused_before_any_request(name, visible, customer):
+	kimai, client, _ = setup()
+	kimai.add_customer("Invented Customer Of Unsent Projects Ltd")
+
+	with pytest.raises(ValueError):
+		client.create_project(name, visible, customer)
+	with pytest.raises(ValueError):
+		client.update_project(kimai.add_project("Invented Kept Project"), name, visible, customer)
+
+	assert kimai.requests == []
+
+
+def test_a_project_is_changed_in_its_name_its_customer_and_visible_and_nothing_else():
+	kimai, client, recorder = setup()
+	old = kimai.add_customer("Invented Old Customer Ltd")
+	new = kimai.add_customer("Invented New Customer Ltd")
+	project = kimai.add_project("Invented Old Project", customer=old, number="P-0042")
+
+	changed = client.update_project(project, "Invented New Project", False, new)
+
+	assert changed == KimaiProjectRecord(id=project, name="Invented New Project", visible=False, customer=new)
+	stored = kimai.project(project)
+	assert (stored.name, stored.visible, stored.number, stored.customer) == (
+		"Invented New Project",
+		False,
+		"P-0042",
+		new,
+	)
+	(request,) = recorder.sent
+	assert (request.method, request.url) == ("PATCH", f"{BASE_URL}/api/projects/{project}")
+	assert json.loads(request.body) == {"name": "Invented New Project", "visible": False, "customer": new}
+
+
+def test_changing_a_project_without_the_permission_names_edit_project():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Customer Of A Kept Project Ltd")
+	project = kimai.add_project("Invented Kept Project", customer=customer)
+	kimai.revoke("edit_project")
+
+	error = refused(lambda: client.update_project(project, "Invented Renamed Project", True, customer))
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, Call.UPDATE_PROJECT)
+	assert error.message == PERMISSION_MESSAGES[Call.UPDATE_PROJECT]
+	assert "edit_project" in error.message
+	assert kimai.project(project).name == "Invented Kept Project"
+
+
+def test_changing_a_project_kimai_does_not_know_raises_with_its_status():
+	_, client, _ = setup()
+
+	assert refused(lambda: client.update_project(987654, "Invented Gone Project", True, 100)).status == 404
+
+
+@pytest.mark.parametrize("project_id", [0, -1, True, "200", 1.0, None])
+def test_an_id_of_a_project_that_is_no_positive_whole_number_is_refused_before_any_request(project_id):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError, match="project_id"):
+		client.update_project(project_id, "Invented Named Project", True, 100)
+
+	assert kimai.requests == []
+
+
+def test_an_answer_about_another_project_or_another_customer_to_a_change_is_refused():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Customer Of An Asked Project Ltd")
+	project = kimai.add_project("Invented Asked Project", customer=customer)
+	other = kimai.add_project("Invented Other Project", customer=customer)
+
+	for answer in (
+		{"id": other, "name": "Invented Other Project", "visible": True, "customer": customer},
+		{"id": project, "name": "Invented Asked Project", "visible": True, "customer": customer + 1},
+	):
+		kimai.answer_next(200, answer)
+		error = refused(lambda: client.update_project(project, "Invented Renamed Project", True, customer))
+		assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+def test_the_calls_for_projects_have_their_own_sentences():
+	calls = (Call.PROJECTS, Call.CREATE_PROJECT, Call.UPDATE_PROJECT)
+
+	assert len({PERMISSION_MESSAGES[call] for call in calls}) == 3
+	assert tuple(call.value for call in calls) == ("projects", "create_project", "update_project")
+
+
+def test_no_request_for_a_project_is_anything_but_get_post_and_patch():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Customer Of A Round Trip Ltd")
+	project = client.create_project("Invented Round Trip Project", True, customer)
+	client.update_project(project.id, "Invented Round Trip Renamed Project", False, customer)
+	client.projects()
+
+	assert sorted(kimai.counts()) == [
+		("GET", "/api/projects"),
+		("PATCH", "/api/projects/{id}"),
+		("POST", "/api/projects"),
 	]

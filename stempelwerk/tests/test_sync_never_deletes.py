@@ -181,14 +181,17 @@ class ClientNeverDeletesTest(SyncSwitchCase):
 
 	def requests_of_every_call(self) -> list:
 		"""Every public call of the client, made once against the fake Kimai with an entry to read and to mark and a
-		customer and an activity to create and to change. A call that needs an argument this test does not know fails here, so a new
+		customer, a project and an activity to create and to change. A call that needs an argument this test does not know fails here, so a new
 		call cannot stay unseen."""
 		kimai = FakeKimai(token=TOKEN, permissions=DEFAULT_PERMISSIONS | SYNC_PERMISSIONS)
+		customer = kimai.add_customer("Invented Customer Of Every Call")
 		known = {
 			"entry_id": kimai.add_entry(),
 			"exported": True,
-			"customer_id": kimai.add_customer("Invented Customer Of Every Call"),
+			"customer_id": customer,
 			"activity_id": kimai.add_activity("Invented Activity Of Every Call"),
+			"project_id": kimai.add_project("Invented Project Of Every Call", customer=customer),
+			"customer": customer,
 			"name": "Invented Name Of Every Call",
 			"visible": True,
 		}

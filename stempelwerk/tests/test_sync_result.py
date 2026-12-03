@@ -231,6 +231,11 @@ RECORD_CODES = (
 	"name_forbidden_character",
 	"ambiguous_name",
 	"unexpected_error",
+	"project_without_customer",
+	"customer_switched_off",
+	"customer_disabled",
+	"customer_not_synced",
+	"customer_ambiguous",
 )
 RUN_CODES = ("not_configured", "time_budget", "job_timeout", "unexpected_error")
 

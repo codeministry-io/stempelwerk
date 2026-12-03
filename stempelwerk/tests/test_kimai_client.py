@@ -648,6 +648,9 @@ def test_the_calls_are_stable():
 		"activities",
 		"create_activity",
 		"update_activity",
+		"projects",
+		"create_project",
+		"update_project",
 	}
 
 

@@ -695,6 +695,28 @@ def test_the_list_of_activities_holds_the_global_ones_alone_when_globals_asks_fo
 		call(fake, "GET", "customers", {"globals": 1})
 
 
+def test_a_project_takes_only_a_visible_customer_unless_it_has_the_hidden_one_already():
+	"""The customers a project may choose from are the visible ones; a hidden one is a choice only for the project
+	that has it already (src/Form/ProjectEditForm.php:41-48 and 113-116,
+	src/Repository/CustomerRepository.php:147-156 at 2.74.0)."""
+	fake = syncing()
+	shown = fake.add_customer("Shown Example Ltd")
+	hidden = fake.add_customer("Hidden Example Ltd", visible=False)
+	own = fake.add_project("Project Of The Hidden Customer", customer=hidden)
+	other = fake.add_project("Project Of The Shown Customer", customer=shown)
+
+	created = call(fake, "POST", "projects", payload={"name": "New Example Project", "customer": hidden})
+	moved = call(fake, "PATCH", f"projects/{other}", payload={"customer": hidden})
+	kept = call(
+		fake, "PATCH", f"projects/{own}", payload={"name": "Renamed Example Project", "customer": hidden}
+	)
+
+	assert failed_fields(created) == {"customer": ["The selected choice is invalid."]}
+	assert failed_fields(moved) == {"customer": ["The selected choice is invalid."]}
+	assert (kept.status, fake.project(own).name) == (200, "Renamed Example Project")
+	assert (len(fake.projects), fake.project(other).customer) == (2, shown)
+
+
 def test_a_list_orders_by_name_or_id_in_either_direction():
 	fake = FakeKimai()
 	late = fake.add_customer("Alpha Example Ltd")
