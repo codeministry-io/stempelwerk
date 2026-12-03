@@ -662,6 +662,56 @@ def test_a_project_stands_in_a_part_only_when_the_customer_the_plan_writes_for_i
 	assert [row.record for row in found.first(1).of(Kind.PROJECT).create] == ["P-3"]
 
 
+def test_a_customer_that_only_goes_along_stands_in_a_part_only_with_a_project_of_its_own():
+	"""Only released customers go. The part holds the first three customers and the first three projects, and no
+	project of C-1 is among them: C-1 would arrive in Kimai with none of its projects, so it waits with them."""
+	customers = Side(RELEASED_ONLY, (Record("B-0", "Invented Released", released=True), *many("C", 4)), ())
+	projects = Side(
+		ALL,
+		(
+			Record("P-1", "Invented One", customer="C-3"),
+			Record("P-2", "Invented Two", customer="C-2"),
+			Record("P-3", "Invented Three", customer="C-0"),
+			Record("P-4", "Invented Four", customer="C-0"),
+			Record("P-5", "Invented Five", customer="C-0"),
+			Record("P-6", "Invented Six", customer="C-1"),
+		),
+		(),
+	)
+	found = plan(customers, projects)
+	assert [row.record for row in found.of(Kind.CUSTOMER).create] == ["B-0", "C-0", "C-1", "C-2", "C-3"]
+
+	part = found.first(3)
+
+	assert [row.record for row in part.of(Kind.PROJECT).create] == ["P-3", "P-4", "P-5"]
+	# The released customer goes by its own right, with or without a project.
+	assert [row.record for row in part.of(Kind.CUSTOMER).create] == ["B-0", "C-0"]
+	assert part.of(Kind.CUSTOMER).left == (0, 3, 0)
+	assert (part.writes, part.left) == (5, 6)
+	assert part.first(3).digest == part.digest
+	# A wider part takes the next customer with its project, and C-1 only once there is room for its own.
+	assert [row.record for row in found.first(4).of(Kind.CUSTOMER).create] == ["B-0", "C-0", "C-2"]
+	assert [row.record for row in found.first(4).of(Kind.PROJECT).create] == ["P-2", "P-3", "P-4", "P-5"]
+	assert found.first(6) == found
+
+
+def test_a_customer_the_plan_would_map_for_a_project_alone_waits_with_its_projects_as_well():
+	customers = Side(RELEASED_ONLY, many("C", 2), (Held(7, "Invented C 1"),))
+	projects = Side(
+		ALL,
+		(Record("P-1", "Invented One", customer="C-0"), Record("P-2", "Invented Two", customer="C-1")),
+		(),
+	)
+	found = plan(customers, projects)
+	assert [row.record for row in found.of(Kind.CUSTOMER).map] == ["C-1"]
+
+	part = found.first(1)
+
+	assert [row.record for row in part.of(Kind.PROJECT).create] == ["P-1"]
+	assert (part.of(Kind.CUSTOMER).map, part.of(Kind.CUSTOMER).left) == ((), (1, 0, 0))
+	assert [row.record for row in part.of(Kind.CUSTOMER).create] == ["C-0"]
+
+
 # --- the reasons --------------------------------------------------------------------------------------------------
 
 
