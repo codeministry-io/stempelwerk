@@ -7,6 +7,8 @@ notes.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
 Stempelwerk no longer creates invoices. It imports time entries from Kimai as Timesheets, marks them as exported in
 Kimai and shows what it imported; billing a Timesheet is done with ERPNext's own "Create Sales Invoice". New is the
 master data sync, which keeps the customers, projects and activity types of ERPNext in Kimai. It ships switched
@@ -167,5 +169,6 @@ source at 2.74.0; it has never run against a real Kimai or a productive ERPNext,
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.1.0...main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.2.0...main
+[0.2.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.2.0
 [0.1.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.1.0
