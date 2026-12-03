@@ -35,9 +35,13 @@ MAPPING = "Kimai Mapping"
 # The notes of the master data sync: the records of ERPNext that wait to be sent to Kimai. Their names are checksums,
 # so they leave no counter of a naming series.
 SYNC_ITEM = "Kimai Sync Item"
+# The log of the runs of the master data sync and its child table of details. Their names are hashes, so they leave
+# no counter of a naming series either.
+SYNC_LOG = "Kimai Sync Log"
+SYNC_LOG_DETAIL = "Kimai Sync Log Detail"
 # Every DocType of the app. The records that other DocTypes keep about them name them, not the module, so the
 # removal needs the names after Frappe has deleted the DocTypes; a bench test compares the list with the module.
-DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, SYNC_ITEM)
+DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, SYNC_ITEM, SYNC_LOG, SYNC_LOG_DETAIL)
 # The DocTypes among them that keep their values in the table Singles instead of a table of their own.
 SINGLES = (SETTINGS,)
 # The workspace of the module and the page "Import overview". Frappe removes both with the module; the name of the

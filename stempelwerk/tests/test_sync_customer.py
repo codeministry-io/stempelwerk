@@ -324,21 +324,28 @@ class SyncCustomerFailureTest(SyncCustomerCase):
 		self.assertEqual(sorted(note["record"] for note in self.notes()), sorted(names))
 		self.assertEqual((result.failed, result.stopped), (2, None))
 		self.assertEqual({outcome.code for outcome in result.outcomes}, {"permission_missing"})
-		logs = "\n".join(self.error_logs())
-		self.assertIn("create_customer", logs)
+		# The reason of a record goes with its outcome, into the log of the sync, and not to the Error Log.
+		for outcome in result.outcomes:
+			self.assertIn("create_customer", outcome.text)
+		self.assertEqual(self.error_logs(), [])
 
-	def test_no_error_log_of_a_failed_run_holds_the_token(self):
+	def test_no_text_and_no_error_log_of_a_failed_run_holds_the_token(self):
 		self.customer("Invented Customer Of A Failing Run Ltd")
 		self.kimai.answer_next(302, {}, {"location": f"/login?token={TOKEN}"})
-		run.run()
+		redirected = run.run()
 		self.kimai.answer_next(200, [{"id": TOKEN, "name": TOKEN, "visible": TOKEN}])
-		run.run()
+		foreign = run.run()
 		with patch.object(mapping_site, "write_synced", side_effect=RuntimeError("invented crash")):
-			run.run()
+			crashed = run.run()
 
 		logs = self.error_logs()
 
-		self.assertGreaterEqual(len(logs), 3)
+		# The two answers of Kimai are reasons of the run and of its record; only the crash is in the Error Log.
+		self.assertEqual(len(logs), 1)
+		for failed in (redirected, foreign, crashed):
+			self.assertEqual(failed.failed, 1)
+			self.assertTrue(failed.outcomes[0].text.strip())
+			self.assertNotIn(TOKEN, repr(failed))
 		for log in logs:
 			self.assertNotIn(TOKEN, log)
 

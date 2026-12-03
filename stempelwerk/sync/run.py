@@ -20,12 +20,18 @@ The mapping is written by the mapping's own code (stempelwerk.mapping.site.write
 wait for the customer are resolved the moment it exists. The note is deleted with it, in the same transaction, and
 the run then commits: what Kimai holds is on the site before the next record is sent.
 
-A failure never raises out of a run. The record keeps its note, the reason goes to the Error Log without the token
-(the client cuts it out of every text, and a traceback holds no values), and the run goes on with the next note. It
-ends early when the next note would fail the same way: the list of Kimai cannot be read, a token Kimai refuses, a
-Kimai that does not answer (rules.ends_run), or the time of its job is used up (rules.deadline). The one exception
-it lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it would let the job run
-on without a limit.
+A failure of a record never raises out of a run. The record keeps its note, the outcome of the note carries the
+code and the sentence of the reason, without the token (the client cuts it out of every text), and the run goes on
+with the next note. It ends early when the next note would fail the same way: the list of Kimai cannot be read, a
+token Kimai refuses, a Kimai that does not answer (rules.ends_run), or the time of its job is used up
+(rules.deadline). Only what no rule foresaw goes to the Error Log, as a traceback, which holds no values. The one
+exception a run lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it would
+let the job run on without a limit.
+
+The run under its lock (`run_locked`) writes one record of the Kimai Sync Log per run that had something to do
+(stempelwerk.sync.result.Result.worth_a_record): the time, the counters and the reason of each failed record. A run
+the queue stops, and one that ends at an error of its own, write a failed record with what they did before, and the
+lock is freed on every path.
 
 One run at a time, under a lock of the sync's own in Frappe's Redis cache, taken without waiting and freed on every
 path out of the run. It is not the lock of the fetch: the two write different things, the fetch Timesheets and the
@@ -38,11 +44,26 @@ Frappe is imported inside the functions, so the package stays importable without
 import contextlib
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from stempelwerk.kimai import fetch, site
 from stempelwerk.kimai.client import KimaiError
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.sync import fields, rules
+from stempelwerk.sync import result as sync_result
+from stempelwerk.sync.result import (
+	ADOPTED,
+	CREATED,
+	FAILED,
+	JOB_TIMEOUT,
+	LEFT,
+	NOT_CONFIGURED,
+	SKIPPED,
+	TIME_BUDGET,
+	UNEXPECTED,
+	Outcome,
+	Result,
+)
 
 # The method and the id of the queued job; Frappe prefixes the id with the site (create_job_id in
 # frappe/utils/background_jobs.py at v16.61.0), so one id serves every site of a bench.
@@ -58,6 +79,7 @@ ERROR_TITLE = "Stempelwerk master data sync"
 # The flag of the request that says the run is queued for the commit of its transaction already.
 QUEUED_FLAG = "stempelwerk_sync_queued"
 _SAVEPOINT = "stempelwerk_sync_note"
+_LOG_SAVEPOINT = "stempelwerk_sync_log"
 
 # The field of each DocType of ERPNext that holds the name a person reads, which is the name Kimai gets. The name
 # of the document itself may be a number of a naming series.
@@ -70,67 +92,24 @@ CLIENT_CALLS = {
 	rules.Kind.ACTIVITY: ("activities", "create_activity"),
 }
 
-# What became of a note in a run.
-CREATED = "created"
-ADOPTED = "adopted"
-SKIPPED = "skipped"
-LEFT = "left"
-FAILED = "failed"
-
-# Why a note was skipped, left or failed, beyond the codes of the client and of the rules.
+# Why a note was skipped, left or failed, beyond the codes of the client, of the rules and of the result
+# (stempelwerk.sync.result).
 SWITCHED_OFF = "switched_off"
 RECORD_GONE = "record_gone"
 RECORD_DISABLED = "record_disabled"
 NOT_BUILT = "not_built"
 AMBIGUOUS_NAME = "ambiguous_name"
-UNEXPECTED = "unexpected_error"
-NOT_CONFIGURED = "not_configured"
-TIME_BUDGET = "time_budget"
-
-
-@dataclass(frozen=True, slots=True)
-class Outcome:
-	"""What a run did with one note: the kind and the record it names, what became of it, and the code of the
-	reason when it was not sent."""
-
-	kind: str
-	record: str
-	result: str
-	code: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Result:
-	"""What one run did: every note it took, in the order it took them, and the code that ended it early, if one
-	did. The notes a run did not get to are not listed; they wait."""
-
-	outcomes: tuple[Outcome, ...] = ()
-	stopped: str | None = None
-
-	def _count(self, result: str) -> int:
-		return sum(1 for outcome in self.outcomes if outcome.result == result)
-
-	@property
-	def created(self) -> int:
-		return self._count(CREATED)
-
-	@property
-	def adopted(self) -> int:
-		return self._count(ADOPTED)
-
-	@property
-	def failed(self) -> int:
-		return self._count(FAILED)
 
 
 @dataclass(slots=True)
 class _State:
-	"""What a run keeps between its notes: the client, and the list of Kimai of each kind, read once and kept up
-	with what the run itself creates."""
+	"""What a run keeps between its notes: the client, the list of Kimai of each kind, read once and kept up with
+	what the run itself creates, and the code and the sentence of what ended the run early."""
 
 	client: object = None
 	lists: dict = field(default_factory=dict)
 	stopped: str | None = None
+	stopped_text: str | None = None
 	taken: set = field(default_factory=set)
 
 
@@ -194,18 +173,83 @@ def lock_key() -> bytes:
 
 
 def run_locked() -> Result | None:
-	"""One run under the lock of the sync, or None when another run holds it: that run takes the notes this one
-	was queued for. The lock is freed on every path out of the run, the timeout of the queue among them; a run
-	commits what it wrote note by note, so nothing of it is open when the lock goes."""
+	"""One run under the lock of the sync, with its record in the Kimai Sync Log, or None when another run holds
+	the lock: that run takes the notes this one was queued for, and writes its own record. The lock is freed on
+	every path out of the run, the timeout of the queue among them; a run commits what it wrote note by note, so
+	nothing of it is open when the lock goes.
+
+	A run the queue stops (site.queue_timeout) and a run that ends at an error of its own leave a failed record
+	with what the run did before (`_broken`), and the exception goes on to the runner of the job, which reports the
+	job as failed and, for the error, writes the Error Log."""
 	import frappe
 
 	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
 	if not lock.acquire():
 		return None
+	started = datetime.now(UTC)
+	outcomes: list[Outcome] = []
 	try:
-		return run()
+		result = run(outcomes)
+		_store(result)
+		return result
+	except site.queue_timeout():
+		_broken(started, outcomes, JOB_TIMEOUT)
+		raise
+	except Exception:
+		# Where the error came up is not known, so whatever the run wrote and did not commit is taken back.
+		frappe.db.rollback()
+		_broken(started, outcomes, UNEXPECTED)
+		raise
 	finally:
 		_release(lock)
+
+
+def _store(result: Result) -> None:
+	"""Write the record of a run that had something to do, and make it durable. A record that cannot be written
+	takes nothing of the run back: what the run did is committed note by note, and the reason goes to the Error
+	Log. In a test nothing commits."""
+	import frappe
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_log import kimai_sync_log
+
+	if not result.worth_a_record:
+		return
+	frappe.db.savepoint(_LOG_SAVEPOINT)
+	try:
+		kimai_sync_log.store(result)
+	except site.queue_timeout():
+		frappe.db.rollback(save_point=_LOG_SAVEPOINT)
+		raise
+	except Exception:
+		frappe.db.rollback(save_point=_LOG_SAVEPOINT)
+		frappe.clear_messages()
+		frappe.log_error(title=ERROR_TITLE)
+		return
+	frappe.db.release_savepoint(_LOG_SAVEPOINT)
+	_commit()
+
+
+def _broken(started: datetime, outcomes: list[Outcome], code: str) -> None:
+	"""The end of a run that did not end by itself: the queue stopped it because it ran longer than its job may,
+	or an error came up outside the work on a note. What the note at hand wrote is rolled back by then
+	(`_work_guarded`, `run_locked`); here a failed record is written with the outcomes of the notes before it and
+	committed on its own, as the runner of the job rolls back after the exception. The record is written before the
+	lock is freed (`run_locked`); one that cannot be written is left to the Error Log."""
+	import frappe
+	from frappe import _
+
+	try:
+		_store(
+			Result(
+				outcomes=tuple(outcomes),
+				stopped=code,
+				stopped_text=sync_result.run_text(code, _),
+				started=started,
+				finished=datetime.now(UTC),
+			)
+		)
+	except Exception:
+		frappe.log_error(title=ERROR_TITLE)
 
 
 def _release(lock) -> None:
@@ -215,17 +259,21 @@ def _release(lock) -> None:
 		lock.release()
 
 
-def run() -> Result:
+def run(outcomes: list[Outcome] | None = None) -> Result:
 	"""Work the notes off, customers first, and answer what became of each; never raises for what Kimai, the
-	settings or ERPNext refuse.
+	settings or ERPNext refuse about a record. `outcomes` is the list the run fills note by note, for a caller that
+	wants what was done before a run that raises.
 
 	The time of a run is a share of the timeout of its job (rules.deadline, with the timeout the fetch reads for
 	the same queues, fetch.job_timeout): the clock is read before every note, and a note whose turn came in time is
 	finished. When the notes are done the run looks once more, for the ones saved meanwhile, until it finds no new
 	one; a note is taken once per run, so one that fails cannot keep the run going."""
+	from frappe import _
+
+	started = datetime.now(UTC)
 	state = _State()
 	until = rules.deadline(clock(), fetch.job_timeout())
-	outcomes: list[Outcome] = []
+	outcomes = [] if outcomes is None else outcomes
 	while state.stopped is None:
 		notes = [note for note in _notes() if note.name not in state.taken]
 		if not notes:
@@ -233,12 +281,19 @@ def run() -> Result:
 		for note in notes:
 			if rules.out_of_time(clock(), until):
 				state.stopped = TIME_BUDGET
+				state.stopped_text = sync_result.run_text(TIME_BUDGET, _)
 				break
 			state.taken.add(note.name)
 			outcomes.append(_work_guarded(state, note))
 			if state.stopped is not None:
 				break
-	return Result(outcomes=tuple(outcomes), stopped=state.stopped)
+	return Result(
+		outcomes=tuple(outcomes),
+		stopped=state.stopped,
+		stopped_text=state.stopped_text,
+		started=started,
+		finished=datetime.now(UTC),
+	)
 
 
 def _notes() -> list:
@@ -256,19 +311,22 @@ def _work_guarded(state: _State, note) -> Outcome:
 	"""One note inside a savepoint of its own: what the site wrote for a note that fails is taken back, and the
 	notes before it keep what they wrote. An error no rule foresaw goes to the Error Log and leaves the note."""
 	import frappe
+	from frappe import _
 
 	frappe.db.savepoint(_SAVEPOINT)
 	try:
 		outcome = _work(state, note)
 	except site.queue_timeout():
-		# The job's time is up: the run ends here, and `run_locked` frees the lock.
+		# The job's time is up: what this note wrote is taken back, the run ends here, and `run_locked` writes
+		# the record of the run and frees the lock.
+		frappe.db.rollback(save_point=_SAVEPOINT)
 		raise
 	except Exception:
 		frappe.db.rollback(save_point=_SAVEPOINT)
 		# A refused save leaves its messages behind; they belong to no request of a person.
 		frappe.clear_messages()
 		frappe.log_error(title=ERROR_TITLE)
-		return Outcome(note.kind, note.record, FAILED, UNEXPECTED)
+		return Outcome(note.kind, note.record, FAILED, UNEXPECTED, sync_result.record_text(UNEXPECTED, _))
 	frappe.db.release_savepoint(_SAVEPOINT)
 	_commit()
 	return outcome
@@ -285,11 +343,17 @@ def _commit() -> None:
 
 def _work(state: _State, note) -> Outcome:
 	import frappe
+	from frappe import _
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import UPSERT
 
 	def outcome(result: str, code: str | None = None) -> Outcome:
 		return Outcome(note.kind, note.record, result, code)
+
+	def failed(code: str, text: str | None = None) -> Outcome:
+		"""The record was not sent: the code of the reason and its sentence, the one of the rules unless the
+		caller has the one of Kimai."""
+		return Outcome(note.kind, note.record, FAILED, code, text or sync_result.record_text(code, _))
 
 	if note.kind not in CLIENT_CALLS or note.action != UPSERT:
 		# Projects and hiding a record are not built yet.
@@ -318,8 +382,7 @@ def _work(state: _State, note) -> Outcome:
 	try:
 		payload = rules.payload(note.kind, values[NAME_FIELDS[doctype]], visible=True)
 	except rules.SyncRuleError as error:
-		_log(note, error.code)
-		return outcome(FAILED, error.code)
+		return failed(error.code)
 
 	try:
 		records = _listed(state, note.kind)
@@ -329,8 +392,7 @@ def _work(state: _State, note) -> Outcome:
 			mapped=_mapped_ids(note.kind),
 		)
 		if found.ambiguous:
-			_log(note, AMBIGUOUS_NAME)
-			return outcome(FAILED, AMBIGUOUS_NAME)
+			return failed(AMBIGUOUS_NAME)
 		if found.kimai_id is None:
 			created = getattr(state.client, CLIENT_CALLS[note.kind][1])(**payload.values())
 			records.append(created)
@@ -341,15 +403,17 @@ def _work(state: _State, note) -> Outcome:
 			kimai_id, result = found.kimai_id, ADOPTED
 	except KimaiError as error:
 		code = error.code.value
-		_log(note, code, error)
+		# The sentence of the code with the permission of the refused call; the client keeps the token out of it.
+		text = site.describe(error)
 		if note.kind not in state.lists or rules.ends_run(code):
 			# Without the list no record of the kind can be sent in this run, and a failure of this kind meets the
 			# next note as well.
-			state.stopped = code
-		return outcome(FAILED, code)
+			state.stopped, state.stopped_text = code, text
+		return failed(code, text)
 	except _NotConfigured:
 		state.stopped = NOT_CONFIGURED
-		return outcome(FAILED, NOT_CONFIGURED)
+		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
+		return failed(NOT_CONFIGURED, state.stopped_text)
 	mapping_site.write_synced(note.kind, kimai_id, kimai_name, note.record)
 	_forget_note(note)
 	return outcome(result)
@@ -373,7 +437,6 @@ def _listed(state: _State, kind: str) -> list:
 			state.client = site.client()
 		except frappe.ValidationError:
 			frappe.clear_messages()
-			frappe.log_error(title=ERROR_TITLE)
 			raise _NotConfigured from None
 	if kind not in state.lists:
 		state.lists[kind] = list(getattr(state.client, CLIENT_CALLS[kind][0])())
@@ -402,14 +465,3 @@ def _forget_note(note) -> None:
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE
 
 	frappe.delete_doc(DOCTYPE, note.name, ignore_permissions=True, force=True, delete_permanently=True)
-
-
-def _log(note, code: str, error: KimaiError | None = None) -> None:
-	"""The reason a record was not sent, in the Error Log: the kind, the record, the code, and for an answer of
-	Kimai its status, the sentence of the code and the detail, which the client keeps free of the token."""
-	import frappe
-
-	lines = [f"{note.kind} {note.record}: {code}"]
-	if error is not None:
-		lines += [f"status: {error.status}", error.message, error.detail]
-	frappe.log_error(title=ERROR_TITLE, message="\n".join(line for line in lines if line))

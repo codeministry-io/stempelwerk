@@ -390,3 +390,35 @@ Sync to Kimai,Nach Kimai syncen
 "Releases this customer for Kimai. It counts while the Stempelwerk Settings send customers as Released only; with All every customer is sent, with Off none.","Schaltet diesen Kunden für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Kunden „Nur freigeschaltete“ senden; bei „Alle“ geht jeder Kunde nach Kimai, bei „Aus“ keiner."
 "Releases this project for Kimai. It counts while the Stempelwerk Settings send projects as Released only; with All every project is sent, with Off none.","Schaltet dieses Projekt für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Projekten „Nur freigeschaltete“ senden; bei „Alle“ geht jedes Projekt nach Kimai, bei „Aus“ keines."
 "Releases this activity type for Kimai. It counts while the Stempelwerk Settings send activity types as Released only; with All every activity type is sent, with Off none.","Schaltet diese Tätigkeitsart für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Tätigkeitsarten „Nur freigeschaltete“ senden; bei „Alle“ geht jede Tätigkeitsart nach Kimai, bei „Aus“ keine."
+Kimai Sync Log,Kimai-Sync-Protokoll
+"One record per run of the master data sync that had something to do: when it ran, how it ended, how many records it created, changed, hid, mapped and failed for, and the reason of each failed record. Stempelwerk writes these records itself; nobody can make or change one.","Ein Datensatz je Lauf des Stammdaten-Syncs, der etwas zu tun hatte: wann er lief, wie er endete, wie viele Datensätze er angelegt, geändert, ausgeblendet und zugeordnet hat, bei wie vielen er gescheitert ist und aus welchem Grund. Stempelwerk schreibt diese Datensätze selbst; niemand kann einen anlegen oder ändern."
+Status,Status
+"Partial means that some records could not be sent, or that the run used up its time; they are listed below or wait for the next run. Failed means that the run ended with an error.","„Teilweise“ heißt: Einige Datensätze konnten nicht gesendet werden, oder der Lauf hat seine Zeit aufgebraucht; sie stehen unten oder warten auf den nächsten Lauf. „Fehlgeschlagen“ heißt: Der Lauf endete mit einem Fehler."
+Created,Angelegt
+Records of ERPNext this run created in Kimai.,"Datensätze aus ERPNext, die dieser Lauf in Kimai angelegt hat."
+Updated,Geändert
+Records this run changed in Kimai.,"Datensätze, die dieser Lauf in Kimai geändert hat."
+Hidden,Ausgeblendet
+Records this run hid in Kimai.,"Datensätze, die dieser Lauf in Kimai ausgeblendet hat."
+"Records of ERPNext this run tied to a record of the same name that Kimai held already, instead of creating one.","Datensätze aus ERPNext, die dieser Lauf einem gleichnamigen, in Kimai schon vorhandenen Datensatz zugeordnet hat, statt einen anzulegen."
+Records this run could not send; each is listed below with its reason.,"Datensätze, die dieser Lauf nicht senden konnte; jeder steht unten mit seinem Grund."
+Records Not Sent,Nicht gesendete Datensätze
+Further Records Not Listed,"Weitere, nicht aufgeführte Datensätze"
+"Records that failed but are left out of the list above, so that the record stays small.","Gescheiterte Datensätze, die in der Liste oben fehlen, damit der Protokolldatensatz klein bleibt."
+Kimai Sync Log Detail,Kimai-Sync-Protokoll-Detail
+"One record a run of the master data sync could not send to Kimai, with the reason.","Ein Datensatz, den ein Lauf des Stammdaten-Syncs nicht an Kimai senden konnte, mit dem Grund."
+"The name of the customer, project or activity type in ERPNext.","Der Name des Kunden, des Projekts oder der Tätigkeitsart in ERPNext."
+Only the master data sync writes a sync log record.,Nur der Stammdaten-Sync schreibt einen Datensatz des Sync-Protokolls.
+A sync log record cannot be changed.,Ein Datensatz des Sync-Protokolls kann nicht geändert werden.
+"The name is empty, and Kimai needs one.","Der Name ist leer, und Kimai braucht einen."
+The name is shorter than the 2 characters Kimai asks for.,"Der Name ist kürzer als die 2 Zeichen, die Kimai verlangt."
+The name is longer than the 150 characters Kimai allows.,"Der Name ist länger als die 150 Zeichen, die Kimai erlaubt."
+"The name holds one of the characters <, >, "" or =, which Kimai refuses.","Der Name enthält eines der Zeichen <, >, "" oder =, die Kimai ablehnt."
+Kimai holds several records of this name that no mapping names yet. Map the right one by hand or rename the others in Kimai.,"Kimai enthält mehrere Datensätze dieses Namens, die noch keine Zuordnung nennt. Ordnen Sie den richtigen von Hand zu oder benennen Sie die anderen in Kimai um."
+An unexpected error stopped this record. The Error Log holds the details.,Ein unerwarteter Fehler hat diesen Datensatz aufgehalten. Die Einzelheiten stehen im Fehlerprotokoll.
+This record could not be sent to Kimai.,Dieser Datensatz konnte nicht an Kimai gesendet werden.
+The Kimai address or the API token is missing in the Stempelwerk Settings.,In den Stempelwerk-Einstellungen fehlt die Kimai-Adresse oder das API-Token.
+The run used up the time of its job and stopped. The records it did not get to stay noted for the next run.,"Der Lauf hat die Zeit seines Jobs aufgebraucht und angehalten. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
+The run took longer than its queue allows and was stopped. The records it did not get to stay noted for the next run.,"Der Lauf dauerte länger, als seine Queue erlaubt, und wurde abgebrochen. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
+An unexpected error ended the run. The Error Log holds the details.,Ein unerwarteter Fehler hat den Lauf beendet. Die Einzelheiten stehen im Fehlerprotokoll.
+The run of the master data sync ended early.,Der Lauf des Stammdaten-Syncs endete vorzeitig.
