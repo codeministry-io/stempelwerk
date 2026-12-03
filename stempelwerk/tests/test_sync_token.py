@@ -197,7 +197,9 @@ class FailureTest(SyncTokenCase):
 		result = self.keep(run.run_locked())
 		self.keep(run.scheduled())
 
-		self.assertEqual((result.failed, result.stopped), (5, "permission_missing"))
+		# The fourth activity is left after three refusals of the call; the run itself does not end for them.
+		self.assertEqual((result.failed, result.stopped), (5, None))
+		self.assertEqual(result.outcomes[-1].code, "permission_missing")
 		self.assert_no_token()
 
 	def test_a_refused_token_and_settings_without_an_address(self):
