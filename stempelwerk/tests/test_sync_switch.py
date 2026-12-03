@@ -315,7 +315,15 @@ class SyncNoteTest(SyncSwitchCase):
 			for right in ("write", "create", "delete", "submit", "cancel", "amend", "import", "share"):
 				self.assertFalse(permission.get(right), right)
 		self.assertEqual(meta.in_create, 1)
-		self.assertEqual([field.fieldname for field in meta.fields if not field.read_only], [])
+		# A column break is layout and holds no value to write.
+		self.assertEqual(
+			[
+				field.fieldname
+				for field in meta.fields
+				if not field.read_only and field.fieldtype not in frappe.model.no_value_fields
+			],
+			[],
+		)
 
 	def test_a_user_without_the_role_reads_no_note(self):
 		if not frappe.db.exists("User", READER):
