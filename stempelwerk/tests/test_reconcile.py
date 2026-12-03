@@ -553,3 +553,92 @@ class LogAndFailureTest(ReconcileCase):
 		self.assertEqual((result.created, result.stopped), (2, "time_budget"))
 		self.assertEqual(reconcile.plan().writes, 1)
 		self.assertEqual(self.logs()[0].status, "Partial")
+
+
+class RefusedNoteTest(ReconcileCase):
+	"""A record that has a note from its save and that Kimai refuses in a reconciliation: the refusal is kept on
+	that note, as the run keeps it, so the run behind it knows the refusal."""
+
+	def refusing(self):
+		"""Kimai answers every create with the errors of its form."""
+		answer = self.kimai.transport()
+		body = {
+			"code": 400,
+			"message": "Validation Failed",
+			"errors": {"children": {"name": {"errors": ["Invented refusal"]}}},
+		}
+
+		def transport(request):
+			if request.method == "POST":
+				self.kimai.answer_next(400, body)
+			return answer(request)
+
+		return patch.object(site, "transport", transport)
+
+	def noted(self) -> list[tuple]:
+		return [(note["record"], note["state"], note["error_code"]) for note in self.notes()]
+
+	def test_a_refusal_of_kimai_lands_on_the_note_the_save_left_and_the_run_does_not_repeat_it(self):
+		customer = site_data.customer("Invented Refused By Kimai Ltd")
+		self.assertEqual(self.noted(), [(customer, "Pending", None)])
+
+		with self.refusing():
+			result = reconcile.carry_out()
+			after = run.run()
+
+		self.assertEqual(
+			[(one.record, one.result, one.code) for one in result.outcomes],
+			[(customer, "failed", "record_refused")],
+		)
+		self.assertEqual(self.noted(), [(customer, "Refused", "record_refused")])
+		self.assertTrue(self.notes()[0]["sent_fingerprint"])
+		# The run behind it holds the same values against the note, sends nothing and reports nothing.
+		self.assertEqual(self.sent("POST")["Customer"], 1)
+		self.assertEqual(
+			[(one.record, one.result, one.code) for one in after.outcomes],
+			[(customer, "skipped", "refused_unchanged")],
+		)
+
+	def test_a_reconciliation_sends_a_record_again_whose_note_says_that_kimai_refused_these_values(self):
+		customer = site_data.customer("Invented Refused Before Ltd")
+		with self.refusing():
+			run.run()
+			self.assertEqual((self.sent("POST")["Customer"], self.noted()[0][1]), (1, "Refused"))
+			fingerprint = self.notes()[0]["sent_fingerprint"]
+
+			again = reconcile.carry_out()
+
+		# A person asked for it: it is sent once more, and the refusal is reported once more.
+		self.assertEqual(self.sent("POST")["Customer"], 2)
+		self.assertEqual(
+			[(one.record, one.result, one.code) for one in again.outcomes],
+			[(customer, "failed", "record_refused")],
+		)
+		self.assertEqual(
+			[(note["state"], note["error_code"], note["sent_fingerprint"]) for note in self.notes()],
+			[("Refused", "record_refused", fingerprint)],
+		)
+		# Once Kimai takes the record, the note has nothing left to say.
+		result = reconcile.carry_out()
+		self.assertEqual((result.created, self.notes()), (1, []))
+
+	def test_an_outage_in_a_reconciliation_leaves_a_refused_note_refused(self):
+		customer = site_data.customer("Invented Refused Then Unreached Ltd")
+		with self.refusing():
+			run.run()
+		refused = self.notes()
+		answer = self.kimai.transport()
+
+		def unreachable(request):
+			if request.method == "POST":
+				self.kimai.fail_next(ErrorCode.UNREACHABLE)
+			return answer(request)
+
+		with patch.object(site, "transport", unreachable):
+			result = reconcile.carry_out()
+
+		self.assertEqual(
+			[(one.record, one.result, one.code) for one in result.outcomes],
+			[(customer, "failed", "unreachable")],
+		)
+		self.assertEqual(self.notes(), refused)
