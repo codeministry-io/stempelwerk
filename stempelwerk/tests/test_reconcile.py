@@ -688,7 +688,11 @@ class CatchUpTest(ReconcileCase):
 		def reconcile_and_save():
 			reconcile.carry_out()
 			self.assertEqual(self.notes(), [])
-			self.saved("Invented Customer Saved Behind The Reconciliation Ltd")
+			# The save of another request: what it registers for its own commit is not counted here, and what
+			# the reconciliation registered stays.
+			frappe.flags[run.QUEUED_FLAG] = True
+			site_data.customer("Invented Customer Saved Behind The Reconciliation Ltd")
+			self.assertEqual(len(self.notes()), 1)
 
 		_during, after = self.queued_by(reconcile_and_save)
 
