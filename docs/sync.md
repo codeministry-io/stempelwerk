@@ -402,7 +402,9 @@ with `textContent`, so a name of Kimai or of ERPNext is never read as markup.
 document names (`Plan.first` in `reconcile_rules.py`, read once in `_read` of `reconcile.py`). What the dialog
 shows, what the checksum names and what a confirmation writes are therefore the same rows, on a site of any size.
 A project whose customer the plan maps or creates is in it only when that customer is, so no project is listed
-before its customer; the projects that wait make room for the next ones. The rows a plan leaves out are counted
+before its customer; the projects that wait make room for the next ones. A customer that is in the plan only because a
+project needs it is in it only beside one of its projects: where all of them are left out, the customer waits
+with them and leaves its place empty, so no customer nobody released is created with no project under it. The rows a plan leaves out are counted
 (`<list>_total`, `remaining`), the dialog says above the lists that they are not written now, and the plan that
 is read after a confirmation holds them: a site with thousands of records is reconciled plan by plan, and the
 dialog reads the next plan by itself after each confirmation. A record whose confirmation fails every time keeps

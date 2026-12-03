@@ -143,9 +143,12 @@ class KindPlan:
 
 @dataclass(frozen=True, slots=True)
 class Plan:
-	"""The plan of the three kinds, in the order it is carried out: a project needs its customer first."""
+	"""The plan of the three kinds, in the order it is carried out: a project needs its customer first. `along` are
+	the customers the plan maps or creates for a project alone: they do not go to Kimai by their own right, and
+	a part of the plan holds one only beside a project of its own (`first`)."""
 
 	kinds: tuple[KindPlan, ...]
+	along: frozenset[str] = frozenset()
 
 	def of(self, kind: object) -> KindPlan:
 		for one in self.kinds:
@@ -169,7 +172,10 @@ class Plan:
 
 		A project whose customer this plan maps or creates stands in the part only when that customer does: a
 		project never goes before its customer, and what a row says about the customer of Kimai it goes under is
-		true of the part. The projects that wait make room for the next ones. What a part leaves out is counted
+		true of the part. The projects that wait make room for the next ones. A customer that is in the plan only
+		because a project needs it (`along`) stands in the part only when one of its projects does: Kimai would
+		otherwise get a customer nobody released and no project under it, as with a whole plan (`_idle`). It waits
+		with its projects and leaves its place empty. What a part leaves out is counted
 		per list (`KindPlan.left`) and is in the plan that is made once the part was carried out, since a record
 		that has its mapping is no longer part of one."""
 		waiting: set[str] = set()
@@ -185,7 +191,13 @@ class Plan:
 				for rows, part in zip((one.map, one.create, one.open), lists, strict=True)
 			)
 			kinds.append(dataclasses.replace(one, map=lists[0], create=lists[1], open=lists[2], left=left))
-		return Plan(tuple(kinds))
+		served = {
+			row.customer for one in kinds if one.kind is Kind.PROJECT for row in (*one.map, *one.create)
+		}
+		idle = self.along - served
+		return Plan(
+			tuple(_without(one, idle) if one.kind is Kind.CUSTOMER else one for one in kinds), self.along
+		)
 
 	@property
 	def digest(self) -> str:
@@ -207,6 +219,18 @@ class Plan:
 		return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def _without(one: KindPlan, idle: frozenset) -> KindPlan:
+	"""A part of the plan of the customers without those that wait for their projects, counted into what the part
+	leaves out of each list."""
+	kept = [tuple(row for row in rows if row.record not in idle) for rows in (one.map, one.create)]
+	left = (
+		one.left[0] + len(one.map) - len(kept[0]),
+		one.left[1] + len(one.create) - len(kept[1]),
+		one.left[2],
+	)
+	return dataclasses.replace(one, map=kept[0], create=kept[1], left=left)
+
+
 def plan(customers: Side, projects: Side, activities: Side, *, create: bool) -> Plan:
 	"""The plan for the three kinds as the two systems hold them. `create` says whether Create in Kimai is switched
 	on (stempelwerk.settings_rules.SYNC_CREATE)."""
@@ -222,7 +246,11 @@ def plan(customers: Side, projects: Side, activities: Side, *, create: bool) -> 
 	globals_only = dataclasses.replace(
 		activities, held=tuple(held for held in activities.held if held.parent is None)
 	)
-	return Plan((customer_plan, project_plan, _plain(Kind.ACTIVITY, globals_only, create)))
+	own = {record.record for record in _going(customers)}
+	along = frozenset(
+		row.record for row in (*customer_plan.map, *customer_plan.create) if row.record not in own
+	)
+	return Plan((customer_plan, project_plan, _plain(Kind.ACTIVITY, globals_only, create)), along)
 
 
 def _idle(customers: Side, customer_plan: KindPlan, project_plan: KindPlan) -> frozenset:
