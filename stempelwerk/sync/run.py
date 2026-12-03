@@ -1,16 +1,20 @@
 """The run of the master data sync: it works off the notes the saves left (stempelwerk.sync.hooks) and sends each
 noted record to Kimai, outside any save.
 
-So far a run sends customers that Kimai does not know yet. A note of a project or an activity type, a note that asks
-to hide a record, and a customer that has its mapping already are left as they are; their handling is not built
+So far a run sends customers and activity types that Kimai does not know yet. A note of a project, a note that asks
+to hide a record, and a record that has its mapping already are left as they are; their handling is not built
 yet, and a note left alone costs nothing but its row.
 
-For a customer without a mapping the run first looks in Kimai for a customer of the same name that no Kimai Mapping
+For a record without a mapping the run first looks in Kimai for a record of the same name that no Kimai Mapping
 names (rules.adoption) and takes that one over instead of creating a second one. Kimai has no call that creates a
-customer only when its name is free, and it cannot be rolled back with the site's database: a run that stops between
-the create in Kimai and the mapping on the site leaves a customer in Kimai that nothing here points at. The next run
+record only when its name is free, and it cannot be rolled back with the site's database: a run that stops between
+the create in Kimai and the mapping on the site leaves a record in Kimai that nothing here points at. The next run
 finds it by its name and maps it. Only when Kimai has none of the name is one created; several free ones of the
 name are left alone, since taking one would be a guess.
+
+An Activity Type of ERPNext belongs to no project, so it becomes a global activity of Kimai, one without a project,
+and only a global activity is taken over for it (`_candidates`): an activity of the same name that belongs to a
+project serves that project alone.
 
 The mapping is written by the mapping's own code (stempelwerk.mapping.site.write_synced), so the Timesheets that
 wait for the customer are resolved the moment it exists. The note is deleted with it, in the same transaction, and
@@ -58,6 +62,13 @@ _SAVEPOINT = "stempelwerk_sync_note"
 # The field of each DocType of ERPNext that holds the name a person reads, which is the name Kimai gets. The name
 # of the document itself may be a number of a naming series.
 NAME_FIELDS = {"Customer": "customer_name", "Project": "project_name", "Activity Type": "activity_type"}
+
+# The calls of the client that list and create the records of a kind in Kimai. A kind that is not here is not built
+# yet.
+CLIENT_CALLS = {
+	rules.Kind.CUSTOMER: ("customers", "create_customer"),
+	rules.Kind.ACTIVITY: ("activities", "create_activity"),
+}
 
 # What became of a note in a run.
 CREATED = "created"
@@ -114,11 +125,11 @@ class Result:
 
 @dataclass(slots=True)
 class _State:
-	"""What a run keeps between its notes: the client, and the list of customers of Kimai, read once and kept up
+	"""What a run keeps between its notes: the client, and the list of Kimai of each kind, read once and kept up
 	with what the run itself creates."""
 
 	client: object = None
-	customers: list | None = None
+	lists: dict = field(default_factory=dict)
 	stopped: str | None = None
 	taken: set = field(default_factory=set)
 
@@ -280,8 +291,8 @@ def _work(state: _State, note) -> Outcome:
 	def outcome(result: str, code: str | None = None) -> Outcome:
 		return Outcome(note.kind, note.record, result, code)
 
-	if note.kind != rules.Kind.CUSTOMER or note.action != UPSERT:
-		# Projects, activity types and hiding a record are not built yet.
+	if note.kind not in CLIENT_CALLS or note.action != UPSERT:
+		# Projects and hiding a record are not built yet.
 		return outcome(LEFT, NOT_BUILT)
 	doctype = rules.doctype_of(note.kind)
 	values = frappe.db.get_value(
@@ -297,10 +308,10 @@ def _work(state: _State, note) -> Outcome:
 	if not site.syncs(doctype, values[fields.FIELD]):
 		return outcome(SKIPPED, SWITCHED_OFF)
 	if _mapped_to(note.kind, note.record):
-		# Bringing a customer up to date that Kimai holds already is not built yet.
+		# Bringing a record up to date that Kimai holds already is not built yet.
 		return outcome(LEFT, NOT_BUILT)
 	if not rules.visible(note.kind, disabled=values.disabled):
-		# A disabled customer that Kimai never held is not created there only to be hidden, and a Kimai Mapping
+		# A disabled record that Kimai never held is not created there only to be hidden, and a Kimai Mapping
 		# refuses a disabled target. Enabling it is a save, which notes it again.
 		_forget_note(note)
 		return outcome(SKIPPED, RECORD_DISABLED)
@@ -311,29 +322,29 @@ def _work(state: _State, note) -> Outcome:
 		return outcome(FAILED, error.code)
 
 	try:
-		customers = _customers(state)
+		records = _listed(state, note.kind)
 		found = rules.adoption(
 			payload.name,
-			[(customer.id, customer.name) for customer in customers],
+			[(record.id, record.name) for record in _candidates(note.kind, records)],
 			mapped=_mapped_ids(note.kind),
 		)
 		if found.ambiguous:
 			_log(note, AMBIGUOUS_NAME)
 			return outcome(FAILED, AMBIGUOUS_NAME)
 		if found.kimai_id is None:
-			created = state.client.create_customer(**payload.values())
-			customers.append(created)
+			created = getattr(state.client, CLIENT_CALLS[note.kind][1])(**payload.values())
+			records.append(created)
 			kimai_id, kimai_name, result = created.id, created.name, CREATED
 		else:
 			# The name as Kimai holds it, which may carry spaces around it that the comparison cut off.
-			kimai_name = next(customer.name for customer in customers if customer.id == found.kimai_id)
+			kimai_name = next(record.name for record in records if record.id == found.kimai_id)
 			kimai_id, result = found.kimai_id, ADOPTED
 	except KimaiError as error:
 		code = error.code.value
 		_log(note, code, error)
-		if state.customers is None or rules.ends_run(code):
-			# Without the list no customer of this run can be sent, and a failure of this kind meets the next
-			# note as well.
+		if note.kind not in state.lists or rules.ends_run(code):
+			# Without the list no record of the kind can be sent in this run, and a failure of this kind meets the
+			# next note as well.
 			state.stopped = code
 		return outcome(FAILED, code)
 	except _NotConfigured:
@@ -344,8 +355,17 @@ def _work(state: _State, note) -> Outcome:
 	return outcome(result)
 
 
-def _customers(state: _State) -> list:
-	"""The customers of Kimai, read once per run with the client built on the way."""
+def _candidates(kind: str, records: list) -> list:
+	"""The records of Kimai a record of ERPNext of this kind may take over. For an Activity Type only the global
+	activities, those without a project: the client asks for them alone (KimaiClient.activities), and a row of a
+	project that an answer holds all the same is passed over here."""
+	if kind == rules.Kind.ACTIVITY:
+		return [record for record in records if record.project is None]
+	return records
+
+
+def _listed(state: _State, kind: str) -> list:
+	"""The records of a kind in Kimai, read once per run with the client built on the way."""
 	import frappe
 
 	if state.client is None:
@@ -355,9 +375,9 @@ def _customers(state: _State) -> list:
 			frappe.clear_messages()
 			frappe.log_error(title=ERROR_TITLE)
 			raise _NotConfigured from None
-	if state.customers is None:
-		state.customers = list(state.client.customers())
-	return state.customers
+	if kind not in state.lists:
+		state.lists[kind] = list(getattr(state.client, CLIENT_CALLS[kind][0])())
+	return state.lists[kind]
 
 
 def _mapped_to(kind: str, record: str) -> bool:

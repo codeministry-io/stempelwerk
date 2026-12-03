@@ -24,8 +24,11 @@ from typing import Literal
 
 from stempelwerk import __version__
 from stempelwerk.kimai.records import (
+	KimaiActivityRecord,
 	KimaiCustomerRecord,
 	KimaiMasterDataError,
+	parse_activity_record,
+	parse_activity_records,
 	parse_customer_record,
 	parse_customer_records,
 )
@@ -140,6 +143,9 @@ class Call(StrEnum):
 	CUSTOMERS = "customers"
 	CREATE_CUSTOMER = "create_customer"
 	UPDATE_CUSTOMER = "update_customer"
+	ACTIVITIES = "activities"
+	CREATE_ACTIVITY = "create_activity"
+	UPDATE_ACTIVITY = "update_activity"
 
 
 # The permission each call checks in Kimai 2.74.0:
@@ -155,7 +161,11 @@ class Call(StrEnum):
 # - the list of customers: only #[IsGranted('API')] on the controller (src/API/CustomerController.php:39-40 and 82);
 # - creating a customer: create_customer (CustomerController.php:139-141);
 # - changing a customer: `edit` on it (CustomerController.php:164), which src/Voter/CustomerVoter.php:75-102 grants
-#   with edit_customer, or with edit_team_customer or edit_teamlead_customer for a customer of a team of the user.
+#   with edit_customer, or with edit_team_customer or edit_teamlead_customer for a customer of a team of the user;
+# - the list of activities: only #[IsGranted('API')] on the controller (src/API/ActivityController.php:38-39 and 80);
+# - creating an activity: create_activity (ActivityController.php:154-156);
+# - changing an activity: `edit` on it (ActivityController.php:179), which src/Voter/ActivityVoter.php:72-136 grants
+#   with edit_activity, or with a team variant of it for an activity of a team of the user.
 PERMISSION_MESSAGES: Mapping[Call, str] = {
 	Call.VERSION: MESSAGES[ErrorCode.PERMISSION_MISSING],
 	Call.USER: MESSAGES[ErrorCode.PERMISSION_MISSING],
@@ -187,6 +197,18 @@ PERMISSION_MESSAGES: Mapping[Call, str] = {
 	Call.UPDATE_CUSTOMER: (
 		"Kimai refused to change a customer. Give the role of the user of the API token the permission "
 		"edit_customer in Kimai."
+	),
+	Call.ACTIVITIES: (
+		"Kimai accepted the API token, but its user may not list the activities. "
+		"Give the role of this user the permission api_access in Kimai."
+	),
+	Call.CREATE_ACTIVITY: (
+		"Kimai refused to create an activity. Give the role of the user of the API token the permission "
+		"create_activity in Kimai."
+	),
+	Call.UPDATE_ACTIVITY: (
+		"Kimai refused to change an activity. Give the role of the user of the API token the permission "
+		"edit_activity in Kimai."
 	),
 }
 
@@ -498,17 +520,17 @@ def _check_entry_id(entry_id: object) -> None:
 		raise ValueError("entry_id must be a positive Kimai time entry id")
 
 
-def _check_customer_id(customer_id: object) -> None:
+def _check_record_id(record_id: object, kind: str) -> None:
 	# The id ends up in the path, so only a positive whole number may get there; bool is an int to Python.
-	if not (type(customer_id) is int and customer_id > 0):
-		raise ValueError("customer_id must be a positive Kimai customer id")
+	if not (type(record_id) is int and record_id > 0):
+		raise ValueError(f"{kind}_id must be a positive Kimai {kind} id")
 
 
-def _customer_body(name: object, visible: object) -> bytes:
-	"""The JSON body of a create or a change of a customer: the name and `visible`, the only two values the app
-	ever sends for one. A name that is no text or blank and a `visible` that is no boolean are refused here, before
-	any request: Kimai's form would read the number 1, the text "0" and null each in its own way
-	(src/Form/Type/YesNoType.php:24-27 at 2.74.0)."""
+def _master_body(name: object, visible: object) -> bytes:
+	"""The JSON body of a create or a change of a customer or an activity: the name and `visible`, the only two
+	values the app ever sends for one. A name that is no text or blank and a `visible` that is no boolean are
+	refused here, before any request: Kimai's form would read the number 1, the text "0" and null each in its own
+	way (src/Form/Type/YesNoType.php:24-27 at 2.74.0)."""
 	if not isinstance(name, str) or not name.strip():
 		raise ValueError("name must be a text that is not blank")
 	if type(visible) is not bool:
@@ -821,21 +843,26 @@ class KimaiClient:
 		see all data gets the customers without a team and those of the user's own teams
 		(src/Repository/CustomerRepository.php:95-123). A list that is no array, or one row of it that cannot be
 		read, raises NOT_KIMAI for the whole list (records.parse_customer_records)."""
+		return self._whole_list("customers", [], Call.CUSTOMERS, parse_customer_records)
+
+	def _whole_list[Records](
+		self, path: str, query: list[tuple[str, str]], call: Call, parse: Callable[[object], Records]
+	) -> Records:
+		"""The whole list of a kind of master data in one request: the hidden records included, in the order of
+		the ids, with the parameters of the kind before them. An answer with a paging header is a part of the list
+		and is refused; one that `parse` cannot read is no list of Kimai."""
 		response = self._send(
-			"GET",
-			"customers",
-			query=[("visible", "3"), ("orderBy", "id"), ("order", "ASC")],
-			call=Call.CUSTOMERS,
+			"GET", path, query=[*query, ("visible", "3"), ("orderBy", "id"), ("order", "ASC")], call=call
 		)
 		paged = sorted(name for name in _PAGING_HEADERS if name in response.headers)
 		if paged:
 			raise KimaiError(
 				ErrorCode.PAGING_INCONSISTENT,
 				status=response.status,
-				detail=f"the whole list of /api/customers was asked for, the answer carries {', '.join(paged)}",
+				detail=f"the whole list of /api/{path} was asked for, the answer carries {', '.join(paged)}",
 			)
 		try:
-			return parse_customer_records(self._json(response))
+			return parse(self._json(response))
 		except KimaiMasterDataError as error:
 			raise KimaiError(
 				ErrorCode.NOT_KIMAI, status=response.status, detail=self._mask(str(error))
@@ -856,8 +883,8 @@ class KimaiClient:
 		The answer must be a customer with an id (records.parse_customer_record), otherwise NOT_KIMAI. Kimai has
 		no call that creates a customer only when no other one has its name; a caller that must not create a second
 		one reads `customers` first."""
-		response = self._send("POST", "customers", _customer_body(name, visible), call=Call.CREATE_CUSTOMER)
-		return self._customer(response)
+		response = self._send("POST", "customers", _master_body(name, visible), call=Call.CREATE_CUSTOMER)
+		return self._record(response, parse_customer_record)
 
 	def update_customer(self, customer_id: int, name: str, visible: bool) -> KimaiCustomerRecord:
 		"""Gives the customer `customer_id` of Kimai this name and shows or hides it, and answers it as Kimai
@@ -869,28 +896,88 @@ class KimaiClient:
 		time zone and everything else a person keeps in Kimai stay as they are. An id Kimai has no customer for is
 		answered with 404 and raises with that status; an answer that is not this very customer raises
 		NOT_KIMAI."""
-		_check_customer_id(customer_id)
+		_check_record_id(customer_id, "customer")
 		response = self._send(
 			"PATCH",
 			f"customers/{customer_id}",
-			_customer_body(name, visible),
+			_master_body(name, visible),
 			call=Call.UPDATE_CUSTOMER,
 		)
-		return self._customer(response, customer_id)
+		return self._record(response, parse_customer_record, customer_id)
 
-	def _customer(self, response: Response, customer_id: int | None = None) -> KimaiCustomerRecord:
-		"""The customer a create or a change answers with; with `customer_id`, that very customer."""
+	def activities(self) -> tuple[KimaiActivityRecord, ...]:
+		"""Every global activity of Kimai the API user sees, the hidden ones included, in the order of their ids.
+		A global activity belongs to no project and serves them all; the activities of single projects are not
+		asked for, since an Activity Type of ERPNext belongs to no project either.
+
+		`GET /api/activities` with `globals=1` lists the activities without a project alone
+		(src/API/ActivityController.php:84 and 96-99, src/Repository/ActivityRepository.php:307-308 at 2.74.0), and
+		with `visible=3` the hidden ones among them (ActivityController.php:83 and 115-118,
+		ActivityRepository.php:284). Without `page` and `size` the whole list comes in one answer
+		(ActivityController.php:125-129), as for the customers, and the call needs the API permission and no other
+		(ActivityController.php:38-39 and 80).
+
+		Every row says which project it belongs to (records.parse_activity_record), so a caller sees an activity of
+		a project that an answer holds all the same; the client hands the rows on as Kimai sent them. A list that
+		is no array, or one row of it that cannot be read, raises NOT_KIMAI for the whole list."""
+		return self._whole_list("activities", [("globals", "1")], Call.ACTIVITIES, parse_activity_records)
+
+	def create_activity(self, name: str, visible: bool) -> KimaiActivityRecord:
+		"""Creates a global activity in Kimai with this name, shown or hidden, and answers it as Kimai stored it.
+
+		`POST /api/activities` needs create_activity (src/API/ActivityController.php:151-156 at 2.74.0). The name
+		and `visible` are all the app sends. The project of an activity may be empty
+		(src/Entity/Activity.php:53-58, the field is not required in src/Form/ActivityEditForm.php:74-88), and a
+		request that does not name it leaves it empty, as Kimai reads the request without clearing what it does not
+		name (ActivityController.php:165): the activity is a global one. Kimai gives it its number itself
+		(src/Activity/ActivityService.php:50-53).
+
+		The answer must be an activity with an id that belongs to no project, otherwise NOT_KIMAI: an activity
+		Kimai tied to a project is not what was asked for. Kimai has no call that creates an activity only when no
+		other one has its name; a caller that must not create a second one reads `activities` first."""
+		response = self._send("POST", "activities", _master_body(name, visible), call=Call.CREATE_ACTIVITY)
+		created = self._record(response, parse_activity_record)
+		if created.project is not None:
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI,
+				status=response.status,
+				detail=f"a global activity was asked for, the answer is activity {created.id} of project {created.project}",
+			)
+		return created
+
+	def update_activity(self, activity_id: int, name: str, visible: bool) -> KimaiActivityRecord:
+		"""Gives the activity `activity_id` of Kimai this name and shows or hides it, and answers it as Kimai
+		stored it.
+
+		`PATCH /api/activities/{id}` needs `edit` on the activity, which edit_activity grants
+		(src/API/ActivityController.php:179-183, src/Voter/ActivityVoter.php:72-136 at 2.74.0). Kimai changes only
+		the fields the request names (ActivityController.php:194), so the project of the activity, its number and
+		everything else a person keeps in Kimai stay as they are. An id Kimai has no activity for is answered with
+		404 and raises with that status; an answer that is not this very activity raises NOT_KIMAI."""
+		_check_record_id(activity_id, "activity")
+		response = self._send(
+			"PATCH",
+			f"activities/{activity_id}",
+			_master_body(name, visible),
+			call=Call.UPDATE_ACTIVITY,
+		)
+		return self._record(response, parse_activity_record, activity_id)
+
+	def _record[Record](
+		self, response: Response, parse: Callable[[object], Record], record_id: int | None = None
+	) -> Record:
+		"""The record a create or a change answers with; with `record_id`, that very record."""
 		try:
-			record = parse_customer_record(self._json(response))
+			record = parse(self._json(response))
 		except KimaiMasterDataError as error:
 			raise KimaiError(
 				ErrorCode.NOT_KIMAI, status=response.status, detail=self._mask(str(error))
 			) from None
-		if customer_id is not None and record.id != customer_id:
+		if record_id is not None and record.id != record_id:
 			raise KimaiError(
 				ErrorCode.NOT_KIMAI,
 				status=response.status,
-				detail=f"the answer for customer {customer_id} is about customer {record.id}",
+				detail=f"the answer for record {record_id} is about record {record.id}",
 			)
 		return record
 

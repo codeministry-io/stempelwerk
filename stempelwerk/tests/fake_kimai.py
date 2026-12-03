@@ -133,7 +133,12 @@ _LIST_REQUIREMENTS = {
 	"page": r"\d+",
 	"size": r"\d+",
 }
-_LIST_FLAGS = {"customers": {"full": r"0|1"}, "projects": {"ignoreDates": r"1"}, "activities": {}}
+_LIST_FLAGS = {
+	"customers": {"full": r"0|1"},
+	"projects": {"ignoreDates": r"1"},
+	# `globals` asks for the activities without a project alone (ActivityController.php:84).
+	"activities": {"globals": r"0|1|true|false"},
+}
 
 
 @dataclass
@@ -734,6 +739,12 @@ class FakeKimai:
 		matching = [
 			record for record in self._records(kind).values() if self._listed(kind, record, visibility)
 		]
+		if params.get("globals") in ("1", "true"):
+			# Only "1" and "true" switch it on (ActivityController.php:96-99); the list then holds the activities
+			# without a project and no other (src/Repository/ActivityRepository.php:307-308). The fake applies the
+			# filter after the one of `visible`, which gives the same list: a global activity has no project whose
+			# visibility could count (ActivityRepository.php:284-305).
+			matching = [record for record in matching if record.project is None]
 		# Ordered by name, ascending, unless asked otherwise (CustomerController.php:84-85 and the defaults of
 		# src/Repository/Query/CustomerQuery.php:48-49). That the database compares names without regard to case, and
 		# the id as the second key, are assumed, not verified.

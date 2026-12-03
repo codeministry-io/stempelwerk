@@ -12,6 +12,7 @@ the app prices hours from ERPNext.
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -51,19 +52,18 @@ class KimaiRecordError(ValueError):
 
 
 class KimaiMasterDataError(ValueError):
-	"""A customer of Kimai, or a list of them, that cannot be read with certainty.
+	"""A customer or an activity of Kimai, or a list of them, that cannot be read with certainty.
 
 	`record_id` is the Kimai id of the record, None when the id itself could not be read or the list as a whole is
-	meant; `field` is the field, or `list` and `record` for the whole value. The message holds no value of Kimai
-	but the id, so it can go to a log as it is."""
+	meant; `field` is the field, or `list` and `record` for the whole value; `kind` is the word for the record,
+	"customer" or "activity". The message holds no value of Kimai but the id, so it can go to a log as it is."""
 
-	def __init__(self, record_id: int | None, field: str, reason: str):
+	def __init__(self, record_id: int | None, field: str, reason: str, kind: str = "customer"):
 		self.record_id = record_id
 		self.field = field
 		self.reason = reason
-		record = (
-			"Kimai customer without a readable id" if record_id is None else f"Kimai customer {record_id}"
-		)
+		self.kind = kind
+		record = f"Kimai {kind} without a readable id" if record_id is None else f"Kimai {kind} {record_id}"
 		super().__init__(f"{record}: {field} {reason}")
 
 
@@ -78,6 +78,22 @@ class KimaiCustomerRecord:
 	id: int
 	name: str
 	visible: bool
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiActivityRecord:
+	"""An activity as the master data sync reads it from `GET /api/activities` and from the answer of a create or a
+	change: the id, the name, whether Kimai shows it, and the id of the project it belongs to, None for a global
+	activity that serves every project. The first three are in the group Default of the entity
+	(src/Entity/Activity.php:46-52, 62-69 and 81-86 at Kimai 2.74.0); the project comes as its id in the group
+	Activity, which the list and the single answer both carry (Activity.php:33,
+	src/API/ActivityController.php:43-44), and as null for a global activity, since Kimai writes a null value out
+	(config/packages/fos_rest.yaml:8-9)."""
+
+	id: int
+	name: str
+	visible: bool
+	project: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,38 +259,71 @@ def parse_page(data: object) -> KimaiPage:
 	)
 
 
-def parse_customer_record(data: object) -> KimaiCustomerRecord:
-	"""One customer of Kimai; anything that is not an object with a positive id, a name that is a text and not
-	blank, and a boolean `visible` raises `KimaiMasterDataError`. The name is kept as Kimai sent it."""
+def _master_values(data: object, kind: str) -> tuple[int, str, bool]:
+	"""The id, the name and `visible` of a record of master data; anything that is not an object with a positive
+	id, a name that is a text and not blank, and a boolean `visible` raises `KimaiMasterDataError`. The name is kept
+	as Kimai sent it."""
 	if not isinstance(data, dict):
-		raise KimaiMasterDataError(None, "record", f"must be an object, got {_kind(data)}")
+		raise KimaiMasterDataError(None, "record", f"must be an object, got {_kind(data)}", kind)
 	try:
 		record_id = _identifier(data, "id")
 	except KimaiRecordError as error:
-		raise KimaiMasterDataError(None, error.field, error.reason) from None
+		raise KimaiMasterDataError(None, error.field, error.reason, kind) from None
 	try:
 		name = _text(data, "name", "")
 		visible = _flag(data, "visible")
 	except KimaiRecordError as error:
-		raise KimaiMasterDataError(record_id, error.field, error.reason) from None
+		raise KimaiMasterDataError(record_id, error.field, error.reason, kind) from None
 	if not name.strip():
-		raise KimaiMasterDataError(record_id, "name", "must not be blank")
-	return KimaiCustomerRecord(id=record_id, name=name, visible=visible)
+		raise KimaiMasterDataError(record_id, "name", "must not be blank", kind)
+	return record_id, name, visible
 
 
-def parse_customer_records(data: object) -> tuple[KimaiCustomerRecord, ...]:
-	"""The list of `GET /api/customers`, in the order Kimai sent it. One row that cannot be read, or an id that
-	two rows share, refuses the whole list: the sync looks in it for the customer of a name before it creates one,
-	and a row left out could be exactly that customer."""
+def _master_list[Record](data: object, kind: str, parse: Callable[[object], Record]) -> tuple[Record, ...]:
+	"""A list of master data in the order Kimai sent it. One row that cannot be read, or an id that two rows
+	share, refuses the whole list: the sync looks in it for the record of a name before it creates one, and a row
+	left out could be exactly that record."""
 	if not isinstance(data, list):
-		raise KimaiMasterDataError(None, "list", f"must be an array, got {_kind(data)}")
-	records = tuple(parse_customer_record(row) for row in data)
+		raise KimaiMasterDataError(None, "list", f"must be an array, got {_kind(data)}", kind)
+	records = tuple(parse(row) for row in data)
 	repeated = [
 		record_id for record_id, count in Counter(record.id for record in records).items() if count > 1
 	]
 	if repeated:
-		raise KimaiMasterDataError(repeated[0], "id", "is the id of more than one row of the list")
+		raise KimaiMasterDataError(repeated[0], "id", "is the id of more than one row of the list", kind)
 	return records
+
+
+def parse_customer_record(data: object) -> KimaiCustomerRecord:
+	"""One customer of Kimai, or `KimaiMasterDataError` (_master_values)."""
+	record_id, name, visible = _master_values(data, "customer")
+	return KimaiCustomerRecord(id=record_id, name=name, visible=visible)
+
+
+def parse_customer_records(data: object) -> tuple[KimaiCustomerRecord, ...]:
+	"""The list of `GET /api/customers`, refused as a whole for one row that cannot be read (_master_list)."""
+	return _master_list(data, "customer", parse_customer_record)
+
+
+def parse_activity_record(data: object) -> KimaiActivityRecord:
+	"""One activity of Kimai, or `KimaiMasterDataError`. Beyond the id, the name and `visible` it must say which
+	project it belongs to: `project` is null for a global activity and the positive id of its project otherwise.
+	An answer without the field is refused, since it would not say whether the activity is a global one."""
+	record_id, name, visible = _master_values(data, "activity")
+	try:
+		project, path = _whole_number(data, "project", "")
+	except KimaiRecordError as error:
+		raise KimaiMasterDataError(record_id, error.field, error.reason, "activity") from None
+	if project is not None and project < 1:
+		raise KimaiMasterDataError(
+			record_id, path, f"must be a positive whole number or null, got {project}", "activity"
+		)
+	return KimaiActivityRecord(id=record_id, name=name, visible=visible, project=project)
+
+
+def parse_activity_records(data: object) -> tuple[KimaiActivityRecord, ...]:
+	"""The list of `GET /api/activities`, refused as a whole for one row that cannot be read (_master_list)."""
+	return _master_list(data, "activity", parse_activity_record)
 
 
 def _entry(entry_id: int, data: dict) -> KimaiEntry:

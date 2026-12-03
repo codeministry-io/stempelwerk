@@ -305,10 +305,11 @@ the warning on every run; that is the price of not having a setting for it.
 
 ## Customers, projects and activities
 
-The master data sync is being built: with its settings switched on, the app creates customers in Kimai, and will
-create projects and activities, rename them and hide them. So far the client reads, creates and changes customers
-(`KimaiClient.customers`, `create_customer`, `update_customer`, tested in
-`stempelwerk/tests/test_kimai_master_client.py`) and has no call for projects and activities; this section
+The master data sync is being built: with its settings switched on, the app creates customers and global
+activities in Kimai, and will create projects, rename the records and hide them. So far the client reads, creates
+and changes customers and global activities (`KimaiClient.customers`, `create_customer`, `update_customer`,
+`activities`, `create_activity`, `update_activity`, tested in
+`stempelwerk/tests/test_kimai_master_client.py`) and has no call for projects; this section
 holds what was read in Kimai's source for those calls, and the fake Kimai answers the routes accordingly
 (`stempelwerk/tests/fake_kimai.py`, proven in `stempelwerk/tests/test_fake_kimai.py`). The three controllers are
 built alike, so one row covers all three kinds unless it says otherwise.
@@ -330,6 +331,9 @@ built alike, so one row covers all three kinds unless it says otherwise.
 | Kimai fills in the number, country, language, currency and time zone of a new customer itself | [CustomerService.php:55-62](https://github.com/kimai/kimai/blob/2.74.0/src/Customer/CustomerService.php#L55-L62) | yes | read in the source |
 | a customer is created from its name alone: Kimai builds the new customer with its own defaults before it reads the request, and its own test creates one with nothing but the name | [CustomerController.php:143-150](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L143-L150), [CustomerControllerTest.php:490-510](https://github.com/kimai/kimai/blob/2.74.0/tests/API/CustomerControllerTest.php#L490-L510) | yes | read in the source |
 | the id, the name and `visible` of a customer are in every answer that holds one (group `Default`) | [Customer.php:41-55](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Customer.php#L41-L55), [Customer.php:68-73](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Customer.php#L68-L73) | yes | read in the source |
+| `globals=1` or `globals=true` on `GET /api/activities` lists the activities without a project alone, with `visible=3` the hidden ones among them | [ActivityController.php:84](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L84), [ActivityController.php:96-99](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L96-L99), [ActivityRepository.php:284-308](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/ActivityRepository.php#L284-L308) | yes | read in the source |
+| an activity is created global when the request names no project: the field is not required, and Kimai gives the new activity its number itself | [ActivityController.php:158-165](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L158-L165), [ActivityEditForm.php:74-88](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ActivityEditForm.php#L74-L88), [ActivityService.php:50-53](https://github.com/kimai/kimai/blob/2.74.0/src/Activity/ActivityService.php#L50-L53) | yes | read in the source |
+| the id, the name and `visible` of an activity are in every answer that holds one (group `Default`), and its project as an id, `null` for a global activity, since null values are written out | [Activity.php:46-52](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L46-L52), [Activity.php:62-69](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L62-L69), [Activity.php:81-86](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L81-L86), [Activity.php:33](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L33), [ActivityController.php:43-44](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L43-L44), [fos_rest.yaml:8-9](https://github.com/kimai/kimai/blob/2.74.0/config/packages/fos_rest.yaml#L8-L9) | yes | read in the source |
 | `DELETE /api/<kind>/{id}` needs the voter attribute `delete`, which only `delete_customer`, `delete_project` or `delete_activity` grant, and answers 204 without a body | [CustomerController.php:196-207](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L196-L207), [ProjectController.php:262-270](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L262-L270), [ActivityController.php:211-219](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L211-L219); [CustomerVoter.php:75-82](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/CustomerVoter.php#L75-L82), [ProjectVoter.php:74-81](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ProjectVoter.php#L74-L81), [ActivityVoter.php:72-79](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ActivityVoter.php#L72-L79) | yes | read in the source |
 | a deleted customer takes its projects along, a deleted project its activities, and both and a deleted activity the time entries booked on them | [CustomerController.php:190-194](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L190-L194); [Project.php:55-56](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L55-L56), [Activity.php:53-54](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L53-L54), [Timesheet.php:149-157](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L149-L157) | yes | read in the source |
 
@@ -345,6 +349,17 @@ The client reads the list of customers in one request, with `visible=3`, `orderB
 `size`: Kimai then answers every customer at once, so no customer can slip between two pages while the sync looks
 for one of the same name. An answer with a paging header is refused as a part of the list, and one row that cannot
 be read (no positive id, no name, a `visible` that is no boolean, an id twice) refuses the whole list.
+
+### What the app sends for an activity
+
+An Activity Type of ERPNext belongs to no project, so it becomes a global activity of Kimai: the app sends the name
+and `visible` and never a project, on a create and on a change alike. The client reads the list of activities with
+`globals=1`, `visible=3`, `orderBy=id` and neither `page` nor `size`, so it holds every global activity and no
+activity of a project. Each row must say which project it belongs to, `null` for a global one; a row without the
+field refuses the whole list. Before the sync creates an activity it looks in that list for one of the same name
+that no mapping names yet, and passes over a row that names a project even if an answer should hold one: an activity
+of a project serves that project alone and is never tied to an Activity Type. An answer to a create that names a
+project is refused as well.
 
 ### The app never deletes in Kimai
 
@@ -367,7 +382,7 @@ API token's user needs none of the three delete permissions and should not hold 
   teams ([CustomerRepository.php:95-123](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/CustomerRepository.php#L95-L123);
   line checked: yes). In the fake no record has a team and the API user sees every record.
 - Every query parameter of the lists but `visible`, `order`, `orderBy` (`id`, `name`), `page`, `size`, `full` on
-  customers and `ignoreDates` on projects, and every form field but the name, the parent, `visible` and the few
+  customers, `ignoreDates` on projects and `globals` on activities, and every form field but the name, the parent, `visible` and the few
   neighbours it ignores (`number`, `comment`, `color`, `billable`). A request that uses another one makes the fake
   raise an error instead of answering with something Kimai might not.
 - Start and end dates of a project: a project of the fake has none, so `ignoreDates` changes nothing there.

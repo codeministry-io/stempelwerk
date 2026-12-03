@@ -19,7 +19,7 @@ from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN
 from stempelwerk.tests.fetch_case import FetchCase
-from stempelwerk.tests.test_sync_switch import ACTIVITY_TYPES, ALL, CUSTOMERS, NOTE, PROJECTS, SyncSwitchCase
+from stempelwerk.tests.test_sync_switch import ALL, CUSTOMERS, NOTE, PROJECTS, SyncSwitchCase
 from stempelwerk.timesheet_fields import MISSING_PART, STATE
 
 MAPPING = "Kimai Mapping"
@@ -278,16 +278,15 @@ class SyncCustomerLeftTest(SyncCustomerCase):
 		self.assertEqual([outcome.code for outcome in result.outcomes], ["name_too_short"])
 		self.assertEqual(result.failed, 1)
 
-	def test_the_notes_of_projects_and_activity_types_wait_for_their_own_run(self):
-		self.switch(**{CUSTOMERS: ALL, PROJECTS: ALL, ACTIVITY_TYPES: ALL})
+	def test_the_notes_of_projects_wait_for_their_own_run(self):
+		self.switch(**{CUSTOMERS: ALL, PROJECTS: ALL})
 		customer = self.customer("Invented Customer Beside Other Kinds Ltd")
 		site_data.project("Invented Project Waiting For Its Run")
-		site_data.activity_type("Invented Activity Type Waiting For Its Run")
 
 		run.run()
 
 		self.assertEqual(self.kimai_names(), [customer])
-		self.assertEqual(sorted(note["kind"] for note in self.notes()), ["Activity", "Project"])
+		self.assertEqual(sorted(note["kind"] for note in self.notes()), ["Project"])
 		self.assertEqual({route for _, route in self.sent()}, {"/api/customers"})
 
 
