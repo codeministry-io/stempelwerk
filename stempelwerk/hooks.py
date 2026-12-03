@@ -34,13 +34,18 @@ scheduler_events = {
 # The export mark in Kimai follows the Timesheet: the fetch sets it once the Timesheet is stored
 # (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).
 #
-# The master data sync follows Customer, Project and Activity Type: saving one notes it for Kimai when its kind is
-# switched on in the settings, and does nothing when it is not (stempelwerk.sync.hooks). No hook calls Kimai.
+# The master data sync follows Customer, Project and Activity Type: saving or renaming one notes it for Kimai
+# when its kind is switched on in the settings, and does nothing when it is not (stempelwerk.sync.hooks). No hook
+# calls Kimai.
+_SYNC_EVENTS = {
+	"on_update": "stempelwerk.sync.hooks.on_update",
+	"after_rename": "stempelwerk.sync.hooks.after_rename",
+}
 doc_events = {
 	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},
-	"Customer": {"on_update": "stempelwerk.sync.hooks.on_update"},
-	"Project": {"on_update": "stempelwerk.sync.hooks.on_update"},
-	"Activity Type": {"on_update": "stempelwerk.sync.hooks.on_update"},
+	"Customer": _SYNC_EVENTS,
+	"Project": _SYNC_EVENTS,
+	"Activity Type": _SYNC_EVENTS,
 }
 
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext

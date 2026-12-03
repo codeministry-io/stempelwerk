@@ -312,9 +312,9 @@ row is imported as Unmapped and waits for the row.
 | Activity | Activity Type |
 | User | Employee (needed only while "Users must be mapped to employees" is ticked) |
 
-A row has Kind, Kimai ID, Kimai Name (for reading only, it decides nothing), Target Type (follows from the kind) and
-Target. It is named `<Kind>-<Kimai ID>`, so each Kimai thing has at most one row; Kind and Kimai ID cannot be changed
-once the row is saved. Several rows may point at the same ERPNext record.
+A row has Kind, Kimai ID, Kimai Name (for reading only, it decides nothing), Target Type (follows from the kind),
+Target and Sent Fingerprint (the bookkeeping of the master data sync, see below). It is named `<Kind>-<Kimai ID>`,
+so each Kimai thing has at most one row; Kind and Kimai ID cannot be changed once the row is saved. Several rows may point at the same ERPNext record.
 
 An unmapped entry is kept, not skipped: its draft Timesheet holds the hours, every part that is mapped, the Mapping
 State "Unmapped", the missing kinds under "Missing Mapping" (such as `Project,User`) and the Kimai ids and names of
@@ -334,6 +334,22 @@ submitted Timesheet is never edited: when the mapping no longer gives what it ho
 
 Rows are made in the Kimai Mapping list or with "Map" on an unmapped entry of the
 [import overview](overview.md#what-the-page-shows).
+
+### Mapped records and the master data sync
+
+While the kind of a record is switched on in the section "Master data sync", a Customer, Project or Activity Type
+that has a row is kept up to date in Kimai: its name, whether Kimai shows it and, for a project, its customer go to
+the Kimai record of the row as one `PATCH`, and no record is created (`_update` in `stempelwerk/sync/run.py`,
+`stempelwerk/tests/test_sync_update.py`).
+
+| What | How |
+|---|---|
+| A save that changes none of the three | Sends nothing. The row keeps a checksum of what Kimai answered last (Sent Fingerprint), which outlives the note of the save; the run compares what Kimai should hold with it. |
+| A row made by hand | Has no checksum, so the first save of its record brings the Kimai record to the name of ERPNext. |
+| Renaming the record | `rename_doc` writes the new name into the Target of every row, since Target is a Dynamic Link (`rename_dynamic_links`, `frappe/model/rename_doc.py:651-670`, called in line 178, at v16.61.0), so the row stays. A rename is no save and runs no `on_update` (`rename_doc.py:108-232`); the app follows it with `after_rename` (line 198), which takes away the note of the old name, since a note names its record as plain text that no rename follows, and notes the record under the new one. |
+| Kimai Name | Follows the name Kimai answers after a change. |
+| The Kimai record is gone | A change Kimai answers with 404, while its list can be read and does not hold the record, is reported once as `kimai_record_gone`. Nothing is created in its place, and the row stays until a person removes or changes it. |
+| Several rows point at the record | None of the Kimai records is changed; the record is reported once as `mapped_ambiguous`. A record merged into another one by a rename hands its rows to that one and ends up here. |
 
 ## Roles
 

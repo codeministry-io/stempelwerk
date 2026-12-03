@@ -358,6 +358,8 @@ be read (no positive id, no name, a `visible` that is no boolean, an id twice) r
 | Kimai gives a new project its number itself, and a new project uses the global activities | [ProjectService.php:51-54](https://github.com/kimai/kimai/blob/2.74.0/src/Project/ProjectService.php#L51-L54), [Project.php:183](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L183) | yes | read in the source |
 | a `PATCH` changes only the fields the request names | [ProjectController.php:245](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L245) | yes | read in the source |
 | the customers a project may choose from are the visible ones; a hidden customer is a choice only for the project that has it already | [ProjectEditForm.php:41-48](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ProjectEditForm.php#L41-L48), [ProjectEditForm.php:113-116](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ProjectEditForm.php#L113-L116), [CustomerRepository.php:147-156](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/CustomerRepository.php#L147-L156) | yes | read in the source; that the API answers such a request with 400 is assumed from the form, not verified against a running Kimai |
+| a project may be moved to another customer with a `PATCH`: `customer` is a field of the form of an existing project too, and no validator of a project looks at a changed customer | [ProjectEditForm.php:113-116](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ProjectEditForm.php#L113-L116), [ProjectValidator.php:38-76](https://github.com/kimai/kimai/blob/2.74.0/src/Validator/Constraints/ProjectValidator.php#L38-L76) | yes | read in the source; not verified against a running Kimai |
+| a time entry names its project and its activity and no customer, so the entries of a project that moves belong to the new customer from then on | [Timesheet.php:149-162](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L149-L162) | yes | read in the source |
 
 A project of Kimai belongs to a customer, so the app sends the name, `visible` and the Kimai id of the customer, and
 nothing else, on a create and on a change alike. The client reads the list of projects with `ignoreDates=1`,
@@ -370,6 +372,11 @@ The sync sends a project under the Kimai customer its customer in ERPNext is map
 it looks among the projects of that customer in Kimai for one of the same name that no mapping names yet; a project
 of the same name under another customer is another project and is never taken over. A customer that is not in Kimai
 yet is sent first.
+
+A project whose customer changes in ERPNext moves in Kimai to the Kimai customer of the new one, with the same
+`PATCH` that carries its name; its time entries stay on the project and so follow it. Kimai takes the move only to
+a customer it shows: a move under a hidden customer is answered with 400, and the sync reports the project as
+refused and leaves it where it was (`stempelwerk/tests/test_sync_update.py`).
 
 ### What the app sends for an activity
 

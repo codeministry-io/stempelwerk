@@ -21,9 +21,10 @@ type Translate = Callable[[str], str]
 # What became of a note in a run.
 CREATED = "created"
 ADOPTED = "adopted"
-# Not written by any run yet: changing and hiding a record of Kimai are built later. Their counters exist already,
-# so the log keeps its fields.
+# A record with a mapping that a run changed in Kimai.
 UPDATED = "updated"
+# Not written by any run yet: hiding a record of Kimai is built later. Its counter exists already, so the log
+# keeps its fields.
 HIDDEN = "hidden"
 SKIPPED = "skipped"
 LEFT = "left"
@@ -224,6 +225,16 @@ def record_text(code: object, _: Translate) -> str:
 			return _(
 				"Several customers of Kimai are mapped to the customer of the project, so it is open under which "
 				"of them the project belongs. Create the project in Kimai and map it by hand."
+			)
+		case "kimai_record_gone":
+			return _(
+				"The record of Kimai this record is mapped to no longer exists there. Nothing was created in its "
+				"place: remove the mapping, or map the record that stands for it now."
+			)
+		case "mapped_ambiguous":
+			return _(
+				"Several records of Kimai are mapped to this record, so it is open which of them a change belongs "
+				"to. None of them was changed."
 			)
 	return _("This record could not be sent to Kimai.")
 

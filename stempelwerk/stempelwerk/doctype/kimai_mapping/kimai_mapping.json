@@ -12,7 +12,8 @@
   "kimai_name",
   "column_break_target",
   "target_doctype",
-  "target"
+  "target",
+  "sent_fingerprint"
  ],
  "fields": [
   {
@@ -64,6 +65,14 @@
    "in_standard_filter": 1,
    "search_index": 1,
    "description": "The record in ERPNext that time booked in Kimai on this customer, project, activity or user is billed to. Several Kimai rows may point at the same record."
+  },
+  {
+   "fieldname": "sent_fingerprint",
+   "fieldtype": "Data",
+   "label": "Sent Fingerprint",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "A checksum of what the master data sync last knew Kimai to hold for this row, by which Stempelwerk sees whether a saved record has anything new for Kimai. Empty for a row made by hand."
   }
  ],
  "index_web_pages_for_search": 0,

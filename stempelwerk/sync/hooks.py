@@ -11,6 +11,12 @@ Frappe calls `on_update` after every save and after an insert as well (Document.
 insert and save, frappe/model/document.py:1723-1739 at v16.61.0), so the one event covers a new record and a changed
 one.
 
+Renaming a record is no save: `rename_doc` writes the new name into the tables and calls `after_rename`, and no
+`on_update` (frappe/model/rename_doc.py:108-232 at v16.61.0). It moves the `target` of every Kimai Mapping along,
+as that is a Dynamic Link (rename_dynamic_links, rename_doc.py:651-670, called in line 178), so the record keeps its
+mapping. A note names its record as plain text, which no rename follows; `after_rename` takes the note of the old
+name away and notes the record under its new one.
+
 Frappe is imported inside the functions, so the package stays importable without a bench."""
 
 from stempelwerk.mapping.rules import TARGET_DOCTYPES, MappingKind
@@ -29,6 +35,26 @@ def on_update(doc, method=None):
 	if not site.syncs(doc.doctype, doc.get(fields.FIELD)):
 		return
 	note(KINDS[doc.doctype], doc.name)
+	run.queue()
+
+
+def after_rename(doc, method=None, old=None, new=None, merge=False):
+	"""Customer, Project and Activity Type after_rename: the note of the old name is taken away, whatever the
+	settings say by now, since no record of that name is left; the record is noted under its new name like a saved
+	one, as a rename may change the name Kimai shows: the name of an Activity Type is its text, and that of a
+	Customer may be its customer name. A record merged into another one hands its mappings to that one
+	(rename_doc.py:178); the run then finds several and changes none (stempelwerk.sync.run)."""
+	import frappe
+
+	from stempelwerk.kimai import site
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, name_of
+	from stempelwerk.sync import fields, run
+
+	kind = KINDS[doc.doctype]
+	frappe.db.delete(DOCTYPE, {"name": name_of(kind, old)})
+	if not site.syncs(doc.doctype, doc.get(fields.FIELD)):
+		return
+	note(kind, new)
 	run.queue()
 
 

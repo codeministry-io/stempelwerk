@@ -180,6 +180,22 @@ def write_synced(kind: MappingKind | str, kimai_id: int, kimai_name: str, target
 	return doc.flags.get(APPLIED_FLAG)
 
 
+def note_sent(kind: MappingKind | str, kimai_id: int, kimai_name: str, fingerprint: str | None) -> None:
+	"""Keep on the Kimai Mapping record of a Kimai thing what the master data sync knows Kimai to hold after it
+	created, took over or changed the record there: the name as Kimai answered it and the checksum of the values
+	(stempelwerk.sync.rules.fingerprint), by which a later save of the record sends a change only when there is
+	one. Neither value decides how an entry is resolved, so the row is written past its controller and no draft is
+	resolved again."""
+	import frappe
+
+	frappe.db.set_value(
+		DOCTYPE,
+		document_name(MappingKind(kind), kimai_id),
+		{"kimai_name": kimai_name, "sent_fingerprint": fingerprint},
+		update_modified=False,
+	)
+
+
 def save_mapping(request: MappingRequest) -> MapResult:
 	"""Save the Kimai Mapping record of the request and apply it to every open entry of the same Kimai thing, so
 	those entries are resolved without a new fetch; answer the record, what applying it counted and each Timesheet

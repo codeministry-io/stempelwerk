@@ -24,6 +24,7 @@ class KimaiMapping(Document):
 		kimai_id: DF.Int
 		kimai_name: DF.Data | None
 		kind: DF.Literal["Customer", "Project", "Activity", "User"]
+		sent_fingerprint: DF.Data | None
 		target: DF.DynamicLink
 		target_doctype: DF.Link | None
 	# end: auto-generated types

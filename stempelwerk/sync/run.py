@@ -1,9 +1,18 @@
 """The run of the master data sync: it works off the notes the saves left (stempelwerk.sync.hooks) and sends each
 noted record to Kimai, outside any save.
 
-So far a run sends customers, projects and activity types that Kimai does not know yet. A note that asks to hide a
-record, and a record that has its mapping already, are left as they are; their handling is not built yet, and a note
-left alone costs nothing but its row.
+A run sends the customers, projects and activity types that Kimai does not know yet, and brings a record that has
+its mapping up to date there (`_update`). A note that asks to hide a record is left as it is; its handling is not
+built yet.
+
+A record with a mapping is changed, never created: the name, whether Kimai shows it and, for a project, its
+customer go as one PATCH to the record of Kimai its mapping names. Nothing is sent while what Kimai should hold is
+what it holds already: the mapping keeps a fingerprint of the values Kimai answered last (`sent_fingerprint` of the
+Kimai Mapping, which outlives the note), and a save that changed none of the three leaves the run with nothing to
+do. The name on the mapping follows the name Kimai answers. A mapped record that Kimai no longer has, a 404 the
+list of Kimai confirms (`_gone`), is refused with a code of its own and nothing is created in its place; a record
+that several records of Kimai are mapped to changes none of them, since choosing one would be a guess. A mapping a
+person made by hand has no fingerprint, so the first save of its record brings Kimai to the values of ERPNext.
 
 For a record without a mapping the run first looks in Kimai for a record of the same name that no Kimai Mapping
 names (rules.adoption) and takes that one over instead of creating a second one. Kimai has no call that creates a
@@ -44,7 +53,7 @@ the run then commits: what Kimai holds is on the site before the next record is 
 again while the run worked on it is not deleted (`_forget_note`): it stands for a change Kimai has not seen.
 
 No record is created twice: there is one note per kind and record (the name of a Kimai Sync Item), one run at a
-time (the lock below), a record that has a mapping is never created (`_mapped_to`), and one that has none takes
+time (the lock below), a record that has a mapping is never created (`_work`), and one that has none takes
 over the record of its name before anything is created.
 
 A failure of a record never raises out of a run. The record keeps its note, the outcome of the note carries the
@@ -91,6 +100,7 @@ from stempelwerk.sync.result import (
 	SKIPPED,
 	TIME_BUDGET,
 	UNEXPECTED,
+	UPDATED,
 	Outcome,
 	Result,
 )
@@ -127,11 +137,11 @@ NAME_FIELDS = {"Customer": "customer_name", "Project": "project_name", "Activity
 # The fields of a record of ERPNext that say whether it is in use, by its DocType (rules.visible).
 USE_FIELDS = {"Customer": ("disabled",), "Project": ("status",), "Activity Type": ("disabled",)}
 
-# The calls of the client that list and create the records of a kind in Kimai.
+# The calls of the client that list, create and change the records of a kind in Kimai.
 CLIENT_CALLS = {
-	rules.Kind.CUSTOMER: ("customers", "create_customer"),
-	rules.Kind.PROJECT: ("projects", "create_project"),
-	rules.Kind.ACTIVITY: ("activities", "create_activity"),
+	rules.Kind.CUSTOMER: ("customers", "create_customer", "update_customer"),
+	rules.Kind.PROJECT: ("projects", "create_project", "update_project"),
+	rules.Kind.ACTIVITY: ("activities", "create_activity", "update_activity"),
 }
 
 # Why a note was skipped, left or failed, beyond the codes of the client, of the rules and of the result
@@ -149,6 +159,11 @@ CUSTOMER_SWITCHED_OFF = "customer_switched_off"
 CUSTOMER_DISABLED = "customer_disabled"
 CUSTOMER_NOT_SYNCED = "customer_not_synced"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
+# A record with a mapping whose values are what Kimai holds already: nothing is sent and nothing is reported.
+UNCHANGED = "unchanged"
+# The record of Kimai a mapping names is gone there, and several records of Kimai are mapped to one of ERPNext.
+KIMAI_RECORD_GONE = "kimai_record_gone"
+MAPPED_AMBIGUOUS = "mapped_ambiguous"
 # A refused note that a run looked at again and found as it was: nothing is sent and nothing is reported.
 REFUSED_UNCHANGED = "refused_unchanged"
 # Kimai answered the record with 400 and the errors of its form.
@@ -546,10 +561,9 @@ def _work(state: _State, note) -> Outcome:
 	# the settings do not let it through.
 	if not site.syncs(doctype, values[fields.FIELD]):
 		return outcome(SKIPPED, SWITCHED_OFF)
-	if _mapped_to(note.kind, note.record):
-		# Bringing a record up to date that Kimai holds already is not built yet.
-		return outcome(LEFT, NOT_BUILT)
-	if not rules.visible(note.kind, disabled=values.get("disabled"), status=values.get("status")):
+	mapped = _kimai_ids_of(note.kind, note.record)
+	visible = rules.visible(note.kind, disabled=values.get("disabled"), status=values.get("status"))
+	if not mapped and not visible:
 		# A record out of use that Kimai never held is not created there only to be hidden, and a Kimai Mapping
 		# refuses a disabled target. Taking it into use again is a save, which notes it again.
 		_forget_note(note)
@@ -559,6 +573,9 @@ def _work(state: _State, note) -> Outcome:
 	if problem:
 		# Before anything is sent, the customer of a project among it.
 		return _refuse(note.kind, note.record, note, problem, {"name": name})
+	if len(mapped) > 1:
+		# Which of them the change belongs to is open, and the same name on all of them would be a guess.
+		return _refuse(note.kind, note.record, note, MAPPED_AMBIGUOUS, {"mapped": mapped})
 
 	customer = None
 	if note.kind == rules.Kind.PROJECT:
@@ -572,7 +589,92 @@ def _work(state: _State, note) -> Outcome:
 				return _refuse(note.kind, note.record, note, customer.code, customer.facts)
 			return _pending(note.kind, note.record, note, customer.code)
 
+	if mapped:
+		return _update(state, note, name, visible, mapped[0], customer)
 	return _send(state, note, note.kind, note.record, name, customer)
+
+
+def _update(state: _State, note, name: object, visible: bool, kimai_id: int, customer: int | None) -> Outcome:
+	"""Bring the record of Kimai that the mapping of a noted record names to the values of ERPNext: one PATCH with
+	the name, whether Kimai shows it and, for a project, the Kimai id of its customer. Kimai lets a project move to
+	another customer and its time entries go with it, since an entry names its project and no customer
+	(docs/kimai.md); a customer Kimai hides takes no project it does not have already, which Kimai answers with
+	400 and the run reports as any refused record.
+
+	Nothing is sent when the fingerprint of these values is the one the mapping holds, or when a refusal of these
+	very values stands on the note. After the change the mapping holds the name and the fingerprint of what Kimai
+	answered, so the next save is compared with what Kimai really has."""
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
+
+	kind, record = note.kind, note.record
+	try:
+		payload = rules.payload(kind, name, visible=visible, customer=customer)
+	except rules.SyncRuleError as error:
+		return _refuse(kind, record, note, error.code, {"name": name})
+	fingerprint = rules.fingerprint(payload)
+	if _sent_fingerprint(kind, kimai_id) == fingerprint:
+		_forget_note(note)
+		return Outcome(kind, record, SKIPPED, UNCHANGED)
+	# What a refusal of a record that is gone is about: the record of Kimai and the values it should have got.
+	gone = rules.refusal_fingerprint(kind, KIMAI_RECORD_GONE, {"kimai_id": kimai_id, "sent": fingerprint})
+	if note.state == REFUSED and (note.error_code, note.sent_fingerprint) in (
+		(RECORD_REFUSED, fingerprint),
+		(KIMAI_RECORD_GONE, gone),
+	):
+		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
+
+	try:
+		changed = getattr(_client(state), CLIENT_CALLS[kind][2])(kimai_id, **payload.values())
+	except KimaiError as error:
+		code = error.code.value
+		text = site.describe(error)
+		if error.code is ErrorCode.RECORD_REFUSED:
+			return _refuse(kind, record, note, code, {}, text=text, fingerprint=fingerprint)
+		if error.code is ErrorCode.NOT_FOUND and _gone(state, kind, kimai_id):
+			# Never a create: the mapping still says which record of Kimai this one was, and a person decides
+			# what takes its place.
+			return _refuse(kind, record, note, KIMAI_RECORD_GONE, {}, fingerprint=gone)
+		if rules.ends_run(code):
+			state.stopped, state.stopped_text = code, text
+		return _pending(kind, record, note, code, text)
+	except _NotConfigured:
+		state.stopped = NOT_CONFIGURED
+		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
+		return _pending(kind, record, note, NOT_CONFIGURED, state.stopped_text)
+	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed))
+	_forget_note(note)
+	return Outcome(kind, record, UPDATED)
+
+
+def _gone(state: _State, kind: str, kimai_id: int) -> bool:
+	"""Whether a record of Kimai that a change was answered with 404 for is gone for certain: the list of its kind
+	can be read and does not hold it. A 404 alone may come from an address that is no Kimai, or from a proxy
+	before it, and then every mapped record would look deleted; the list is read once per run at most. An
+	activity of a project is not in the list the client reads, so one mapped by hand counts as gone here once
+	Kimai answers its id with 404."""
+	try:
+		return all(listed.id != kimai_id for listed in _listed(state, kind))
+	except KimaiError:
+		return False
+
+
+def _held(kind: str, held) -> str | None:
+	"""The fingerprint of a record as Kimai holds it, from a row of its list or the answer of a change, or None
+	when the rules cannot read it; the next save of the record then sends its values."""
+	try:
+		return rules.fingerprint(
+			rules.payload(kind, held.name, visible=held.visible, customer=getattr(held, "customer", None))
+		)
+	except rules.SyncRuleError:
+		return None
+
+
+def _sent_fingerprint(kind: str, kimai_id: int) -> str | None:
+	import frappe
+
+	return frappe.db.get_value(mapping_site.DOCTYPE, {"kind": kind, "kimai_id": kimai_id}, "sent_fingerprint")
 
 
 def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
@@ -671,13 +773,12 @@ def _send(state: _State, note, kind: str, record: str, name: object, customer: i
 			# About the values that would be sent: the same ones meet the same namesakes, or none any more.
 			return _refuse(kind, record, note, AMBIGUOUS_NAME, {}, fingerprint=fingerprint)
 		if found.kimai_id is None:
-			created = getattr(state.client, CLIENT_CALLS[kind][1])(**payload.values())
+			created = getattr(_client(state), CLIENT_CALLS[kind][1])(**payload.values())
 			records.append(created)
-			kimai_id, kimai_name, result = created.id, created.name, CREATED
+			held, result = created, CREATED
 		else:
-			# The name as Kimai holds it, which may carry spaces around it that the comparison cut off.
-			kimai_name = next(listed.name for listed in records if listed.id == found.kimai_id)
-			kimai_id, result = found.kimai_id, ADOPTED
+			held = next(listed for listed in records if listed.id == found.kimai_id)
+			result = ADOPTED
 	except KimaiError as error:
 		code = error.code.value
 		# The sentence of the code with the permission of the refused call, or with the reasons Kimai gave for
@@ -694,7 +795,10 @@ def _send(state: _State, note, kind: str, record: str, name: object, customer: i
 		state.stopped = NOT_CONFIGURED
 		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
 		return _pending(kind, record, note, NOT_CONFIGURED, state.stopped_text)
-	mapping_site.write_synced(kind, kimai_id, kimai_name, record)
+	# The name as Kimai holds it, which may carry spaces around it that the comparison cut off, and the
+	# fingerprint of what Kimai holds: a record taken over may be hidden there, which its next save brings in line.
+	mapping_site.write_synced(kind, held.id, held.name, record)
+	mapping_site.note_sent(kind, held.id, held.name, _held(kind, held))
 	if note:
 		_forget_note(note)
 	return Outcome(kind, record, result)
@@ -772,8 +876,8 @@ def _candidates(kind: str, records: list, customer: int | None = None) -> list:
 	return records
 
 
-def _listed(state: _State, kind: str) -> list:
-	"""The records of a kind in Kimai, read once per run with the client built on the way."""
+def _client(state: _State):
+	"""The client of the run, built from the settings the first time a note needs it."""
 	import frappe
 
 	if state.client is None:
@@ -782,15 +886,14 @@ def _listed(state: _State, kind: str) -> list:
 		except frappe.ValidationError:
 			frappe.clear_messages()
 			raise _NotConfigured from None
+	return state.client
+
+
+def _listed(state: _State, kind: str) -> list:
+	"""The records of a kind in Kimai, read once per run."""
 	if kind not in state.lists:
-		state.lists[kind] = list(getattr(state.client, CLIENT_CALLS[kind][0])())
+		state.lists[kind] = list(getattr(_client(state), CLIENT_CALLS[kind][0])())
 	return state.lists[kind]
-
-
-def _mapped_to(kind: str, record: str) -> bool:
-	import frappe
-
-	return bool(frappe.db.exists(mapping_site.DOCTYPE, {"kind": kind, "target": record}))
 
 
 def _kimai_ids_of(kind: str, record: str) -> list[int]:
