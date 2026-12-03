@@ -466,3 +466,62 @@ class ThreeInARowTest(SyncPermissionsCase):
 			sorted((note["record"], note["state"]) for note in self.notes(kind="Project")),
 			sorted((project, "Pending") for project in projects),
 		)
+
+
+class RefusedShowOfACustomerTest(SyncPermissionsCase):
+	"""A customer in use that the mapping says Kimai hides is shown before a project goes under it. The token
+	lacks `edit_customer`, so Kimai refuses that change."""
+
+	def hidden(self, *words: str) -> list[str]:
+		"""Customers in use that a run sent to Kimai and that Kimai hides since, as their mappings say."""
+		customers = [site_data.customer(f"Invented Customer {word} Kimai Hides Ltd") for word in words]
+		self.assertEqual(run.run_locked().created, len(customers))
+		for customer in customers:
+			row = frappe.db.get_value(MAPPING, {"kind": "Customer", "target": customer}, ["name", "kimai_id"])
+			frappe.db.set_value(MAPPING, row[0], "hidden_in_kimai", 1)
+			self.kimai.customers[row[1]].visible = False
+		frappe.db.delete(LOG)
+		return customers
+
+	def shows(self) -> int:
+		return sum(request.method == "PATCH" for request in self.kimai.requests)
+
+	def test_a_refused_show_of_a_customer_is_not_sent_again_for_its_next_project_in_the_run(self):
+		(customer,) = self.hidden("With Two Projects")
+		projects = [
+			self.project(f"Invented Project {number} Under A Hidden Customer", customer)
+			for number in range(2)
+		]
+		self.kimai.requests.clear()
+		self.kimai.revoke("edit_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual(self.shows(), 1)
+		self.assertEqual(
+			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
+			[("Project", project, "failed", "customer_hidden") for project in projects],
+		)
+		self.assertEqual(self.creates("Project"), 0)
+
+	def test_the_refused_shows_count_as_refusals_of_the_call_and_the_fourth_customer_is_not_asked_for(self):
+		customers = self.hidden("One", "Two", "Three", "Four")
+		for number, customer in enumerate(customers):
+			self.project(f"Invented Project Under Hidden Customer {number}", customer)
+		self.kimai.requests.clear()
+		self.kimai.revoke("edit_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual(self.shows(), 3)
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes],
+			[("Project", "failed", "customer_hidden")] * 4,
+		)
+		self.assertIsNone(result.stopped)
+
+		self.kimai.grant("edit_customer")
+		later = run.run_locked()
+
+		self.assertEqual((later.updated, later.created, later.stopped), (4, 4, None))
+		self.assertEqual(self.notes(), [])
