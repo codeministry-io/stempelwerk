@@ -74,3 +74,63 @@ test("a project to map or to create names the customer of Kimai it goes under", 
 		"In ERPNext: Invented Four (P-4). Why.",
 	]);
 });
+
+test("a plan that holds a part of the records says that the rest is not written now", () => {
+	const { dialog } = open({
+		plan: "p",
+		writes: 3,
+		remaining: 7,
+		kinds: [
+			kind(
+				"Customer",
+				{
+					map: [row({ record: "C-1", kimai_id: 7, kimai_name: "C-1" })],
+					create: [row({ record: "C-2" }), row({ record: "C-3" })],
+					open: [row({ record: "C-4", reason: "name_too_short", text: "Why." })],
+				},
+				{ map: 4, create: 3, open: 5 }
+			),
+		],
+	});
+
+	expect(dialog.lines).toEqual([
+		"This plan holds a part of the records. 7 more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.",
+		"Customers",
+		// The count of a list to write is what a confirmation writes; the rest is named below the list.
+		"Map to the record Kimai holds (1)",
+		"C-1 ↔ C-1 (Kimai ID 7)",
+		"… and 4 more with a later plan",
+		"Create in Kimai (2)",
+		"C-2",
+		"C-3",
+		"… and 3 more with a later plan",
+		// Nothing of what is left open is written, so its list counts all of it.
+		"Left open (6)",
+		"In ERPNext: C-4. Why.",
+		"… and 5 more",
+	]);
+	expect(dialog.primary.disabled).toBe(false);
+});
+
+test("a plan that holds every record says nothing about a rest", () => {
+	const { dialog } = open({ plan: "p", writes: 1, remaining: 0, kinds: [kind("Activity", { create: [row({ record: "A-1" })] })] });
+
+	expect(dialog.lines).toEqual([
+		"Activity types",
+		"Map to the record Kimai holds (0)",
+		"Create in Kimai (1)",
+		"A-1",
+		"Left open (0)",
+	]);
+});
+
+test("a plan that would write nothing cannot be confirmed", () => {
+	const { dialog } = open({ plan: "p", writes: 0, remaining: 0, kinds: [{ kind: "Customer", takes_part: false }] });
+
+	expect(dialog.lines).toEqual([
+		"Nothing would be written: no record to map and none to create.",
+		"Customers",
+		"Switched off in the section Master data sync; takes no part.",
+	]);
+	expect(dialog.primary.disabled).toBe(true);
+});

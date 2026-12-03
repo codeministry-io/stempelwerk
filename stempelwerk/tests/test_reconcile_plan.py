@@ -122,7 +122,8 @@ class PlanTest(PlanCase):
 
 		answer = api.sync_plan()
 
-		self.assertEqual(tuple(answer), ("plan", "writes", "kinds"))
+		self.assertEqual(tuple(answer), ("plan", "writes", "remaining", "kinds"))
+		self.assertEqual(answer["remaining"], 0)
 		self.assertRegex(answer["plan"], r"\A[0-9a-f]{64}\Z")
 		self.assertEqual(answer["writes"], 6)
 		self.assertEqual([one["kind"] for one in answer["kinds"]], list(KINDS))
@@ -209,10 +210,128 @@ class PlanTest(PlanCase):
 		self.assertEqual(
 			(len(customers["open"]), customers["open_total"], customers["open_more"]), (3, 5, True)
 		)
-		self.assertEqual(answer["writes"], 5)
-		# What is carried out is the plan, not the rows that were shown of it.
-		self.assertEqual((done["status"], done["created"]), ("done", 5))
+		# What a confirmation writes are the rows the answer lists; the rest waits for the next plan.
+		self.assertEqual((answer["writes"], answer["remaining"]), (3, 2))
+		self.assertEqual((done["status"], done["created"]), ("done", 3))
+		self.assertEqual(sorted(self.mapped("Activity")), [row["record"] for row in activities["create"]])
 		self.assertEqual(api_contract.MAX_SYNC_ROWS, 100)
+
+
+class PartTest(PlanCase):
+	"""A site with more records than one answer lists: a confirmation writes the rows that were shown and no
+	other, and the plans that follow hold the rest."""
+
+	BOUND = 2
+
+	def setUp(self):
+		super().setUp()
+		bound = patch.object(api_contract, "MAX_SYNC_ROWS", self.BOUND)
+		bound.start()
+		self.addCleanup(bound.stop)
+
+	def many(self) -> dict:
+		"""Of each kind more records to map and more to create than the bound, more records of Kimai nobody names,
+		and two projects whose customers stand at the two ends of the list of customers."""
+		known, records = {}, {"Customer": [], "Project": [], "Activity": []}
+		for number in range(3):
+			name = f"Invented Part Known Customer {number} Ltd"
+			known[site_data.customer(name)] = self.kimai.add_customer(name)
+			name = f"Invented Part Known Consulting {number}"
+			known[site_data.activity_type(name)] = self.kimai.add_activity(name)
+			self.kimai.add_customer(f"Invented Part Foreign Customer {number} Ltd")
+		for number in range(5):
+			records["Customer"].append(site_data.customer(f"Invented Part New Customer {number} Ltd"))
+			records["Activity"].append(site_data.activity_type(f"Invented Part New Consulting {number}"))
+		# The project that comes first in the order of the plan belongs to the customer that comes last.
+		first = site_data.project("Invented Part A Website", records["Customer"][-1])
+		second = site_data.project("Invented Part B Website", records["Customer"][0])
+		records["Project"] = sorted([first, second])
+		return {"known": known, "new": records, "late": first, "early": second}
+
+	def listed(self, answer: dict) -> dict[str, list[str]]:
+		"""The records of ERPNext an answer lists to map or to create, by kind."""
+		return {
+			one["kind"]: [row["record"] for part in ("map", "create") for row in one[part]]
+			for one in answer["kinds"]
+		}
+
+	def test_a_confirmation_writes_exactly_the_rows_the_plan_listed(self):
+		records = self.many()
+		everything = sorted([*records["known"], *(one for kind in records["new"].values() for one in kind)])
+
+		answer = api.sync_plan()
+
+		customers, projects, activities = answer["kinds"]
+		self.assertEqual(
+			[(len(one["map"]), one["map_total"], one["map_more"]) for one in (customers, activities)],
+			[(2, 3, True), (2, 3, True)],
+		)
+		self.assertEqual(
+			[
+				(len(one["create"]), one["create_total"], one["create_more"])
+				for one in (customers, activities)
+			],
+			[(2, 5, True), (2, 5, True)],
+		)
+		self.assertEqual(
+			(len(customers["open"]), customers["open_total"], customers["open_more"]), (2, 3, True)
+		)
+		# The project of the customer the answer does not list waits with it, although it comes first.
+		self.assertEqual([row["record"] for row in projects["create"]], [records["early"]])
+		self.assertEqual((projects["create_total"], projects["create_more"]), (2, True))
+		self.assertIn(
+			frappe.db.get_value("Project", records["early"], "customer"),
+			[row["record"] for row in customers["create"]],
+		)
+		listed = self.listed(answer)
+		self.assertEqual(answer["writes"], sum(len(rows) for rows in listed.values()))
+		self.assertEqual((answer["writes"], answer["remaining"]), (9, len(everything) - 9))
+
+		done = api.sync_confirm(plan=answer["plan"])
+
+		self.assertEqual(
+			(done["status"], done["mapped"], done["created"], done["failed"], done["stopped"]),
+			("done", 4, 5, 0, None),
+		)
+		for kind in KINDS:
+			with self.subTest(kind=kind):
+				self.assertEqual(sorted(self.mapped(kind)), sorted(listed[kind]))
+		self.assertEqual(self.sent("POST"), {"Customer": 2, "Project": 1, "Activity": 2})
+		for row in (*customers["map"], *activities["map"]):
+			self.assertEqual(records["known"][row["record"]], row["kimai_id"])
+
+	def test_the_plans_that_follow_offer_the_rest_until_nothing_is_left(self):
+		records = self.many()
+		everything = sorted([*records["known"], *(one for kind in records["new"].values() for one in kind)])
+		written, rounds = [], 0
+
+		while True:
+			answer = api.sync_plan()
+			if not answer["writes"]:
+				break
+			listed = [record for rows in self.listed(answer).values() for record in rows]
+			# No plan offers what an earlier one wrote, and none holds a project before its customer.
+			self.assertEqual(set(listed) & set(written), set())
+			for row in self.kind(answer, "Project")["create"]:
+				customer = frappe.db.get_value("Project", row["record"], "customer")
+				self.assertTrue(
+					customer in self.mapped("Customer") or customer in self.listed(answer)["Customer"]
+				)
+			done = api.sync_confirm(plan=answer["plan"])
+			self.assertEqual((done["status"], done["failed"]), ("done", 0))
+			self.assertEqual(done["mapped"] + done["created"], len(listed))
+			written += listed
+			rounds += 1
+			self.assertLess(rounds, 10)
+
+		self.assertEqual((answer["remaining"], sorted(written)), (0, everything))
+		self.assertGreater(rounds, 1)
+		self.assertEqual(len(self.kimai.customers), 3 + 3 + 5)
+		late = self.kimai.projects[self.mapped("Project")[records["late"]]]
+		self.assertEqual(
+			late.customer,
+			self.mapped("Customer")[frappe.db.get_value("Project", records["late"], "customer")],
+		)
 
 	def test_a_name_of_kimai_is_data_of_its_row_and_stands_in_no_sentence(self):
 		hostile = "Invented <img src=x onerror=alert(1)> & Co"

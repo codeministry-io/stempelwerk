@@ -993,7 +993,10 @@ def test_a_plan_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cu
 
 	answer = contract.SyncPlan("abc", kinds).as_json()
 
-	assert (answer["plan"], answer["writes"]) == ("abc", 1 + 101 + 100)
+	# `writes` counts the rows the answer lists, which a confirmation carries out, and `remaining` the ones to map
+	# or to create that it leaves out.
+	assert tuple(answer) == ("plan", "writes", "remaining", "kinds")
+	assert (answer["plan"], answer["writes"], answer["remaining"]) == ("abc", 1 + 100 + 100, 1)
 	customers, projects, activities = answer["kinds"]
 	assert customers["map"] == [
 		{
@@ -1035,6 +1038,16 @@ def test_a_plan_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cu
 		contract.SyncKind("Team", True).as_json()
 	# A name that is no text, as a record of ERPNext without one, is answered as the text of it or as nothing.
 	assert contract.SyncRow(record="R", name=12).as_json()["name"] == "12"
+	# A kind whose lists were cut before says how many rows each of them leaves out.
+	cut = contract.SyncKind("Customer", True, (mapped,), rows[:2], (left,), left=(4, 0, 7)).as_json()
+	assert (len(cut["map"]), cut["map_total"], cut["map_more"]) == (1, 5, True)
+	assert (len(cut["create"]), cut["create_total"], cut["create_more"]) == (2, 2, False)
+	assert (len(cut["open"]), cut["open_total"], cut["open_more"]) == (1, 8, True)
+	part = contract.SyncPlan(
+		"abc", (contract.SyncKind("Activity", True, (mapped,), rows[:2], left=(4, 1, 7)),)
+	)
+	# What is left open is never written, so it does not count as remaining.
+	assert (part.as_json()["writes"], part.as_json()["remaining"]) == (3, 5)
 	# A project names the customer of Kimai it is mapped or created under.
 	assert contract.SyncRow(record="P", name="Invented", kimai_customer=7).as_json()["kimai_customer"] == 7
 	assert contract.SYNC_ROW_KEYS == (

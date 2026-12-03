@@ -567,6 +567,101 @@ def test_a_kind_that_is_off_and_one_with_nothing_to_do_have_different_digests():
 	assert plan(NOTHING).digest != plan(Side(ALL)).digest
 
 
+# --- the part of a plan one confirmation carries out ---------------------------------------------------------------
+
+
+def many(prefix: str, count: int, **values) -> tuple[Record, ...]:
+	return tuple(
+		Record(f"{prefix}-{number}", f"Invented {prefix} {number}", **values) for number in range(count)
+	)
+
+
+def test_a_part_holds_the_first_rows_of_each_list_and_counts_the_ones_it_leaves_out():
+	records = many("A", 5) + many("B", 4)
+	held = tuple(Held(10 + number, f"Invented B {number}") for number in range(4)) + tuple(
+		Held(50 + number, f"Invented Foreign {number}") for number in range(3)
+	)
+	found = plan(Side(ALL, records, held), NOTHING, Side(ALL, many("T", 3), ()))
+
+	part = found.first(2)
+
+	customers, projects, activities = part.kinds
+	assert [row.record for row in customers.map] == ["B-0", "B-1"]
+	assert [row.record for row in customers.create] == ["A-0", "A-1"]
+	assert [row.kimai_id for row in customers.open] == [50, 51]
+	assert customers.left == (2, 3, 1)
+	assert (projects.takes_part, projects.left) == (False, (0, 0, 0))
+	assert ([row.record for row in activities.create], activities.left) == (["T-0", "T-1"], (0, 1, 0))
+	# What a confirmation of the part writes, and what waits for the next plan.
+	assert (part.writes, part.left) == (6, 6)
+	assert (found.writes, found.left) == (12, 0)
+	assert [one.kind for one in part.kinds] == [one.kind for one in found.kinds]
+
+
+def test_a_plan_that_fits_is_its_own_part():
+	found = whole()
+
+	assert found.first(100) == found
+	assert found.first(100).digest == found.digest
+
+
+def test_the_digest_of_a_part_covers_its_rows_and_no_row_it_leaves_out():
+	side = Side(ALL, many("A", 5), ())
+	part = plan(side).first(2)
+
+	later = plan(dataclasses.replace(side, records=(*side.records, Record("Z-9", "Invented Later")))).first(2)
+	earlier = plan(
+		dataclasses.replace(side, records=(Record("A-", "Invented Earlier"), *side.records))
+	).first(2)
+
+	assert plan(side).digest != part.digest
+	assert (later.digest, later.left) == (part.digest, 4)
+	assert earlier.digest != part.digest
+
+
+def test_a_project_stands_in_a_part_only_when_the_customer_the_plan_writes_for_it_does():
+	customers = Side(
+		ALL,
+		(*many("C", 4), Record("M-1", "Invented Mapped"), Record("N-1", "Invented Matching")),
+		(Held(1, "Invented Mapped"), Held(2, "Invented Matching")),
+		{1: "M-1"},
+	)
+	projects = Side(
+		ALL,
+		(
+			Record("P-1", "Invented One", customer="C-3"),
+			Record("P-2", "Invented Two", customer="C-2"),
+			Record("P-3", "Invented Three", customer="C-0"),
+			Record("P-4", "Invented Four", customer="M-1"),
+			Record("P-5", "Invented Five", customer="C-1"),
+			Record("P-6", "Invented Six", customer="N-1"),
+			Record("P-7", "Invented Seven", customer="M-1"),
+		),
+		(Held(26, "Invented Six", parent=2),),
+	)
+	found = plan(customers, projects)
+	assert [row.record for row in found.of(Kind.PROJECT).create] == ["P-1", "P-2", "P-3", "P-4", "P-5", "P-7"]
+
+	part = found.first(2)
+
+	assert [row.record for row in part.of(Kind.CUSTOMER).create] == ["C-0", "C-1"]
+	# The projects of the customers left out wait with them; the next ones in the order of the plan take their
+	# places, up to the bound.
+	assert [row.record for row in part.of(Kind.PROJECT).create] == ["P-3", "P-4"]
+	assert [row.record for row in part.of(Kind.PROJECT).map] == ["P-6"]
+	assert part.of(Kind.PROJECT).left == (0, 4, 0)
+	shown = {row.record for row in (*part.of(Kind.CUSTOMER).map, *part.of(Kind.CUSTOMER).create)}
+	for row in (*part.of(Kind.PROJECT).map, *part.of(Kind.PROJECT).create):
+		assert row.customer in shown or row.customer == "M-1"
+	# A part without any customer holds no project of a customer the plan would map either, and the projects under
+	# the customer that has its mapping still go.
+	none = found.first(0)
+	assert (none.of(Kind.PROJECT).map, none.of(Kind.PROJECT).create) == ((), ())
+	assert (none.writes, none.left) == (0, found.writes)
+	assert [row.record for row in found.first(1).of(Kind.PROJECT).map] == ["P-6"]
+	assert [row.record for row in found.first(1).of(Kind.PROJECT).create] == ["P-3"]
+
+
 # --- the reasons --------------------------------------------------------------------------------------------------
 
 
