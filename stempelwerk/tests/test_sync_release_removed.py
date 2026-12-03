@@ -255,15 +255,26 @@ class CustomerAlongTest(ReleaseCase):
 
 
 class MappedToAnotherRecordTest(ReleaseCase):
-	"""A person points the row of a customer the sync sent at another customer, one nobody released. What the row
-	remembered of Kimai was said about the customer before, so the row is one made by hand from then on, and no
-	run renames or hides the record of Kimai for a customer that was never sent."""
+	"""A person points the row of a customer the sync sent at another customer, one nobody released. The fingerprint
+	the row remembered was said about the customer before, so the row is one made by hand from then on, and no run
+	renames or hides the record of Kimai for a customer that was never sent. Whether Kimai hides the record is said
+	about the record of Kimai, which the row still names, and stays as it is."""
 
-	def moved(self, label: str, move) -> tuple[int, str]:
+	def moved(self, label: str, move, *, hidden: bool = False) -> tuple[int, str]:
 		records = self.released(label)
 		kimai_id = self.kimai_id("Customer", records["Customer"])
 		other = site_data.customer(f"Invented {label} Other Customer Ltd")
+		if hidden:
+			# Nobody wants the customer in Kimai any more, and a run hides it there.
+			for kind in ("Project", "Customer"):
+				self.set(kind, records[kind], **{FIELD: 0})
+			run.run()
+			self.assertFalse(self.kimai.customers[kimai_id].visible)
 		self.assertTrue(sync_hooks.synced("Customer", records["Customer"]))
+		self.assertEqual(
+			frappe.db.get_value(MAPPING, {"kind": "Customer", "kimai_id": kimai_id}, "hidden_in_kimai"),
+			int(hidden),
+		)
 
 		move(kimai_id, other)
 
@@ -273,12 +284,12 @@ class MappedToAnotherRecordTest(ReleaseCase):
 		self.kimai.requests.clear()
 		return kimai_id, other
 
-	def assert_left_alone(self, label: str, kimai_id: int, other: str) -> None:
+	def assert_left_alone(self, label: str, kimai_id: int, other: str, *, hidden: bool = False) -> None:
 		self.assertEqual(
 			frappe.db.get_value(
 				MAPPING, {"kind": "Customer", "kimai_id": kimai_id}, ["sent_fingerprint", "hidden_in_kimai"]
 			),
-			(None, 0),
+			(None, int(hidden)),
 		)
 		self.assertFalse(sync_hooks.synced("Customer", other))
 		self.assertEqual(self.notes(), [])
@@ -287,28 +298,57 @@ class MappedToAnotherRecordTest(ReleaseCase):
 
 		self.assertEqual(self.kimai.requests, [])
 		held = self.kimai.customers[kimai_id]
-		self.assertEqual((held.name, held.visible), (f"Invented {label} Customer Ltd", True))
+		self.assertEqual((held.name, held.visible), (f"Invented {label} Customer Ltd", not hidden))
 		self.assertEqual(self.notes(), [])
+		self.assertEqual(
+			frappe.db.get_value(
+				MAPPING, {"kind": "Customer", "kimai_id": kimai_id}, ["sent_fingerprint", "hidden_in_kimai"]
+			),
+			(None, int(hidden)),
+		)
+
+	def on_the_page(self, kimai_id: int, other: str) -> None:
+		api.map(kind="Customer", kimai_id=str(kimai_id), target=other)
+
+	def by_a_save(self, kimai_id: int, other: str) -> None:
+		row = frappe.get_doc(MAPPING, {"kind": "Customer", "kimai_id": kimai_id})
+		row.target = other
+		row.save()
 
 	def test_a_row_the_page_points_at_another_record_is_one_made_by_hand_and_the_scheduled_run_sends_nothing(
 		self,
 	):
-		kimai_id, other = self.moved(
-			"Moved On The Page",
-			lambda kimai_id, other: api.map(kind="Customer", kimai_id=str(kimai_id), target=other),
-		)
+		kimai_id, other = self.moved("Moved On The Page", self.on_the_page)
 
 		self.assert_left_alone("Moved On The Page", kimai_id, other)
 
 	def test_a_row_saved_with_another_target_is_one_made_by_hand_and_the_scheduled_run_sends_nothing(self):
-		def save(kimai_id: int, other: str) -> None:
-			row = frappe.get_doc(MAPPING, {"kind": "Customer", "kimai_id": kimai_id})
-			row.target = other
-			row.save()
-
-		kimai_id, other = self.moved("Moved By A Save", save)
+		kimai_id, other = self.moved("Moved By A Save", self.by_a_save)
 
 		self.assert_left_alone("Moved By A Save", kimai_id, other)
+
+	def test_a_row_of_a_record_kimai_hides_still_says_so_once_it_points_at_another_record(self):
+		for label, move in (("Hidden On The Page", self.on_the_page), ("Hidden By A Save", self.by_a_save)):
+			with self.subTest(label=label):
+				kimai_id, other = self.moved(label, move, hidden=True)
+
+				self.assert_left_alone(label, kimai_id, other, hidden=True)
+
+	def test_a_project_of_the_record_the_row_points_at_now_has_its_hidden_customer_shown_first(self):
+		kimai_id, other = self.moved("Hidden Then Needed", self.by_a_save, hidden=True)
+		project = site_data.project("Invented Hidden Then Needed Next Project", other)
+
+		self.set("Project", project, **{FIELD: 1})
+		result = run.run()
+
+		self.assertEqual(
+			self.outcomes(result),
+			[("Customer", other, "updated", None), ("Project", project, "created", None)],
+		)
+		self.assertTrue(self.kimai.customers[kimai_id].visible)
+		self.assertEqual(self.held("Project", project).customer, kimai_id)
+		self.assertEqual(self.sent(), [("PATCH", "/api/customers/{id}"), ("POST", "/api/projects")])
+		self.assertEqual(self.notes(), [])
 
 	def test_a_row_saved_with_the_target_it_has_keeps_what_the_sync_remembered(self):
 		records = self.released("Saved As It Was")
