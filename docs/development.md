@@ -173,7 +173,8 @@ checks without a bench that no file of the app names the removed parts.
 ## The diagrams
 
 GitHub Pages serves the folder `docs/` as the documentation site, with `docs/index.md` as its start page and
-`docs/_config.yml` as its settings; every page and diagram added there is linked from the start page.
+`docs/_config.yml` as its settings. `docs/_layouts/default.html` heads every page with the logo, a copy of the one
+of the app in `docs/stempelwerk-logo.svg` that a test keeps equal; every page and diagram added there is linked from the start page.
 
 `docs/architecture.html`, `docs/entry-lifecycle.html` and `docs/import-sequence.html` are generated from the
 `.archify.json` files beside them with the diagram tool archify, and each `.svg` is exported
