@@ -35,11 +35,17 @@ scheduler_events = {
 # (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).
 #
 # The master data sync follows Customer, Project and Activity Type: saving or renaming one notes it for Kimai
-# when its kind is switched on in the settings, and does nothing when it is not (stempelwerk.sync.hooks). No hook
-# calls Kimai.
+# when its kind is switched on in the settings, deleting one that has a mapping removes the mapping and notes the
+# record of Kimai to be hidden, and each does nothing when the kind is not switched on (stempelwerk.sync.hooks). No
+# hook calls Kimai.
+#
+# Kimai Mapping is deliberately not in `ignore_links_on_delete`: the hook removes the rows of a deleted record
+# itself, before Frappe looks for links (stempelwerk.sync.hooks.on_trash), and while the kind of a record is
+# switched off its row keeps the delete from leaving a row without a target, as it did before the sync.
 _SYNC_EVENTS = {
 	"on_update": "stempelwerk.sync.hooks.on_update",
 	"after_rename": "stempelwerk.sync.hooks.after_rename",
+	"on_trash": "stempelwerk.sync.hooks.on_trash",
 }
 doc_events = {
 	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},

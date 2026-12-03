@@ -211,10 +211,11 @@ def refusal_fingerprint(kind: object, code: str, facts: Mapping[str, object]) ->
 
 
 def in_order[Note](
-	notes: Iterable[Note], *, kind: Callable[[Note], object], record: Callable[[Note], str]
+	notes: Iterable[Note], *, kind: Callable[[Note], object], record: Callable[[Note], object]
 ) -> list[Note]:
 	"""The notes in the order a run works them off: customers, then projects, then activities, and inside a kind
-	by the name of the record, so that two runs take the same order. `kind` and `record` read both from a note."""
+	by the name of the record, so that two runs take the same order. `kind` and `record` read both from a note;
+	`record` may answer anything that sorts, a pair that puts one sort of note before another among it."""
 	position = {member: index for index, member in enumerate(Kind)}
 	return sorted(notes, key=lambda note: (position[_kind(kind(note))], record(note)))
 

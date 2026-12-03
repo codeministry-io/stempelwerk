@@ -8,6 +8,10 @@ There is one note per kind and record, and the database itself holds that: the n
 and the name is the primary key of the table. The record's own name cannot be part of it as it is, since a name in
 ERPNext may be as long as the key may be (140 characters, the length of the column `name`).
 
+A note that asks to hide a record of Kimai (the action Hide) is written when a mapped record is deleted in ERPNext
+(stempelwerk.sync.hooks.on_trash). It carries the Kimai id, since the mapping that held it is removed with the
+record, and the name the record had, for the log alone; it is named after the kind and the Kimai id.
+
 A note counts the saves of its record that came after the one that wrote it (`changes`). A run reads the number
 with the note and takes the note away only while the number is the same: a record saved while the run was sending it
 keeps its note, since Kimai got the values from before that save.
@@ -23,6 +27,7 @@ from frappe.model.document import Document
 
 DOCTYPE = "Kimai Sync Item"
 UPSERT = "Upsert"
+HIDE = "Hide"
 PENDING = "Pending"
 REFUSED = "Refused"
 
@@ -31,6 +36,13 @@ def name_of(kind: str, record: str) -> str:
 	"""The name of the note of a record: the same for the same kind and record, so a second note of the same record
 	meets the first one's primary key. The line break separates the two parts; no kind holds one."""
 	return hashlib.sha256(f"{kind}\n{record}".encode()).hexdigest()[:40]
+
+
+def hide_name_of(kind: str, kimai_id: int) -> str:
+	"""The name of the note that asks to hide a record of Kimai: the same for the same kind and Kimai id, so a
+	record of Kimai is noted to be hidden once. It is not the name of the note of a record of ERPNext: the record
+	this note is about is deleted, and one made later under its name has a note of its own."""
+	return hashlib.sha256(f"{kind}\n{HIDE}\n{int(kimai_id)}".encode()).hexdigest()[:40]
 
 
 class KimaiSyncItem(Document):
@@ -53,4 +65,7 @@ class KimaiSyncItem(Document):
 	# end: auto-generated types
 
 	def autoname(self):
-		self.name = name_of(self.kind, self.record)
+		if self.action == HIDE:
+			self.name = hide_name_of(self.kind, self.kimai_id)
+		else:
+			self.name = name_of(self.kind, self.record)

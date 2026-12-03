@@ -17,6 +17,15 @@ as that is a Dynamic Link (rename_dynamic_links, rename_doc.py:651-670, called i
 mapping. A note names its record as plain text, which no rename follows; `after_rename` takes the note of the old
 name away and notes the record under its new one.
 
+Deleting a record that has a mapping: Frappe refuses to delete a document that another one links to, a Dynamic
+Link among them, unless the linking DocType is named in the hook `ignore_links_on_delete`
+(check_if_doc_is_dynamically_linked and get_dynamic_linked_docs, frappe/model/delete_doc.py:411-510 at v16.61.0, the
+hook in line 421). It runs `on_trash` first and looks for links after it (delete_doc.py:178 and 183-186), so
+`on_trash` here removes the Kimai Mapping rows of the record and Frappe then finds none: the mapping never holds a
+delete up while the kind of the record is switched on, and the hook `ignore_links_on_delete` is not needed. It is
+left out on purpose: with it a record of a kind that is switched off could be deleted from under its mapping, and
+the row would point at nothing.
+
 Frappe is imported inside the functions, so the package stays importable without a bench."""
 
 from stempelwerk.mapping.rules import TARGET_DOCTYPES, MappingKind
@@ -56,6 +65,61 @@ def after_rename(doc, method=None, old=None, new=None, merge=False):
 		return
 	note(kind, new)
 	run.queue()
+
+
+def on_trash(doc, method=None):
+	"""Customer, Project and Activity Type on_trash, for a record whose kind goes to Kimai: every Kimai Mapping
+	row that names the record is removed, and for each a note asks the run to hide that record of Kimai. The note
+	holds the Kimai id and the name the record had, and outlives the record, as it names it as plain text. Nothing
+	is ever deleted in Kimai.
+
+	The rows are removed by the mapping's own delete (KimaiMapping.after_delete), which keeps what it always did
+	to the Timesheets: every open draft that was resolved through the row is resolved again against the table
+	without it and so becomes Unmapped in that part, and a submitted Timesheet that the row gave something is
+	marked stale (stempelwerk.mapping.site.apply_mapping). That happens before Frappe looks for links, so a draft
+	no longer names the record by then; a submitted Timesheet still does, and ERPNext refuses the delete as it
+	would without the app. A refused delete raises, and the request takes back the removed rows and the notes
+	with everything else.
+
+	The note of a change the record still had is taken away: there is no record left to send. While the kind is
+	switched off, or the record is not released while only released ones go, nothing happens here, and a mapping
+	holds the delete up as before the sync."""
+	import frappe
+
+	from stempelwerk.kimai import site
+	from stempelwerk.mapping import site as mapping_site
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import (
+		DOCTYPE,
+		HIDE,
+		PENDING,
+		name_of,
+	)
+	from stempelwerk.sync import fields, run
+
+	if not site.syncs(doc.doctype, doc.get(fields.FIELD)):
+		return
+	kind = KINDS[doc.doctype]
+	frappe.db.delete(DOCTYPE, {"name": name_of(kind, doc.name)})
+	mappings = frappe.get_all(
+		mapping_site.DOCTYPE,
+		filters={"kind": kind, "target": doc.name},
+		fields=["name", "kimai_id"],
+		order_by="kimai_id asc",
+	)
+	for mapping in mappings:
+		frappe.delete_doc(mapping_site.DOCTYPE, mapping.name, ignore_permissions=True)
+		frappe.get_doc(
+			{
+				"doctype": DOCTYPE,
+				"kind": kind,
+				"record": doc.name,
+				"kimai_id": mapping.kimai_id,
+				"action": HIDE,
+				"state": PENDING,
+			}
+		).insert(ignore_permissions=True, ignore_if_duplicate=True)
+	if mappings:
+		run.queue()
 
 
 def note(kind: str, record: str) -> None:

@@ -954,6 +954,41 @@ class KimaiClient:
 		)
 		return self._record(response, parse_customer_record, customer_id)
 
+	def set_customer_visible(self, customer_id: int, visible: bool) -> KimaiCustomerRecord:
+		"""Shows or hides the customer `customer_id` of Kimai, changes nothing else of it and answers it as Kimai
+		stored it: the same `PATCH /api/customers/{id}` as `update_customer`, with the same permission, naming
+		`visible` alone, so the name stays what Kimai holds (src/API/CustomerController.php:179 at 2.74.0)."""
+		return self._set_visible(
+			"customers", customer_id, visible, Call.UPDATE_CUSTOMER, parse_customer_record
+		)
+
+	def set_project_visible(self, project_id: int, visible: bool) -> KimaiProjectRecord:
+		"""Shows or hides the project `project_id` of Kimai, changes nothing else of it and answers it as Kimai
+		stored it: the `PATCH /api/projects/{id}` of `update_project` naming `visible` alone, so the name and the
+		customer stay what Kimai holds (src/API/ProjectController.php:245 at 2.74.0)."""
+		return self._set_visible("projects", project_id, visible, Call.UPDATE_PROJECT, parse_project_record)
+
+	def set_activity_visible(self, activity_id: int, visible: bool) -> KimaiActivityRecord:
+		"""Shows or hides the activity `activity_id` of Kimai, changes nothing else of it and answers it as Kimai
+		stored it: the `PATCH /api/activities/{id}` of `update_activity` naming `visible` alone
+		(src/API/ActivityController.php:194 at 2.74.0)."""
+		return self._set_visible(
+			"activities", activity_id, visible, Call.UPDATE_ACTIVITY, parse_activity_record
+		)
+
+	def _set_visible[Record](
+		self, path: str, record_id: int, visible: bool, call: Call, parse: Callable[[object], Record]
+	) -> Record:
+		"""One PATCH that names `visible` alone. An id Kimai has no record for is answered with 404 and raises
+		with that status; an answer that is not this very record raises NOT_KIMAI."""
+		_check_record_id(record_id, "record")
+		if type(visible) is not bool:
+			raise ValueError("visible must be True or False")
+		response = self._send(
+			"PATCH", f"{path}/{record_id}", json.dumps({"visible": visible}).encode(), call=call
+		)
+		return self._record(response, parse, record_id)
+
 	def projects(self) -> tuple[KimaiProjectRecord, ...]:
 		"""Every project of Kimai the API user sees, the hidden ones and those of a hidden customer included, in
 		the order of their ids.

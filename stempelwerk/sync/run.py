@@ -2,8 +2,12 @@
 noted record to Kimai, outside any save.
 
 A run sends the customers, projects and activity types that Kimai does not know yet, and brings a record that has
-its mapping up to date there (`_update`). A note that asks to hide a record is left as it is; its handling is not
-built yet.
+its mapping up to date there (`_update`). A note that asks to hide a record of Kimai, left by the delete of a
+mapped record in ERPNext (stempelwerk.sync.hooks.on_trash), is worked off by a PATCH that names `visible` alone
+(`_hide`): the name the record has in Kimai stays, and nothing is ever deleted there. The notes of a kind that ask
+to send a record come before those that ask to hide one, so a record made anew under the name of a deleted one
+takes the record of Kimai over before its hiding is looked at, and a record of Kimai that a mapping names again
+is not hidden.
 
 A record with a mapping is changed, never created: the name, whether Kimai shows it and, for a project, its
 customer go as one PATCH to the record of Kimai its mapping names. Kimai shows a record while it is in use in
@@ -102,7 +106,6 @@ from stempelwerk.sync.result import (
 	FAILED,
 	HIDDEN,
 	JOB_TIMEOUT,
-	LEFT,
 	NOT_CONFIGURED,
 	SKIPPED,
 	TIME_BUDGET,
@@ -133,7 +136,17 @@ WITHHELD_ERROR = (
 # The flag of the request that says the run is queued for the commit of its transaction already.
 QUEUED_FLAG = "stempelwerk_sync_queued"
 # What a run reads of a note.
-NOTE_FIELDS = ["name", "kind", "record", "action", "state", "changes", "error_code", "sent_fingerprint"]
+NOTE_FIELDS = [
+	"name",
+	"kind",
+	"record",
+	"kimai_id",
+	"action",
+	"state",
+	"changes",
+	"error_code",
+	"sent_fingerprint",
+]
 _SAVEPOINT = "stempelwerk_sync_note"
 _LOG_SAVEPOINT = "stempelwerk_sync_log"
 
@@ -144,11 +157,11 @@ NAME_FIELDS = {"Customer": "customer_name", "Project": "project_name", "Activity
 # The fields of a record of ERPNext that say whether it is in use, by its DocType (rules.visible).
 USE_FIELDS = {"Customer": ("disabled",), "Project": ("status", "is_active"), "Activity Type": ("disabled",)}
 
-# The calls of the client that list, create and change the records of a kind in Kimai.
+# The calls of the client that list, create, change and show or hide the records of a kind in Kimai.
 CLIENT_CALLS = {
-	rules.Kind.CUSTOMER: ("customers", "create_customer", "update_customer"),
-	rules.Kind.PROJECT: ("projects", "create_project", "update_project"),
-	rules.Kind.ACTIVITY: ("activities", "create_activity", "update_activity"),
+	rules.Kind.CUSTOMER: ("customers", "create_customer", "update_customer", "set_customer_visible"),
+	rules.Kind.PROJECT: ("projects", "create_project", "update_project", "set_project_visible"),
+	rules.Kind.ACTIVITY: ("activities", "create_activity", "update_activity", "set_activity_visible"),
 }
 
 # Why a note was skipped, left or failed, beyond the codes of the client, of the rules and of the result
@@ -156,7 +169,8 @@ CLIENT_CALLS = {
 SWITCHED_OFF = "switched_off"
 RECORD_GONE = "record_gone"
 RECORD_DISABLED = "record_disabled"
-NOT_BUILT = "not_built"
+# A record of Kimai that was noted to be hidden and that a mapping names again by now.
+MAPPED_AGAIN = "mapped_again"
 AMBIGUOUS_NAME = "ambiguous_name"
 # Why a project was not sent: it has no customer, or its customer is not in Kimai and cannot be sent there, because
 # the settings send no customers, because it is disabled, or because sending it failed, or several customers of
@@ -492,10 +506,13 @@ def _notes() -> list:
 	(`_refuse`). A note whose kind is none of the three stops the ordering; no code of the app writes one."""
 	import frappe
 
-	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, HIDE
 
 	notes = frappe.get_all(DOCTYPE, fields=NOTE_FIELDS)
-	return rules.in_order(notes, kind=lambda note: note.kind, record=lambda note: note.record)
+	# Inside a kind the notes that send a record come before those that hide one.
+	return rules.in_order(
+		notes, kind=lambda note: note.kind, record=lambda note: (note.action == HIDE, note.record)
+	)
 
 
 def _note_of(kind: str, record: str):
@@ -547,14 +564,13 @@ def _commit() -> None:
 def _work(state: _State, note) -> Outcome:
 	import frappe
 
-	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import UPSERT
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import HIDE
 
 	def outcome(result: str, code: str | None = None) -> Outcome:
 		return Outcome(note.kind, note.record, result, code)
 
-	if note.action != UPSERT:
-		# Hiding a record is not built yet.
-		return outcome(LEFT, NOT_BUILT)
+	if note.action == HIDE:
+		return _hide(state, note)
 	doctype = rules.doctype_of(note.kind)
 	values = frappe.db.get_value(
 		doctype, note.record, [NAME_FIELDS[doctype], *USE_FIELDS[doctype], fields.FIELD], as_dict=True
@@ -649,19 +665,63 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 			# Never a create: the mapping still says which record of Kimai this one was, and a person decides
 			# what takes its place.
 			return _refuse(kind, record, note, KIMAI_RECORD_GONE, {}, fingerprint=gone)
-		if rules.ends_run(code):
-			state.stopped, state.stopped_text = code, text
-		return _pending(kind, record, note, code, text)
+		return _outage(state, note, code, text)
 	except _NotConfigured:
-		state.stopped = NOT_CONFIGURED
-		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
-		return _pending(kind, record, note, NOT_CONFIGURED, state.stopped_text)
+		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
 	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible)
 	_forget_note(note)
 	# Hidden is the change that took the record out of sight; every other one, showing it again among them, is an
 	# update.
 	hidden = not changed.visible and not before.hidden_in_kimai
 	return Outcome(kind, record, HIDDEN if hidden else UPDATED)
+
+
+def _hide(state: _State, note) -> Outcome:
+	"""Hide the record of Kimai that a note names by its id: the record of ERPNext it stood for is deleted and its
+	mapping removed. One PATCH with `visible` alone; the record keeps its name, its projects and its time entries,
+	and nothing is deleted.
+
+	Nothing is sent while the kind is switched off; the note waits. A record of Kimai that a mapping names again,
+	because a person mapped it or a record made anew took it over, stands for a record of ERPNext and is left to
+	that one. A record Kimai no longer has leaves nothing to hide, and the note goes without a word."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
+
+	kind, record, kimai_id = note.kind, note.record, note.kimai_id
+	if not site.syncs(rules.doctype_of(kind), True):
+		return Outcome(kind, record, SKIPPED, SWITCHED_OFF)
+	if frappe.db.exists(mapping_site.DOCTYPE, {"kind": kind, "kimai_id": kimai_id}):
+		_forget_note(note)
+		return Outcome(kind, record, SKIPPED, MAPPED_AGAIN)
+	refused = rules.refusal_fingerprint(kind, RECORD_REFUSED, {"kimai_id": kimai_id})
+	if (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, RECORD_REFUSED, refused):
+		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
+	try:
+		getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, False)
+	except KimaiError as error:
+		code = error.code.value
+		text = site.describe(error)
+		if error.code is ErrorCode.RECORD_REFUSED:
+			return _refuse(kind, record, note, code, {}, text=text, fingerprint=refused)
+		if error.code is ErrorCode.NOT_FOUND and _gone(state, kind, kimai_id):
+			_forget_note(note)
+			return Outcome(kind, record, SKIPPED, KIMAI_RECORD_GONE)
+		return _outage(state, note, code, text)
+	except _NotConfigured:
+		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	_forget_note(note)
+	return Outcome(kind, record, HIDDEN)
+
+
+def _outage(state: _State, note, code: str, text: str) -> Outcome:
+	"""A change of a record of Kimai that failed for a reason that says nothing about the record: the note stays
+	pending, and a failure the next note would meet as well ends the run (rules.ends_run, and settings without an
+	address or a token)."""
+	if code == NOT_CONFIGURED or rules.ends_run(code):
+		state.stopped, state.stopped_text = code, text
+	return _pending(note.kind, note.record, note, code, text)
 
 
 def _gone(state: _State, kind: str, kimai_id: int) -> bool:

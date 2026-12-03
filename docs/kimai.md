@@ -366,6 +366,10 @@ again shows it again. The sync hides a customer without touching its projects; K
 A record that is out of use before Kimai ever held it is not created there
 (`stempelwerk/tests/test_sync_visibility.py`).
 
+A record deleted in ERPNext is hidden in Kimai by a `PATCH` whose body is `visible` alone (`set_customer_visible`,
+`set_project_visible` and `set_activity_visible` of the client): Kimai changes only the fields a request names (the
+rows above), so the record keeps the name it has there (`stempelwerk/tests/test_sync_delete.py`).
+
 ### What the app sends for a project
 
 | What | Source at 2.74.0 | Line checked | How verified |
