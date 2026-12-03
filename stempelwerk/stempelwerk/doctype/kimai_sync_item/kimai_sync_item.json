@@ -13,7 +13,8 @@
   "action",
   "state",
   "error_code",
-  "sent_fingerprint"
+  "sent_fingerprint",
+  "changes"
  ],
  "fields": [
   {
@@ -83,6 +84,14 @@
    "label": "Sent Fingerprint",
    "read_only": 1,
    "description": "A checksum of the values Kimai refused, by which Stempelwerk sees whether the record has changed since."
+  },
+  {
+   "fieldname": "changes",
+   "fieldtype": "Int",
+   "label": "Saves",
+   "read_only": 1,
+   "non_negative": 1,
+   "description": "How often the record was saved again while this row waited. A sync that finds a higher number than it started with leaves the row for the next sync."
   }
  ],
  "in_create": 1,

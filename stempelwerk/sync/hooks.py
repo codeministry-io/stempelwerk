@@ -33,13 +33,18 @@ def on_update(doc, method=None):
 
 
 def note(kind: str, record: str) -> None:
-	"""Write the note of a record, unless it has one already: a record saved twice before a run waits once. A
-	note a run refused, a project without a customer for instance, is set back to pending instead: the save may be
-	the change it waited for, and the run asks again.
+	"""Write the note of a record, or count this save on the note it has already: a record saved twice before a run
+	waits once. A note a run refused, a project without a customer for instance, is set back to pending as well:
+	the save may be the change it waited for, and the run asks again.
 
-	The check alone would not hold when two people save the same record at the same moment, each in a transaction
-	that does not see the other's note; the second insert then meets the primary key of the first, which the insert
-	is told to pass over (Document.db_insert, frappe/model/document.py:2827-2838 at v16.61.0)."""
+	The count is what keeps a save from being lost to a run that is sending the record at that moment
+	(stempelwerk.sync.run, `_forget_note`). The note is read with a lock on its row, so the save and the run that
+	wants to take the note away come one after the other: a run that comes second finds the higher number and
+	leaves the note, and a save that comes second finds no note and writes a new one.
+
+	Two saves of a new record at the same moment, each in a transaction that does not see the other's note, would
+	both insert; the second insert then meets the primary key of the first, which the insert is told to pass over
+	(Document.db_insert, frappe/model/document.py:2827-2838 at v16.61.0)."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import (
@@ -51,10 +56,12 @@ def note(kind: str, record: str) -> None:
 	)
 
 	name = name_of(kind, record)
-	state = frappe.db.get_value(DOCTYPE, name, "state")
-	if state == REFUSED:
-		frappe.db.set_value(DOCTYPE, name, {"state": PENDING, "error_code": None, "sent_fingerprint": None})
-	if state:
+	noted = frappe.db.get_value(DOCTYPE, name, ["state", "changes"], as_dict=True, for_update=True)
+	if noted:
+		values = {"changes": (noted.changes or 0) + 1}
+		if noted.state == REFUSED:
+			values.update({"state": PENDING, "error_code": None, "sent_fingerprint": None})
+		frappe.db.set_value(DOCTYPE, name, values, update_modified=False)
 		return
 	frappe.get_doc(
 		{"doctype": DOCTYPE, "kind": kind, "record": record, "action": UPSERT, "state": PENDING}

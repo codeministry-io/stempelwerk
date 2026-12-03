@@ -25,7 +25,12 @@ later run reports it again, until a save of the project notes it anew (stempelwe
 
 The mapping is written by the mapping's own code (stempelwerk.mapping.site.write_synced), so the Timesheets that
 wait for the customer are resolved the moment it exists. The note is deleted with it, in the same transaction, and
-the run then commits: what Kimai holds is on the site before the next record is sent.
+the run then commits: what Kimai holds is on the site before the next record is sent. A note whose record was saved
+again while the run worked on it is not deleted (`_forget_note`): it stands for a change Kimai has not seen.
+
+No record is created twice: there is one note per kind and record (the name of a Kimai Sync Item), one run at a
+time (the lock below), a record that has a mapping is never created (`_mapped_to`), and one that has none takes
+over the record of its name before anything is created.
 
 A failure of a record never raises out of a run. The record keeps its note, the outcome of the note carries the
 code and the sentence of the reason, without the token (the client cuts it out of every text), and the run goes on
@@ -334,7 +339,7 @@ def _notes() -> list:
 
 	# A refused note waits for a save of its record, which sets it back to pending (stempelwerk.sync.hooks.note).
 	notes = frappe.get_all(
-		DOCTYPE, filters={"state": PENDING}, fields=["name", "kind", "record", "action", "state"]
+		DOCTYPE, filters={"state": PENDING}, fields=["name", "kind", "record", "action", "state", "changes"]
 	)
 	return rules.in_order(notes, kind=lambda note: note.kind, record=lambda note: note.record)
 
@@ -588,10 +593,18 @@ def _refuse_note(note, code: str) -> None:
 
 
 def _forget_note(note) -> None:
-	"""Delete a note for good. No copy is kept as a Deleted Document: a note is the app's own bookkeeping, and a
-	copy per synced record would only pile up."""
+	"""Delete a note for good, unless its record was saved again since the run read the note: every such save
+	raises the number on the note (stempelwerk.sync.hooks.note), and the run read the values of the record after
+	the note, so a higher number may stand for values Kimai did not get. The note then stays for the next run. The
+	number is read with a lock on the row: a save that is counting at this moment is waited for.
+
+	No copy is kept as a Deleted Document: a note is the app's own bookkeeping, and a copy per synced record would
+	only pile up."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE
 
+	now = frappe.db.get_value(DOCTYPE, note.name, ["name", "changes"], as_dict=True, for_update=True)
+	if not now or (now.changes or 0) != (note.changes or 0):
+		return
 	frappe.delete_doc(DOCTYPE, note.name, ignore_permissions=True, force=True, delete_permanently=True)
