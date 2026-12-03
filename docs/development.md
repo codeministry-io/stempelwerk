@@ -10,11 +10,15 @@ are in [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md) and a
    its result holds (`fetch_rules.py`, `fetch_result.py`), the export mark (`export_rules.py`), the messages
    (`messages.py`), the mapping (`stempelwerk/mapping/rules.py`), the overview (`stempelwerk/overview/rules.py`),
    the settings rules (`stempelwerk/settings_rules.py`), the fields on Timesheet
-   (`stempelwerk/timesheet_fields.py`), the contract of the page (`stempelwerk/api_contract.py`) and
-   `stempelwerk/about.py`. The list that counts is `[tool.coverage.run] source` in `pyproject.toml`.
+   (`stempelwerk/timesheet_fields.py`), the contract of the page (`stempelwerk/api_contract.py`),
+   `stempelwerk/about.py`, and of the master data sync its rules, its result, its field and the rules of the
+   reconciliation (`stempelwerk/sync/rules.py`, `result.py`, `fields.py`, `reconcile_rules.py`). The list that
+   counts is `[tool.coverage.run] source` in `pyproject.toml`.
 2. **The thin Frappe layer.** It reads and writes the site and calls the pure modules: the `site.py` modules in
    `kimai/`, `mapping/` and `overview/`, the fetch (`stempelwerk/kimai/fetch.py`), the export mark on the site
-   (`stempelwerk/kimai/export.py`), the hook of a deleted Timesheet (`stempelwerk/timesheet_events.py`), the DocType
+   (`stempelwerk/kimai/export.py`), the hook of a deleted Timesheet (`stempelwerk/timesheet_events.py`), the hooks,
+   the run and the reconciliation of the master data sync (`stempelwerk/sync/hooks.py`, `run.py`, `reconcile.py`,
+   which import Frappe only inside their functions), the DocType
    controllers, the hooks, the installer (`stempelwerk/install.py`), the functions callers use without the page
    (`stempelwerk/operations.py`) and the whitelisted methods of the page (`stempelwerk/api.py`). `operations.py`
    itself imports neither Frappe nor `api.py`; the `site.py` modules import Frappe only inside their functions.

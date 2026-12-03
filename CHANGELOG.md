@@ -8,7 +8,14 @@ notes.
 ## [Unreleased]
 
 Stempelwerk no longer creates invoices. It imports time entries from Kimai as Timesheets, marks them as exported in
-Kimai and shows what it imported; billing a Timesheet is done with ERPNext's own "Create Sales Invoice".
+Kimai and shows what it imported; billing a Timesheet is done with ERPNext's own "Create Sales Invoice". New is the
+master data sync, which keeps the customers, projects and activity types of ERPNext in Kimai. It ships switched
+off.
+
+**A site that has the app already needs `bench migrate`** for the master data sync: it creates the DocTypes Kimai
+Sync Item, Kimai Sync Log and Kimai Sync Log Detail, the field "Sync to Kimai" on Customer, Project and Activity
+Type, the new fields of Kimai Mapping and of the settings, and the scheduled job of the sync. Until a kind is
+switched on in the Stempelwerk Settings nothing goes to Kimai.
 
 **If you tried 0.1.0 on a site:** the first `bench migrate` with this version removes the page "Billing", the
 DocTypes Billing Run and Billing Run Customer (their tables stay in the database, unseen), the Print Format
@@ -21,6 +28,34 @@ The details are in `docs/app.md` under "Coming from version 0.1.0".
 
 ### Added
 
+- The master data sync from ERPNext to Kimai: a Customer, a Project or an Activity Type that is created or changed
+  in ERPNext is created in Kimai under the same name, or taken over from a record of that name Kimai holds
+  already, and mapped; a changed name and the changed customer of a project follow; a record that is disabled,
+  completed, cancelled, inactive or deleted in ERPNext is hidden in Kimai and shown again once it is back in use.
+  Only the name, the visibility and the customer of a project are sent, a project always under the Kimai customer
+  of its customer, an activity type as a global activity. Nothing is ever deleted in Kimai, and no save in ERPNext
+  calls Kimai: a save writes a note, and a queued run and a scheduled one every 15 minutes send it.
+- In the Stempelwerk Settings, the section "Master data sync": a mode per kind (Customers, Projects, Activity
+  types: Off, Released only, All), shipped Off, and the switches "Create in Kimai", "Change in Kimai" and "Hide and
+  show in Kimai", shipped ticked and ticked by a migrate on a site whose settings were saved before they existed.
+  A kind cannot be switched on while the Kimai address or the token is missing.
+- The check field "Sync to Kimai" on Customer, Project and Activity Type, which releases one record in the mode
+  "Released only" and is a filter of the list. A released project takes its customer along.
+- The reconciliation: "Reconcile with Kimai" on the settings form compares the customers, projects and activity
+  types of both systems by their exact names, shows per kind what it would map, create in Kimai and leave open
+  with the reason, and writes only when the plan on the screen is confirmed and still current. "Sync now" beside it
+  queues a run. Both are for the System Manager alone.
+- The DocTypes Kimai Sync Log with Kimai Sync Log Detail, one record per run that had something to do with its
+  counters (created, updated, hidden, mapped, failed, still open) and the reason of each failed record, kept for
+  90 days, and Kimai Sync Item, the note of a record that waits for Kimai. Both are read by the System Manager
+  alone and written by the sync alone.
+- On Kimai Mapping, the read-only fields "Sent Fingerprint" and "Hidden in Kimai", the bookkeeping of the sync.
+- A record that cannot be sent is reported with a stable code and a sentence: one that failed at an outage stays
+  pending and is caught up by the scheduled run, one that Kimai or a rule of the app refuses is reported once and
+  sent again when what stood in its way has changed. A 403 names the Kimai permission of the refused call.
+- Documentation of the master data sync (`docs/sync.md`), and in `docs/kimai.md` every assumption about the lists,
+  the creating and the changing of customers, projects and activities with its source in Kimai 2.74.0 and the
+  permissions the token's user needs for the sync. None of it has run against a real Kimai yet.
 - The export mark after the import: once the Timesheets of a fetch are stored and committed, their entries are
   marked as exported in Kimai, so the next fetch does not read them again. A mark Kimai did not take at once stays
   pending on the Timesheet, is named in the fetch log and is caught up by the next fetch.

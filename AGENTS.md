@@ -11,7 +11,9 @@ opens a pull request answers for every line in it.
 Stempelwerk is a Frappe app for Frappe 16 and ERPNext 16. It fetches finished time entries from
 [Kimai](https://www.kimai.org) through Kimai's REST API, keeps each one as an ERPNext Timesheet and marks it as
 exported in Kimai once it is stored. A page of its own, the import overview, shows the imported entries and the ones
-that still lack a mapping. The app creates no invoice: a person bills a Timesheet with ERPNext's own means.
+that still lack a mapping. The app creates no invoice: a person bills a Timesheet with ERPNext's own means. The
+master data sync, shipped switched off, goes the other way: it creates, renames and hides the customers, projects
+and activity types of ERPNext in Kimai and maps them, and never deletes there (`docs/sync.md`).
 
 ## How the repository is laid out
 
@@ -21,20 +23,29 @@ that still lack a mapping. The app creates no invoice: a person bills a Timeshee
   decisions about the export mark (`export_rules.py`) and the messages (`messages.py`).
   `stempelwerk/mapping/rules.py` maps a Kimai entry to customer, project, activity type and employee.
   `stempelwerk/overview/rules.py` decides which Timesheets a request of the overview means and how their stored
-  values read as states and totals. At the top level sit `about.py`, `api_contract.py` (what each method of the
+  values read as states and totals. `stempelwerk/sync/` holds the pure half of the master data sync: what is sent
+  per kind and what a run does with a note (`rules.py`), the result of a run (`result.py`), the field "Sync to
+  Kimai" (`fields.py`) and the plan of the reconciliation (`reconcile_rules.py`). At the top level sit `about.py`,
+  `api_contract.py` (what each method of the
   page accepts and answers), `settings_rules.py` and `timesheet_fields.py` (the fields on Timesheet). Every module
   listed under `[tool.coverage.run] source` in `pyproject.toml` is tested with plain pytest, without a bench, at
   100 % line and branch coverage.
 - **The Frappe layer.** The DocTypes live under `stempelwerk/stempelwerk/doctype/`: `Stempelwerk Settings` (the Kimai
-  address, the encrypted API token, the fetch settings and the two switches for what the app changes in Kimai),
-  `Kimai Mapping`, and `Kimai Fetch Log` with `Kimai Fetch Log Detail`. `stempelwerk/install.py` is the one place
+  address, the encrypted API token, the fetch settings, the two switches for what the app changes on a time entry
+  in Kimai, and the modes and switches of the master data sync), `Kimai Mapping`, `Kimai Fetch Log` with `Kimai
+  Fetch Log Detail`, `Kimai Sync Item` (the note of a record that waits for Kimai) and `Kimai Sync Log` with `Kimai
+  Sync Log Detail`. `stempelwerk/install.py` is the one place
   that writes outside the app's own DocTypes: it creates the custom fields of the registry on install and migrate,
   removes on migrate what a former version left, and removes the fields, the menu remnants and the copies of deleted
   documents on uninstall. `stempelwerk/kimai/fetch.py` is the fetch as the site runs it,
   `stempelwerk/kimai/export.py` sets the export mark after the import and takes it back, and
   `stempelwerk/timesheet_events.py` is the `on_trash` hook of Timesheet that asks for the release.
-  `stempelwerk/api.py` holds the whitelisted methods of the page; `stempelwerk/operations.py` holds their plain
-  counterparts for callers without the page. The `site.py` modules in `kimai/`, `mapping/` and `overview/` connect
+  `stempelwerk/sync/hooks.py` notes a saved, renamed or deleted Customer, Project or Activity Type and never calls
+  Kimai, `stempelwerk/sync/run.py` is the run that sends the notes, and `stempelwerk/sync/reconcile.py` carries
+  out the reconciliation; all three import Frappe only inside their functions.
+  `stempelwerk/api.py` holds the whitelisted methods of the page and the three of the master data sync that the
+  form of the settings calls; `stempelwerk/operations.py` holds their plain counterparts for callers without the
+  page. The `site.py` modules in `kimai/`, `mapping/` and `overview/` connect
   the pure modules to a site and import Frappe only inside their functions. The workspace, the sidebar and the entry
   on the rail of the desk are files under `stempelwerk/stempelwerk/workspace/`, `stempelwerk/stempelwerk/sidebar/`
   and `stempelwerk/dock/`.

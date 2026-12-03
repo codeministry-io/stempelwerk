@@ -7,6 +7,8 @@ Working notes for every agent in this repository.
 Stempelwerk is a Frappe app for Frappe 16 and ERPNext 16. It fetches finished time entries from Kimai through its
 REST API, keeps them as ERPNext Timesheets, marks them as exported in Kimai after the import, and shows what it
 imported on a page of its own, the import overview. It creates no invoice; billing a Timesheet stays with ERPNext.
+Its master data sync, shipped switched off, creates, renames and hides the customers, projects and activity types of
+ERPNext in Kimai and maps them; it never deletes in Kimai.
 It is built like the app part of Bankbote and is meant to be one entry in `apps.json` of erpnext_germanized.
 
 ## Rules

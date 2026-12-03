@@ -76,6 +76,14 @@ keeps from Kimai stays noted as Refused with the code `create_switched_off`, `up
 `hide_switched_off`: the sync log names it once, and the first run after the switch is on sends it
 (`stempelwerk/tests/test_sync_actions.py`). Reading the lists of Kimai is none of the three and goes on.
 
+### What the token's user needs in Kimai
+
+Beside `api_access`: `create_customer`, `create_project` and `create_activity` for creating, `edit_customer`,
+`edit_project` and `edit_activity` for changing, hiding and showing, each only for a kind that is switched on, and
+`view_all_data` where records of Kimai belong to teams the user is not in, since the sync has to see every record
+to find one by its name. No delete permission is needed, and none should be granted. The table per action and the
+sources are in [kimai.md](kimai.md#what-the-master-data-sync-needs).
+
 ## From a save to Kimai
 
 1. **The save writes a note.** The app hooks `on_update`, `after_rename` and `on_trash` of Customer, Project and

@@ -13,10 +13,14 @@ bench get-app https://github.com/codeministry-io/stempelwerk
 bench --site <site> install-app stempelwerk
 ```
 
-Installing creates the app's DocTypes (Stempelwerk Settings, Kimai Mapping, Kimai Fetch Log with its detail rows),
-the workspace, sidebar and dock entry, the custom fields on Timesheet (below) and one scheduled job. Every migrate
-brings the custom fields up to date (`after_install` and `after_migrate` in `stempelwerk/hooks.py`, carried out by
-`stempelwerk/install.py`). The app creates no role of its own and adds nothing to Sales Invoice.
+Installing creates the app's DocTypes (Stempelwerk Settings, Kimai Mapping, Kimai Fetch Log and Kimai Sync Log,
+each with its detail rows, and Kimai Sync Item), the workspace, sidebar and dock entry, the custom fields on
+Timesheet (below), the check field "Sync to Kimai" on Customer, Project and Activity Type, and two scheduled jobs,
+one for the fetch and one for the master data sync. Every migrate brings the custom fields up to date and ticks a
+switch of the settings that was added since they were last saved (`after_install` and `after_migrate` in
+`stempelwerk/hooks.py`, carried out by `stempelwerk/install.py`). A site that had the app before the master data
+sync existed gets all of this with `bench migrate`. The app creates no role of its own and adds nothing to Sales
+Invoice.
 
 ## Stempelwerk Settings
 
@@ -32,11 +36,15 @@ A single DocType. The labels are those of
 | Start date | `start_date` | Entries that began before this day are never fetched. Defaults to today; required once fetching is on. |
 | Company | `company` | The company a Timesheet belongs to when the project of its entry names none. Not required by the form, but a fetch refuses to run without it. |
 | Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry counts as mapped only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
+| Customers, Projects, Activity types | `sync_customers`, `sync_projects`, `sync_activity_types` | The section "Master data sync": which records of each kind go from ERPNext to Kimai. Off (the default), Released only or All. See [sync.md](sync.md#the-settings). |
+| Create in Kimai | `sync_create` | Ticked by default: the master data sync may create a record in Kimai. Without effect while every kind is Off. |
+| Change in Kimai | `sync_update` | Ticked by default: the sync may change the name of a record in Kimai, and the customer of a project. |
+| Hide and show in Kimai | `sync_hide` | Ticked by default: the sync may hide a record in Kimai and show it again. |
 | Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
 | Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
 
-The last two form the section "Actions in Kimai": what the app changes in Kimai itself, each for the administrator
-to switch on and off. Both ship ticked, and a switch is off only once someone saved it unticked
+The last two form the section "Actions in Kimai": what the app changes on a time entry in Kimai, each for the
+administrator to switch on and off. Both ship ticked, and a switch is off only once someone saved it unticked
 (`switch_on` in `stempelwerk/settings_rules.py`, read by `switch` in `stempelwerk/kimai/site.py`). Frappe answers 0
 for a Check of a single document that has no stored value (`Database.get_single_value`,
 `frappe/database/database.py:931-942` at v16.61.0), and it fills a form with the defaults of its fields only while
@@ -78,7 +86,10 @@ What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messa
 - an address that is not a complete `http://` or `https://` address, or one with a user name, a query or a fragment,
   whether fetching is on or not;
 - with fetching on: no address, no token, no start date;
-- a fetch interval outside the four choices.
+- a fetch interval outside the four choices;
+- a mode of the master data sync that is none of Off, Released only and All, and a kind switched on while the
+  address or the token is missing, whether fetching is on or not (`Problem.SYNC_MODE_UNKNOWN`,
+  `Problem.SYNC_NEEDS_CONNECTION`).
 
 The transport to Kimai accepts only `https://`, except for `localhost` and `127.0.0.1`, and follows no redirect
 (`stempelwerk/kimai/client.py`). The settings form does not check this; the first request does and answers that the
@@ -186,7 +197,9 @@ What a run does in order (`_run` in `stempelwerk/kimai/fetch.py`):
 
 Kimai knows one flag per entry that says "exported", and locks an entry that carries it. The app sets that flag
 after the import, so that Kimai shows which entries are in ERPNext and the next fetch does not read them again
-([kimai.md](kimai.md#the-export-toggle)). It is the only thing the app ever changes in Kimai.
+([kimai.md](kimai.md#the-export-toggle)). It is the only thing the app ever changes on a time entry in Kimai;
+the customers, projects and activities of Kimai are the matter of the [master data sync](sync.md), which ships
+switched off.
 
 - **After the import.** The fetch flags a stored Timesheet as "Kimai Export Pending" in the transaction that stores
   it, commits, and then asks Kimai to mark the entry. Kimai cannot be rolled back with the site's database, so an
@@ -308,6 +321,13 @@ Only the fetch writes a record; nobody can create or change one by hand
 (`stempelwerk/stempelwerk/doctype/kimai_fetch_log/kimai_fetch_log.py`). Records are kept for 90 days
 (`RETENTION_DAYS`); older ones are deleted each time a new record is stored.
 
+## The sync log and the notes
+
+The master data sync keeps two DocTypes of its own: Kimai Sync Item, one note per record that waits to be sent to
+Kimai, and Kimai Sync Log with its detail rows, one record per run that had something to do, kept for 90 days.
+Both are read by the System Manager alone and written by the sync alone. Their fields, the counters and every
+reason code are described in [sync.md](sync.md#the-sync-log-and-the-notes).
+
 ## Mappings
 
 A Kimai Mapping row ties one Kimai thing to one ERPNext record. Nothing is guessed: an entry with a part that has no
@@ -363,6 +383,12 @@ The app gives rights to ERPNext's roles only (the `permissions` of each DocType 
 | Stempelwerk Settings | read, write | read, write | none |
 | Kimai Mapping | all | all | read, create |
 | Kimai Fetch Log | read, delete, report, export | read, delete, report, export | read, report |
+| Kimai Sync Log | read, delete, report, export | none | none |
+| Kimai Sync Item | read, report | none | none |
+
+No role may create or change a record of either log, or create, change or delete a Kimai Sync Item: the fetch and
+the sync write them. The sync writes a Kimai Mapping row for whoever saved the record of ERPNext, whatever right
+that person holds on Kimai Mapping (`write_synced` in `stempelwerk/mapping/site.py`).
 
 "Check Connection" on the settings form is open to whoever may write the settings. "Reconcile with Kimai" and "Sync
 now" on the same form are for the System Manager alone, although the Accounts Manager may write the settings.
@@ -399,9 +425,20 @@ printouts.
 The last five may change on a submitted Timesheet too: the fetch still sees its entry, and a mark Kimai did not
 take at once is settled by a later fetch.
 
-The app adds no field to any other DocType and hooks one event of a stock DocType: `on_trash` of Timesheet, for the
-release of the export mark (`doc_events` in `stempelwerk/hooks.py`). It reads, writes and hooks no Sales Invoice
-(`stempelwerk/tests/test_no_invoicing.py`).
+## What the app adds to Customer, Project and Activity Type
+
+One check field each, "Sync to Kimai" (`stempelwerk_sync_to_kimai`), behind "Disabled" on Customer and Activity
+Type and behind "Is Active" on Project (`stempelwerk/sync/fields.py`). It is unticked by default, is not copied by
+a duplicate, is kept off printouts and is offered as a filter of the list. A person ticks it to release one record
+for Kimai; it counts while the settings send the kind as "Released only" ([sync.md](sync.md#the-settings)).
+
+## The hooks on stock DocTypes
+
+The app adds no field to any other DocType. It hooks `on_trash` of Timesheet, for the release of the export mark,
+and `on_update`, `after_rename` and `on_trash` of Customer, Project and Activity Type, for the master data sync
+(`doc_events` in `stempelwerk/hooks.py`). The three hooks of the sync write a note and call Kimai never; while the
+kind of the record is Off they do nothing at all ([sync.md](sync.md#from-a-save-to-kimai)). The app reads, writes
+and hooks no Sales Invoice (`stempelwerk/tests/test_no_invoicing.py`).
 
 ## What ERPNext must have
 
@@ -423,16 +460,19 @@ a fiscal year) is ERPNext's own matter and is checked by ERPNext when the invoic
 bench --site <site> uninstall-app stempelwerk
 ```
 
-What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings
-and the fetch log), the custom fields on Timesheet and what Customize Form keeps about them, the workspace, sidebar
-and dock entry, the copies Frappe keeps of deleted records of the app, versions, comments and shares on them, the
-counters of the fetch log's naming series, the users' saved settings of the app's views, and the scheduled job
-(`after_uninstall` in `stempelwerk/install.py`).
+What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings,
+the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet, Customer, Project and
+Activity Type and what Customize Form keeps about them, the workspace, sidebar and dock entry, the copies Frappe
+keeps of deleted records of the app, versions, comments and shares on them, the counters of the fetch log's naming
+series, the users' saved settings of the app's views, and the two scheduled jobs (`after_uninstall` in
+`stempelwerk/install.py`). The sync log and the notes are named by hashes and leave no counter behind.
 
-What stays: the Timesheets, which are ERPNext documents, and the database columns of the app's fields with their
-values, the Kimai IDs among them, because Frappe keeps the column of a deleted custom field. No form, report or API
-shows those fields any more. The export marks in Kimai stay as they are, and deleting a Timesheet afterwards no
-longer takes one back.
+What stays: the Timesheets, Customers, Projects and Activity Types, which are ERPNext documents, and the database
+columns of the app's fields with their values, the Kimai IDs and the ticks of "Sync to Kimai" among them, because
+Frappe keeps the column of a deleted custom field. No form, report or API shows those fields any more. The export
+marks in Kimai stay as they are, and deleting a Timesheet afterwards no longer takes one back. The customers,
+projects and activities the sync created in Kimai stay there as they are, shown or hidden; with the app gone,
+nothing follows a change in ERPNext any more, and a note that was still waiting is lost with its table.
 
 A CI job checks both lists on a site, before and after the removal ([development.md](development.md#ci)).
 
@@ -451,7 +491,7 @@ takes away what belonged to the invoicing:
 | The Print Format "Activity Report" | Deleted (`remove_orphaned_print_formats` in `stempelwerk/install.py`). The PDFs already attached to invoices are files of those invoices and stay. |
 | The fields of the app on Sales Invoice ("Rounding Rule", "Activity Report File") and on Sales Invoice Item ("Billed Timesheets"), and the field "Exclusion Reason" on Timesheet | The custom fields are deleted (`remove_unregistered_fields`). Their database columns and values stay, as after an uninstall, but nothing shows them. |
 | The setting "Default invoice item" | The field is gone from the form; a stored value is no longer read. |
-| The two switches under "Actions in Kimai" | Written as ticked on a site whose settings were saved before they existed (`ensure_switches`). |
+| The two switches under "Actions in Kimai" and the three under "Master data sync" | Written as ticked on a site whose settings were saved before they existed (`ensure_switches`). The three modes of the master data sync are not written and read as Off. |
 
 What stays untouched: every Timesheet and every Sales Invoice, drafts included. An invoice draft 0.1.0 created is an
 ordinary ERPNext draft from then on.
