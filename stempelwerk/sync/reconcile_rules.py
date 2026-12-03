@@ -19,7 +19,8 @@ open with a reason and is neither mapped nor created:
 
 Who takes part is decided as the run decides it. A kind whose mode is Off takes no part at all. Of a kind that goes
 as "Released only" the released records take part and no other, except the customer of a project that takes part:
-Kimai has no project without its customer. A record that has its mapping is done and not looked at. A record out of
+Kimai has no project without its customer. Such a customer is mapped or created only when the plan maps or creates
+a project of it; while all of them are left open, the customer takes no part either. A record that has its mapping is done and not looked at. A record out of
 use in ERPNext is neither mapped nor created (a Kimai Mapping refuses a target out of use, and the run creates no
 record only to hide it). A record that takes no part is not listed, and a record of Kimai that only such a record
 names is foreign.
@@ -174,15 +175,29 @@ def plan(customers: Side, projects: Side, activities: Side, *, create: bool) -> 
 	going = _going(projects)
 	needed = frozenset(project.customer for project in going if project.customer)
 	customer_plan = _plain(Kind.CUSTOMER, customers, create, needed)
+	project_plan = _projects(projects, going, customers, customer_plan, create)
+	idle = _idle(customers, customer_plan, project_plan)
+	if idle:
+		# Each of them was the one record of its name, so no other customer and no project is decided differently
+		# without it: the projects were compared with it, and all of its own are left open.
+		customer_plan = _plain(Kind.CUSTOMER, customers, create, needed - idle)
 	globals_only = dataclasses.replace(
 		activities, held=tuple(held for held in activities.held if held.parent is None)
 	)
-	return Plan(
-		(
-			customer_plan,
-			_projects(projects, going, customers, customer_plan, create),
-			_plain(Kind.ACTIVITY, globals_only, create),
-		)
+	return Plan((customer_plan, project_plan, _plain(Kind.ACTIVITY, globals_only, create)))
+
+
+def _idle(customers: Side, customer_plan: KindPlan, project_plan: KindPlan) -> frozenset:
+	"""The customers the plan would map or create only for a project, although it writes none of their projects:
+	every project they would go along with is left open for a reason of its own. Kimai would get a customer nobody
+	released and no project under it, so they take no part. A customer that is left open itself stays listed:
+	nothing is written for it, and its reason is the one its projects wait for."""
+	served = {row.customer for row in (*project_plan.map, *project_plan.create)}
+	own = {record.record for record in _going(customers)}
+	return frozenset(
+		row.record
+		for row in (*customer_plan.map, *customer_plan.create)
+		if row.record not in served and row.record not in own
 	)
 
 

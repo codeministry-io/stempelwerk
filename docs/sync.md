@@ -354,7 +354,7 @@ lower case count, and nothing else is cleaned.
 | Who takes part | |
 |---|---|
 | A kind that is Off | Takes no part, and its list is not read from Kimai. Its rows are read all the same, since a project is compared under the Kimai customer its customer is mapped to. |
-| A kind sent as "Released only" | Its released records, and the customer of a project that takes part. |
+| A kind sent as "Released only" | Its released records, and the customer of a project that takes part. Such a customer is mapped or created only when the plan maps or creates one of its projects: while each of them is left open, for its name for instance, the customer takes no part either. A customer that is left open itself is listed with its reason, which is what its projects wait for. |
 | A record that has its row | Is done and not looked at. |
 | A record out of use in ERPNext | Neither mapped nor created: a Kimai Mapping refuses a target out of use, and the run creates no record only to hide it. |
 | A project | Is compared only with the Kimai projects of the Kimai customer its own customer is mapped to, by a row or by the same plan. Under a customer the plan creates, the project is created. |
