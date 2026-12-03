@@ -468,7 +468,7 @@ What keeps a record from Kimai is one of two things, and the note says which (`_
 | | An outage | A refusal |
 |---|---|---|
 | What it is | Says nothing about the record: Kimai does not answer or answers with an error of its own, the token is refused or lacks a permission, the settings are incomplete. | Is about the record or what it depends on: a name that does not fit, a record Kimai answers with 400, a project whose customer cannot go, several records of the name, an action that is switched off. |
-| State of the note | Pending, with the code | Refused, with the code and a checksum of what was refused |
+| State of the note | Pending, with the code. A note that is Refused already stays Refused through an outage, so its refusal is not reported again afterwards. | Refused, with the code and a checksum of what was refused |
 | The next run | Tries again. The scheduled run catches it up without a save. | Looks at the record again and goes the same way up to the point of the refusal. |
 | In the sync log | Named by every run that fails for it: while Kimai is down or a permission is missing, each scheduled run leaves a record. | Named once. A run that meets the same refusal with the same checksum says and writes nothing; one that meets another reason reports that one. |
 | It is sent | By the first run that gets through | Once what stood in its way has changed: the record, another record, a mapping or the settings. |

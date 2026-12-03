@@ -1309,12 +1309,15 @@ def _refuse(
 def _pending(kind: str, record: str, note, code: str, text: str | None = None) -> Outcome:
 	"""A record that was not sent for a reason that says nothing about it: its note stays, or becomes, pending
 	with the code of the reason, the next run tries again, and the outcome is a failed one with the sentence of
-	the reason. A customer that went ahead of a project without a note gets none for it."""
+	the reason. A customer that went ahead of a project without a note gets none for it.
+
+	A note that is refused is left as it is: every run looks at it again anyway, and its code and its checksum are
+	what keeps the refusal from being reported a second time once Kimai answers again."""
 	from frappe import _
 
-	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import PENDING
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import PENDING, REFUSED
 
-	if note:
+	if note and note.state != REFUSED:
 		_mark(kind, record, note, PENDING, code)
 	return Outcome(kind, record, FAILED, code, text or sync_result.record_text(code, _))
 
