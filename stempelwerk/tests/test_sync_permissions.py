@@ -231,28 +231,37 @@ class EveryCallTest(SyncPermissionsCase):
 
 
 class ThreeInARowTest(SyncPermissionsCase):
-	def test_three_refusals_in_a_row_end_the_run_and_the_rest_stays_pending_without_a_request(self):
+	def test_three_refusals_of_one_call_in_a_row_leave_the_rest_of_the_kind_and_the_run_goes_on(self):
 		names = sorted(
 			self.make("Customer", f"Invented Customer Without Permission {number}") for number in range(5)
 		)
+		project = self.make("Project", "Invented Project Behind Refused Customers")
+		activity = self.make("Activity", "Invented Work Behind Refused Customers")
 		self.kimai.revoke("create_customer")
 
 		result = run.run_locked()
 
-		self.assertEqual(self.creates("Customer"), 3)
-		self.assertEqual((result.failed, result.stopped), (3, "permission_missing"))
+		# The three refusals, no fourth request for a customer, and the kinds whose permissions exist are reached.
+		self.assertEqual([self.creates(kind) for kind in ROUTES], [3, 1, 1])
+		self.assertEqual((result.failed, result.created, result.stopped), (3, 2, None))
+		self.assertEqual(
+			[(one.record, one.result, one.code) for one in result.outcomes if one.kind == "Customer"],
+			[(name, "failed", "permission_missing") for name in names[:3]]
+			+ [(name, "skipped", "permission_missing") for name in names[3:]],
+		)
 		self.assertEqual(
 			self.states(),
 			[(name, "Pending", "permission_missing") for name in names[:3]]
 			+ [(name, "Pending", None) for name in names[3:]],
 		)
-		(log,) = self.logs()
 		self.assertEqual(
-			(log.status, log.error_code, log.records_failed), ("Failed", "permission_missing", 3)
+			sorted(frappe.get_all(MAPPING, filters={"kind": ["!=", "Customer"]}, pluck="target")),
+			sorted([project, activity]),
 		)
-		# The reason of the run stands once, with the permission; the two records it left are counted as open.
-		self.assertIn("create_customer", log.error_message)
+		(log,) = self.logs()
+		self.assertEqual((log.status, log.error_code, log.records_failed), ("Partial", None, 3))
 		self.assertEqual([row.record for row in log.details], names[:3])
+		self.assertIn("create_customer", log.details[0].text)
 		self.assertEqual(log.records_open, 5)
 		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
 
@@ -262,7 +271,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.assertEqual((later.created, later.stopped), (5, None))
 		self.assertEqual(self.notes(), [])
 
-	def test_two_refusals_in_a_row_do_not_end_the_run(self):
+	def test_two_refusals_in_a_row_leave_no_record_out(self):
 		for number in range(2):
 			self.make("Customer", f"Invented Customer Refused Twice {number}")
 		activity = self.make("Activity", "Invented Work Behind Two Refusals")
@@ -273,20 +282,18 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.assertEqual((result.failed, result.created, result.stopped), (2, 1, None))
 		self.assertEqual(frappe.db.get_value(MAPPING, {"kind": "Activity"}, "target"), activity)
 
-	def test_any_other_outcome_starts_the_count_again(self):
-		"""Two customers Kimai refuses, a project it takes, two activities it refuses: never three in a row."""
-		for number in range(2):
-			self.make("Customer", f"Invented Customer Before A Taken Project {number}")
-		self.make("Project", "Invented Project Kimai Takes")
-		for number in range(2):
-			self.make("Activity", f"Invented Work After A Taken Project {number}")
+	def test_a_record_kimai_takes_starts_the_count_again(self):
+		"""A customer Kimai takes over between the refused ones: never three in a row, so every one is asked."""
+		for letter in "ABDE":
+			self.make("Customer", f"Invented Customer {letter} Without Permission")
+		self.kimai.add_customer("Invented Customer C Kimai Holds")
+		self.make("Customer", "Invented Customer C Kimai Holds")
 		self.kimai.revoke("create_customer")
-		self.kimai.revoke("create_activity")
 
 		result = run.run_locked()
 
-		self.assertEqual((result.failed, result.created, result.stopped), (4, 1, None))
-		self.assertEqual([self.creates(kind) for kind in ROUTES], [2, 1, 2])
+		self.assertEqual((result.failed, result.adopted, result.stopped), (4, 1, None))
+		self.assertEqual(self.creates("Customer"), 4)
 
 	def test_a_record_refused_for_another_reason_starts_the_count_again_as_well(self):
 		for name in ("Invented Customer A Without Permission", "Invented Customer B Without Permission"):
@@ -303,8 +310,28 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.assertEqual((result.failed, result.stopped), (5, None))
 		self.assertEqual(self.creates("Customer"), 4)
 
-	def test_refusals_of_different_calls_count_together(self):
-		"""The count is about the token, not about one permission: two customers and then an activity."""
+	def test_a_note_that_asks_kimai_nothing_leaves_the_count_as_it_is(self):
+		"""The refused customer between the others was reported by an earlier run and is passed over without a
+		request, which says nothing about the permission: the count goes on past it."""
+		self.make("Customer", "Invented Customer C")
+		frappe.db.set_value("Customer", "Invented Customer C", "customer_name", "X")
+		run.run_locked()
+		for letter in "ABDE":
+			self.make("Customer", f"Invented Customer {letter} Without Permission")
+		self.kimai.revoke("create_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual(
+			[(one.result, one.code) for one in result.outcomes],
+			[("failed", "permission_missing")] * 2
+			+ [("skipped", "refused_unchanged"), ("failed", "permission_missing")]
+			+ [("skipped", "permission_missing")],
+		)
+		self.assertEqual(self.creates("Customer"), 3)
+
+	def test_refusals_of_different_calls_are_counted_apart(self):
+		"""Two customers and two activities Kimai refuses to create: no call is refused three times in a row."""
 		for number in range(2):
 			self.make("Customer", f"Invented Customer Before Refused Work {number}")
 		for number in range(2):
@@ -314,22 +341,31 @@ class ThreeInARowTest(SyncPermissionsCase):
 
 		result = run.run_locked()
 
-		self.assertEqual((result.failed, result.stopped), (3, "permission_missing"))
-		self.assertEqual([self.creates(kind) for kind in ROUTES], [2, 0, 1])
-		(log,) = self.logs()
-		self.assertIn("create_activity", log.error_message)
+		self.assertEqual((result.failed, result.stopped), (4, None))
+		self.assertEqual([self.creates(kind) for kind in ROUTES], [2, 0, 2])
 
-	def test_customers_refused_ahead_of_their_projects_count_as_well(self):
+	def test_customers_refused_ahead_of_their_projects_count_and_the_next_project_asks_for_none(self):
 		"""Each project brings a customer of its own that Kimai refuses to create: the refusal is counted with the
-		note of the project, although the project itself fails for its customer."""
+		note of the project. After the third no customer is asked for again in this run, and the project behind
+		it waits for its customer with that reason."""
 		self.switch(**{CUSTOMERS: RELEASED_ONLY, PROJECTS: RELEASED_ONLY})
+		projects = []
 		for number in range(4):
 			customer = site_data.customer(f"Invented Customer Ahead Of Project {number} Ltd")
-			self.project(f"Invented Project Behind Customer {number}", customer, **{fields.FIELD: 1})
+			projects.append(
+				self.project(f"Invented Project Behind Customer {number}", customer, **{fields.FIELD: 1})
+			)
 		self.kimai.revoke("create_customer")
 
 		result = run.run_locked()
 
-		self.assertEqual(result.stopped, "permission_missing")
+		self.assertIsNone(result.stopped)
 		self.assertEqual([self.creates(kind) for kind in ROUTES], [3, 0, 0])
-		self.assertEqual(len(self.notes()), 4)
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes][-2:],
+			[("Project", "failed", "customer_not_synced")] * 2,
+		)
+		self.assertEqual(
+			sorted((note["record"], note["state"]) for note in self.notes(kind="Project")),
+			sorted((project, "Pending") for project in projects),
+		)

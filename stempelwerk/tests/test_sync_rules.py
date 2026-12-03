@@ -427,25 +427,45 @@ def test_a_failure_of_one_record_does_not_end_the_run(code):
 	assert rules.ends_run(code) is False
 
 
-def test_a_missing_permission_is_counted_per_note_and_anything_else_starts_the_count_again():
+def test_a_missing_permission_is_counted_per_call_and_any_other_answer_of_kimai_starts_the_count_again():
 	assert rules.PERMISSION_REFUSALS == 3
-	assert rules.refusals_in_a_row(0, ["permission_missing"]) == 1
-	assert rules.refusals_in_a_row(2, ["permission_missing"]) == 3
+	create, edit = ("Customer", "create_customer"), ("Customer", "update_customer")
+	assert rules.refusals_in_a_row({}, [create], ["permission_missing"]) == {create: 1}
+	assert rules.refusals_in_a_row({create: 2}, [create], ["permission_missing"]) == {create: 3}
 	# A note may carry two outcomes, the customer sent ahead of its project and the project itself.
-	assert rules.refusals_in_a_row(1, ["permission_missing", "customer_not_synced"]) == 2
-	assert rules.refusals_in_a_row(1, iter(["permission_missing", "permission_missing"])) == 2
+	assert rules.refusals_in_a_row({create: 1}, [create], ["permission_missing", "customer_not_synced"]) == {
+		create: 2
+	}
+	assert rules.refusals_in_a_row({create: 1}, iter([create, create]), ["permission_missing"] * 2) == {
+		create: 2
+	}
+	# The refusal of another call counts on its own and leaves the first count as it is.
+	assert rules.refusals_in_a_row({create: 2}, [edit], ["permission_missing"]) == {create: 2, edit: 1}
+	# Anything else Kimai answered, or a failure that is not about a permission, starts every count again.
 	for codes in ([None], ["name_too_short"], ["server_error"], ["customer_not_synced"], [], [None, None]):
-		assert rules.refusals_in_a_row(2, codes) == 0
+		assert rules.refusals_in_a_row({create: 2, edit: 1}, [], codes) == {}
+	assert rules.refusals_in_a_row({create: 2}, [], ["unchanged", None]) == {}
 
 
-def test_three_missing_permissions_in_a_row_end_the_run_whatever_the_code_of_the_last():
+def test_a_note_that_asked_kimai_nothing_leaves_the_count_as_it_is():
+	assert sorted(rules.QUIET_CODES) == ["refused_unchanged", "switched_off", "unchanged"]
+	before = {("Customer", "create_customer"): 2}
+	for codes in (["switched_off"], ["refused_unchanged"], ["unchanged"], ["refused_unchanged", "unchanged"]):
+		after = rules.refusals_in_a_row(before, [], iter(codes))
+		assert after == before
+		assert after is not before
+
+
+def test_a_call_kimai_refused_three_times_in_a_row_is_refused_too_often():
+	assert rules.refused_too_often({}) == []
+	assert rules.refused_too_often({"a": 2, "b": 3, "c": 4}) == ["b", "c"]
+
+
+def test_one_missing_permission_never_ends_a_run_by_its_code():
 	assert rules.ends_run("permission_missing") is False
-	assert rules.ends_run("permission_missing", 2) is False
-	assert rules.ends_run("permission_missing", 3) is True
-	assert rules.ends_run("customer_not_synced", 3) is True
-	assert rules.ends_run(None, 4) is True
-	assert rules.ends_run("token_refused", 0) is True
-	assert rules.ends_run("server_error", 0) is False
+	assert rules.ends_run("token_refused") is True
+	assert rules.ends_run("server_error") is False
+	assert rules.ends_run(None) is False
 
 
 def test_the_time_of_a_run_is_a_share_of_the_timeout_of_its_job():
