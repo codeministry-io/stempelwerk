@@ -337,8 +337,9 @@ yes). The sentences of the app name the plain permission, which covers every rec
 
 A 403 of any of these calls is `permission_missing` with a sentence that names the permission of the refused call
 (`Call` and `PERMISSION_MESSAGES` in `stempelwerk/kimai/client.py`, `permission_text` in
-`stempelwerk/kimai/messages.py`). The record stays noted and every run tries it again; three refusals in a row end
-a run (`PERMISSION_REFUSALS` in `stempelwerk/sync/rules.py`, `stempelwerk/tests/test_sync_permissions.py`). "Check
+`stempelwerk/kimai/messages.py`). The record stays noted and every run tries it again; three refusals of one call
+in a row make a run leave the rest of that kind (`PERMISSION_REFUSALS` in `stempelwerk/sync/rules.py`,
+`stempelwerk/tests/test_sync_permissions.py`). "Check
 Connection" does not ask for these permissions: Kimai has no call that reports one, and the check changes nothing
 in Kimai.
 

@@ -132,14 +132,22 @@ fail the same way:
 | The settings hold no address or no token | `not_configured` | Failed |
 | Kimai refused the token, did not answer, or the client refused the address or the token before a request | `token_refused`, `unreachable`, `timeout`, `tls`, `insecure_address`, `invalid_address`, `invalid_token` | Failed |
 | The list of a kind could not be read from Kimai, for any reason | the code of that failure | Failed |
-| Kimai refused three notes in a row for a missing permission (`PERMISSION_REFUSALS`) | `permission_missing`, with the permission of the refused call in the sentence | Failed |
 | The time of the run was used up | `time_budget` | Partial |
 | The queue stopped the job at its timeout | `job_timeout` | Failed |
 | An error no rule foresaw came up outside the work on a note | `unexpected_error`, with the traceback in the Error Log | Failed |
 
-One missing permission does not end a run: Kimai decides it per call and per record
-([kimai.md](kimai.md#permissions-of-the-tokens-user)). A single failed record never ends a run either; it keeps its
-note, and the run goes on with the next one. The timeout of the queue is the one exception a run lets pass, and it
+A missing permission does not end a run: Kimai decides it per call and per record
+([kimai.md](kimai.md#permissions-of-the-tokens-user)). The run counts the refusals per call, creating a customer
+or changing a project for instance. Once Kimai refused the same call for three notes in a row
+(`PERMISSION_REFUSALS`), the token lacks the permission as a whole, and the run leaves the rest of the notes of
+that kind as they are, without a request, and goes on with the other kinds, whose permissions may exist. The three
+refused records stand in the log with the permission to grant; the ones left are counted under "Still open" and
+tried by the next run. A project whose customer would have to be created waits as `customer_not_synced` once
+customers are left. A note that asked Kimai nothing, because it is refused as before, unchanged or of a kind that
+is switched off, neither counts nor starts the count again; any other answer of Kimai does start it again
+(`refusals_in_a_row` and `refused_too_often` in `rules.py`, `run` in `run.py`). A reconciliation, which a person
+waits for, still ends at the third refusal of a call in a row. A single failed record never ends a run either; it
+keeps its note, and the run goes on with the next one. The timeout of the queue is the one exception a run lets pass, and it
 still writes its log record and frees the lock first (`run_locked` in `run.py`,
 `stempelwerk/tests/test_sync_customer.py`, `stempelwerk/tests/test_sync_permissions.py`).
 
@@ -392,7 +400,7 @@ or written (`confirm` and `_locked` in `reconcile.py`, `stempelwerk/tests/test_r
 
 **Carrying out.** Customers before projects, inside a kind the records to map before the ones to create, each
 record by the steps of the run for a record without a mapping (`_send` in `run.py`), with one record in the Kimai
-Sync Log. It ends like a run at a refused token or at three missing permissions in a row. It runs inside the
+Sync Log. It ends like a run at a refused token, and at the third refusal of one call in a row for a missing permission. It runs inside the
 request, not as a queued job, and stops when 70 % of the time a request may take is used up (`http_timeout` of the
 site, 120 seconds unless set: `bench/config/supervisor.py:47` and `bench/config/templates/nginx.conf:99` at bench
 5.31.1); `stopped` is then `time_budget`, and the next plan holds what is left, so a site with thousands of

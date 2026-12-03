@@ -93,8 +93,10 @@ over the record of its name before anything is created.
 A failure of a record never raises out of a run. The record keeps its note, the outcome of the note carries the
 code and the sentence of the reason, without the token (the client cuts it out of every text), and the run goes on
 with the next note. It ends early when the next note would fail the same way: the list of Kimai cannot be read, a
-token Kimai refuses, a Kimai that does not answer, three notes in a row that Kimai refused for a missing permission
-(rules.ends_run), or the time of its job is used up (rules.deadline). The sentence of a missing permission names
+token Kimai refuses, a Kimai that does not answer (rules.ends_run), or the time of its job is used up
+(rules.deadline). A call that Kimai refused for a missing permission three notes in a row does not end the run: the
+rest of the notes of that kind is left for the next run, and the other kinds, whose permissions may exist, are
+still sent (rules.refusals_in_a_row, `_State.left`). The sentence of a missing permission names
 the permission of the refused call (stempelwerk.kimai.messages.permission_text), on the record and on the run.
 Only what no rule foresaw goes to the Error Log, as a traceback with the API token cut out of it (`_log_error`). The
 one exception a run lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it
@@ -257,8 +259,12 @@ class _State:
 	# could not send, which no project of the run tries again.
 	along: list = field(default_factory=list)
 	failed_customers: set = field(default_factory=set)
-	# How many notes in a row Kimai refused for a missing permission (rules.refusals_in_a_row).
-	refusals: int = 0
+	# How many notes in a row Kimai refused each call for a missing permission (rules.refusals_in_a_row), by the
+	# kind and the call; the calls it refused for the note at hand (`_describe`); and the kinds a run leaves alone
+	# for the rest of its time, because one of their calls was refused too often.
+	refusals: dict = field(default_factory=dict)
+	denied: list = field(default_factory=list)
+	left: set = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)
@@ -637,6 +643,11 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 				state.stopped_text = sync_result.run_text(TIME_BUDGET, _)
 				break
 			state.taken.add(note.name)
+			if note.kind in state.left:
+				# Kimai refused a call of this kind three notes in a row: the token lacks the permission, and
+				# asking once more per note would bring the same answer. The note stays as it is for the next run.
+				outcomes.append(Outcome(note.kind, note.record, SKIPPED, rules.PERMISSION_MISSING))
+				continue
 			outcome = _work_guarded(state, note)
 			# A customer sent ahead of its project stands before the project, as it was sent.
 			done = [*state.along, outcome]
@@ -645,11 +656,10 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 			state.failed_customers.update(
 				one.record for one in done if one.kind == rules.Kind.CUSTOMER and one.result == FAILED
 			)
-			state.refusals = rules.refusals_in_a_row(state.refusals, (one.code for one in done))
-			if state.stopped is None and rules.ends_run(None, state.refusals):
-				# The reason of the run is that of the refusal it ended at, with the permission of its call.
-				refused = next(one for one in reversed(done) if one.code == rules.PERMISSION_MISSING)
-				state.stopped, state.stopped_text = refused.code, refused.text
+			state.refusals = rules.refusals_in_a_row(state.refusals, state.denied, (one.code for one in done))
+			state.denied.clear()
+			# The kind of a call refused too often is left for the rest of the run; the other kinds go on.
+			state.left.update(kind for kind, _call in rules.refused_too_often(state.refusals))
 			if state.stopped is not None:
 				break
 	return Result(
@@ -849,7 +859,7 @@ def _change_failed(state: _State, note, kimai_id: int, error: KimaiError, refuse
 	takes its place; everything else is an outage."""
 	kind, record = note.kind, note.record
 	code = error.code.value
-	text = site.describe(error)
+	text = _describe(state, kind, error)
 	if error.code is ErrorCode.RECORD_REFUSED:
 		return _refuse(kind, record, note, code, {}, text=text, fingerprint=refused)
 	if error.code is ErrorCode.NOT_FOUND and _gone(state, kind, kimai_id):
@@ -983,7 +993,7 @@ def _hide(state: _State, note) -> Outcome:
 		getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, False)
 	except KimaiError as error:
 		code = error.code.value
-		text = site.describe(error)
+		text = _describe(state, kind, error)
 		if error.code is ErrorCode.RECORD_REFUSED:
 			return _refuse(kind, record, note, code, {}, text=text, fingerprint=refused)
 		if error.code is ErrorCode.NOT_FOUND and _gone(state, kind, kimai_id):
@@ -1003,6 +1013,15 @@ def _outage(state: _State, note, code: str, text: str) -> Outcome:
 	if code == NOT_CONFIGURED or rules.ends_run(code):
 		state.stopped, state.stopped_text = code, text
 	return _pending(note.kind, note.record, note, code, text)
+
+
+def _describe(state: _State, kind: str, error: KimaiError) -> str:
+	"""The sentence of a failed call for a person (site.describe), with the permission of a refused call or the
+	reasons Kimai gave; the client keeps the token out of it. A call Kimai refused for a missing permission is
+	kept for the count of the run (`_State.denied`)."""
+	if error.code is ErrorCode.PERMISSION_MISSING:
+		state.denied.append((str(kind), error.call))
+	return site.describe(error)
 
 
 def _gone(state: _State, kind: str, kimai_id: int) -> bool:
@@ -1078,6 +1097,10 @@ def _customer_in_kimai(state: _State, customer: str, *, along: bool = True) -> i
 		return _Unsent(CUSTOMER_NOT_SYNCED, True, {"customer": customer, "code": NOT_RELEASED})
 	if customer in state.failed_customers:
 		return _customer_unsent(customer)
+	if rules.Kind.CUSTOMER in state.left:
+		# Kimai refused the token a call for customers three notes in a row; this run asks for no further one,
+		# and the project waits for its customer like one whose customer failed at an outage.
+		return _Unsent(CUSTOMER_NOT_SYNCED)
 	# The note before the values, as the run reads them of every record (`_forget_note`).
 	note = _note_of(rules.Kind.CUSTOMER, customer)
 	values = frappe.db.get_value(doctype, customer, [NAME_FIELDS[doctype], "disabled"], as_dict=True)
@@ -1229,9 +1252,7 @@ def _send(
 			result = ADOPTED
 	except KimaiError as error:
 		code = error.code.value
-		# The sentence of the code with the permission of the refused call, or with the reasons Kimai gave for
-		# refusing the record; the client keeps the token out of it.
-		text = site.describe(error)
+		text = _describe(state, kind, error)
 		if error.code is ErrorCode.RECORD_REFUSED:
 			return _refuse(kind, record, note, code, {}, text=text, fingerprint=refused)
 		if kind not in state.lists or rules.ends_run(code):
