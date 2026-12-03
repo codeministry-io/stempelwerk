@@ -566,3 +566,16 @@ def test_a_mapped_record_is_shown_while_in_use_and_where_only_released_ones_go_w
 
 def test_nothing_needs_a_record_unless_it_is_said():
 	assert rules.shown(True, released_only=True, released=False) is False
+
+
+# --- the lifetime of the lock ---------------------------------------------------------------------------------------
+
+
+def test_the_lock_of_a_run_outlives_the_longest_job_by_a_margin_and_is_never_shorter_than_its_floor():
+	assert rules.LOCK_FLOOR == 15 * 60
+	assert rules.LOCK_MARGIN >= 60
+	assert rules.lock_seconds([300, 300]) == rules.LOCK_FLOOR
+	assert rules.lock_seconds([300, 3600]) == 3600 + rules.LOCK_MARGIN
+	assert rules.lock_seconds([rules.LOCK_FLOOR]) == rules.LOCK_FLOOR + rules.LOCK_MARGIN
+	assert rules.lock_seconds(iter([7200.5])) == 7201 + rules.LOCK_MARGIN
+	assert rules.lock_seconds([]) == rules.LOCK_FLOOR
