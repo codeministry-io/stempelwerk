@@ -741,6 +741,8 @@ DOCTYPES = {
 	"kimai_fetch_log",
 	"kimai_fetch_log_detail",
 	"kimai_sync_item",
+	"kimai_sync_log",
+	"kimai_sync_log_detail",
 }
 SETTINGS = MODULE_FOLDER / "doctype" / "stempelwerk_settings" / "stempelwerk_settings.json"
 OUTSIDE = (ROOT / "pyproject.toml", ROOT / ".github" / "workflows" / "app.yml")

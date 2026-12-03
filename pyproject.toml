@@ -92,6 +92,7 @@ testpaths = [
   "stempelwerk/tests/test_kimai_master_client.py",
   "stempelwerk/tests/test_sync_rules.py",
   "stempelwerk/tests/test_sync_fields.py",
+  "stempelwerk/tests/test_sync_result.py",
 ]
 addopts = "--strict-markers"
 
@@ -113,6 +114,7 @@ source = [
   "stempelwerk.overview.rules",
   "stempelwerk.sync.rules",
   "stempelwerk.sync.fields",
+  "stempelwerk.sync.result",
 ]
 branch = true
 
