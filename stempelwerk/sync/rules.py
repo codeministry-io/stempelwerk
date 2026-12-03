@@ -85,7 +85,7 @@ RUN_ENDING_CODES = frozenset(
 )
 
 # The code of a call Kimai refused for a missing permission (stempelwerk.kimai.client.ErrorCode), and how many
-# notes in a row may meet it for the same call before the run leaves the rest of that kind. A token without a
+# notes in a row may meet it for the same call before the run sends that call no more. A token without a
 # permission lacks it for every record, so a run that went on would ask Kimai once per note for the same answer; the
 # number is that of the marking of the fetch (stempelwerk.kimai.export_rules.PERMISSION_REFUSALS), for the same
 # reason: a team rule of Kimai may refuse one record and not the next, which a count of one would take for the
@@ -342,7 +342,7 @@ def refused_too_often[Call](refusals: Mapping[Call, int]) -> list[Call]:
 def ends_run(code: object) -> bool:
 	"""Whether a run ends after a note: at a failure with a code the next note would meet as well
 	(RUN_ENDING_CODES). A missing permission does not end it: Kimai decides it per call and per record, and a call
-	it refuses again and again takes only its kind out of the run (`refused_too_often`)."""
+	it refuses again and again is the only thing taken out of the run (`refused_too_often`)."""
 	return isinstance(code, str) and code in RUN_ENDING_CODES
 
 

@@ -290,7 +290,7 @@ def _carry_out(read: _Read, until: float) -> Result:
 		outcomes.append(outcome)
 		state.refusals = rules.refusals_in_a_row(state.refusals, state.denied, [outcome.code])
 		state.denied.clear()
-		# A plan a person waits for ends where the token lacks a permission; a run only leaves the kind.
+		# A plan a person waits for ends where the token lacks a permission; a run only leaves the call.
 		if state.stopped is None and rules.refused_too_often(state.refusals):
 			state.stopped, state.stopped_text = outcome.code, outcome.text
 		if state.stopped is not None:

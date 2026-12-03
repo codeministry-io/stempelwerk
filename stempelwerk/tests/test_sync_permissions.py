@@ -7,9 +7,9 @@ Kimai answers each such call with 403 and says no more; which permission the cal
 `edit_activity`, and the lists need the API permission alone, `api_access`. A run sends the lists and the creates;
 the changes are asked of the client and of the sentence the run would write for them.
 
-A token without a permission lacks it for every record, so a run that is refused three times in a row for a
-missing permission ends there, as the marking of the fetch does: the records it did not get to stay noted without
-a request, and the reason stands once on the record of the run. All data is invented."""
+A token without a permission lacks it for every record, so a run that is refused one call three notes in a row
+for a missing permission sends that call no more, and goes on with every other: the records that would need the call
+stay noted without a request. All data is invented."""
 
 import frappe
 
