@@ -382,3 +382,19 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 		self.assertEqual(self.held_in_kimai(), held)
 		self.assertEqual(self.creates(), created)
 		self.assertEqual(self.noted(), [])
+
+	def test_a_deleted_record_is_hidden_once_and_never_made_anew_in_kimai(self):
+		records = self.one_of_each("Deleted Later")
+		run.run()
+		held, created = self.held_in_kimai(), self.creates()
+
+		frappe.delete_doc("Activity Type", records["Activity"], ignore_permissions=True)
+		frappe.delete_doc("Project", records["Project"], ignore_permissions=True)
+		first = run.run()
+		second = run.run()
+
+		self.assertEqual((first.hidden, first.created, second.hidden, second.created), (2, 0, 0, 0))
+		self.assertEqual(self.held_in_kimai(), held)
+		self.assertEqual(self.creates(), created)
+		self.assertEqual(self.mapped(), {"Customer": [records["Customer"]], "Project": [], "Activity": []})
+		self.assertEqual(self.noted(), [])

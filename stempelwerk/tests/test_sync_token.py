@@ -438,3 +438,21 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 		)
 		self.assertNotIn(TOKEN, json.dumps(frappe.get_all(MAPPING, fields=["*"]), default=str))
 		self.assert_no_token()
+
+	def test_a_hide_of_a_deleted_record_that_fails_with_the_token_in_its_text(self):
+		records = self.one_of_each("Deleted With A Token")
+		self.keep(run.run_locked())
+		frappe.delete_doc("Activity Type", records["Activity"], ignore_permissions=True)
+		self.answering(
+			"PATCH",
+			lambda fake: fake.answer_next(500, {"code": 500, "message": f"Broken for Bearer {TOKEN}"}),
+		)
+
+		result = self.keep(run.run_locked())
+
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes],
+			[("Activity", "failed", "server_error")],
+		)
+		self.assertEqual([note["action"] for note in self.notes()], ["Hide"])
+		self.assert_no_token()

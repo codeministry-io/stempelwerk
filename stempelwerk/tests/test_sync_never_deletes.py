@@ -281,3 +281,28 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 		self.assertEqual(
 			(len(self.kimai.customers), len(self.kimai.projects), len(self.kimai.activities)), (1, 1, 1)
 		)
+
+	def test_deleting_a_mapped_record_in_erpnext_hides_it_in_kimai_and_sends_no_delete(self):
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL))
+		self.kimai.permissions |= SYNC_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
+		frappe.db.delete("Kimai Mapping", {"kind": ["in", ["Customer", "Project", "Activity"]]})
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+		names = {
+			doctype: self.record(doctype, f"Invented {doctype} Deleted In ERPNext") for doctype in SWITCHES
+		}
+		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
+		self.assertEqual(run.run().created, 3)
+
+		for doctype in ("Activity Type", "Project", "Customer"):
+			frappe.delete_doc(doctype, names[doctype], ignore_permissions=True)
+		result = run.run()
+
+		self.assertEqual(result.hidden, 3)
+		self.assertEqual(deletes(self.kimai), {})
+		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST", "PATCH"})
+		records = [
+			*self.kimai.customers.values(),
+			*self.kimai.projects.values(),
+			*self.kimai.activities.values(),
+		]
+		self.assertEqual([record.visible for record in records], [False, False, False])

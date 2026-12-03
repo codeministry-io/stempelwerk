@@ -1050,3 +1050,76 @@ def test_no_request_for_a_project_is_anything_but_get_post_and_patch():
 		("PATCH", "/api/projects/{id}"),
 		("POST", "/api/projects"),
 	]
+
+
+# --- showing and hiding alone -------------------------------------------------------------------------------------
+
+VISIBLE_CALLS = [
+	("set_customer_visible", "customers", "customer", Call.UPDATE_CUSTOMER),
+	("set_project_visible", "projects", "project", Call.UPDATE_PROJECT),
+	("set_activity_visible", "activities", "activity", Call.UPDATE_ACTIVITY),
+]
+
+
+def one_of(kimai, kind: str) -> int:
+	"""A record of the kind in the fake Kimai, and its id."""
+	customer = kimai.add_customer("Invented Shown Ltd")
+	if kind == "customer":
+		return customer
+	if kind == "project":
+		return kimai.add_project("Invented Shown Project", customer=customer)
+	return kimai.add_activity("Invented Shown Work")
+
+
+@pytest.mark.parametrize(("call", "path", "kind", "named"), VISIBLE_CALLS)
+def test_a_record_is_hidden_and_shown_by_a_change_that_names_visible_alone(call, path, kind, named):
+	kimai, client, recorder = setup()
+	record = one_of(kimai, kind)
+	name = getattr(kimai, kind)(record).name
+
+	hidden = getattr(client, call)(record, False)
+	shown = getattr(client, call)(record, True)
+
+	assert (hidden.id, hidden.name, hidden.visible) == (record, name, False)
+	assert (shown.id, shown.name, shown.visible) == (record, name, True)
+	assert [(request.method, request.url, json.loads(request.body)) for request in recorder.sent] == [
+		("PATCH", f"{BASE_URL}/api/{path}/{record}", {"visible": False}),
+		("PATCH", f"{BASE_URL}/api/{path}/{record}", {"visible": True}),
+	]
+
+
+@pytest.mark.parametrize(("call", "path", "kind", "named"), VISIBLE_CALLS)
+def test_hiding_without_the_permission_names_the_permission_to_edit(call, path, kind, named):
+	kimai, client, _ = setup()
+	record = one_of(kimai, kind)
+	kimai.revoke(f"edit_{kind}")
+
+	error = refused(lambda: getattr(client, call)(record, False))
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, named)
+	assert f"edit_{kind}" in error.message
+	assert getattr(kimai, kind)(record).visible is True
+
+
+@pytest.mark.parametrize(("call", "path", "kind", "named"), VISIBLE_CALLS)
+def test_hiding_a_record_kimai_does_not_know_raises_with_its_status(call, path, kind, named):
+	_, client, _ = setup()
+
+	error = refused(lambda: getattr(client, call)(987654, False))
+
+	assert (error.code, error.status) == (ErrorCode.NOT_FOUND, 404)
+
+
+@pytest.mark.parametrize(("call", "path", "kind", "named"), VISIBLE_CALLS)
+@pytest.mark.parametrize(
+	("record", "visible"), [(0, False), (True, False), ("100", False), (100, None), (100, 0), (100, "false")]
+)
+def test_an_id_or_a_visible_that_cannot_be_read_is_refused_before_any_request(
+	call, path, kind, named, record, visible
+):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError):
+		getattr(client, call)(record, visible)
+
+	assert kimai.requests == []
