@@ -619,7 +619,8 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		self.addCleanup(limit.stop)
 		self.switch(**{CUSTOMERS: RELEASED_ONLY, PROJECTS: RELEASED_ONLY})
 		customer = site_data.customer("Invented Unreleased Customer With A Name Too Long Ltd")
-		name = self.project("Invented Released Project", customer, **{fields.FIELD: 1})
+		# A name of the project that fits the shorter limit, so only the customer is refused.
+		name = self.project("Invented Released Work", customer, **{fields.FIELD: 1})
 		self.assertEqual([(note["kind"], note["record"]) for note in self.notes()], [("Project", name)])
 
 		first = run.run_locked()
