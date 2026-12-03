@@ -303,10 +303,22 @@ def sync_mode(stored: object) -> SyncMode:
 	return SyncMode(stored) if _is_sync_mode(stored) else SyncMode.OFF
 
 
-def sync_notes(stored: object) -> bool:
-	"""Whether saving a record of a kind notes it for Kimai, given the stored value of the field of its kind.
+def sync_notes(stored: object, released: object = None) -> bool:
+	"""Whether a record of a kind goes to Kimai, given the stored value of the field of its kind and the value of
+	the record's own field "Sync to Kimai" (stempelwerk.sync.fields).
 
-	Only the mode "All" does. "Released only" sends what a person released for Kimai record by record, and no record
-	can carry that release yet, so nothing is certainly released and nothing is noted: the mode behaves like "Off"
-	until the release exists on the records."""
-	return sync_mode(stored) is SyncMode.ALL
+	"All" sends every record and "Off" none, whatever the record's field says. "Released only" sends the records a
+	person released one by one: the field of the record must hold exactly a tick, as a Check stores it. A record
+	whose field was never set, or holds anything else, is not released, so nothing goes to Kimai that nobody
+	released. The save that notes a record and the run that sends it both ask here, since the mode and the release
+	can change between the two."""
+	mode = sync_mode(stored)
+	if mode is SyncMode.RELEASED_ONLY:
+		return is_released(released)
+	return mode is SyncMode.ALL
+
+
+def is_released(value: object) -> bool:
+	"""Whether the field "Sync to Kimai" of a record holds a tick: 1 as the database gives it, "1" as a form
+	sends it, or True. Everything else, a missing value among it, is no release."""
+	return type(value) in (int, str, bool) and str(value).strip() in {"1", "True"}

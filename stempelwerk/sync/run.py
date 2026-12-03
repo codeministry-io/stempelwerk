@@ -38,7 +38,7 @@ from dataclasses import dataclass, field
 from stempelwerk.kimai import fetch, site
 from stempelwerk.kimai.client import KimaiError
 from stempelwerk.mapping import site as mapping_site
-from stempelwerk.sync import rules
+from stempelwerk.sync import fields, rules
 
 # The method and the id of the queued job; Frappe prefixes the id with the site (create_job_id in
 # frappe/utils/background_jobs.py at v16.61.0), so one id serves every site of a bench.
@@ -284,15 +284,18 @@ def _work(state: _State, note) -> Outcome:
 		# Projects, activity types and hiding a record are not built yet.
 		return outcome(LEFT, NOT_BUILT)
 	doctype = rules.doctype_of(note.kind)
-	# Asked again here: the kind may have been switched off since the note was written. The note stays, as the
-	# record is still not in Kimai; nothing is sent for it while the kind is off.
-	if not site.syncs(doctype):
-		return outcome(SKIPPED, SWITCHED_OFF)
-	values = frappe.db.get_value(doctype, note.record, [NAME_FIELDS[doctype], "disabled"], as_dict=True)
+	values = frappe.db.get_value(
+		doctype, note.record, [NAME_FIELDS[doctype], "disabled", fields.FIELD], as_dict=True
+	)
 	if not values:
 		# Deleted since the note was written, and never sent: there is nothing to create.
 		_forget_note(note)
 		return outcome(SKIPPED, RECORD_GONE)
+	# Asked again here, as the save asked: the mode of the kind and the release of the record may both have changed
+	# since the note was written. The note stays, as the record is still not in Kimai; nothing is sent for it while
+	# the settings do not let it through.
+	if not site.syncs(doctype, values[fields.FIELD]):
+		return outcome(SKIPPED, SWITCHED_OFF)
 	if _mapped_to(note.kind, note.record):
 		# Bringing a customer up to date that Kimai holds already is not built yet.
 		return outcome(LEFT, NOT_BUILT)

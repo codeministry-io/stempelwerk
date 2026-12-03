@@ -121,7 +121,7 @@
    "label": "Customers",
    "options": "Off\nReleased only\nAll",
    "default": "Off",
-   "description": "Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing."
+   "description": "Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked."
   },
   {
    "fieldname": "column_break_sync_projects",
@@ -133,7 +133,7 @@
    "label": "Projects",
    "options": "Off\nReleased only\nAll",
    "default": "Off",
-   "description": "Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing."
+   "description": "Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked."
   },
   {
    "fieldname": "column_break_sync_activity_types",
@@ -145,7 +145,7 @@
    "label": "Activity types",
    "options": "Off\nReleased only\nAll",
    "default": "Off",
-   "description": "Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing."
+   "description": "Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked."
   },
   {
    "fieldname": "section_kimai_actions",

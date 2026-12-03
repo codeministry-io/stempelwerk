@@ -224,7 +224,7 @@ class SyncSwitchedOffTest(SyncSwitchCase):
 		self.assertNotEqual(first, second)
 		self.assertEqual(self.kimai.requests, [])
 
-	def test_released_only_notes_nothing_as_long_as_no_record_can_be_released(self):
+	def test_released_only_notes_no_record_that_is_not_released(self):
 		self.switch(**dict.fromkeys(SWITCHES.values(), RELEASED_ONLY))
 
 		for doctype in SWITCHES:

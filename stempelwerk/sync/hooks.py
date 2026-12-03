@@ -1,5 +1,6 @@
 """What the app does when a customer, a project or an activity type of ERPNext is saved: it notes the record for
-Kimai, when its kind is switched on in the settings, and does nothing at all when it is not.
+Kimai, when the settings send its kind and, in the mode "Released only", the record's own field "Sync to Kimai" is
+ticked (stempelwerk.sync.fields), and does nothing at all when they do not.
 
 A hook never calls Kimai. A slow or unreachable Kimai would hold up every save, and a save that failed after Kimai
 took the record would leave it there without a trace in ERPNext. So the hook only writes a Kimai Sync Item, in the
@@ -20,12 +21,12 @@ KINDS = {doctype: kind.value for kind, doctype in TARGET_DOCTYPES.items() if kin
 
 
 def on_update(doc, method=None):
-	"""Customer, Project and Activity Type on_update: note the record when its kind is switched on, and queue the
-	run that sends it for after the commit of the save (stempelwerk.sync.run.queue)."""
+	"""Customer, Project and Activity Type on_update: note the record when the mode of its kind lets it go to
+	Kimai, and queue the run that sends it for after the commit of the save (stempelwerk.sync.run.queue)."""
 	from stempelwerk.kimai import site
-	from stempelwerk.sync import run
+	from stempelwerk.sync import fields, run
 
-	if not site.syncs(doc.doctype):
+	if not site.syncs(doc.doctype, doc.get(fields.FIELD)):
 		return
 	note(KINDS[doc.doctype], doc.name)
 	run.queue()

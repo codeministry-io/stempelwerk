@@ -52,15 +52,16 @@ def switch(fieldname: str) -> bool:
 	return settings_rules.switch_on(_stored(fieldname))
 
 
-def syncs(doctype: str) -> bool:
-	"""Whether saving a record of this DocType of ERPNext, Customer, Project or Activity Type, notes it for Kimai,
-	as the field of its kind in the section "Master data sync" was last saved (settings_rules.SYNC_SWITCHES). A
-	field nobody ever saved has no row: such a kind is off, as it ships (settings_rules.sync_notes)."""
+def syncs(doctype: str, released: object = None) -> bool:
+	"""Whether a record of this DocType of ERPNext, Customer, Project or Activity Type, goes to Kimai, as the field
+	of its kind in the section "Master data sync" was last saved (settings_rules.SYNC_SWITCHES) and given the value
+	of the record's own field "Sync to Kimai" (`released`), which counts in the mode "Released only" alone. A field
+	of the settings nobody ever saved has no row: such a kind is off, as it ships (settings_rules.sync_notes)."""
 	from stempelwerk import settings_rules
 
 	if doctype not in settings_rules.SYNC_SWITCHES:
 		raise ValueError(f"no kind of master data the app syncs: {doctype!r}")
-	return settings_rules.sync_notes(_stored(settings_rules.SYNC_SWITCHES[doctype]))
+	return settings_rules.sync_notes(_stored(settings_rules.SYNC_SWITCHES[doctype]), released)
 
 
 def _stored(fieldname: str) -> str | None:

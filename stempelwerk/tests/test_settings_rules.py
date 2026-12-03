@@ -315,7 +315,7 @@ def test_a_value_that_is_no_mode_or_was_never_stored_is_off(stored):
 	assert settings_rules.sync_mode(stored) is settings_rules.SyncMode.OFF
 
 
-def test_only_the_mode_all_notes_records_as_long_as_no_record_can_be_released():
+def test_only_the_mode_all_notes_a_record_whose_release_is_not_named():
 	assert settings_rules.sync_notes("All") is True
 	for stored in ("Off", "Released only", None, "", "On", 1, ["All"]):
 		assert settings_rules.sync_notes(stored) is False, stored
