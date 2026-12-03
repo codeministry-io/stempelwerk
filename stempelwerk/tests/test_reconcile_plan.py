@@ -507,11 +507,15 @@ class ConfirmTest(PlanCase):
 		self.assertTrue(done["message"])
 
 	def test_what_failed_is_named_with_its_reason_and_the_list_is_cut_at_the_bound(self):
-		records = [site_data.activity_type(f"Invented Failing Consulting {number}") for number in range(2)]
+		# One bound cuts the lists of a plan and the list of what failed, and a plan is the rows its answer lists:
+		# two failures under a bound of one are a record of each of two kinds.
+		customer = site_data.customer("Invented Failing Customer Ltd")
+		site_data.activity_type("Invented Failing Consulting")
+		self.kimai.revoke("create_customer")
 		self.kimai.revoke("create_activity")
-		plan = api.sync_plan()
 
 		with patch.object(api_contract, "MAX_SYNC_ROWS", 1):
+			plan = api.sync_plan()
 			done = api.sync_confirm(plan=plan["plan"])
 
 		self.assertEqual((done["status"], done["created"], done["failed"]), ("done", 0, 2))
@@ -520,9 +524,9 @@ class ConfirmTest(PlanCase):
 		self.assertEqual(tuple(failure), api_contract.SYNC_FAILURE_KEYS)
 		self.assertEqual(
 			(failure["kind"], failure["record"], failure["code"]),
-			("Activity", records[0], "permission_missing"),
+			("Customer", customer, "permission_missing"),
 		)
-		self.assertIn("create_activity", failure["text"])
+		self.assertIn("create_customer", failure["text"])
 
 	def test_a_confirmation_that_runs_out_of_time_says_so_and_the_next_plan_offers_the_rest(self):
 		for number in range(3):
