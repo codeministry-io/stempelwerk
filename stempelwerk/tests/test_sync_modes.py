@@ -97,7 +97,8 @@ class SyncFieldTest(SyncModeCase):
 				self.assertEqual(frappe.get_meta(doctype).get_field(FIELD).no_copy, 1)
 		released = self.released("Customer", "Invented Released Customer To Copy Ltd")
 
-		copy = frappe.copy_doc(frappe.get_doc("Customer", released))
+		# As the desk duplicates a record; frappe.copy_doc carries every field over unless it is told to heed no_copy.
+		copy = frappe.copy_doc(frappe.get_doc("Customer", released), ignore_no_copy=False)
 
 		self.assertFalse(copy.get(FIELD))
 
