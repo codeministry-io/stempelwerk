@@ -84,10 +84,10 @@ flowchart LR
 
 ### The parts
 
-The parts of the app and the way of an hour through them; the drawing does not show the master data sync yet. The
+The parts of the app, the way of an hour through them and the way of master data to Kimai. The
 [interactive version](https://codeministry-io.github.io/stempelwerk/architecture.html) names the source of each part.
 
-[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, and beside them the settings, the scheduler, the mapping and the import overview](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
 
 ## Requirements
 
@@ -196,7 +196,7 @@ Security reports go the way [SECURITY.md](SECURITY.md) describes.
   Kimai yet.
 - [docs/development.md](docs/development.md): the layers, the checks and the rebuilt Kimai of the tests.
 - [Architecture](https://codeministry-io.github.io/stempelwerk/architecture.html): an interactive overview of the
-  parts and how an hour gets from Kimai into a Timesheet. It is served from
+  parts, how an hour gets from Kimai into a Timesheet and how master data gets to Kimai. It is served from
   [docs/architecture.html](docs/architecture.html); its source is
   [docs/architecture.archify.json](docs/architecture.archify.json).
 - [Entry lifecycle](https://codeministry-io.github.io/stempelwerk/entry-lifecycle.html): the states one Kimai entry

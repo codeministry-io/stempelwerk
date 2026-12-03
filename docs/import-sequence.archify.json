@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "ae56b94ffec9d189f752ffb2cfabdebd2ec8c575"
+      "revision": "0a1fd7082ac95622b5873bd3a5a80f28e5d44293"
     }
   },
   "participants": [
@@ -22,20 +22,20 @@
       "sources": [
         {
           "path": "stempelwerk/hooks.py",
-          "line": 26,
-          "end_line": 26,
+          "line": 30,
+          "end_line": 32,
           "label": "scheduler_events"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 57,
-          "end_line": 85,
+          "line": 73,
+          "end_line": 102,
           "label": "enqueue"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 114,
-          "end_line": 132,
+          "line": 175,
+          "end_line": 194,
           "label": "scheduled"
         }
       ]
@@ -48,14 +48,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 140,
-          "end_line": 157,
+          "line": 216,
+          "end_line": 242,
           "label": "fetch_and_log"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 274,
-          "end_line": 373,
+          "line": 441,
+          "end_line": 546,
           "label": "_run"
         }
       ]
@@ -68,14 +68,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 575,
-          "end_line": 622,
+          "line": 751,
+          "end_line": 801,
           "label": "_save"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 403,
-          "end_line": 418,
+          "line": 579,
+          "end_line": 595,
           "label": "_commit_stored"
         }
       ]
@@ -88,14 +88,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 43,
-          "end_line": 81,
+          "line": 68,
+          "end_line": 135,
           "label": "catch_up and settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 253,
-          "end_line": 287,
+          "line": 344,
+          "end_line": 390,
           "label": "_settle_one"
         }
       ]
@@ -108,14 +108,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 601,
-          "end_line": 652,
+          "line": 715,
+          "end_line": 791,
           "label": "timesheet_pages"
         },
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 679,
-          "end_line": 715,
+          "line": 793,
+          "end_line": 877,
           "label": "set_exported"
         }
       ]
@@ -128,8 +128,8 @@
       "sources": [
         {
           "path": "docs/kimai.md",
-          "line": 139,
-          "end_line": 162,
+          "line": 147,
+          "end_line": 187,
           "label": "the export toggle"
         }
       ]
@@ -371,6 +371,8 @@
       "items": [
         "busy: another round asks Kimai about the entry",
         "locked: the flag could not be written while a person saved the Timesheet",
+        "changed: Kimai shows the entry differently than it was stored; the next fetch reads it again",
+        "A round ends early at a refused token, at three missing permissions in a row and at its share of the job's time",
         "An entry that is gone in Kimai is settled and reported"
       ]
     }

@@ -6,14 +6,13 @@ Kimai, and shows what it imported on a page of its own. Billing the Timesheets s
 also keeps the customers, projects and activity types of ERPNext in Kimai, so the time booked there arrives
 mapped.
 
-The parts of the app and the way of an hour through them; the drawings show the import and do not show the master
-data sync yet. The
+The parts of the app, the way of an hour through them and the way of master data to Kimai. The
 [interactive version](https://codeministry-io.github.io/stempelwerk/architecture.html) names the source of each part.
 
-[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, and beside them the settings, the scheduler, the mapping and the import overview](architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
 
-- [Architecture](architecture.html): an interactive overview of the parts and how an hour gets from Kimai into a
-  Timesheet.
+- [Architecture](architecture.html): an interactive overview of the parts, how an hour gets from Kimai into a
+  Timesheet and how master data gets to Kimai.
 - [Entry lifecycle](entry-lifecycle.html): the states one Kimai entry passes through and what moves it between them.
 - [Import sequence](import-sequence.html): an interactive sequence of what one fetch does, from the read of the
   open entries over the stored and committed Timesheets to the export mark in Kimai, including the catch-up by the

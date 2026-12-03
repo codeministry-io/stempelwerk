@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "ae56b94ffec9d189f752ffb2cfabdebd2ec8c575"
+      "revision": "0a1fd7082ac95622b5873bd3a5a80f28e5d44293"
     }
   },
   "mainPath": [
@@ -36,8 +36,8 @@
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 484,
-          "end_line": 520,
+          "line": 660,
+          "end_line": 696,
           "label": "keep one entry"
         }
       ]
@@ -65,8 +65,8 @@
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 575,
-          "end_line": 622,
+          "line": 751,
+          "end_line": 801,
           "label": "create or update the draft"
         }
       ]
@@ -82,14 +82,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 62,
-          "end_line": 81,
+          "line": 88,
+          "end_line": 135,
           "label": "settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 307,
-          "end_line": 332,
+          "line": 435,
+          "end_line": 466,
           "label": "write the flag and the time"
         },
         {
@@ -128,13 +128,13 @@
         {
           "path": "stempelwerk/mapping/rules.py",
           "line": 230,
-          "end_line": 236,
+          "end_line": 242,
           "label": "missing_reason"
         },
         {
           "path": "stempelwerk/overview/rules.py",
           "line": 175,
-          "end_line": 183,
+          "end_line": 186,
           "label": "missing_of"
         },
         {
@@ -155,14 +155,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 43,
-          "end_line": 59,
+          "line": 68,
+          "end_line": 86,
           "label": "catch_up"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 253,
-          "end_line": 287,
+          "line": 344,
+          "end_line": 390,
           "label": "one entry under its lock"
         }
       ]
@@ -177,8 +177,8 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 84,
-          "end_line": 91,
+          "line": 170,
+          "end_line": 178,
           "label": "marks_after_import"
         },
         {
@@ -205,8 +205,8 @@
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 624,
-          "end_line": 658,
+          "line": 803,
+          "end_line": 839,
           "label": "remove_vanished"
         }
       ]
@@ -227,8 +227,8 @@
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 547,
-          "end_line": 557,
+          "line": 723,
+          "end_line": 733,
           "label": "_mark_stale"
         }
       ]
@@ -334,7 +334,7 @@
         "fetch: part missing: a Kimai value without a mapping, or a project of another customer",
         "mapping saved: a row saved in the desk or on the import overview; a changed or deleted row makes a draft Unmapped again",
         "marked: the run commits its Timesheets first and marks their entries after that",
-        "Kimai fails: no answer, a refusal or a lock; never fails the run",
+        "Kimai fails: no answer, a refusal, a lock, or an entry edited in Kimai since it was stored; never fails the run",
         "caught up: every later fetch tries the pending marks first",
         "fetch: mark off: stored without a flag, nothing is sent to Kimai",
         "mark switched on: the next fetch flags and marks every Timesheet whose entry it reads in the open set",
