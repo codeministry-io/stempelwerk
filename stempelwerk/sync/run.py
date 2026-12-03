@@ -50,8 +50,9 @@ over the record of its name before anything is created.
 A failure of a record never raises out of a run. The record keeps its note, the outcome of the note carries the
 code and the sentence of the reason, without the token (the client cuts it out of every text), and the run goes on
 with the next note. It ends early when the next note would fail the same way: the list of Kimai cannot be read, a
-token Kimai refuses, a Kimai that does not answer (rules.ends_run), or the time of its job is used up
-(rules.deadline). Only what no rule foresaw goes to the Error Log, as a traceback, which holds no values. The one
+token Kimai refuses, a Kimai that does not answer, three notes in a row that Kimai refused for a missing permission
+(rules.ends_run), or the time of its job is used up (rules.deadline). The sentence of a missing permission names
+the permission of the refused call (stempelwerk.kimai.messages.permission_text), on the record and on the run. Only what no rule foresaw goes to the Error Log, as a traceback, which holds no values. The one
 exception a run lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it would
 let the job run on without a limit.
 
@@ -160,6 +161,8 @@ class _State:
 	# could not send, which no project of the run tries again.
 	along: list = field(default_factory=list)
 	failed_customers: set = field(default_factory=set)
+	# How many notes in a row Kimai refused for a missing permission (rules.refusals_in_a_row).
+	refusals: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,6 +384,11 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 			state.failed_customers.update(
 				one.record for one in done if one.kind == rules.Kind.CUSTOMER and one.result == FAILED
 			)
+			state.refusals = rules.refusals_in_a_row(state.refusals, (one.code for one in done))
+			if state.stopped is None and rules.ends_run(None, state.refusals):
+				# The reason of the run is that of the refusal it ended at, with the permission of its call.
+				refused = next(one for one in reversed(done) if one.code == rules.PERMISSION_MISSING)
+				state.stopped, state.stopped_text = refused.code, refused.text
 			if state.stopped is not None:
 				break
 	return Result(

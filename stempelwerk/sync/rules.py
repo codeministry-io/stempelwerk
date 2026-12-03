@@ -72,6 +72,14 @@ RUN_ENDING_CODES = frozenset(
 	}
 )
 
+# The code of a call Kimai refused for a missing permission (stempelwerk.kimai.client.ErrorCode), and how many
+# notes in a row may meet it before the run ends. A token without a permission lacks it for every record, so a run
+# that went on would ask Kimai once per note for the same answer; the number is that of the marking of the fetch
+# (stempelwerk.kimai.export_rules.PERMISSION_REFUSALS), for the same reason: a team rule of Kimai may refuse one
+# record and not the next, which a count of one would take for the whole.
+PERMISSION_MISSING = "permission_missing"
+PERMISSION_REFUSALS = 3
+
 # How much of the timeout of its job a run may use before it stops taking the next note. A note whose turn has come
 # is finished, which is one request of the client's 15 seconds at most; the rest is left for the commit of the run.
 # Whatever a run does not get to stays noted for the next one.
@@ -232,10 +240,22 @@ def adoption(name: object, records: Iterable[tuple[int, str]], *, mapped: Collec
 	return Adoption(kimai_id=None, ambiguous=bool(free))
 
 
-def ends_run(code: object) -> bool:
-	"""Whether a failure with this code ends the run, because the next note would meet it as well
-	(RUN_ENDING_CODES). A missing permission does not: Kimai decides it per call and per record."""
-	return isinstance(code, str) and code in RUN_ENDING_CODES
+def refusals_in_a_row(before: int, codes: Iterable[object]) -> int:
+	"""How many notes in a row, this one included, Kimai refused for a missing permission, given the count
+	`before` it. `codes` are the codes of what became of the note: one as a rule, two for a project whose customer
+	went ahead of it, and a refusal of either counts. Every other note starts the count again: a record Kimai
+	took shows that the token's role holds a permission, and any other failure is not about one."""
+	if any(code == PERMISSION_MISSING for code in codes):
+		return before + 1
+	return 0
+
+
+def ends_run(code: object, refusals: int = 0) -> bool:
+	"""Whether a run ends after a note: at a failure with a code the next note would meet as well
+	(RUN_ENDING_CODES), or once Kimai refused the permission for PERMISSION_REFUSALS notes in a row (`refusals`,
+	the count of `refusals_in_a_row` after the note). One missing permission does not end it: Kimai decides it per
+	call and per record."""
+	return (isinstance(code, str) and code in RUN_ENDING_CODES) or refusals >= PERMISSION_REFUSALS
 
 
 def deadline(begun: float, job_timeout: float) -> float:
