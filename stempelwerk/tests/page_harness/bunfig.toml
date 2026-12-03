@@ -8,7 +8,7 @@ root = "."
 # at 100 %, and what only a browser shows (focus, clicks, the desk's controls) is checked in one.
 coverage = true
 coverageSkipTestFiles = true
-# Tooling of the harness, not modules of the page: the loader, the renderer, the stand-in server and the scripts
-# of the browser run.
-coveragePathIgnorePatterns = ["setup.js", "render.js", "fixtures.js", "serve.mjs", "fetch_desk_css.mjs", "**/*.vue"]
+# Tooling of the harness, not modules of the page: the loader, the renderer, the stand-in server, the scripts of
+# the browser run and the stand-in desk of the form script of the settings.
+coveragePathIgnorePatterns = ["setup.js", "render.js", "fixtures.js", "settings_form.js", "serve.mjs", "fetch_desk_css.mjs", "**/*.vue"]
 coverageThreshold = { lines = 1.0, functions = 1.0 }

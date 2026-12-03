@@ -447,6 +447,33 @@ def test_a_project_without_a_customer_or_with_one_that_stays_out_of_kimai_is_lef
 	]
 
 
+def test_a_project_names_the_customer_of_kimai_it_goes_under_and_the_digest_follows_that_customer():
+	records = [
+		Record("P-1", "Invented Website", customer="C-1"),
+		Record("P-2", "Invented Website", customer="C-2"),
+		Record("P-3", "Invented Website", customer="C-3"),
+		Record("P-4", "X", customer="C-1"),
+	]
+
+	found = projects_of(records, [Held(12, "Invented Website", parent=2)])
+
+	# Under the customer a row names, under the one this plan maps, and under one this plan creates, which has
+	# no id yet.
+	assert [(row.record, row.kimai_customer) for row in found.map] == [("P-2", 2)]
+	assert [(row.record, row.kimai_customer) for row in found.create] == [("P-1", 1), ("P-3", None)]
+	assert [row.kimai_customer for row in found.open] == [None]
+	# The customers are off, so their list is not compared and the plan of the customers stays as it is: the row
+	# of the project alone says that its customer is mapped to another record of Kimai now.
+	project = Side(ALL, (records[0],), ())
+	before = plan(Side(OFF, mapped={1: "C-1"}), project)
+	after = plan(Side(OFF, mapped={4: "C-1"}), project)
+	assert [row.kimai_customer for row in after.of(Kind.PROJECT).create] == [4]
+	assert before.of(Kind.CUSTOMER) == after.of(Kind.CUSTOMER)
+	assert before.digest != after.digest
+	# No other kind has a customer.
+	assert [row.kimai_customer for row in plan(CUSTOMERS).of(Kind.CUSTOMER).map] == [None]
+
+
 def test_with_the_customers_off_a_project_goes_under_a_mapped_customer_and_under_no_other():
 	customers = dataclasses.replace(CUSTOMERS, mode=OFF)
 	records = [

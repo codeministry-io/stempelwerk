@@ -314,6 +314,29 @@ class ProjectTest(ReconcileCase):
 		self.assertEqual((result.mapped, result.created, self.writes()), (1, 0, 0))
 		self.assertEqual(self.mapped("Project"), {project: website})
 
+	def test_a_project_is_not_sent_under_another_customer_of_kimai_than_the_plan_named(self):
+		held = self.kimai.add_customer("Invented Planned Home Ltd")
+		other = self.kimai.add_customer("Invented Other Home Ltd")
+		customer = site_data.customer("Invented Customer Mapped Meanwhile Ltd")
+		frappe.get_doc({"doctype": MAPPING, "kind": "Customer", "kimai_id": held, "target": customer}).insert(
+			ignore_permissions=True
+		)
+		project = site_data.project("Invented Website Of A Customer Mapped Meanwhile", customer)
+		ids_of = run._kimai_ids_of
+
+		def mapped_meanwhile(kind, record):
+			# What a person who maps the customer by hand, while the plan is carried out, leaves behind.
+			return [other] if (kind, record) == ("Customer", customer) else ids_of(kind, record)
+
+		with patch.object(run, "_kimai_ids_of", mapped_meanwhile):
+			result = reconcile.carry_out()
+
+		self.assertEqual(
+			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
+			[("Project", project, "failed", "customer_not_synced")],
+		)
+		self.assertEqual((self.writes(), self.mapped("Project")), (0, {}))
+
 	def test_a_project_without_a_customer_and_one_whose_customer_stays_open_are_reported(self):
 		self.kimai.add_customer("Invented Doubled Customer Ltd")
 		self.kimai.add_customer("Invented Doubled Customer Ltd")

@@ -1001,6 +1001,7 @@ def test_a_plan_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cu
 			"name": "Invented",
 			"kimai_id": 7,
 			"kimai_name": " Invented ",
+			"kimai_customer": None,
 			"hidden": True,
 			"reason": None,
 			"text": None,
@@ -1013,6 +1014,7 @@ def test_a_plan_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cu
 		"name": None,
 		"kimai_id": 8,
 		"kimai_name": "Invented Foreign",
+		"kimai_customer": None,
 		"hidden": False,
 		"reason": "foreign",
 		"text": "Why.",
@@ -1033,6 +1035,18 @@ def test_a_plan_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cu
 		contract.SyncKind("Team", True).as_json()
 	# A name that is no text, as a record of ERPNext without one, is answered as the text of it or as nothing.
 	assert contract.SyncRow(record="R", name=12).as_json()["name"] == "12"
+	# A project names the customer of Kimai it is mapped or created under.
+	assert contract.SyncRow(record="P", name="Invented", kimai_customer=7).as_json()["kimai_customer"] == 7
+	assert contract.SYNC_ROW_KEYS == (
+		"record",
+		"name",
+		"kimai_id",
+		"kimai_name",
+		"kimai_customer",
+		"hidden",
+		"reason",
+		"text",
+	)
 
 
 def test_a_confirmation_answers_how_it_ended_what_it_counted_and_what_failed_cut_at_the_bound():

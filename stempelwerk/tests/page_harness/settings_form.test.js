@@ -1,0 +1,76 @@
+// The dialog of the reconciliation in the form of the Stempelwerk Settings, driven on the stand-in desk of
+// settings_form.js: what it shows of a plan, row by row. No browser is involved; what a real desk does with the
+// dialog, its buttons and its styles is not exercised here.
+import { expect, test } from "bun:test";
+
+import contract from "./contract.json";
+import { desk, kind, row } from "./settings_form.js";
+
+const PLAN = "stempelwerk.api.sync_plan";
+
+function open(answer) {
+	const stand_in = desk();
+	stand_in.buttons["Reconcile with Kimai"]();
+	const [dialog] = stand_in.dialogs;
+	if (answer) stand_in.answer(stand_in.calls[0], answer);
+	return { ...stand_in, dialog };
+}
+
+test("the rows of the stand-in have the keys of the contract", () => {
+	expect(Object.keys(row())).toEqual(contract.keys.sync_row);
+	expect(Object.keys(kind("Customer"))).toEqual(contract.keys.sync_kind);
+});
+
+test("the dialog asks for the plan when it opens and shows its rows as text", () => {
+	const { calls, dialog } = open({
+		plan: "p",
+		writes: 2,
+		kinds: [
+			kind("Customer", {
+				map: [row({ record: "C-1", name: "Invented <b>North</b>", kimai_id: 7, kimai_name: "Invented <b>North</b>" })],
+				create: [row({ record: "C-2", name: "Invented South" })],
+				open: [row({ kimai_id: 9, kimai_name: "Invented Foreign", hidden: true, reason: "foreign", text: "Why." })],
+			}),
+		],
+	});
+
+	expect(calls.map((call) => call.method)).toEqual([PLAN]);
+	expect(dialog.lines).toEqual([
+		"Customers",
+		"Map to the record Kimai holds (1)",
+		"Invented <b>North</b> (C-1) ↔ Invented <b>North</b> (Kimai ID 7)",
+		"Create in Kimai (1)",
+		"Invented South (C-2)",
+		"Left open (1)",
+		"In Kimai: Invented Foreign (Kimai ID 9, hidden in Kimai). Why.",
+	]);
+	expect(dialog.primary.disabled).toBe(false);
+});
+
+test("a project to map or to create names the customer of Kimai it goes under", () => {
+	const { dialog } = open({
+		plan: "p",
+		writes: 3,
+		kinds: [
+			kind("Project", {
+				map: [row({ record: "P-1", name: "Invented One", kimai_id: 21, kimai_name: "Invented One", kimai_customer: 7 })],
+				create: [
+					row({ record: "P-2", name: "Invented Two", kimai_customer: 8 }),
+					row({ record: "P-3", name: "Invented Three" }),
+				],
+				open: [row({ record: "P-4", name: "Invented Four", reason: "name_too_short", text: "Why." })],
+			}),
+		],
+	});
+
+	expect(dialog.lines).toEqual([
+		"Projects",
+		"Map to the record Kimai holds (1)",
+		"Invented One (P-1) ↔ Invented One (Kimai ID 21), under the customer with Kimai ID 7",
+		"Create in Kimai (2)",
+		"Invented Two (P-2), under the customer with Kimai ID 8",
+		"Invented Three (P-3), under the customer this plan creates",
+		"Left open (1)",
+		"In ERPNext: Invented Four (P-4). Why.",
+	]);
+});

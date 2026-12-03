@@ -143,6 +143,12 @@ class PlanTest(PlanCase):
 				for part in PARTS:
 					for row in shown[part]:
 						self.assertEqual(tuple(row), api_contract.SYNC_ROW_KEYS)
+		# A project names the customer of Kimai it goes under, or none while the plan creates that customer.
+		projects = self.kind(answer, "Project")
+		self.assertEqual(
+			[row["kimai_customer"] for row in (*projects["map"], *projects["create"])],
+			[records["held"]["Customer"], None],
+		)
 		activities = self.kind(answer, "Activity")
 		self.assertTrue(activities["map"][0]["hidden"])
 		self.assertEqual(
@@ -325,6 +331,33 @@ class ConfirmTest(PlanCase):
 				self.assertEqual(self.state_of_the_site(), site)
 				self.assertNotEqual(api.sync_plan()["plan"], plan["plan"])
 				self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+
+	def test_a_customer_mapped_to_another_record_of_kimai_since_the_plan_makes_it_out_of_date(self):
+		"""The plan shows the customer of Kimai a project would be created under. With the customers off their
+		list is not compared, so the row of the project alone says that the mapping of its customer changed."""
+		self.switch(sync_projects="All")
+		first = self.kimai.add_customer("Invented First Home Ltd")
+		second = self.kimai.add_customer("Invented Second Home Ltd")
+		customer = site_data.customer("Invented Moving Customer Ltd")
+
+		def map_to(kimai_id: int) -> None:
+			frappe.db.delete(MAPPING, {"kind": "Customer", "target": customer})
+			frappe.get_doc(
+				{"doctype": MAPPING, "kind": "Customer", "kimai_id": kimai_id, "target": customer}
+			).insert(ignore_permissions=True)
+
+		map_to(first)
+		project = site_data.project("Invented Moving Website", customer)
+		plan = api.sync_plan()
+		(row,) = self.kind(plan, "Project")["create"]
+		self.assertEqual((row["record"], row["kimai_customer"]), (project, first))
+		map_to(second)
+
+		done = api.sync_confirm(plan=plan["plan"])
+
+		self.assertEqual((done["status"], self.writes(), self.mapped("Project")), ("stale", 0, {}))
+		(row,) = self.kind(api.sync_plan(), "Project")["create"]
+		self.assertEqual(row["kimai_customer"], second)
 
 	def test_a_plan_nobody_made_is_refused_like_one_out_of_date(self):
 		site_data.activity_type("Invented Unplanned Consulting")
