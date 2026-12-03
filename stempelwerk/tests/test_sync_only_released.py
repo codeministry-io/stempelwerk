@@ -117,6 +117,39 @@ class RunTest(OnlyReleasedCase):
 		self.assertEqual((held.customer, held.visible), (self.kimai_id("Customer", other), True))
 
 
+class RefusedThenMappedTest(OnlyReleasedCase):
+	def test_a_refused_customer_that_a_person_maps_by_hand_loses_its_note_and_its_project_is_sent(self):
+		"""The customer nobody released went ahead of its released project and was refused for its name, which
+		left a note on it. The person maps it by hand instead: nothing is left to send for the customer, so its
+		note goes, and nothing waits any more once the project is in Kimai."""
+		records = self.unreleased("Refused Then Mapped")
+		customer, project = records["Customer"], records["Project"]
+		frappe.db.set_value("Customer", customer, "customer_name", "X")
+		self.set("Project", project, **{FIELD: 1})
+		run.run()
+		self.assertEqual(
+			[(note["kind"], note["state"]) for note in self.notes()],
+			[("Customer", "Refused"), ("Project", "Refused")],
+		)
+		kimai_id = self.kimai.add_customer("Invented Customer Kimai Holds Already Ltd")
+		frappe.get_doc(
+			{"doctype": MAPPING, "kind": "Customer", "kimai_id": kimai_id, "target": customer}
+		).insert(ignore_permissions=True)
+		self.kimai.requests.clear()
+
+		result = run.run()
+
+		self.assertEqual(
+			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
+			[("Customer", customer, "skipped", "not_released"), ("Project", project, "created", None)],
+		)
+		self.assertEqual(self.notes(), [])
+		self.assertEqual(self.writes(), [("POST", "/api/projects")])
+		# The customer of Kimai is the person's choice and keeps its name: the sync never sent this customer.
+		self.assertEqual(self.kimai.customers[kimai_id].name, "Invented Customer Kimai Holds Already Ltd")
+		self.assertEqual(self.kimai.projects[self.kimai_id("Project", project)].customer, kimai_id)
+
+
 class ReconcileTest(OnlyReleasedCase):
 	def test_the_reconciliation_maps_and_creates_the_released_records_and_no_other(self):
 		kept_out = self.unreleased("Kept Out")
