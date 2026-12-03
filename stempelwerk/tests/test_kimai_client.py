@@ -350,6 +350,7 @@ def test_the_codes_are_stable():
 		"too_many_pages",
 		"entry_gone",
 		"export_conflict",
+		"record_refused",
 	}
 
 
@@ -635,7 +636,23 @@ def test_only_https_or_plain_http_on_this_machine_counts_as_secure(address, secu
 
 
 def test_the_calls_are_stable():
-	assert {call.value for call in Call} == {"version", "user", "list", "entry", "export", "unexport"}
+	assert {call.value for call in Call} == {
+		"version",
+		"user",
+		"list",
+		"entry",
+		"export",
+		"unexport",
+		"customers",
+		"create_customer",
+		"update_customer",
+		"activities",
+		"create_activity",
+		"update_activity",
+		"projects",
+		"create_project",
+		"update_project",
+	}
 
 
 def test_every_call_has_a_sentence_that_names_the_kimai_permission_it_needs():

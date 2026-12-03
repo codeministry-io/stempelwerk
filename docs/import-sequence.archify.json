@@ -1,0 +1,380 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "One fetch: from Kimai's open entries to the export mark",
+    "subtitle": "What a run does in order: the catch-up of pending marks, the read, the stored and committed Timesheets, and only then the mark in Kimai, with the failure that the next run catches up",
+    "locale": "en",
+    "output": "docs/import-sequence.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://github.com/codeministry-io/stempelwerk.git",
+      "provider": "github",
+      "revision": "0a1fd7082ac95622b5873bd3a5a80f28e5d44293"
+    }
+  },
+  "participants": [
+    {
+      "id": "starter",
+      "type": "external",
+      "label": "Scheduler or page",
+      "sublabel": "every 15 min, Fetch now",
+      "sources": [
+        {
+          "path": "stempelwerk/hooks.py",
+          "line": 30,
+          "end_line": 32,
+          "label": "scheduler_events"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 73,
+          "end_line": 102,
+          "label": "enqueue"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 175,
+          "end_line": 194,
+          "label": "scheduled"
+        }
+      ]
+    },
+    {
+      "id": "fetch",
+      "type": "backend",
+      "label": "Fetch",
+      "sublabel": "kimai/fetch.py",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 216,
+          "end_line": 242,
+          "label": "fetch_and_log"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 441,
+          "end_line": 546,
+          "label": "_run"
+        }
+      ]
+    },
+    {
+      "id": "db",
+      "type": "database",
+      "label": "Timesheets",
+      "sublabel": "site database",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 751,
+          "end_line": 801,
+          "label": "_save"
+        },
+        {
+          "path": "stempelwerk/kimai/fetch.py",
+          "line": 579,
+          "end_line": 595,
+          "label": "_commit_stored"
+        }
+      ]
+    },
+    {
+      "id": "export",
+      "type": "backend",
+      "label": "Export mark",
+      "sublabel": "kimai/export.py",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/export.py",
+          "line": 68,
+          "end_line": 135,
+          "label": "catch_up and settle"
+        },
+        {
+          "path": "stempelwerk/kimai/export.py",
+          "line": 344,
+          "end_line": 390,
+          "label": "_settle_one"
+        }
+      ]
+    },
+    {
+      "id": "client",
+      "type": "backend",
+      "label": "Kimai client",
+      "sublabel": "set_exported",
+      "sources": [
+        {
+          "path": "stempelwerk/kimai/client.py",
+          "line": 715,
+          "end_line": 791,
+          "label": "timesheet_pages"
+        },
+        {
+          "path": "stempelwerk/kimai/client.py",
+          "line": 793,
+          "end_line": 877,
+          "label": "set_exported"
+        }
+      ]
+    },
+    {
+      "id": "kimai",
+      "type": "external",
+      "label": "Kimai",
+      "sublabel": "REST API",
+      "sources": [
+        {
+          "path": "docs/kimai.md",
+          "line": 147,
+          "end_line": 187,
+          "label": "the export toggle"
+        }
+      ]
+    }
+  ],
+  "segments": [
+    {
+      "from": 180,
+      "to": 436,
+      "label": "Catch-up first"
+    },
+    {
+      "from": 470,
+      "to": 756,
+      "label": "Read and store: one transaction"
+    },
+    {
+      "from": 790,
+      "to": 1187,
+      "label": "Commit, then mark, per entry"
+    },
+    {
+      "from": 1220,
+      "to": 1499,
+      "label": "When Kimai fails"
+    }
+  ],
+  "messages": [
+    {
+      "id": "start",
+      "from": "starter",
+      "to": "fetch",
+      "y": 210,
+      "label": "fetch_and_log",
+      "variant": "emphasis",
+      "note": "One run at a time, under a lock in the cache."
+    },
+    {
+      "id": "catch-up",
+      "from": "fetch",
+      "to": "export",
+      "y": 280,
+      "label": "export.catch_up(client)",
+      "variant": "default",
+      "note": "Every Timesheet still flagged pending, before anything is read."
+    },
+    {
+      "id": "catch-up-ask",
+      "from": "export",
+      "to": "client",
+      "y": 345,
+      "label": "set_exported per pending entry",
+      "variant": "default"
+    },
+    {
+      "id": "catch-up-flag",
+      "from": "export",
+      "to": "db",
+      "y": 400,
+      "label": "flag cleared, commit per entry",
+      "variant": "return"
+    },
+    {
+      "id": "read",
+      "from": "fetch",
+      "to": "client",
+      "y": 500,
+      "label": "timesheet_pages(open set)",
+      "variant": "emphasis"
+    },
+    {
+      "id": "read-get",
+      "from": "client",
+      "to": "kimai",
+      "y": 545,
+      "label": "GET /api/timesheets",
+      "variant": "default"
+    },
+    {
+      "id": "read-pages",
+      "from": "kimai",
+      "to": "client",
+      "y": 575,
+      "label": "pages of open entries",
+      "variant": "return"
+    },
+    {
+      "id": "store",
+      "from": "fetch",
+      "to": "db",
+      "y": 620,
+      "label": "one draft per entry, flagged pending",
+      "variant": "emphasis",
+      "note": "Each in a savepoint of its own; an unmapped entry is stored with its reason."
+    },
+    {
+      "id": "remove",
+      "from": "fetch",
+      "to": "db",
+      "y": 700,
+      "label": "remove drafts that left the open set",
+      "variant": "dashed",
+      "note": "Only after a clean read, and never a marked Timesheet."
+    },
+    {
+      "id": "commit",
+      "from": "fetch",
+      "to": "db",
+      "y": 820,
+      "label": "commit the stored Timesheets",
+      "variant": "emphasis",
+      "note": "Kimai cannot be rolled back: no mark before this commit."
+    },
+    {
+      "id": "settle",
+      "from": "fetch",
+      "to": "export",
+      "y": 890,
+      "label": "export.settle(stored)",
+      "variant": "default",
+      "note": "Nothing is asked while the mark is switched off."
+    },
+    {
+      "id": "ask-client",
+      "from": "export",
+      "to": "client",
+      "y": 955,
+      "label": "set_exported(entry, True)",
+      "variant": "emphasis",
+      "note": "Under the entry's cache lock; the flag is read afresh."
+    },
+    {
+      "id": "get-entry",
+      "from": "client",
+      "to": "kimai",
+      "y": 1020,
+      "label": "GET /api/timesheets/{id}",
+      "variant": "default"
+    },
+    {
+      "id": "entry-state",
+      "from": "kimai",
+      "to": "client",
+      "y": 1050,
+      "label": "exported: false",
+      "variant": "return"
+    },
+    {
+      "id": "patch-export",
+      "from": "client",
+      "to": "kimai",
+      "y": 1080,
+      "label": "PATCH {id}/export",
+      "variant": "emphasis",
+      "note": "Kimai's endpoint toggles, so the state is read first."
+    },
+    {
+      "id": "toggled",
+      "from": "kimai",
+      "to": "client",
+      "y": 1145,
+      "label": "exported: true",
+      "variant": "return"
+    },
+    {
+      "id": "flag",
+      "from": "export",
+      "to": "db",
+      "y": 1175,
+      "label": "flag cleared, time kept, commit",
+      "variant": "return"
+    },
+    {
+      "id": "fail-request",
+      "from": "client",
+      "to": "kimai",
+      "y": 1250,
+      "label": "GET or PATCH",
+      "variant": "default"
+    },
+    {
+      "id": "fail-answer",
+      "from": "kimai",
+      "to": "client",
+      "y": 1280,
+      "label": "no answer or refused",
+      "variant": "security"
+    },
+    {
+      "id": "fail-raise",
+      "from": "client",
+      "to": "export",
+      "y": 1310,
+      "label": "KimaiError(code)",
+      "variant": "security",
+      "note": "The flag stays set; no answer ends the round."
+    },
+    {
+      "id": "attempts",
+      "from": "export",
+      "to": "fetch",
+      "y": 1375,
+      "label": "attempts: marked or pending",
+      "variant": "return",
+      "note": "Counted and named in the fetch log; the run does not fail."
+    },
+    {
+      "id": "log",
+      "from": "fetch",
+      "to": "starter",
+      "y": 1450,
+      "label": "fetch log record, status event",
+      "variant": "return",
+      "note": "The next run starts with the catch-up above."
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "Stored before marked",
+      "items": [
+        "The pending flag is set in the transaction that stores the Timesheet",
+        "The run commits, and only then asks Kimai to mark the entries",
+        "A flag that is read belongs to a stored Timesheet"
+      ]
+    },
+    {
+      "dot": "orange",
+      "title": "The switches",
+      "items": [
+        "Mark switched off: no catch-up, no mark, no request that changes an entry",
+        "The entries then stay in the open set and every fetch follows them there",
+        "Deleting a Timesheet takes its mark back the same way: read first, toggle only if needed"
+      ]
+    },
+    {
+      "dot": "slate",
+      "title": "Left pending for the next round",
+      "items": [
+        "busy: another round asks Kimai about the entry",
+        "locked: the flag could not be written while a person saved the Timesheet",
+        "changed: Kimai shows the entry differently than it was stored; the next fetch reads it again",
+        "A round ends early at a refused token, at three missing permissions in a row and at its share of the job's time",
+        "An entry that is gone in Kimai is settled and reported"
+      ]
+    }
+  ]
+}

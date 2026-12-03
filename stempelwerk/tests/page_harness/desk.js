@@ -1,0 +1,298 @@
+// A stand-in for the desk, to drive the import overview in a browser without a bench: `__` (German from the
+// app's own translations with ?lang=de), frappe.call answering from the scenarios of fixtures.js, frappe.realtime,
+// frappe.dom.set_style, the day of the site, the page object with its title, its brand mark and its menu, and the
+// desk's routing of links. It
+// knows only what the page uses; anything else of `frappe` is undefined and fails loudly. The address chooses:
+//   ?scenario=<a name of SCENARIOS in fixtures.js>     (default: ready)
+//   ?theme=light | dark                                 (default: light)
+//   ?lang=en | de                                       (default: en)
+//   ?delay=<milliseconds an answer takes>               (default: 120)
+// The page's own keys (period, customer, state) stand beside them and are left to the page.
+//
+// The stand-in server keeps state: a mapping changes the entries it answers afterwards, and a fetch ends after a
+// moment with the realtime event and one entry more. There is no Link control here, so the mapping form shows its
+// plain field. window.__harness tells a driver what happens: { mounted, pending, calls, page, query }.
+import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS } from "./fixtures.js";
+
+const params = new URLSearchParams(window.location.search);
+const query = {
+	scenario: SCENARIOS[params.get("scenario")] ? params.get("scenario") : "ready",
+	theme: params.get("theme") === "dark" ? "dark" : "light",
+	lang: params.get("lang") === "de" ? "de" : "en",
+	delay: params.has("delay") ? Number(params.get("delay")) || 0 : 120,
+};
+const scenario = SCENARIOS[query.scenario];
+document.documentElement.dataset.theme = query.theme;
+document.documentElement.lang = query.lang;
+
+const harness = { mounted: false, pending: 0, calls: [], page: null, query };
+window.__harness = harness;
+
+// --- the texts ---------------------------------------------------------------------------------------------------
+
+function parse_csv(text) {
+	const rows = [];
+	let row = [];
+	let cell = "";
+	let quoted = false;
+	for (let index = 0; index < text.length; index += 1) {
+		const sign = text[index];
+		if (quoted) {
+			if (sign === '"' && text[index + 1] === '"') {
+				cell += '"';
+				index += 1;
+			} else if (sign === '"') quoted = false;
+			else cell += sign;
+		} else if (sign === '"') quoted = true;
+		else if (sign === ",") {
+			row.push(cell);
+			cell = "";
+		} else if (sign === "\n") {
+			row.push(cell);
+			rows.push(row);
+			row = [];
+			cell = "";
+		} else cell += sign;
+	}
+	return rows;
+}
+
+const german = query.lang === "de" ? new Map(parse_csv(await (await fetch("/translations/de.csv")).text()).map((row) => [row[0], row[1]])) : new Map();
+
+window.__ = (text, replacements = []) =>
+	(german.get(text) || text).replace(/\{(\d+)\}/g, (whole, index) => (index in replacements ? String(replacements[index]) : whole));
+
+// --- the server ---------------------------------------------------------------------------------------------------
+
+const STATES = {
+	all: () => true,
+	mapped: (entry) => entry.state === "mapped",
+	unmapped: (entry) => entry.state === "unmapped",
+	mark_set: (entry) => entry.mark === "set",
+	mark_pending: (entry) => entry.mark === "pending",
+};
+const KINDS = ["Customer", "Project", "Activity", "User"];
+
+let entries = scenario.entries ? structuredClone(ENTRIES) : [];
+let fetch_state = structuredClone(scenario.fetch);
+
+function entries_of(args) {
+	const state = args.state || "all";
+	const rows = entries.filter(STATES[state]).filter((entry) => !args.customer || entry.customer.value === args.customer);
+	const page = Number(args.page) || 1;
+	const days = [...new Set(rows.map((entry) => entry.date))].map((date) => {
+		const known = PAGE.days.find((day) => day.date === date);
+		const own = rows.filter((entry) => entry.date === date);
+		return known && state === "all" && !args.customer ? known : { date, entries: own.length, hours: own.reduce((sum, entry) => sum + entry.hours, 0) };
+	});
+	// Unfiltered, the list is as long as the overview says: the first page holds the entries there are, the rest
+	// is offered below it and the next page ends the list.
+	const all = state === "all" && !args.customer && rows.length ? scenario.overview.totals.all.entries : rows.length;
+	const shown = page === 1 ? rows : [];
+	const remaining = page === 1 ? all - rows.length : 0;
+	return { ...PAGE, customer: args.customer || null, state, page, total: all, remaining, more: remaining > 0, entries: shown, days: page === 1 ? days : [] };
+}
+
+// Saves a mapping as the server does: every entry of the Kimai value takes the document, and the answer names each.
+function map(args) {
+	const part = String(args.kind).toLowerCase();
+	const affected = [];
+	for (const entry of entries) {
+		const kimai = entry[part] && entry[part].kimai;
+		if (!kimai || kimai.id !== Number(args.kimai_id)) continue;
+		const waited = entry.missing.includes(args.kind);
+		entry[part] = { ...entry[part], value: args.target, label: args.target };
+		entry.missing = KINDS.filter((kind) => entry.missing.includes(kind) && kind !== args.kind);
+		entry.state = entry.missing.length ? "unmapped" : "mapped";
+		affected.push({ timesheet: entry.timesheet, state: entry.state, missing: entry.missing, stale: entry.stale, waited });
+	}
+	affected.sort((one, other) => one.timesheet.localeCompare(other.timesheet));
+	return {
+		mapping: `${args.kind}-${args.kimai_id}`,
+		mapped: affected.filter((row) => row.waited && row.state === "mapped").length,
+		unmapped: affected.filter((row) => row.state === "unmapped").length,
+		not_saved: 0,
+		affected: affected.map(({ waited, ...row }) => row),
+		affected_total: affected.length,
+		affected_more: false,
+	};
+}
+
+// A fetch asked for ends a moment later, as the realtime event of the server says, and brings one entry.
+function fetch_now() {
+	fetch_state = { ...fetch_state, queued: true };
+	setTimeout(() => {
+		if (scenario.entries && !entries.some((entry) => entry.timesheet === "TS-2026-00049")) {
+			entries.unshift({ ...structuredClone(ENTRIES[1]), timesheet: "TS-2026-00049", kimai_id: 4712, hours: 0.75 });
+		}
+		fetch_state = { ...FETCH_STATUS, export_mark: scenario.overview.export_mark };
+		if (listeners.stempelwerk_fetch) listeners.stempelwerk_fetch(fetch_state);
+	}, 500);
+	return { queued: true, job: "job-1" };
+}
+
+const ANSWERS = {
+	overview: (args) => ({ ...scenario.overview, customer: args.customer || null }),
+	entries: entries_of,
+	setup_status: () => scenario.setup,
+	fetch_status: () => fetch_state,
+	fetch_now,
+	map,
+};
+
+function refused({ type, message, refusal }) {
+	return { exc_type: type, refusal, _server_messages: JSON.stringify([JSON.stringify({ message })]) };
+}
+
+const listeners = {};
+
+function call(options) {
+	const name = options.method.replace("stempelwerk.api.", "");
+	harness.calls.push([name, options.args || {}]);
+	// A scenario that never answers is not waited for.
+	if (scenario.hang) return undefined;
+	harness.pending += 1;
+	setTimeout(() => {
+		const failure = scenario.fail && scenario.fail[name];
+		if (failure) options.error(refused(failure));
+		else options.callback({ message: ANSWERS[name](options.args || {}) });
+		harness.pending -= 1;
+	}, query.delay);
+	return undefined;
+}
+
+// --- the desk -----------------------------------------------------------------------------------------------------
+
+window.frappe = {
+	boot: { lang: query.lang, sysdefaults: { number_format: query.lang === "de" ? "#.###,##" : "#,###.##" } },
+	datetime: { system_datetime: () => "2026-12-02 08:12:00", str_to_user: (day) => (query.lang === "de" ? day.split("-").reverse().join(".") : day) },
+	dom: {
+		set_style(css) {
+			const style = document.createElement("style");
+			style.textContent = css;
+			document.head.appendChild(style);
+		},
+	},
+	realtime: {
+		on: (event, handler) => (listeners[event] = handler),
+		off: (event) => delete listeners[event],
+	},
+	call,
+	// The rights of the session: every scenario may read the fetch log unless it says otherwise.
+	model: { can_read: (doctype) => doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false },
+};
+window.get_number_format = () => window.frappe.boot.sysdefaults.number_format;
+window.get_number_format_info = () => (query.lang === "de" ? { decimal_str: ",", group_sep: "." } : { decimal_str: ".", group_sep: "," });
+// The desk carries moment in the user's language, and the page names a month with it (period_picker.js, desk_names):
+// the one call the page makes, moment("YYYY-MM", "YYYY-MM").format("MMMM YYYY").
+window.moment = (month) => ({
+	format: () => new Intl.DateTimeFormat(query.lang, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`)),
+});
+// The desk says a time in words; the site's clock stands at 08:12 and the last run of the fixtures ended at 08:00.
+window.prettyDate = () => (query.lang === "de" ? "vor 12 Minuten" : "12 minutes ago");
+
+// The menu of the page head: page.add_menu_item puts an item into it.
+const menu = document.getElementById("harness-menu");
+const menu_button = document.getElementById("harness-menu-button");
+function show_menu(open) {
+	menu.hidden = !open;
+	menu_button.setAttribute("aria-expanded", open ? "true" : "false");
+}
+menu_button.addEventListener("click", () => show_menu(menu.hidden));
+
+// The sprite of the app, which the desk puts into the document (app_include_icons in hooks.py), so a symbol can be
+// drawn by its name.
+const sprite = document.createElement("div");
+sprite.hidden = true;
+sprite.innerHTML = await (await fetch("/assets/stempelwerk/icons/module-icons.svg")).text();
+document.body.appendChild(sprite);
+
+// The title of a desk page is the last crumb of the trail in its title area; Page.set_title takes the name of an
+// icon to draw before it, and a later set_title without one keeps it (frappe/public/js/frappe/ui/page.js:1086-1108
+// and frappe/public/js/frappe/ui/components/breadcrumbs.js:38-80 at v16.61.0, the icon as frappe.utils.icon(name,
+// "sm") draws it, frappe/public/js/frappe/utils/utils.js:1487-1525).
+const crumbs = document.getElementById("harness-crumbs");
+const page = {
+	title: "",
+	icon: null,
+	set_title(title, icon = null) {
+		this.title = title;
+		if (icon) this.icon = icon;
+		const item = document.createElement("li");
+		item.innerHTML = '<span class="es-breadcrumbs__item" aria-current="page"><span class="es-breadcrumbs__label"></span></span>';
+		const crumb = item.firstChild;
+		crumb.title = title;
+		crumb.lastChild.textContent = title;
+		if (this.icon) {
+			crumb.insertAdjacentHTML("afterbegin", '<svg class="icon icon-sm" stroke="currentColor" aria-hidden="true"><use></use></svg>');
+			crumb.firstChild.firstChild.setAttribute("href", `#icon-${this.icon}`);
+		}
+		crumbs.replaceChildren(item);
+	},
+	add_menu_item(label, click) {
+		const item = document.createElement("li");
+		const button = document.createElement("button");
+		button.type = "button";
+		button.textContent = label;
+		button.addEventListener("click", () => {
+			show_menu(false);
+			click();
+		});
+		item.appendChild(button);
+		menu.appendChild(item);
+		return item;
+	},
+};
+
+// The desk routes a click on a link into it without loading anew and keeps the page it leaves alive
+// (frappe/public/js/frappe/router.js at v16.61.0). Here the page is hidden, a stand-in names the document, and the
+// way back shows the page again and tells it so, as the desk does with the page's on_page_show.
+const container = document.getElementById("page-stempelwerk-import");
+const elsewhere = document.getElementById("harness-document");
+const home = "/app/stempelwerk-import";
+
+// The desk's router copies the query parameters of the address into frappe.route_options every time it reads a
+// route (frappe/public/js/frappe/router.js:800-817 at v16.61.0, set_route_options_from_url, called by parse,
+// :210-217), before the page is made or shown again.
+function route_options_from_url() {
+	if (!window.frappe.route_options) window.frappe.route_options = {};
+	for (const [key, value] of new URLSearchParams(window.location.search)) window.frappe.route_options[key] = value;
+}
+
+function show_route() {
+	const here = window.location.pathname === home;
+	route_options_from_url();
+	container.hidden = !here;
+	elsewhere.hidden = here;
+	document.getElementById("harness-document-name").textContent = decodeURIComponent(window.location.pathname);
+	if (here && harness.page) harness.page.show();
+}
+
+document.body.addEventListener("click", (event) => {
+	const link = event.target.closest("a[href]");
+	if (!link || !link.getAttribute("href").startsWith("/app/") || event.defaultPrevented) return;
+	event.preventDefault();
+	window.history.pushState(null, "", link.getAttribute("href"));
+	show_route();
+});
+window.addEventListener("popstate", show_route);
+document.getElementById("harness-back").addEventListener("click", () => window.history.back());
+
+// The page's own route is the query string of its path: the keys of the harness leave it, and the route of the
+// scenario joins it, before the page reads it.
+const route = new URLSearchParams(window.location.search);
+for (const name of ["scenario", "theme", "lang", "delay"]) route.delete(name);
+for (const [key, value] of new URLSearchParams(scenario.route || "")) if (!route.has(key)) route.set(key, value);
+window.history.replaceState(null, "", `${home}${route.size ? `?${route}` : ""}`);
+
+// The bundle is a classic script, as the desk loads it; the page is made once it has run.
+const bundle = document.createElement("script");
+bundle.src = "/dist/import.js";
+bundle.onload = () => {
+	route_options_from_url();
+	harness.page = new window.stempelwerk.import.Page({ wrapper: document.getElementById("harness-main"), page });
+	// The desk shows the page once it is made, and the page script names the brand mark then (on_page_show).
+	page.set_title(page.title, "stempelwerk-lg");
+	harness.mounted = true;
+};
+document.head.appendChild(bundle);

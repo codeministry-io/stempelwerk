@@ -5,7 +5,7 @@ from frappe.utils import escape_html
 
 from stempelwerk.kimai import messages, site
 from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
-from stempelwerk.settings_rules import Problem, check
+from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check
 
 DOCTYPE = "Stempelwerk Settings"
 
@@ -21,12 +21,19 @@ class StempelwerkSettings(Document):
 
 		api_token: DF.Password | None
 		company: DF.Link | None
-		default_item: DF.Link | None
 		enabled: DF.Check
 		fetch_interval: DF.Literal["Every 15 minutes", "Hourly", "Every 6 hours", "Daily"]
 		kimai_url: DF.Data | None
+		mark_after_import: DF.Check
+		release_on_delete: DF.Check
 		require_employee_mapping: DF.Check
 		start_date: DF.Date | None
+		sync_activity_types: DF.Literal["Off", "Released only", "All"]
+		sync_create: DF.Check
+		sync_customers: DF.Literal["Off", "Released only", "All"]
+		sync_hide: DF.Check
+		sync_projects: DF.Literal["Off", "Released only", "All"]
+		sync_update: DF.Check
 	# end: auto-generated types
 
 	def validate(self):
@@ -45,13 +52,18 @@ class StempelwerkSettings(Document):
 			address=self.kimai_url,
 			token=self.api_token,
 			start_date=self.start_date,
-			default_item=self.default_item,
 			interval=self.fetch_interval,
 			stored_address=before.kimai_url if before else None,
+			sync_modes=[self.get(fieldname) for fieldname in SYNC_SWITCHES.values()],
 		)
 		if checked.problems:
 			frappe.throw("<br>".join(_message(problem) for problem in checked.problems))
 		self.kimai_url = checked.address or None
+		# Settings saved before the master data sync existed hold no value of its fields, and their form sends none;
+		# such a kind is off (settings_rules.sync_mode) and is stored as that, so the form shows what the app reads.
+		for fieldname in SYNC_SWITCHES.values():
+			if not self.get(fieldname):
+				self.set(fieldname, SyncMode.OFF.value)
 
 
 def _message(problem: Problem) -> str:
@@ -90,8 +102,12 @@ def _message(problem: Problem) -> str:
 			return _(
 				"Enter the start date before you switch fetching on, so that no time entry from before it is fetched."
 			)
-		case Problem.DEFAULT_ITEM_MISSING:
-			return _("Choose the default invoice item before you switch fetching on.")
+		case Problem.SYNC_MODE_UNKNOWN:
+			return _(
+				"Choose for each kind of master data whether none, the released or all records go to Kimai."
+			)
+		case Problem.SYNC_NEEDS_CONNECTION:
+			return _("Enter the Kimai address and the API token before you switch the master data sync on.")
 
 
 @frappe.whitelist(methods=["POST"])

@@ -18,7 +18,7 @@ from xml.etree import ElementTree
 
 import pytest
 
-from stempelwerk import hooks
+from stempelwerk import api_contract, hooks
 
 APP = Path(__file__).resolve().parents[1]
 NAME = "stempelwerk"
@@ -381,11 +381,11 @@ def test_the_workspace_shows_every_shortcut_it_defines_and_no_other():
 	assert shown == sorted(shortcut["label"] for shortcut in workspace["shortcuts"])
 
 
-def test_the_workspace_is_for_the_roles_of_the_billing_page():
-	# install.py: the app creates no role; the billing page is for the accounting roles of ERPNext.
+def test_the_workspace_is_for_the_roles_of_the_import_overview():
+	# install.py: the app creates no role of its own. Whoever may open the page finds the way to it.
 	roles = read_json(WORKSPACE)["roles"]
 	assert all(set(row) == {"role"} for row in roles)
-	assert sorted(row["role"] for row in roles) == ["Accounts Manager", "Accounts User"]
+	assert sorted(row["role"] for row in roles) == sorted(api_contract.PAGE_ROLES)
 
 
 def test_the_sidebar_is_a_standard_sidebar_of_the_module_and_shows_the_icon_in_its_header():
@@ -439,27 +439,45 @@ def test_the_rail_of_erpnext_gets_one_entry_for_the_sidebar_with_the_icon_of_the
 	}
 
 
-def test_every_icon_the_menu_names_for_the_app_is_a_symbol_of_its_sprite():
+def test_every_icon_the_menu_and_the_page_name_for_the_app_is_a_symbol_of_its_sprite():
 	named = [
 		read_json(WORKSPACE)["icon"],
 		read_json(SIDEBAR)["header_icon"],
 		read_json(DOCK)["items"][0]["icon"],
+		read_json(PAGE)["icon"],
 	]
-	assert named == [NAME, NAME, NAME]
+	assert named == [NAME, NAME, NAME, NAME]
 	assert {symbol_of(icon) for icon in named} <= included_symbols()
 
 
-# The billing page
+# The page "Import overview"
 
-PAGE_NAME = "stempelwerk-billing"
+PAGE_NAME = "stempelwerk-import"
+PAGE_TITLE = "Import overview"
 # Frappe imports a standard Page from <module folder>/page/<scrubbed name>/<scrubbed name>.json and the desk loads
-# the script of the same name beside it.
-PAGE = MODULE_FOLDER / "page" / "stempelwerk_billing" / "stempelwerk_billing.json"
+# the script of the same name beside it (load_assets in frappe/core/doctype/page/page.py at v16.61.0).
+PAGE = MODULE_FOLDER / "page" / "stempelwerk_import" / "stempelwerk_import.json"
 PAGE_SCRIPT = PAGE.with_suffix(".js")
-BUNDLE = "billing.bundle.js"
+BUNDLE = "import.bundle.js"
+# The fields of the DocType Page at v16.61.0 (frappe/core/doctype/page/page.json), the layout fields left out.
+PAGE_FIELDS = {
+	"system_page",
+	"page_name",
+	"title",
+	"icon",
+	"module",
+	"type",
+	"island",
+	"restrict_to_domain",
+	"standard",
+	"roles",
+	"script",
+	"style",
+	"content",
+}
 
 
-def test_the_billing_page_lies_where_frappe_imports_it_from():
+def test_the_page_lies_where_frappe_imports_it_from():
 	page = read_json(PAGE)
 	scrubbed = page["name"].lower().replace("-", "_").replace(" ", "_")
 	assert PAGE.parent.name == PAGE.stem == scrubbed
@@ -468,10 +486,18 @@ def test_the_billing_page_lies_where_frappe_imports_it_from():
 	assert (PAGE.parent / "__init__.py").is_file()
 	assert (PAGE.parent.parent / "__init__.py").is_file()
 	assert PAGE_SCRIPT.is_file()
+	# The folder holds the document, its script, its style and the marker of the package, and nothing else.
+	assert sorted(path.name for path in PAGE.parent.iterdir() if path.name != "__pycache__") == [
+		"__init__.py",
+		"stempelwerk_import.css",
+		"stempelwerk_import.js",
+		"stempelwerk_import.json",
+	]
 
 
-def test_the_billing_page_is_a_standard_page_of_the_module_for_the_roles_of_the_billing_page():
+def test_the_page_is_a_standard_page_of_the_module_for_the_roles_of_the_contract():
 	page = read_json(PAGE)
+	assert set(page) <= DOCUMENT_KEYS | PAGE_FIELDS
 	assert {
 		key: page[key]
 		for key in ("doctype", "name", "page_name", "title", "module", "standard", "system_page")
@@ -479,13 +505,14 @@ def test_the_billing_page_is_a_standard_page_of_the_module_for_the_roles_of_the_
 		"doctype": "Page",
 		"name": PAGE_NAME,
 		"page_name": PAGE_NAME,
-		"title": "Billing",
+		"title": PAGE_TITLE,
 		"module": MODULE,
 		"standard": "Yes",
 		"system_page": 0,
 	}
+	# The desk opens the page for exactly the roles the methods behind it answer to.
 	assert all(set(row) == {"role"} for row in page["roles"])
-	assert sorted(row["role"] for row in page["roles"]) == ["Accounts Manager", "Accounts User"]
+	assert [row["role"] for row in page["roles"]] == list(api_contract.PAGE_ROLES)
 	# The script comes from the file beside the document; nothing is run or styled from the document itself.
 	assert (page["script"], page["style"], page["content"]) == (None, None, None)
 
@@ -495,8 +522,14 @@ def test_the_page_script_hands_the_wrapper_to_the_bundle_and_fails_politely_with
 	assert f'frappe.pages["{PAGE_NAME}"].on_page_load = function (wrapper) {{' in script
 	assert f'frappe.pages["{PAGE_NAME}"].on_page_show = function (wrapper) {{' in script
 	assert "frappe.ui.make_app_page({" in script
-	assert '__("Billing")' in script
+	assert f'__("{PAGE_TITLE}")' in script
 	assert f'.require("{BUNDLE}")' in script
+	# The bundle is the entry Frappe's build makes of the file of that name under public/js.
+	assert (APP / "public" / "js" / "import" / BUNDLE).is_file()
+	assert "window.stempelwerk.import.Page" in script
+	assert re.search(r"new Page\(\{ wrapper: \w+, page: wrapper\.page \}\)", script)
+	# Shown again, the page reads its address anew.
+	assert re.search(r"on_page_show = function \(wrapper\) \{.*\.show\(\);", script, re.DOTALL)
 	# Without the bundle in the manifest, or when it fails to load or lacks the page, a notice is shown.
 	assert f'manifest["{BUNDLE}"]' in script
 	assert ".catch(unavailable)" in script
@@ -505,17 +538,322 @@ def test_the_page_script_hands_the_wrapper_to_the_bundle_and_fails_politely_with
 	assert re.findall(r"^(?:const|let|var|function|class)\b", script, re.MULTILINE) == []
 
 
-def test_the_workspace_and_the_sidebar_lead_to_the_billing_page():
+def test_the_page_script_leaves_the_address_of_the_page_to_the_bundle():
+	# The filters live in the query string, which the bundle writes itself; a route set from here would render the
+	# page anew.
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert "set_route" not in script
+	assert "pushState" not in script and "replaceState" not in script
+	assert "route_options" not in script
+
+
+def test_the_menu_of_the_page_is_filled_in_one_place_the_bundle():
+	# The bundle knows who may open the settings and holds the shortcuts, so it alone fills the menu of the page
+	# head: the page script adds no item, the shell adds the items of one list, and that list names each once.
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert "add_menu_item" not in script
+	assert "can_read" not in script
+	source = APP / "public" / "js" / "import"
+	adding = {
+		path.relative_to(source).as_posix(): path.read_text(encoding="utf-8").count("add_menu_item(")
+		for path in sorted(source.rglob("*"))
+		if path.suffix in {".js", ".vue"} and "add_menu_item(" in path.read_text(encoding="utf-8")
+	}
+	assert adding == {"Import.vue": 1}
+	menu = (source / "menu.js").read_text(encoding="utf-8")
+	assert re.findall(r'label: __\("([^"]+)"\)', menu) == [
+		"Keyboard shortcuts",
+		"Fetch log",
+		"Stempelwerk Settings",
+	]
+	# Whether the user may read the fetch log is asked of the desk, by the name of the DocType.
+	bundle = (source / BUNDLE).read_text(encoding="utf-8")
+	assert "frappe.model.can_read(" in bundle
+	assert 'FETCH_LOG_DOCTYPE = "Kimai Fetch Log"' in (source / "store.js").read_text(encoding="utf-8")
+
+
+def test_the_bundle_lets_go_of_the_store_when_the_page_goes():
+	# While a fetch is under way the store reads its state again on an interval; a page that is destroyed stops it.
+	bundle = (APP / "public" / "js" / "import" / BUNDLE).read_text(encoding="utf-8")
+	destroy = bundle[bundle.index("\tdestroy() {") :]
+	assert "this.store.stop();" in destroy[: destroy.index("\n\t}")]
+
+
+def test_the_workspace_and_the_sidebar_lead_to_the_page():
 	shortcuts = read_json(WORKSPACE)["shortcuts"]
 	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [
-		("Page", PAGE_NAME, "Billing")
+		("Page", PAGE_NAME, PAGE_TITLE)
 	]
-	links = [(item["link_type"], item["link_to"]) for item in read_json(SIDEBAR)["items"]]
-	assert ("Page", PAGE_NAME) in links
+	items = read_json(SIDEBAR)["items"]
+	assert [(item["link_type"], item["link_to"], item["label"]) for item in items] == [
+		("Workspace", "Stempelwerk", "Stempelwerk"),
+		("Page", PAGE_NAME, PAGE_TITLE),
+	]
+	# The rail leads to the sidebar, which leads to the page.
+	(entry,) = read_json(DOCK)["items"]
+	assert (entry["link_type"], entry["link_to"]) == ("Sidebar", read_json(SIDEBAR)["name"])
 
 
-def test_a_billing_run_is_named_by_a_naming_series_of_its_own():
-	# A series of its own keeps its counter in a row of the table Series that the removal can take
-	# (stempelwerk.install.BILLING_RUN_SERIES); a "format:" name shares its counter with every other one.
-	doctype = read_json(MODULE_FOLDER / "doctype" / "billing_run" / "billing_run.json")
-	assert (doctype["autoname"], doctype["naming_rule"]) == ("SW-RUN-.YYYY.-.#####", "Expression (old style)")
+def test_the_removal_knows_the_page_by_its_name():
+	# install.py imports frappe, so its constant is read from the source.
+	source = (APP / "install.py").read_text(encoding="utf-8")
+	assert f'\nPAGE = "{PAGE_NAME}"\n' in source
+
+
+# The brand mark in the head of the page
+#
+# The title of a desk page is the last crumb of the trail in its title area, and Page.set_title takes the name of an
+# icon to draw before it (frappe/public/js/frappe/ui/page.js:1086-1108 at v16.61.0). The page names the mark of the
+# sprite there, and the style beside the page script gives it the violet of the logo in each theme.
+
+PAGE_STYLE = PAGE.with_suffix(".css")
+MARK = "stempelwerk-lg"
+PAGE_ELEMENT = f"#page-{PAGE_NAME}"
+
+
+def rules(css: str) -> list[tuple[str, str, str]]:
+	"""The rules of a flat stylesheet as (the at-rule around it or "", its selector, its declarations)."""
+	css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+	found = []
+	for media, inner, selector, body in re.findall(
+		r"(@media[^{]+)\{((?:[^{}]*\{[^{}]*\})+)\s*\}|([^{}@]+)\{([^{}]*)\}", css
+	):
+		if media:
+			found += [
+				(" ".join(media.split()), " ".join(selector.split()), body)
+				for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", inner)
+			]
+		else:
+			found.append(("", " ".join(selector.split()), body))
+	return found
+
+
+def test_the_rules_of_a_stylesheet_are_read_with_the_condition_around_them():
+	css = "/* a { b: c } */ a , b { c: d } @media (max-width: 1px) { e { f: g } h { i: j } } k { l: m }"
+	assert rules(css) == [
+		("", "a , b", " c: d "),
+		("@media (max-width: 1px)", "e", " f: g "),
+		("@media (max-width: 1px)", "h", " i: j "),
+		("", "k", " l: m "),
+	]
+
+
+def test_the_page_draws_the_mark_of_the_sprite_before_its_title():
+	script = PAGE_SCRIPT.read_text(encoding="utf-8")
+	assert symbol_of(MARK) in included_symbols()
+	assert symbol_of(MARK) == "icon-stempelwerk-lg"
+	# The icon goes in with the title the page has, each time the page is shown: the desk writes the trail anew
+	# after on_page_load (frappe/public/js/frappe/views/pageview.js:118-119 at v16.61.0), which would drop it.
+	shown = script[script.index(f'frappe.pages["{PAGE_NAME}"].on_page_show') :]
+	assert f'wrapper.page.set_title(wrapper.page.title, "{MARK}")' in shown
+	# Nothing is drawn into the head by hand, where the next painting of the trail would wipe it.
+	assert "title-area" not in script and "get_title_area" not in script
+	assert "<svg" not in script
+
+
+def test_the_style_of_the_page_gives_the_mark_the_colour_of_the_logo_in_each_theme():
+	css = PAGE_STYLE.read_text(encoding="utf-8")
+	found = rules(css)
+	colours = {
+		(selector, colour.upper())
+		for media, selector, body in found
+		for colour in re.findall(r"--stempelwerk-brand:\s*(#[0-9a-fA-F]{6})\s*;", body)
+		if not media
+	}
+	# The desk resolves the theme to light or dark on the root element (frappe.ui.set_theme in
+	# frappe/public/js/frappe/ui/theme_switcher.js:174-183 at v16.61.0).
+	assert colours == {(PAGE_ELEMENT, LIGHT), (f'[data-theme="dark"] {PAGE_ELEMENT}', DARK)}
+	# No other colour of its own, in any spelling.
+	assert {colour.upper() for colour in re.findall(r"#[0-9a-fA-F]{3,8}\b", css)} == {LIGHT, DARK}
+	assert not re.search(r"\b(?:rgba?|hsla?)\(", css)
+	painted = [body for _media, _selector, body in found if re.search(r"(?<![-\w])color:", body)]
+	assert painted and all("color: var(--stempelwerk-brand)" in body for body in painted)
+
+
+def test_the_style_of_the_page_reaches_nothing_but_the_mark_of_this_page():
+	css = PAGE_STYLE.read_text(encoding="utf-8")
+	found = rules(css)
+	assert found
+	mark = f'{PAGE_ELEMENT} .title-area .es-breadcrumbs__item[aria-current="page"] > svg'
+	assert {selector for _media, selector, _body in found} == {
+		PAGE_ELEMENT,
+		f'[data-theme="dark"] {PAGE_ELEMENT}',
+		mark,
+	}
+	# 24 pixels, 20 below the first breakpoint of the page.
+	sizes = {
+		media: re.findall(r"(?<![-\w])(?:width|height):\s*(\d+px)", body)
+		for media, selector, body in found
+		if selector == mark
+	}
+	assert sizes == {"": ["24px", "24px"], "@media (max-width: 767px)": ["20px", "20px"]}
+	# Nothing is fetched and nothing overrides the desk by force.
+	assert "url(" not in css and "@import" not in css and "!important" not in css
+
+
+# Nothing of the invoicing flow
+#
+# The app imports time entries as Timesheets and marks them in Kimai; ERPNext bills them with its own means. What
+# once turned them into invoices is gone, and this guard keeps it from coming back: no file, no DocType, no page, no
+# print format, no hook, no field and no setting for an invoice draft, its preview, the rounding and grouping of its
+# lines, the exclusion of entries, a batch run or an activity report.
+
+ROOT = APP.parent
+# The words of the removed flow, as a text of the app would have to spell them.
+REMOVED = re.compile(
+	r"invoic|billing|batch|preview|\brounding|grouping|exclu(?:sion|ded)|\bexclude\b|activity[ _]report|default_item|wkhtmltopdf",
+	re.IGNORECASE,
+)
+# A path says less than a text, so a file is also refused for a word a text may use: a Timesheet is a draft, too.
+REMOVED_PATH = re.compile(rf"{REMOVED.pattern}|draft|report", re.IGNORECASE)
+# The two fields of ERPNext's Timesheet Detail the fetch fills (erpnext/projects/doctype/timesheet_detail at
+# v16.61.0). They are ERPNext's names and say nothing about the app.
+ERPNEXT_NAMES = ("billing_hours", "billing_rate")
+# The tests that name a word of the removed flow to prove its absence, each with what it proves. The last one names
+# it for what ERPNext does with an imported Timesheet, which is the other half of the same proof.
+GUARDS = {
+	"tests/test_app_files.py": "this guard",
+	"tests/test_no_invoicing.py": "no statement and no source names the invoice",
+	"tests/test_fetch_rules.py": "no detail of a fetch names an invoice",
+	"tests/test_export_rules.py": "no target and no detail of the export mark names an invoice",
+	"tests/test_timesheet_fields.py": "no description of a field names an invoice",
+	"tests/test_erpnext_billing.py": "ERPNext pulls an imported Timesheet into an invoice with its own means",
+}
+TEXT = {
+	".py",
+	".json",
+	".js",
+	".vue",
+	".html",
+	".css",
+	".csv",
+	".txt",
+	".svg",
+	".md",
+	".toml",
+	".mjs",
+	".yml",
+}
+NO_SOURCE = {"__pycache__", "node_modules", "dist", "shots"}
+DOCTYPES = {
+	"stempelwerk_settings",
+	"kimai_mapping",
+	"kimai_fetch_log",
+	"kimai_fetch_log_detail",
+	"kimai_sync_item",
+	"kimai_sync_log",
+	"kimai_sync_log_detail",
+}
+SETTINGS = MODULE_FOLDER / "doctype" / "stempelwerk_settings" / "stempelwerk_settings.json"
+OUTSIDE = (ROOT / "pyproject.toml", ROOT / ".github" / "workflows" / "app.yml")
+
+
+def app_files() -> list[Path]:
+	return sorted(
+		path
+		for path in APP.rglob("*")
+		if path.is_file() and not NO_SOURCE & set(path.parts) and not path.name.startswith(".")
+	)
+
+
+def named(text: str) -> list[str]:
+	"""The words of the removed flow a text holds, ERPNext's own field names taken out first."""
+	for name in ERPNEXT_NAMES:
+		text = text.replace(name, "")
+	return REMOVED.findall(text)
+
+
+def texts_of(value: object) -> list[str]:
+	"""Every key and every text of a document, however deep."""
+	if isinstance(value, dict):
+		return [text for key, item in value.items() for text in (key, *texts_of(item))]
+	if isinstance(value, list | tuple):
+		return [text for item in value for text in texts_of(item)]
+	return [value] if isinstance(value, str) else []
+
+
+def test_the_guard_finds_each_word_of_the_removed_flow_and_spares_the_names_of_erpnext():
+	assert named("The Sales Invoice draft and its preview") == ["Invoic", "preview"]
+	assert len(named("billing page, Billing Run, batch, rounding rule, grouping")) == 5
+	assert len(named("excluded, an exclusion, exclude and include")) == 3
+	assert named("EXCLUDE_SELECT_OPTIONS of Frappe; the query leaves them out; surrounding space") == []
+	assert len(named("Activity Report activity_report default_item wkhtmltopdf")) == 4
+	assert named('row.billing_hours = hours; "billing_rate": 0') == []
+	assert named("a Timesheet draft that is mapped and marked as exported") == []
+	assert REMOVED_PATH.search("tests/draft_case.py") and REMOVED_PATH.search("billing/report.py")
+	assert not REMOVED_PATH.search("kimai/export_rules.py")
+	assert texts_of({"a": [{"b": "c"}, 1], "d": None}) == ["a", "b", "c", "d"]
+
+
+def test_no_file_and_no_folder_is_named_after_the_removed_flow():
+	files = app_files()
+	assert len(files) > 50
+	# A guard is named after what it keeps away.
+	names = [str(path.relative_to(APP)) for path in files]
+	assert [name for name in names if name not in GUARDS and REMOVED_PATH.search(name)] == []
+
+
+def test_no_text_of_the_app_names_the_removed_flow():
+	found = []
+	for path in [*app_files(), *OUTSIDE]:
+		relative = str(path.relative_to(APP if APP in path.parents else ROOT))
+		if path.suffix not in TEXT or relative in GUARDS:
+			continue
+		for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+			if named(line):
+				found.append(f"{relative}:{number}")
+	assert found == []
+	# Every guard that is spared still exists, so the list cannot hide a file that came back under its name.
+	assert all((APP / name).is_file() for name in GUARDS)
+
+
+def test_the_module_holds_the_doctypes_of_the_import_and_no_print_format():
+	assert {path.name for path in (MODULE_FOLDER / "doctype").iterdir() if path.is_dir()} - {
+		"__pycache__"
+	} == DOCTYPES
+	assert not (MODULE_FOLDER / "print_format").exists()
+	assert not (APP / "billing").exists()
+
+
+def test_no_hook_belongs_to_the_removed_flow():
+	values = {name: value for name, value in vars(hooks).items() if not name.startswith("__")}
+	assert [name for name, value in values.items() if named(name) or named(repr(value))] == []
+	# Nothing renders a print format of the app, and no DocType of the app lets a linked document go.
+	assert "jinja" not in values
+	assert "ignore_links_on_delete" not in values
+	assert set(values.get("doc_events", {})) <= {"Timesheet", "Customer", "Project", "Activity Type"}
+	scheduled = [method for methods in hooks.scheduler_events["cron"].values() for method in methods]
+	assert scheduled == ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]
+
+
+def test_the_fields_on_the_timesheet_know_mapped_and_unmapped_and_nothing_of_an_invoice():
+	from stempelwerk import timesheet_fields
+
+	assert [state.value for state in timesheet_fields.State] == ["Unmapped", "Mapped"]
+	state = next(field for field in timesheet_fields.FIELDS if field["fieldname"] == timesheet_fields.STATE)
+	assert (state["label"], state["options"]) == ("Mapping State", "\nUnmapped\nMapped")
+	assert [field["fieldname"] for field in timesheet_fields.FIELDS if named(field["fieldname"])] == []
+	assert [text for field in timesheet_fields.FIELDS for text in texts_of(dict(field)) if named(text)] == []
+
+
+def test_the_settings_hold_the_company_under_timesheets_and_no_item():
+	settings = read_json(SETTINGS)
+	assert [text for text in texts_of(settings) if named(text)] == []
+	fields = settings["fields"]
+	assert [field["fieldname"] for field in fields] == settings["field_order"]
+	assert "Item" not in {field.get("options") for field in fields}
+	# The section a field stands in is the last Section Break before it.
+	section = None
+	for field in fields:
+		if field["fieldtype"] == "Section Break":
+			section = field
+		if field["fieldname"] == "company":
+			break
+	assert (section["fieldname"], section["label"]) == ("section_timesheets", "Timesheets")
+
+
+def test_the_menu_leads_to_nothing_of_the_removed_flow():
+	for path in (WORKSPACE, SIDEBAR, DOCK):
+		assert [text for text in texts_of(read_json(path)) if named(text)] == [], path.name
+	pages = MODULE_FOLDER / "page"
+	assert [path.name for path in pages.iterdir() if path.is_dir() and REMOVED_PATH.search(path.name)] == []

@@ -7,9 +7,98 @@ notes.
 
 ## [Unreleased]
 
+Stempelwerk no longer creates invoices. It imports time entries from Kimai as Timesheets, marks them as exported in
+Kimai and shows what it imported; billing a Timesheet is done with ERPNext's own "Create Sales Invoice". New is the
+master data sync, which keeps the customers, projects and activity types of ERPNext in Kimai. It ships switched
+off.
+
+**A site that has the app already needs `bench migrate`** for the master data sync: it creates the DocTypes Kimai
+Sync Item, Kimai Sync Log and Kimai Sync Log Detail, the field "Sync to Kimai" on Customer, Project and Activity
+Type, the new fields of Kimai Mapping and of the settings, and the scheduled job of the sync. Until a kind is
+switched on in the Stempelwerk Settings nothing goes to Kimai.
+
+**If you tried 0.1.0 on a site:** the first `bench migrate` with this version removes the page "Billing", the
+DocTypes Billing Run and Billing Run Customer (their tables stay in the database, unseen), the Print Format
+"Activity Report", the fields of the app on Sales Invoice and Sales Invoice Item, the field "Exclusion Reason" on
+Timesheet and the setting "Default invoice item". The columns of the removed fields stay in the database, unseen.
+Timesheets and Sales Invoices stay, drafts included. No patch converts the rest: a Timesheet keeps the state 0.1.0
+wrote until a fetch or a mapping writes it again, an exclusion is not kept, and the first fetch marks every open
+entry it has a Timesheet for as exported in Kimai unless "Mark entries as exported after import" is unticked before.
+The details are in `docs/app.md` under "Coming from version 0.1.0".
+
+### Added
+
+- The master data sync from ERPNext to Kimai: a Customer, a Project or an Activity Type that is created or changed
+  in ERPNext is created in Kimai under the same name, or taken over from a record of that name Kimai holds
+  already, and mapped; a changed name and the changed customer of a project follow; a record that is disabled,
+  completed, cancelled, inactive or deleted in ERPNext is hidden in Kimai and shown again once it is back in use.
+  Only the name, the visibility and the customer of a project are sent, a project always under the Kimai customer
+  of its customer, an activity type as a global activity. Nothing is ever deleted in Kimai, and no save in ERPNext
+  calls Kimai: a save writes a note, and a queued run and a scheduled one every 15 minutes send it.
+- In the Stempelwerk Settings, the section "Master data sync": a mode per kind (Customers, Projects, Activity
+  types: Off, Released only, All), shipped Off, and the switches "Create in Kimai", "Change in Kimai" and "Hide and
+  show in Kimai", shipped ticked and ticked by a migrate on a site whose settings were saved before they existed.
+  A kind cannot be switched on while the Kimai address or the token is missing.
+- The check field "Sync to Kimai" on Customer, Project and Activity Type, which releases one record in the mode
+  "Released only" and is a filter of the list. A released project takes its customer along.
+- The reconciliation: "Reconcile with Kimai" on the settings form compares the customers, projects and activity
+  types of both systems by their exact names, shows per kind what it would map, create in Kimai and leave open
+  with the reason, and writes only when the plan on the screen is confirmed and still current. A plan lists at most
+  100 records per list and a confirmation writes the listed ones and no other; the plans after it hold the rest.
+  "Sync now" beside it queues a run and says how many records wait for Kimai. Both are for the System Manager
+  alone.
+- The DocTypes Kimai Sync Log with Kimai Sync Log Detail, one record per run that had something to do with its
+  counters (created, updated, hidden, mapped, failed, still open) and the reason of each failed record, kept for
+  90 days, and Kimai Sync Item, the note of a record that waits for Kimai. Both are read by the System Manager
+  alone and written by the sync alone.
+- On Kimai Mapping, the read-only fields "Sent Fingerprint" and "Hidden in Kimai", the bookkeeping of the sync.
+- A record that cannot be sent is reported with a stable code and a sentence: one that failed at an outage stays
+  pending and is caught up by the scheduled run, one that Kimai or a rule of the app refuses is reported once and
+  sent again when what stood in its way has changed. A 403 names the Kimai permission of the refused call.
+- Documentation of the master data sync (`docs/sync.md`), and in `docs/kimai.md` every assumption about the lists,
+  the creating and the changing of customers, projects and activities with its source in Kimai 2.74.0 and the
+  permissions the token's user needs for the sync. None of it has run against a real Kimai yet.
+- The export mark after the import: once the Timesheets of a fetch are stored and committed, their entries are
+  marked as exported in Kimai, so the next fetch does not read them again. A mark Kimai did not take at once stays
+  pending on the Timesheet, is named in the fetch log and is caught up by the next fetch.
+- The release on delete: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, so
+  the next fetch imports the entry again. While Kimai cannot do that, the delete is refused with the reason.
+- Two switches in the Stempelwerk Settings under "Actions in Kimai": "Mark entries as exported after import" and
+  "Release the mark when a Timesheet is deleted". Both are ticked as shipped and on a site whose settings were saved
+  before they existed. With the mark unticked the app sends Kimai no request that changes a time entry.
+- The import overview: the imported entries of a period and a customer in numbers per state (mapped, unmapped, mark
+  set, mark pending) and as a list in pages, with the missing part and the Kimai value of every unmapped entry, read
+  with the rights of the user who asks. It is open to the Projects Manager and the Projects User as well as to the
+  Accounts Manager and the Accounts User.
+- On Timesheet, the field "Exported to Kimai" with the time Kimai took the mark; the fetch log counts the entries
+  marked as exported.
+- Documentation of the import overview and of the way from a Timesheet to an invoice with ERPNext
+  (`docs/overview.md`).
+
+### Changed
+
+- An entry that cannot be mapped is imported, marked and kept like any other, as unmapped with the missing part as
+  its reason, and is listed on the import overview until a mapping resolves it.
+- The state of a Timesheet is "Mapping State" with Unmapped and Mapped, instead of "Billing State" with Unmapped,
+  Ready and Excluded.
+- The export mark no longer follows an invoice: submitting or cancelling a Sales Invoice changes nothing in Kimai.
+- A Timesheet whose entry the app marked is no longer expected in Kimai's open set, so it is neither removed nor
+  reported as gone when a later fetch does not read it.
+- A fetch needs the Kimai address, the token, the start date and the company; the default invoice item is gone.
+
+### Removed
+
+- The invoicing flow: rounding, grouping, the invoice preview, Sales Invoice drafts, the activity report with its
+  Print Format, billing runs with the DocTypes Billing Run and Billing Run Customer, excluding and including entries,
+  and the billing page.
+- Everything the app added to Sales Invoice and Sales Invoice Item: its fields and its hooks on submit and cancel.
+- The setting "Default invoice item" and the field "Exclusion Reason" on Timesheet.
+- The documentation of billing (`docs/billing.md`) and the diagram of the invoice submit.
+
 ## [0.1.0] - 2026-12-02
 
-The first version. It is tested on a Frappe 16 site with ERPNext 16 and against a rebuilt Kimai that follows Kimai's
+The first version. It was recorded here but never released: no tag and no release carry it, so it names the state
+of the main branch on that day. It is tested on a Frappe 16 site with ERPNext 16 and against a rebuilt Kimai that follows Kimai's
 source at 2.74.0; it has never run against a real Kimai or a productive ERPNext, so try it on a test site first.
 
 ### Added

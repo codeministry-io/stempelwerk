@@ -5,13 +5,16 @@ Working notes for every agent in this repository.
 ## What Stempelwerk is
 
 Stempelwerk is a Frappe app for Frappe 16 and ERPNext 16. It fetches finished time entries from Kimai through its
-REST API, keeps them as ERPNext Timesheets, and turns them into Sales Invoice drafts on a billing page of its own.
+REST API, keeps them as ERPNext Timesheets, marks them as exported in Kimai after the import, and shows what it
+imported on a page of its own, the import overview. It creates no invoice; billing a Timesheet stays with ERPNext.
+Its master data sync, shipped switched off, creates, renames and hides the customers, projects and activity types of
+ERPNext in Kimai and maps them; it never deletes in Kimai.
 It is built like the app part of Bankbote and is meant to be one entry in `apps.json` of erpnext_germanized.
 
 ## Rules
 
-- **Python for the app, as Frappe requires.** Python 3.14, tabs, `ruff`. The Vue components of the billing page are
-  built by Frappe's own build; no other toolchain.
+- **Python for the app, as Frappe requires.** Python 3.14, tabs, `ruff`. The Vue components of the import overview
+  are built by Frappe's own build; no other toolchain.
 - **Agents commit on a feature branch, push it and open a pull request; a human reviews and merges it.** Never push
   to `main`, never merge, never force-push, never set a tag, never change the visibility of the repository.
 - **Every pull request and issue is assigned to the maintainer:** `gh pr create --assignee @me`.
@@ -24,8 +27,9 @@ It is built like the app part of Bankbote and is meant to be one entry in `apps.
 - **Test first, visible in the history:** first the commit with the failing test, then the commit that makes it
   pass. No test is weakened, skipped or deleted to get green. Modules without a Frappe import stay at 100 % line and
   branch coverage.
-- **Fail closed.** An entry that cannot be read or mapped with certainty is never billed, only counted and reported.
-  The app creates invoice drafts and never submits one.
+- **Fail closed.** Nothing is guessed: an entry that cannot be read with certainty is not imported, only counted and
+  reported, and one that cannot be mapped with certainty is imported as unmapped with its reason. The app never
+  creates, changes or submits an invoice.
 - **No real data and no secrets** in code, tests, fixtures, logs, issues, commits or pull requests. Test data is
   invented; addresses use `example.com`. An agent never asks for, reads or stores a token of a real system.
 - **Sources, not memory.** Every assumption about the Kimai API or about ERPNext is backed by the documentation or

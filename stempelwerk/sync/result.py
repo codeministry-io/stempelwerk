@@ -1,0 +1,279 @@
+"""The result of one run of the master data sync, as the run fills it (stempelwerk.sync.run) and the DocType Kimai
+Sync Log stores it.
+
+No Frappe import and standard library only, so every rule about it is tested without a bench. What a run counted is
+never given, only derived from what became of each note, and so is its status: a log record cannot call a run
+successful that failed for a record or ended early. The details name the records that failed, each with the code
+and the sentence of its reason, but only up to MAX_DETAILS of them: one record per run has to stay small enough to
+open in the desk.
+
+The sentences are written out here, each in its own `_()` call, so the translation guard of the tests and Frappe's
+own extraction both see them. The translation function is handed in, as in stempelwerk.kimai.messages."""
+
+import dataclasses
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+
+type Translate = Callable[[str], str]
+
+# What became of a note in a run.
+CREATED = "created"
+ADOPTED = "adopted"
+# A record with a mapping that a run changed in Kimai: hidden when the change took it out of sight there, updated
+# for every other change, showing it again among them.
+UPDATED = "updated"
+HIDDEN = "hidden"
+SKIPPED = "skipped"
+LEFT = "left"
+FAILED = "failed"
+
+# Why a run ended early, beyond the codes of the client.
+NOT_CONFIGURED = "not_configured"
+TIME_BUDGET = "time_budget"
+JOB_TIMEOUT = "job_timeout"
+UNEXPECTED = "unexpected_error"
+
+# The most details one result gives; the rest is only counted in details_omitted.
+MAX_DETAILS = 50
+# The text of a detail and of the error of a run, each cut to a length a person still reads in a form.
+MAX_DETAIL_TEXT = 500
+MAX_ERROR_TEXT = 1000
+_ELLIPSIS = "…"
+
+
+class Status(StrEnum):
+	"""How a run ended, as a stable value the log and the translations key on."""
+
+	SUCCESS = "success"
+	# A record failed, or the run used up its time: the rest went through, and what is left waits for the next run.
+	PARTIAL = "partial"
+	# The run ended at something that would have met every further record as well, or at an error.
+	FAILED = "failed"
+
+
+def _clip(text: str | None, limit: int) -> str | None:
+	if text is None or len(text) <= limit:
+		return text
+	return text[: limit - 1] + _ELLIPSIS
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+	"""What a run did with one note: the kind and the record it names, what became of it, the code of the reason
+	when it was not sent, and for a record that failed the sentence of that reason for a person."""
+
+	kind: str
+	record: str
+	result: str
+	code: str | None = None
+	text: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Result:
+	"""What one run did: every note it took, in the order it took them, the code that ended it early, if one did,
+	with its sentence, and when the run started and finished. The notes a run did not get to are not listed; they
+	wait, and `open` says how many do."""
+
+	outcomes: tuple[Outcome, ...] = ()
+	stopped: str | None = None
+	stopped_text: str | None = None
+	started: datetime | None = None
+	finished: datetime | None = None
+	# How many notes the site held when the run ended: the records that still wait, the refused ones among them.
+	# The run counts them (stempelwerk.sync.run); they are no outcome of it.
+	open: int = 0
+
+	def _count(self, result: str) -> int:
+		return sum(1 for outcome in self.outcomes if outcome.result == result)
+
+	@property
+	def created(self) -> int:
+		return self._count(CREATED)
+
+	@property
+	def adopted(self) -> int:
+		return self._count(ADOPTED)
+
+	@property
+	def mapped(self) -> int:
+		"""The records of ERPNext a run tied to a record Kimai held already, instead of creating one there."""
+		return self.adopted
+
+	@property
+	def updated(self) -> int:
+		return self._count(UPDATED)
+
+	@property
+	def hidden(self) -> int:
+		return self._count(HIDDEN)
+
+	@property
+	def failed(self) -> int:
+		return self._count(FAILED)
+
+	@property
+	def status(self) -> Status:
+		"""The status the outcomes and the end of the run allow, and no other. A run that used up its time is no
+		failed one: it did what it got to, and the rest waits for the next run."""
+		if self.stopped is not None and self.stopped != TIME_BUDGET:
+			return Status.FAILED
+		if self.failed or self.stopped is not None:
+			return Status.PARTIAL
+		return Status.SUCCESS
+
+	@property
+	def worth_a_record(self) -> bool:
+		"""Whether the log gets a record of this run: it changed something in Kimai or on the site, a record
+		failed, or it ended early. A run that found no note, or only notes it passed over, leaves none; a run is
+		queued by every save and will run on a schedule, and its empty records would bury the ones that say
+		something."""
+		return self.stopped is not None or any(
+			outcome.result in (CREATED, ADOPTED, UPDATED, HIDDEN, FAILED) for outcome in self.outcomes
+		)
+
+	@property
+	def details(self) -> tuple[Outcome, ...]:
+		"""The records that failed, in the order of the run, MAX_DETAILS of them at most, each text cut to
+		MAX_DETAIL_TEXT."""
+		failed = [outcome for outcome in self.outcomes if outcome.result == FAILED]
+		return tuple(
+			dataclasses.replace(outcome, text=_clip(outcome.text, MAX_DETAIL_TEXT))
+			for outcome in failed[:MAX_DETAILS]
+		)
+
+	@property
+	def details_omitted(self) -> int:
+		"""How many failed records the details leave out."""
+		return max(0, self.failed - MAX_DETAILS)
+
+	@property
+	def error_message(self) -> str | None:
+		"""The sentence of what ended the run early, cut to MAX_ERROR_TEXT."""
+		return _clip(self.stopped_text, MAX_ERROR_TEXT)
+
+	def mentions(self, secret: str | None) -> bool:
+		"""Whether a text of the result contains the secret: the sentence of the end of the run, or the name or
+		the sentence of a record. The codes are the app's own words and the counters are numbers."""
+		if not secret:
+			return False
+		return secret in (self.stopped_text or "") or any(
+			secret in (outcome.text or "") or secret in outcome.record for outcome in self.outcomes
+		)
+
+	def withholding(self, secret: str | None, replacement: str) -> Result:
+		"""The same result with every text that contains the secret replaced as a whole. The run keeps its record
+		and its counts; only the text that would have leaked is lost."""
+		if not self.mentions(secret):
+			return self
+		if secret in replacement:
+			raise ValueError("the replacement must not contain the secret either")
+
+		def clean(text: str | None) -> str | None:
+			return replacement if secret in (text or "") else text
+
+		return dataclasses.replace(
+			self,
+			stopped_text=clean(self.stopped_text),
+			outcomes=tuple(
+				dataclasses.replace(outcome, text=clean(outcome.text), record=clean(outcome.record))
+				for outcome in self.outcomes
+			),
+		)
+
+
+def record_text(code: object, _: Translate) -> str:
+	"""Why a record was not sent, for a person, by the code of the reason (the codes of stempelwerk.sync.rules and
+	of the run). A failed call to Kimai has its sentence in stempelwerk.kimai.messages instead. A code without a
+	sentence of its own gets a general one; the log stores the code beside it."""
+	match code:
+		case "name_blank":
+			return _("The name is empty, and Kimai needs one.")
+		case "name_too_short":
+			return _("The name is shorter than the 2 characters Kimai asks for.")
+		case "name_too_long":
+			return _("The name is longer than the 150 characters Kimai allows.")
+		case "name_forbidden_character":
+			return _('The name holds one of the characters <, >, " or =, which Kimai refuses.')
+		case "ambiguous_name":
+			return _(
+				"Kimai holds several records of this name that no mapping names yet. Map the right one by hand "
+				"or rename the others in Kimai."
+			)
+		case "unexpected_error":
+			return _("An unexpected error stopped this record. The Error Log holds the details.")
+		case "project_without_customer":
+			return _(
+				"The project has no customer, and Kimai has no project without one. It is sent once it has a "
+				"customer."
+			)
+		case "customer_switched_off":
+			return _(
+				"The customer of the project is not in Kimai, and the Stempelwerk Settings send no customers. "
+				"Switch the customers on in the section Master data sync, or map the customer by hand."
+			)
+		case "customer_disabled":
+			return _("The customer of the project is disabled and not in Kimai, so the project is not sent.")
+		case "customer_hidden":
+			return _(
+				"Kimai hides the customer of the project and takes no new project under a hidden customer. The "
+				"project is sent once Kimai shows the customer again."
+			)
+		case "customer_not_synced":
+			return _(
+				"The customer of the project could not be sent to Kimai, so the project was not sent either."
+			)
+		case "customer_ambiguous":
+			return _(
+				"Several customers of Kimai are mapped to the customer of the project, so it is open under which "
+				"of them the project belongs. Create the project in Kimai and map it by hand."
+			)
+		case "create_switched_off":
+			return _(
+				"Kimai does not hold this record yet, and Create in Kimai is switched off in the Stempelwerk "
+				"Settings. The record is created once the switch is on."
+			)
+		case "update_switched_off":
+			return _(
+				"The name, or the customer of the project, is not what Kimai holds, and Change in Kimai is "
+				"switched off in the Stempelwerk Settings. The change is sent once the switch is on."
+			)
+		case "hide_switched_off":
+			return _(
+				"The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the "
+				"Stempelwerk Settings. That is done once the switch is on."
+			)
+		case "kimai_record_gone":
+			return _(
+				"The record of Kimai this record is mapped to no longer exists there. Nothing was created in its "
+				"place: remove the mapping, or map the record that stands for it now."
+			)
+		case "mapped_ambiguous":
+			return _(
+				"Several records of Kimai are mapped to this record, so it is open which of them a change belongs "
+				"to. None of them was changed."
+			)
+	return _("This record could not be sent to Kimai.")
+
+
+def run_text(code: object, _: Translate) -> str:
+	"""Why a run ended early, for a person, by the code of the reason; for the codes of the client the caller has
+	the sentence of the call that failed. A code without a sentence of its own gets a general one."""
+	match code:
+		case "not_configured":
+			return _("The Kimai address or the API token is missing in the Stempelwerk Settings.")
+		case "time_budget":
+			return _(
+				"The run used up the time of its job and stopped. The records it did not get to stay noted for "
+				"the next run."
+			)
+		case "job_timeout":
+			return _(
+				"The run took longer than its queue allows and was stopped. The records it did not get to stay "
+				"noted for the next run."
+			)
+		case "unexpected_error":
+			return _("An unexpected error ended the run. The Error Log holds the details.")
+	return _("The run of the master data sync ended early.")

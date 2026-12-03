@@ -4,36 +4,59 @@ This file is the entry point for anyone who changes Stempelwerk, a person or a c
 both; [CONTRIBUTING.md](CONTRIBUTING.md) describes how a contribution reaches the repository, and the person who
 opens a pull request answers for every line in it.
 
-> **Stempelwerk is under construction.** Parts of what this file describes exist only as signatures that refuse
-> with a message until they are built. Nothing has run against a real Kimai or a productive ERPNext yet.
+> **Stempelwerk is under construction.** Nothing has run against a real Kimai or a productive ERPNext yet.
 
 ## What Stempelwerk is
 
 Stempelwerk is a Frappe app for Frappe 16 and ERPNext 16. It fetches finished time entries from
-[Kimai](https://www.kimai.org) through Kimai's REST API and keeps each one as an ERPNext Timesheet. On a billing page
-of its own it turns open Timesheets into Sales Invoice drafts, which a person checks and submits in ERPNext.
+[Kimai](https://www.kimai.org) through Kimai's REST API, keeps each one as an ERPNext Timesheet and marks it as
+exported in Kimai once it is stored. A page of its own, the import overview, shows the imported entries and the ones
+that still lack a mapping. The app creates no invoice: a person bills a Timesheet with ERPNext's own means. The
+master data sync, shipped switched off, goes the other way: it creates, renames and hides the customers, projects
+and activity types of ERPNext in Kimai and maps them, and never deletes there (`docs/sync.md`).
 
 ## How the repository is laid out
 
 - **Pure modules, without a Frappe import.** `stempelwerk/kimai/` holds the HTTP client for Kimai (`client.py`,
   standard library only, the network behind a transport), the reading of a time entry into fixed values
-  (`records.py`), the messages of the client (`messages.py`) and the result of a fetch (`fetch_result.py`).
-  `stempelwerk/billing/` holds the rounding of an entry (`rounding.py`), the grouping into invoice lines
-  (`grouping.py`), the invoice preview (`preview.py`), the activity report (`report.py`) and the rules of a billing
-  run (`run_rules.py`). `stempelwerk/mapping/rules.py` maps a Kimai entry to customer, project, activity type and
-  employee. At the top level sit `about.py`, `api_contract.py` (what each method of the billing page accepts and
-  answers), `settings_rules.py` and `timesheet_fields.py` (the fields on Timesheet). Every module listed under
-  `[tool.coverage.run] source` in `pyproject.toml` is tested with plain pytest, without a bench, at 100 % line and
-  branch coverage.
+  (`records.py`), what a fetch does with an entry (`fetch_rules.py`), the result of a fetch (`fetch_result.py`), the
+  decisions about the export mark (`export_rules.py`) and the messages (`messages.py`).
+  `stempelwerk/mapping/rules.py` maps a Kimai entry to customer, project, activity type and employee.
+  `stempelwerk/overview/rules.py` decides which Timesheets a request of the overview means and how their stored
+  values read as states and totals. `stempelwerk/sync/` holds the pure half of the master data sync: what is sent
+  per kind and what a run does with a note (`rules.py`), the result of a run (`result.py`), the field "Sync to
+  Kimai" (`fields.py`) and the plan of the reconciliation (`reconcile_rules.py`). At the top level sit `about.py`,
+  `api_contract.py` (what each method of the
+  page accepts and answers), `settings_rules.py` and `timesheet_fields.py` (the fields on Timesheet). Every module
+  listed under `[tool.coverage.run] source` in `pyproject.toml` is tested with plain pytest, without a bench, at
+  100 % line and branch coverage.
 - **The Frappe layer.** The DocTypes live under `stempelwerk/stempelwerk/doctype/`: `Stempelwerk Settings` (the Kimai
-  address, the encrypted API token and the fetch settings), `Kimai Mapping`, `Kimai Fetch Log` with `Kimai Fetch Log
-  Detail`, and `Billing Run` with `Billing Run Customer`. `stempelwerk/install.py` is the one place that writes
-  outside the app's own DocTypes: it creates the custom fields of the registry on install and migrate and removes
-  them, the menu remnants and the copies of deleted documents on uninstall. `stempelwerk/api.py` holds the
-  whitelisted methods of the billing page; `stempelwerk/operations.py` holds their plain counterparts for callers
-  without the page. The `site.py` modules in `kimai/`, `billing/` and `mapping/` connect the pure modules to a site
-  and import Frappe only inside their functions. The workspace, the sidebar and the entry on the rail of the desk
-  are files under `stempelwerk/stempelwerk/workspace/`, `stempelwerk/stempelwerk/sidebar/` and `stempelwerk/dock/`.
+  address, the encrypted API token, the fetch settings, the two switches for what the app changes on a time entry
+  in Kimai, and the modes and switches of the master data sync), `Kimai Mapping`, `Kimai Fetch Log` with `Kimai
+  Fetch Log Detail`, `Kimai Sync Item` (the note of a record that waits for Kimai) and `Kimai Sync Log` with `Kimai
+  Sync Log Detail`. `stempelwerk/install.py` is the one place
+  that writes outside the app's own DocTypes: it creates the custom fields of the registry on install and migrate,
+  removes on migrate what a former version left, and removes the fields, the menu remnants and the copies of deleted
+  documents on uninstall. `stempelwerk/kimai/fetch.py` is the fetch as the site runs it,
+  `stempelwerk/kimai/export.py` sets the export mark after the import and takes it back, and
+  `stempelwerk/timesheet_events.py` is the `on_trash` hook of Timesheet that asks for the release.
+  `stempelwerk/sync/hooks.py` notes a saved, renamed or deleted Customer, Project or Activity Type and never calls
+  Kimai, `stempelwerk/sync/run.py` is the run that sends the notes, and `stempelwerk/sync/reconcile.py` carries
+  out the reconciliation; all three import Frappe only inside their functions.
+  `stempelwerk/api.py` holds the whitelisted methods of the page and the three of the master data sync that the
+  form of the settings calls; `stempelwerk/operations.py` holds their plain counterparts for callers without the
+  page. The `site.py` modules in `kimai/`, `mapping/` and `overview/` connect
+  the pure modules to a site and import Frappe only inside their functions. The workspace, the sidebar and the entry
+  on the rail of the desk are files under `stempelwerk/stempelwerk/workspace/`, `stempelwerk/stempelwerk/sidebar/`
+  and `stempelwerk/dock/`.
+- **The page.** The import overview is the desk page `stempelwerk-import`. Its document, a short script and a
+  style lie under `stempelwerk/stempelwerk/page/stempelwerk_import/`; the script makes the frame of the page, names
+  the brand mark before the title and hands over to the bundle `stempelwerk/public/js/import/import.bundle.js`,
+  which Frappe's own build makes from the Vue components and plain modules beside it. The bundle alone writes the
+  address of the page and fills the menu of its head. `stempelwerk/tests/page_harness/` tests the plain modules at
+  100 % of lines and functions with bun, renders the components, checks the build and drives the page in a browser
+  on a stand-in desk; its `README.md` lists the files and the commands, and the workflow runs it in the jobs
+  "Import overview without bench" and "Import overview in a browser".
 - **Tests with a bench.** Every other `test_*.py` under `stempelwerk/tests/` needs a site. The workflow
   `.github/workflows/app.yml` builds a bench with Frappe and ERPNext at a pinned release tag, installs the app,
   migrates twice, runs `bench --site test_site run-tests --app stempelwerk`, removes the app and checks with
@@ -57,36 +80,43 @@ of its own it turns open Timesheets into Sales Invoice drafts, which a person ch
 1. **Test first, visible in the history.** First a commit with the failing test, then the commit that makes it
    pass. No test is weakened, skipped or deleted to get green. The pure modules stay at 100 % line and branch
    coverage; `fail_under = 100` in `pyproject.toml` enforces it.
-2. **Fail closed.** An entry that cannot be read or mapped with certainty is never billed, only counted and
-   reported. A value that could mean two things is refused, not guessed.
-3. **The app never submits an invoice.** It creates Sales Invoice drafts; submitting stays with a person in ERPNext.
-4. **Exact arithmetic, no floats.** Durations are whole seconds and stay integers through rounding and summing;
-   hours and amounts are `Decimal` and never pass through a `float`.
-5. **No real data.** No real customer, employee, project, time entry, host name or company in code, tests,
+2. **Fail closed.** An entry that cannot be read with certainty is not imported, only counted and reported. An
+   entry that cannot be mapped with certainty is imported as unmapped, with the missing part as its reason. A value
+   that could mean two things is refused, not guessed.
+3. **The app creates no invoice.** It never creates, changes, submits or reads a Sales Invoice; billing a Timesheet
+   stays with a person and ERPNext. `stempelwerk/tests/test_no_invoicing.py` and `test_app_files.py` hold that.
+4. **Kimai is changed in one way only.** The export mark of an entry is set after its Timesheet is stored and
+   committed, and taken back when that Timesheet is deleted; with the mark switched off in the settings the app
+   sends no request that changes anything in Kimai. Kimai cannot be rolled back, so no mark is set for a Timesheet
+   that is not durably stored.
+5. **Exact durations.** A duration is a whole number of seconds and stays an integer until it becomes the hours of
+   a Timesheet row (`fetch_rules.hours_of`); the exact seconds are kept in the Kimai references. The overview adds
+   hours as decimals, as the database sums them.
+6. **No real data.** No real customer, employee, project, time entry, host name or company in code, tests,
    fixtures, logs, issues, commits or pull requests. Test data is invented; addresses use `example.com`.
-6. **No secrets, and the token never in a log.** An agent never asks for, reads or stores a token of a real system.
+7. **No secrets, and the token never in a log.** An agent never asks for, reads or stores a token of a real system.
    The Kimai API token leaves `stempelwerk/kimai/client.py` only in the Authorization header: it is masked in every
    `repr`, never part of a message and cut out of every detail meant for a log. The client accepts only `https://`
    (plain `http://` only for a Kimai on the same machine) and follows no redirect.
-7. **One pull request, one topic,** with its documentation in the same pull request. Small steps.
-8. **Nothing unreviewed on `main`.** Changes reach `main` only through a pull request that a person reviews and
+8. **One pull request, one topic,** with its documentation in the same pull request. Small steps.
+9. **Nothing unreviewed on `main`.** Changes reach `main` only through a pull request that a person reviews and
    merges, with green CI. Never push to `main`, merge, force-push, set a tag or change the visibility of the
    repository. The pre-commit hook `no-commit-to-branch` refuses local commits on `main`.
-9. **Pinned dependencies and actions.** Every tool is pinned exactly (`requirements-dev.txt`, the `rev` of each hook
+10. **Pinned dependencies and actions.** Every tool is pinned exactly (`requirements-dev.txt`, the `rev` of each hook
    in `.pre-commit-config.yaml`, the versions installed in the workflows); every action by commit SHA with its
    version as a comment; Frappe, ERPNext and the semgrep rules in CI at a fixed tag or commit. A new dependency
    needs a reason in the pull request.
-10. **Sources, not memory.** Every assumption about the Kimai API or about Frappe and ERPNext is backed by their
-    documentation or their source at a named version, such as Kimai 2.74.0 or Frappe v16.61.0. Until the
-    documentation under `docs/` exists, the evidence sits in the docstring or comment next to the code that relies
-    on it, as in `stempelwerk/kimai/client.py` and `stempelwerk/tests/fake_kimai.py`. Where something could not be
-    checked, the comment says so.
-11. **English in code and documentation.** Code, comments, commits, documentation, issues and pull requests are in
+11. **Sources, not memory.** Every assumption about the Kimai API or about Frappe and ERPNext is backed by their
+    documentation or their source at a named version, such as Kimai 2.74.0 or Frappe v16.61.0. The evidence is
+    written down under `docs/` (`docs/kimai.md` for the Kimai API) and named in the docstring or comment next to
+    the code that relies on it, as in `stempelwerk/kimai/client.py` and `stempelwerk/tests/fake_kimai.py`. Where
+    something could not be checked, the comment says so.
+12. **English in code and documentation.** Code, comments, commits, documentation, issues and pull requests are in
     English. Texts of the user interface are English in the source, each with a German row in
     `stempelwerk/translations/de.csv`.
-12. **No mention of AI tools.** Code, documentation, commits and pull requests name no AI tool, coding agent or
+13. **No mention of AI tools.** Code, documentation, commits and pull requests name no AI tool, coding agent or
     assistant that worked on a change, not in a footer either.
-13. **Nothing individual in a tracked file.** The repository is public: no person, customer, machine or private
+14. **Nothing individual in a tracked file.** The repository is public: no person, customer, machine or private
     repository appears in it.
 
 ## Recurring tasks
@@ -95,6 +125,12 @@ of its own it turns open Timesheets into Sales Invoice drafts, which a person ch
   `[tool.pytest.ini_options]` in `pyproject.toml`; without that entry plain pytest never collects it. Then the
   module, and its dotted name in `source` under `[tool.coverage.run]`. From then on `test_boundary.py` holds it to
   the rules of a pure module, and the coverage gate to 100 %.
+- **Change the page.** Write the test in `stempelwerk/tests/page_harness/` first: a decision belongs in the plain
+  module beside its component and is tested there, what a component shows in a state is asserted on its rendered
+  HTML, and what only a browser shows is a check or a step of `shoot.mjs`. Then `bun test`, `bun build.mjs` and
+  the browser run, as `docs/development.md` describes. When the contract of the page changes, write
+  `contract.json` again from `stempelwerk.api_contract.describe()`; `stempelwerk/tests/test_page_harness.py` holds
+  the copy to the contract.
 - **Add a text of the user interface.** Write it in English in the source: `_()` in Python, `__()` in JavaScript, a
   label or description in a DocType JSON or a field definition. Add its row `English,German` to
   `stempelwerk/translations/de.csv`. A name that stays the same in German still gets a row with both columns equal.
@@ -102,15 +138,16 @@ of its own it turns open Timesheets into Sales Invoice drafts, which a person ch
 - **Add a field on Timesheet.** Test it in `stempelwerk/tests/test_timesheet_fields.py`, and what a site makes of it
   in `stempelwerk/tests/test_timesheet_fields_site.py`. Add the definition to `_FIELDS` in
   `stempelwerk/timesheet_fields.py`, with a fieldname that begins with `stempelwerk_` (`install.PREFIX`); `FIELDS`
-  chains each field after the one before it. Add the German rows for its label and description. `install.CUSTOM_FIELDS` registers the module, so install, migrate and
-  uninstall handle the field without further code. A field on another stock DocType gets a pure module of its own
-  and an entry in `install.CUSTOM_FIELDS`.
+  chains each field after the one before it. Add the German rows for its label and description.
+  `install.CUSTOM_FIELDS` registers the module, so install, migrate and uninstall handle the field without further
+  code. A field on another stock DocType gets a pure module of its own and an entry in `install.CUSTOM_FIELDS`.
 - **Add a DocType.** Create it in the module `Stempelwerk` under `stempelwerk/stempelwerk/doctype/<name>/`, with a
   test with a bench and German rows for its name, labels and descriptions. `bench uninstall-app` removes what links
   to the module, and `stempelwerk/tests/ci.py` checks the site afterwards. What Frappe leaves behind has to be
-  removed in `install.after_uninstall` and checked in `ci.py`: for a single DocType or one whose deleted documents
-  hold data, an entry in `install.DELETED_COPIES`; for a naming series, its counters in the table `Series`, as
-  `remove_fetch_log_traces` does for the fetch log.
+  removed in `install.after_uninstall` and checked in `ci.py`: the DocType gets its entry in `install.DOCTYPES`,
+  by which `remove_traces` takes the records other DocTypes keep about it (and in `install.SINGLES` when it is a
+  single); for a naming series, its counters in the table `Series`, as `remove_fetch_log_traces` does for the fetch
+  log.
 - **Add a call to the Kimai API.** First the evidence: the controller and voter in the Kimai source at the tag the
   client is built against, named in the docstring of the new method. Then the test in
   `stempelwerk/tests/test_kimai_client.py` against a fake transport, the method in `stempelwerk/kimai/client.py`,

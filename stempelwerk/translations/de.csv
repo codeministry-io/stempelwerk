@@ -1,6 +1,6 @@
 Stempelwerk,Stempelwerk
 Stempelwerk Settings,Stempelwerk-Einstellungen
-"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and what invoice drafts are created with.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und womit Rechnungsentwürfe erstellt werden."
+"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and which company the Timesheets belong to.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und zu welchem Unternehmen die Zeiterfassungen gehören."
 Connection to Kimai,Verbindung zu Kimai
 Fetch time entries from Kimai,Zeiteinträge aus Kimai abrufen
 "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.","Wenn angehakt, ruft Stempelwerk abgeschlossene Zeiteinträge im unten gewählten Abstand aus Kimai ab. Lassen Sie den Haken weg, solange Sie diese Einstellungen noch ausfüllen."
@@ -16,40 +16,36 @@ Every 6 hours,Alle 6 Stunden
 Daily,Täglich
 How often Stempelwerk fetches new and changed time entries from Kimai.,Wie oft Stempelwerk neue und geänderte Zeiteinträge aus Kimai abruft.
 Start date,Startdatum
-"Time entries that began before this day are never fetched. Set it to the day you start billing from ERPNext, so that time already billed in your previous system does not come back.","Zeiteinträge, die vor diesem Tag begonnen haben, werden nie abgerufen. Setzen Sie hier den Tag, ab dem Sie aus ERPNext abrechnen, damit bereits im bisherigen System abgerechnete Zeit nicht noch einmal auftaucht."
-Invoice drafts,Rechnungsentwürfe
+"Time entries that began before this day are never fetched. Set it to the day you start working with ERPNext, so that time already settled in your previous system does not come back.","Zeiteinträge, die vor diesem Tag begonnen haben, werden nie abgerufen. Setzen Sie hier den Tag, ab dem Sie mit ERPNext arbeiten, damit bereits im bisherigen System erledigte Zeit nicht noch einmal auftaucht."
+Timesheets,Zeiterfassungen
 Company,Unternehmen
-The company invoice drafts are created for when the project of a time entry names no company.,"Das Unternehmen, für das Rechnungsentwürfe erstellt werden, wenn das Projekt eines Zeiteintrags kein Unternehmen nennt."
-Default invoice item,Standardartikel für Rechnungen
-"The item the hours are billed with on an invoice draft, for example a service item for consulting.","Der Artikel, mit dem die Stunden auf einem Rechnungsentwurf berechnet werden, zum Beispiel ein Dienstleistungsartikel für Beratung."
+The company a Timesheet belongs to when the project of its time entry names no company.,"Das Unternehmen, zu dem eine Zeiterfassung gehört, wenn das Projekt seines Zeiteintrags kein Unternehmen nennt."
 Employees,Mitarbeiter
 Users must be mapped to employees,Benutzer müssen Mitarbeitern zugeordnet sein
-"When ticked, a time entry is billed only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to bill the entries of users without an employee as well.","Wenn angehakt, wird ein Zeiteintrag erst abgerechnet, wenn sein Kimai-Benutzer einem Mitarbeiter in ERPNext zugeordnet ist; bis dahin wartet er als nicht zugeordnet. Entfernen Sie den Haken, um auch die Einträge von Benutzern ohne Mitarbeiter abzurechnen."
+"When ticked, a time entry counts as mapped only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to accept the entries of users without an employee as well.","Wenn angehakt, gilt ein Zeiteintrag erst als zugeordnet, wenn sein Kimai-Benutzer einem Mitarbeiter in ERPNext zugeordnet ist; bis dahin wartet er als nicht zugeordnet. Entfernen Sie den Haken, um auch die Einträge von Benutzern ohne Mitarbeiter anzunehmen."
 Enter the Kimai address before you switch fetching on.,"Bitte geben Sie die Kimai-Adresse ein, bevor Sie den Abruf einschalten."
 "The Kimai address is not a complete web address. Enter it the way you open Kimai in the browser, for example https://kimai.example.com.","Die Kimai-Adresse ist keine vollständige Webadresse. Geben Sie sie so ein, wie Sie Kimai im Browser öffnen, zum Beispiel https://kimai.example.com."
 Enter the API token before you switch fetching on.,"Bitte geben Sie das API-Token ein, bevor Sie den Abruf einschalten."
 Choose how often Stempelwerk fetches from Kimai.,"Bitte wählen Sie, wie oft Stempelwerk aus Kimai abruft."
 "Enter the start date before you switch fetching on, so that no time entry from before it is fetched.","Bitte geben Sie das Startdatum ein, bevor Sie den Abruf einschalten, damit kein Zeiteintrag von davor abgerufen wird."
-Choose the default invoice item before you switch fetching on.,"Bitte wählen Sie den Standardartikel für Rechnungen, bevor Sie den Abruf einschalten."
 Kimai ID,Kimai-ID
 The ID of the time entry in Kimai. Empty on a Timesheet that does not come from Kimai.,"Die ID des Zeiteintrags in Kimai. Bleibt leer bei einer Zeiterfassung, die nicht aus Kimai stammt."
-Billing State,Abrechnungsstand
-Unmapped: a Kimai value has no mapping yet. Ready: the entry can be billed. Excluded: a person left the entry out of billing.,Nicht zugeordnet: Für einen Wert aus Kimai fehlt noch die Zuordnung. Bereit: Der Eintrag kann abgerechnet werden. Ausgeschlossen: Jemand hat den Eintrag von der Abrechnung ausgenommen.
+Mapping State,Zuordnungsstand
+"Unmapped: a Kimai value has no mapping yet. Mapped: customer, project, activity type and employee are known.","Nicht zugeordnet: Für einen Wert aus Kimai fehlt noch die Zuordnung. Zugeordnet: Kunde, Projekt, Tätigkeitsart und Mitarbeiter sind bekannt."
 Unmapped,Nicht zugeordnet
-Ready,Bereit
-Excluded,Ausgeschlossen
+Mapped,Zugeordnet
 Stale Reason,Abweichung von Kimai
-"Set on a submitted Timesheet that no invoice lists and that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. Such a Timesheet is never billed; the fetch clears the reason once Kimai matches it again.","Gesetzt auf einem gebuchten Timesheet, das auf keiner Rechnung steht und nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Ein solches Timesheet wird nie abgerechnet; der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
+"Set on a submitted Timesheet that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. The fetch clears the reason once Kimai matches it again.","Gesetzt auf einer gebuchten Zeiterfassung, die nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
 Gone from Kimai,Nicht mehr in Kimai
 Changed,Geändert
 Missing Mapping,Fehlende Zuordnung
 "The kinds of Kimai values without a mapping, such as Project,User. Empty when nothing is missing.","Die Arten von Kimai-Werten ohne Zuordnung, etwa Project,User. Leer, wenn nichts fehlt."
-Exclusion Reason,Ausschlussgrund
-Why a person left the entry out of billing.,Warum der Eintrag von der Abrechnung ausgenommen wurde.
 Last Seen in Kimai,Zuletzt in Kimai gesehen
 When a fetch from Kimai last returned the entry.,Wann ein Abruf aus Kimai den Eintrag zuletzt geliefert hat.
 Kimai Export Pending,Kimai-Export ausstehend
-"Kimai still has to be told about the invoice: that it was submitted, or that it was cancelled and its entries are open again. The next fetch tries again.","Kimai muss noch über die Rechnung benachrichtigt werden: dass sie gebucht wurde oder dass sie storniert wurde und ihre Einträge wieder offen sind. Der nächste Abruf versucht es erneut."
+"The entry is stored here and still has to be marked as exported in Kimai after the import. The next fetch tries again.","Der Eintrag ist hier gespeichert und muss nach dem Import in Kimai noch als exportiert markiert werden. Der nächste Abruf versucht es erneut."
+Exported to Kimai,In Kimai exportiert
+When Kimai took the export mark that Stempelwerk set after the import. Empty while the entry is not marked.,"Wann Kimai die Exportmarkierung angenommen hat, die Stempelwerk nach dem Import gesetzt hat. Leer, solange der Eintrag nicht markiert ist."
 Kimai References,Kimai-Bezüge
 Kimai Mapping,Kimai-Zuordnung
 "Tells Stempelwerk which customer, project, activity type or employee in ERPNext a customer, project, activity or user of Kimai stands for. Every later fetch from Kimai uses these rows.","Legt fest, für welchen Kunden, welches Projekt, welche Tätigkeitsart oder welchen Mitarbeiter in ERPNext ein Kunde, Projekt, eine Tätigkeit oder ein Benutzer aus Kimai steht. Jeder spätere Abruf aus Kimai verwendet diese Zeilen."
@@ -126,6 +122,8 @@ Refused as Unreadable,Als unlesbar abgelehnt
 Not Saved,Nicht gespeichert
 Entries whose Timesheet ERPNext refused.,"Einträge, deren Zeiterfassung ERPNext abgelehnt hat."
 Entries still waiting for a mapping after this run.,"Einträge, die nach diesem Lauf noch auf eine Zuordnung warten."
+Marked as Exported,Als exportiert markiert
+Entries this run stored and marked as exported in Kimai.,"Einträge, die dieser Lauf gespeichert und in Kimai als exportiert markiert hat."
 Export Marks Caught Up,Nachgeholte Exportmarkierungen
 Error,Fehler
 Error Code,Fehlercode
@@ -142,492 +140,34 @@ Text,Text
 Only the fetch from Kimai writes a fetch log record.,Nur der Abruf aus Kimai schreibt einen Datensatz des Abrufprotokolls.
 A fetch log record cannot be changed.,Ein Datensatz des Abrufprotokolls lässt sich nicht ändern.
 "Withheld, because the text contained the API token.","Zurückgehalten, weil der Text das API-Token enthielt."
-"You may not read Timesheets, so the billing page has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen die Abrechnungsseite nichts zeigen."
+"You may not read Timesheets, so Stempelwerk has nothing to show you.","Sie dürfen keine Zeiterfassungen lesen, daher kann Ihnen Stempelwerk nichts zeigen."
 "You may not create Timesheets, so you cannot fetch time entries from Kimai.","Sie dürfen keine Zeiterfassungen anlegen, daher können Sie keine Zeiteinträge aus Kimai abrufen."
-"You may not change Timesheets, so you cannot exclude or include entries.","Sie dürfen keine Zeiterfassungen ändern, daher können Sie keine Einträge ausschließen oder wieder aufnehmen."
 "You may not create Kimai Mappings, so you cannot map Kimai data here.","Sie dürfen keine Kimai-Zuordnungen anlegen, daher können Sie hier nichts aus Kimai zuordnen."
-"You may not create Sales Invoices, so you cannot create invoice drafts.","Sie dürfen keine Ausgangsrechnungen anlegen, daher können Sie keine Rechnungsentwürfe erstellen."
-"You may not delete Sales Invoices, so you cannot undo a billing run.","Sie dürfen keine Ausgangsrechnungen löschen, daher können Sie keinen Stapellauf zurücknehmen."
-Month,Monat
-First day,Erster Tag
-Last day,Letzter Tag
-Rounding,Rundung
-Grouping,Gruppierung
-Entries,Einträge
-Billing run,Stapellauf
 {0} is missing.,{0} fehlt.
 {0} must be text.,{0} muss ein Text sein.
 {0} must not be blank.,{0} darf nicht leer sein.
 {0} is too long.,{0} ist zu lang.
-{0} must be a month in the form YYYY-MM.,{0} muss ein Monat in der Form JJJJ-MM sein.
-{0} must be a date in the form YYYY-MM-DD.,{0} muss ein Datum in der Form JJJJ-MM-TT sein.
-"Choose either a month or a first and last day, not both.","Wählen Sie entweder einen Monat oder einen ersten und letzten Tag, nicht beides."
-The period ends before it starts.,"Der Zeitraum endet, bevor er beginnt."
 {0} is not one of the choices.,{0} gehört nicht zu den möglichen Werten.
-{0} must be a list of Timesheet names.,{0} muss eine Liste von Namen von Zeiterfassungen sein.
-Select at least one entry.,Wählen Sie mindestens einen Eintrag aus.
-Select at most {0} entries at once.,Wählen Sie höchstens {0} Einträge auf einmal aus.
-The same entry was selected twice.,Derselbe Eintrag wurde zweimal ausgewählt.
 {0} must be a whole number above zero.,{0} muss eine ganze Zahl größer als null sein.
-The billing page of Stempelwerk is open to the roles Accounts Manager and Accounts User. Ask your administrator for one of them.,Die Abrechnungsseite von Stempelwerk steht den Rollen Accounts Manager und Accounts User offen. Bitten Sie Ihren Administrator um eine dieser Rollen.
-A period can cover at most a year.,Ein Zeitraum kann höchstens ein Jahr umfassen.
+{0} must be a month such as 2026-12 or two days such as 2026-12-01..2026-12-31.,{0} muss ein Monat wie 2026-12 oder zwei Tage wie 2026-12-01..2026-12-31 sein.
+{0} must not end before it starts.,{0} darf nicht vor dem Beginn enden.
+{0} must not cover more than 366 days.,{0} darf höchstens 366 Tage umfassen.
+Period,Zeitraum
+State,Stand
+Page,Seite
+"Stempelwerk is open to the roles Accounts Manager, Accounts User, Projects Manager and Projects User. Ask your administrator for one of them.","Stempelwerk steht den Rollen Accounts Manager, Accounts User, Projects Manager und Projects User offen. Bitten Sie Ihren Administrator um eine dieser Rollen."
 Request not accepted,Anfrage nicht angenommen
-Billing Run,Abrechnungslauf
-"The record of one batch that created invoice drafts for every ready customer of a period: its options, its state and what it did for each customer. Stempelwerk writes it; nobody edits it by hand.","Das Protokoll eines Stapellaufs, der für jeden abrechnungsbereiten Kunden eines Zeitraums einen Rechnungsentwurf erstellt hat: seine Optionen, sein Zustand und was er je Kunde getan hat. Stempelwerk schreibt es; von Hand wird es nicht bearbeitet."
-From Date,Von
-To Date,Bis
-Currency,Währung
-"How the run rounded each time entry: not at all, or to 6 or 15 minutes.",Wie der Lauf jeden Zeiteintrag gerundet hat: gar nicht oder auf 6 oder 15 Minuten.
-none,keine
-How the run grouped time entries into invoice lines.,Wie der Lauf die Zeiteinträge zu Rechnungspositionen zusammengefasst hat.
-project,nach Projekt
-activity,nach Tätigkeit
-project_activity,nach Projekt und Tätigkeit
-entry,je Zeiteintrag
-State,Zustand
-Queued,Wartet
-Running,Läuft
-Finished with errors,Mit Fehlern abgeschlossen
-Undone,Zurückgenommen
-Started By,Gestartet von
-Started On,Gestartet am
-Finished On,Abgeschlossen am
-Totals,Summen
-Customers,Kunden
-Drafts Created,Erstellte Entwürfe
-Skipped,Übersprungen
-Failed Customers,Fehlgeschlagene Kunden
-Total Amount,Gesamtbetrag
-The net amount of the drafts the run created.,"Der Nettobetrag der Entwürfe, die der Lauf erstellt hat."
-Total Hours,Stunden gesamt
-Time Entries Billed,Abgerechnete Zeiteinträge
-Result per Customer,Ergebnis je Kunde
-Customers of the Run,Kunden des Laufs
-Billing Run Customer,Kunde des Abrechnungslaufs
-"What a billing run did for one customer: the invoice draft it created, or why it skipped the customer or failed.","Was ein Abrechnungslauf für einen Kunden getan hat: den erstellten Rechnungsentwurf oder warum er den Kunden übersprungen hat oder gescheitert ist."
-Draft created,Entwurf erstellt
-Skipped: blocked,Übersprungen: blockiert
-Skipped: nothing open,Übersprungen: nichts offen
-Skipped: missing rate,Übersprungen: Stundensatz fehlt
-Invoice Draft,Rechnungsentwurf
-"The draft the run created. It keeps its name when a person deletes the draft later, as the record of what the run did.","Der Entwurf, den der Lauf erstellt hat. Sein Name bleibt stehen, wenn jemand den Entwurf später löscht, als Nachweis dessen, was der Lauf getan hat."
-Amount,Betrag
-Hours,Stunden
-Reason Code,Grundcode
-"A fixed code for why the customer got no draft, for example blocked or nothing_open.","Ein fester Code dafür, warum der Kunde keinen Entwurf erhalten hat, zum Beispiel blocked oder nothing_open."
-The period of a billing run must end on or after its first day.,Der Zeitraum eines Abrechnungslaufs darf nicht vor seinem ersten Tag enden.
-The rounding rule {0} is not one the billing page offers.,Die Rundungsregel {0} bietet die Abrechnungsseite nicht an.
-The grouping {0} is not one the billing page offers.,Die Gruppierung {0} bietet die Abrechnungsseite nicht an.
-The {0} of a billing run cannot be changed once it is created.,Das Feld {0} eines Abrechnungslaufs kann nach dem Anlegen nicht mehr geändert werden.
-A billing run starts queued.,Ein Abrechnungslauf beginnt im Zustand „Wartet“.
-A billing run cannot move from {0} to {1}.,Ein Abrechnungslauf kann nicht von {0} nach {1} wechseln.
-A billing run with a failed customer finishes with errors.,Ein Abrechnungslauf mit einem fehlgeschlagenen Kunden endet mit Fehlern.
-Customer {0} appears twice in the billing run.,Kunde {0} kommt im Abrechnungslauf zweimal vor.
-The result for customer {0} is not valid: {1},Das Ergebnis für Kunde {0} ist ungültig: {1}
-A billing run records results only while it is running.,"Ein Abrechnungslauf nimmt Ergebnisse nur auf, solange er läuft."
-Sales Invoice,Ausgangsrechnung
-The billing run has already recorded a result for customer {0}.,Der Abrechnungslauf hat für Kunde {0} bereits ein Ergebnis erfasst.
-The fetch stopped at an unexpected error; nothing of it was kept.,Der Abruf brach an einem unerwarteten Fehler ab; nichts davon wurde behalten.
+The fetch stopped at an unexpected error. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again.,"Der Abruf brach an einem unerwarteten Fehler ab. Zeiterfassungen, die er davor gespeichert hatte, und Exportmarkierungen, die er davor gesetzt hatte, können erhalten geblieben sein; der nächste Abruf liest alles erneut."
+The fetch ran longer than its queue allows and was stopped. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again.,"Der Abruf lief länger, als seine Warteschlange erlaubt, und wurde beendet. Zeiterfassungen, die er davor gespeichert hatte, und Exportmarkierungen, die er davor gesetzt hatte, können erhalten geblieben sein; der nächste Abruf liest alles erneut."
 This text was withheld because it contained the API token.,"Dieser Text wurde zurückgehalten, weil er das API-Token enthielt."
 Fetching from Kimai is switched off in the Stempelwerk Settings.,Der Abruf aus Kimai ist in den Stempelwerk-Einstellungen ausgeschaltet.
 "The Stempelwerk Settings are incomplete: fetching needs the Kimai address, the API token, the start date, the company and the default item.","Die Stempelwerk-Einstellungen sind unvollständig: Der Abruf braucht die Kimai-Adresse, das API-Token, das Startdatum, das Unternehmen und den Standardartikel."
 A Kimai Mapping record breaks the rules of the mapping; correct it before fetching.,Ein Kimai-Zuordnungsdatensatz verstößt gegen die Regeln der Zuordnung; korrigieren Sie ihn vor dem Abruf.
-Billing,Abrechnung
-The billing page cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.,"Die Abrechnungsseite kann noch nicht angezeigt werden, weil ihre Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
-The customer {0} does not exist.,Den Kunden {0} gibt es nicht.
-Set the company and the default item in the Stempelwerk Settings before billing.,Legen Sie vor der Abrechnung das Unternehmen und den Standardartikel in den Stempelwerk-Einstellungen fest.
-Settings incomplete,Einstellungen unvollständig
-{0} and {1} more,{0} und {1} weitere
-"These Timesheets from Kimai cannot be read with certainty, so nothing is billed until they are corrected or deleted: {0}","Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen, daher wird nichts abgerechnet, bis sie korrigiert oder gelöscht sind: {0}"
-Entries cannot be read,Einträge können nicht gelesen werden
 Fetch not started,Abruf nicht gestartet
-Fetching from Kimai…,Abruf aus Kimai läuft…
-A fetch from Kimai is already running.,Ein Abruf aus Kimai läuft bereits.
-The fetch from Kimai has finished.,Der Abruf aus Kimai ist beendet.
-The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
-Period and fetch,Zeitraum und Abruf
-Loading the billing page…,Die Abrechnungsseite wird geladen…
-The billing page could not be loaded.,Die Abrechnungsseite konnte nicht geladen werden.
-Try again,Erneut versuchen
-Nothing has been fetched from Kimai yet.,Aus Kimai wurde noch nichts abgerufen.
-Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
-Fetch now,Jetzt abrufen
-Previous period,Vorheriger Zeitraum
-Back to the customers,Zurück zu den Kunden
-Entries and preview,Einträge und Vorschau
-Choose a customer from the list.,Wählen Sie einen Kunden aus der Liste.
-Preview,Vorschau
-{0} to {1},{0} bis {1}
-No draft created,Kein Entwurf erstellt
-The customer {0} has entries without a mapping in this period. Map them before creating a draft.,"Der Kunde {0} hat in diesem Zeitraum Einträge ohne Zuordnung. Ordnen Sie sie zu, bevor Sie einen Entwurf erstellen."
-"These Timesheets have no rate in ERPNext, so no draft is created until they have one: {0}","Diese Zeiterfassungen haben in ERPNext keinen Satz, daher wird kein Entwurf erstellt, bis sie einen haben: {0}"
-The customer {0} has nothing to bill in this period.,Der Kunde {0} hat in diesem Zeitraum nichts abzurechnen.
-"No fiscal year covers today, {0}, the posting date of the draft. Create the fiscal year in Accounting first.","Kein Geschäftsjahr umfasst den heutigen Tag, {0}, das Buchungsdatum des Entwurfs. Legen Sie das Geschäftsjahr zuerst in der Buchhaltung an."
-The company {0} has no default currency. Set it before creating a draft.,"Das Unternehmen {0} hat keine Standardwährung. Legen Sie sie fest, bevor Sie einen Entwurf erstellen."
-There is no selling price list. Set one in the Selling Settings or on the customer before creating a draft.,"Es gibt keine Verkaufspreisliste. Legen Sie eine in den Vertriebseinstellungen oder beim Kunden fest, bevor Sie einen Entwurf erstellen."
-"The selling price list {0} is in {1}, but the company {2} bills in {3}.","Die Verkaufspreisliste {0} lautet auf {1}, das Unternehmen {2} rechnet aber in {3} ab."
-"These Timesheets are already on another invoice, so no draft is created: {0}","Diese Zeiterfassungen stehen bereits auf einer anderen Rechnung, daher wird kein Entwurf erstellt: {0}"
-"The Timesheet {0} cannot be submitted, so no draft is created: {1}","Die Zeiterfassung {0} kann nicht gebucht werden, daher wird kein Entwurf erstellt: {1}"
-Time billed from {0} to {1}.,Abgerechnete Zeit vom {0} bis {1}.
-ERPNext did not accept the invoice draft: {0},ERPNext hat den Rechnungsentwurf nicht angenommen: {0}
-"ERPNext would store these lines otherwise than the preview shows them, so no draft is created: {0}","ERPNext würde diese Zeilen anders speichern, als die Vorschau sie zeigt, daher wird kein Entwurf erstellt: {0}"
-Nothing was changed.,Es wurde nichts geändert.
-Entries not changed,Einträge nicht geändert
-Give a reason for excluding the entries.,Geben Sie einen Grund für das Ausschließen der Einträge an.
-The reason may have at most {0} characters.,Der Grund darf höchstens {0} Zeichen lang sein.
-These Timesheets do not exist: {0},Diese Zeiterfassungen gibt es nicht: {0}
-These Timesheets do not come from Kimai: {0},Diese Zeiterfassungen stammen nicht aus Kimai: {0}
-These Timesheets are cancelled: {0},Diese Zeiterfassungen sind storniert: {0}
-"These Timesheets are on an invoice, so they can no longer be excluded or included: {0}","Diese Zeiterfassungen stehen auf einer Rechnung, daher lassen sie sich nicht mehr ausschließen oder wieder aufnehmen: {0}"
-These Timesheets have a billing state Stempelwerk does not know: {0},"Diese Zeiterfassungen haben einen Abrechnungsstand, den Stempelwerk nicht kennt: {0}"
-These Timesheets from Kimai cannot be read with certainty: {0},Diese Zeiterfassungen aus Kimai lassen sich nicht sicher lesen: {0}
-"These Timesheets are submitted and the mapping has changed since, so they cannot be included again: {0}","Diese Zeiterfassungen sind gebucht, und die Zuordnung hat sich seitdem geändert, daher lassen sie sich nicht wieder aufnehmen: {0}"
-ERPNext refused to save these Timesheets: {0},ERPNext hat das Speichern dieser Zeiterfassungen abgelehnt: {0}
 Export Marks Pending,Offene Exportmarkierungen
+"Export Marks Not Set, Entry Changed","Nicht gesetzte Exportmarkierungen, Eintrag geändert"
+"Entries this run did not mark as exported because Kimai showed them changed since their Timesheet was stored. The next fetch reads them again.","Einträge, bei denen dieser Abruf die Exportmarkierung nicht gesetzt hat, weil Kimai sie gegenüber der gespeicherten Zeiterfassung geändert zeigte. Der nächste Abruf liest sie erneut."
 Export mark,Exportmarkierung
-{0} time entries of the invoice could not be marked as exported in Kimai yet.,{0} Zeiteinträge der Rechnung konnten in Kimai noch nicht als exportiert markiert werden.
-{0} time entries of the invoice could not be released in Kimai yet.,{0} Zeiteinträge der Rechnung konnten in Kimai noch nicht wieder freigegeben werden.
-The next fetch from Kimai tries again.,Der nächste Abruf aus Kimai versucht es erneut.
-"{0} time entries no longer exist in Kimai, so nothing was left to change there.","{0} Zeiteinträge gibt es in Kimai nicht mehr, dort war also nichts mehr zu ändern."
-Kimai not updated,Kimai nicht aktualisiert
-"You may not create Sales Invoices, so you cannot start a billing run.",Sie dürfen keine Ausgangsrechnungen anlegen und können daher keinen Stapellauf starten.
-"No customer is ready to bill in this period, so no billing run was started.","In diesem Zeitraum ist kein Kunde abrechnungsbereit, daher wurde kein Stapellauf gestartet."
-Billing run not started,Stapellauf nicht gestartet
-"The Stempelwerk Settings name no company, so no billing run can start.","In den Stempelwerk-Einstellungen ist kein Unternehmen eingetragen, daher kann kein Stapellauf starten."
-The billing run {0} covers part of this period and has not ended yet.,Der Stapellauf {0} umfasst einen Teil dieses Zeitraums und ist noch nicht beendet.
-Some entries of this customer are not mapped yet.,Einige Einträge dieses Kunden sind noch nicht zugeordnet.
-Nothing billable is open for this customer in the period.,Für diesen Kunden ist im Zeitraum nichts Abrechenbares offen.
-An entry of this customer has no rate.,Ein Eintrag dieses Kunden hat keinen Stundensatz.
-The Stempelwerk Settings lack what an invoice needs.,"In den Stempelwerk-Einstellungen fehlt, was eine Rechnung braucht."
-Some entries are already on another invoice.,Einige Einträge stehen bereits auf einer anderen Rechnung.
-A Timesheet of this customer cannot be submitted.,Eine Zeiterfassung dieses Kunden kann nicht gebucht werden.
-There is no fiscal year for today.,Für heute gibt es kein Geschäftsjahr.
-No selling price list is set up.,Es ist keine Verkaufspreisliste eingerichtet.
-The selling price list is in another currency than the company.,Die Verkaufspreisliste hat eine andere Währung als das Unternehmen.
-ERPNext did not accept the invoice draft.,ERPNext hat den Rechnungsentwurf nicht angenommen.
-ERPNext would store the draft otherwise than the preview shows it.,"ERPNext würde den Entwurf anders speichern, als die Vorschau ihn zeigt."
-The activity report read back from the draft does not match the preview.,Der aus dem Entwurf zurückgelesene Leistungsnachweis stimmt nicht mit der Vorschau überein.
-"The activity report could not be made, so the draft was not kept.","Der Leistungsnachweis konnte nicht erstellt werden, daher wurde der Entwurf nicht behalten."
-"These are no open entries from Kimai, so the selection cannot be added up: {0}","Dies sind keine offenen Einträge aus Kimai, daher lässt sich die Auswahl nicht zusammenrechnen: {0}"
-Selection not accepted,Auswahl nicht angenommen
-The draft stopped at an unexpected error; the Error Log has the details.,Der Entwurf brach mit einem unerwarteten Fehler ab; die Einzelheiten stehen im Fehlerprotokoll.
-The billing run {0} does not exist.,Den Stapellauf {0} gibt es nicht.
-Only a billing run that finished with errors can be retried.,"Nur ein Stapellauf, der mit Fehlern beendet wurde, kann wiederholt werden."
-The billing run {0} has no failed customer to retry.,Im Stapellauf {0} ist kein Kunde fehlgeschlagen; es gibt nichts zu wiederholen.
-Billing run not retried,Stapellauf nicht wiederholt
-"The company in the Stempelwerk Settings has no default currency, so no amount can be shown.","Das Unternehmen in den Stempelwerk-Einstellungen hat keine Standardwährung, daher kann kein Betrag angezeigt werden."
-{0} h,{0} h
-Enter the first and the last day.,Geben Sie den ersten und den letzten Tag ein.
-The last day must not be before the first.,Der letzte Tag darf nicht vor dem ersten liegen.
-A custom period has at most {0} days.,Ein eigener Zeitraum umfasst höchstens {0} Tage.
-Previous month,Vormonat
-Next month,Nächster Monat
-Next period,Nächster Zeitraum
-The state of the fetch is not known yet.,Der Stand des Abrufs ist noch nicht bekannt.
-"A fetch from Kimai is running, started {0}.","Ein Abruf aus Kimai läuft, begonnen {0}."
-The last fetch failed: {0},Der letzte Abruf ist fehlgeschlagen: {0}
-The last fetch failed.,Der letzte Abruf ist fehlgeschlagen.
-Fetched {0},Abgerufen {0}
-{0} read,{0} gelesen
-{0} unmapped,{0} nicht zugeordnet
-{0} not saved,{0} nicht gespeichert
-Blocked,Blockiert
-Nothing open,Nichts offen
-All,Alle
-Choose a period,Zeitraum wählen
-Months,Monate
-Custom range,Eigener Zeitraum
-From,Von
-To,Bis
-Close,Schließen
-Apply,Übernehmen
-Retry,Erneut
-Filter customers,Kunden filtern
-Filter by status,Nach Status filtern
-No customer matches the filter.,Kein Kunde entspricht dem Filter.
-Show all,Alle anzeigen
-Nothing open ({0}),Nichts offen ({0})
-1 entry,1 Eintrag
-{0} entries,{0} Einträge
-1 entry without a customer,1 Eintrag ohne Kunden
-{0} entries without a customer,{0} Einträge ohne Kunden
-Activity Report,Leistungsnachweis
-Invoice,Rechnung
-Period,Zeitraum
-Date,Datum
-Employee,Mitarbeiter
-Description,Beschreibung
-Duration,Dauer
-Subtotal {0},Zwischensumme {0}
-Total of {0} entries,Summe aus {0} Einträgen
-Hours on the invoice,Stunden laut Rechnung
-"This invoice was not created by Stempelwerk, so it has no activity report.",Diese Rechnung wurde nicht mit Stempelwerk erstellt und hat daher keinen Leistungsnachweis.
-Rounding Rule,Rundungsregel
-"The activity report cannot be read back from the draft, so no draft is created: {0}","Der Leistungsnachweis lässt sich aus dem Entwurf nicht zurücklesen, daher wird kein Entwurf erstellt: {0}"
-"The activity report of the draft is not the one of the preview, so no draft is created.","Der Leistungsnachweis des Entwurfs ist nicht der aus der Vorschau, daher wird kein Entwurf erstellt."
-"The hours of the activity report are not the quantities of the invoice, so no draft is created: {0}","Die Stunden des Leistungsnachweises entsprechen nicht den Mengen der Rechnung, daher wird kein Entwurf erstellt: {0}"
-"The activity report could not be made as a PDF, so no draft is created: {0}","Der Leistungsnachweis konnte nicht als PDF erstellt werden, daher wird kein Entwurf erstellt: {0}"
-1 entry excluded.,1 Eintrag ausgeschlossen.
-1 entry has no rate in ERPNext.,1 Eintrag hat keinen Satz in ERPNext.
-1 entry is not mapped yet.,1 Eintrag ist noch nicht zugeordnet.
-1 entry taken back in.,1 Eintrag wieder aufgenommen.
-1 entry unmapped – {0},1 Eintrag nicht zugeordnet – {0}
-15 min,15 Min.
-6 min,6 Min.
-A Timesheet of these entries cannot be submitted.,Ein Zeiterfassungsbogen dieser Einträge kann nicht gebucht werden.
-Activity Type,Tätigkeitsart
-Activity missing,Tätigkeit fehlt
-Activity report (PDF),Leistungsnachweis (PDF)
-All ({0}),Alle ({0})
-An entry cannot be read.,Ein Eintrag kann nicht gelesen werden.
-An entry could not be saved.,Ein Eintrag konnte nicht gespeichert werden.
-An entry has a state the page does not know.,"Ein Eintrag hat einen Status, den die Seite nicht kennt."
-An entry has been cancelled.,Ein Eintrag wurde storniert.
-An entry is on an invoice already.,Ein Eintrag steht bereits auf einer Rechnung.
-An entry no longer exists.,Ein Eintrag existiert nicht mehr.
-An entry was not fetched from Kimai.,Ein Eintrag wurde nicht aus Kimai abgerufen.
-Applies to all entries of the Kimai activity “{0}” and to future fetches.,Gilt für alle Einträge der Kimai-Tätigkeit „{0}“ und für künftige Abrufe.
-Applies to all entries of the Kimai customer “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Kunden „{0}“ und für künftige Abrufe.
-Applies to all entries of the Kimai project “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Projekts „{0}“ und für künftige Abrufe.
-Applies to all entries of the Kimai user “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Benutzers „{0}“ und für künftige Abrufe.
-Applies to all entries of this Kimai activity and to future fetches.,Gilt für alle Einträge dieser Kimai-Tätigkeit und für künftige Abrufe.
-Applies to all entries of this Kimai customer and to future fetches.,Gilt für alle Einträge dieses Kimai-Kunden und für künftige Abrufe.
-Applies to all entries of this Kimai project and to future fetches.,Gilt für alle Einträge dieses Kimai-Projekts und für künftige Abrufe.
-Applies to all entries of this Kimai user and to future fetches.,Gilt für alle Einträge dieses Kimai-Benutzers und für künftige Abrufe.
-Billed {0},Berechnet {0}
-Cancel,Abbrechen
-Choose a reason.,Wählen Sie einen Grund.
-Choose a value for {0}.,Wählen Sie einen Wert für {0}.
-Clear the selection,Auswahl aufheben
-Create draft,Entwurf erstellen
-Creating the draft…,Entwurf wird erstellt…
-Customer missing,Kunde fehlt
-Describe the reason.,Beschreiben Sie den Grund.
-Description (required),Beschreibung (Pflichtfeld)
-Draft {0} created.,Entwurf {0} erstellt.
-ERPNext refused the invoice.,ERPNext hat die Rechnung abgelehnt.
-"ERPNext stored the invoice otherwise than the preview showed it, so it was not kept.","ERPNext hat die Rechnung anders gespeichert, als die Vorschau sie zeigte, daher wurde sie nicht behalten."
-Entries of this customer are not mapped yet. Map them before creating a draft.,"Einträge dieses Kunden sind noch nicht zugeordnet. Ordnen Sie sie zu, bevor Sie einen Entwurf erstellen."
-Entry,Eintrag
-Exclude,Ausschließen
-Exclude 1 entry,1 Eintrag ausschließen
-Exclude {0} entries,{0} Einträge ausschließen
-Excluded ({0}),Ausgeschlossen ({0})
-Excluded: {0},Ausgeschlossen: {0}
-Exclude…,Ausschließen…
-Fri,Fr
-Give a reason for the exclusion.,Geben Sie einen Grund für den Ausschluss an.
-Go to the first,Zum ersten
-Goodwill,Kulanz
-Internal,Intern
-Invoice options,Rechnungsoptionen
-Kimai activity,Kimai-Tätigkeit
-Kimai activity “{0}”,Kimai-Tätigkeit „{0}“
-Kimai customer,Kimai-Kunde
-Kimai customer “{0}”,Kimai-Kunde „{0}“
-Kimai project,Kimai-Projekt
-Kimai project “{0}”,Kimai-Projekt „{0}“
-Kimai user,Kimai-Benutzer
-Kimai user “{0}”,Kimai-Benutzer „{0}“
-Later period,Späterer Zeitraum
-Loading the entries…,Einträge werden geladen…
-Loading the preview…,Vorschau wird geladen…
-Map,Zuordnen
-Map the {0},{0} zuordnen
-Mapping saved. {0} entries are mapped now.,Zuordnung gespeichert. {0} Einträge sind jetzt zugeordnet.
-Map…,Zuordnen…
-Missing parts,Fehlende Angaben
-Mon,Mo
-More actions for the entry of {0},Weitere Aktionen für den Eintrag vom {0}
-Net total,Summe netto
-No line would be on the invoice.,Auf der Rechnung stünde keine Position.
-No rate in ERPNext,Kein Satz in ERPNext
-No rounding difference from the {0} recorded,Keine Rundungsdifferenz zu den erfassten {0}
-No selling price list is set.,Es ist keine Verkaufspreisliste eingestellt.
-No time recorded,Keine Zeit erfasst
-None,Keine
-Note (optional),Notiz (optional)
-Nothing in this period can be billed.,In diesem Zeitraum gibt es nichts abzurechnen.
-Open draft {0},Entwurf {0} öffnen
-Other,Sonstiges
-Person missing,Person fehlt
-Position,Position
-Project and activity,Projekt und Tätigkeit
-Project missing,Projekt fehlt
-Quantity,Menge
-Rate,Satz
-Rates from ERPNext,Sätze aus ERPNext
-"Recorded {0}, difference {1}","Erfasst {0}, Differenz {1}"
-Rounding {0} compared with {1} recorded,Rundung {0} gegenüber erfassten {1}
-Sat,Sa
-Save mapping,Zuordnung speichern
-Select all entries,Alle Einträge auswählen
-Select the entry of {0},Eintrag vom {0} auswählen
-Selection,Auswahl
-Some entries are on an invoice already.,Einige Einträge stehen bereits auf einer Rechnung.
-Some entries have no rate in ERPNext.,Einige Einträge haben keinen Satz in ERPNext.
-Something went wrong. Try again.,Etwas ist schiefgegangen. Versuchen Sie es erneut.
-Summary,Zusammenfassung
-Sun,So
-Take back in,Wieder aufnehmen
-The Stempelwerk Settings are incomplete.,Die Stempelwerk-Einstellungen sind unvollständig.
-"The activity report (PDF, 1 entry) is attached.","Der Leistungsnachweis (PDF, 1 Eintrag) wird angehängt."
-"The activity report (PDF, {0} entries) is attached.","Der Leistungsnachweis (PDF, {0} Einträge) wird angehängt."
-The currency of the price list differs from that of the customer.,Die Währung der Preisliste weicht von der des Kunden ab.
-The mapping of an entry can no longer change.,Die Zuordnung eines Eintrags kann sich nicht mehr ändern.
-The reason can be at most {0} characters long.,Der Grund darf höchstens {0} Zeichen lang sein.
-The reason is too long.,Der Grund ist zu lang.
-"The server did not say which Kimai record this is, so it cannot be mapped here. Map it in the Kimai Mapping list.","Der Server hat nicht mitgeteilt, um welchen Kimai-Datensatz es sich handelt, daher lässt er sich hier nicht zuordnen. Ordnen Sie ihn in der Liste der Kimai-Zuordnungen zu."
-There is no fiscal year for the date of the invoice.,Für das Rechnungsdatum gibt es kein Geschäftsjahr.
-This customer has no open entries in the period.,Dieser Kunde hat im Zeitraum keine offenen Einträge.
-Thu,Do
-Tue,Di
-Waiting for the preview…,Warten auf die Vorschau…
-Wed,Mi
-{0} entries are not mapped yet.,{0} Einträge sind noch nicht zugeordnet.
-{0} entries excluded.,{0} Einträge ausgeschlossen.
-{0} entries have no rate in ERPNext.,{0} Einträge haben keinen Satz in ERPNext.
-{0} entries taken back in.,{0} Einträge wieder aufgenommen.
-{0} entries unmapped – {1},{0} Einträge nicht zugeordnet – {1}
-{0} missing,{0} fehlt
-{0} rounding,{0} Rundung
-{0} selected,{0} ausgewählt
-Entries ({0}),Einträge ({0})
-{0} pixels,{0} Pixel
-Open hours,Offene Stunden
-Net amount,Betrag netto
-Key figures,Kennzahlen
-Resize the customer list,Breite der Kundenliste ändern
-Resize the preview,Breite der Vorschau ändern
-1 Timesheet cannot be read and is not billed.,1 Zeiterfassung ist nicht lesbar und wird nicht abgerechnet.
-{0} Timesheets cannot be read and are not billed.,{0} Zeiterfassungen sind nicht lesbar und werden nicht abgerechnet.
-{0} more are not listed.,{0} weitere sind nicht aufgeführt.
-Ask an administrator for access to billing.,Bitten Sie einen Administrator um Zugriff auf die Abrechnung.
-Ask an administrator to complete the Stempelwerk Settings.,"Bitten Sie einen Administrator, die Stempelwerk-Einstellungen zu vervollständigen."
-Billing is not set up completely.,Die Abrechnung ist nicht vollständig eingerichtet.
-Billing is not set up yet.,Die Abrechnung ist noch nicht eingerichtet.
-Blocked: {0},Blockiert: {0}
-Drafts cannot be created yet.,Entwürfe können noch nicht erstellt werden.
-Fetching from Kimai is switched off.,Der Abruf aus Kimai ist ausgeschaltet.
-No open hours in this period,Keine offenen Stunden in diesem Zeitraum
-No open hours in {0},Keine offenen Stunden im {0}
-Nothing can be fetched or billed until these points are settled:,"Bis diese Punkte geklärt sind, kann nichts abgerufen oder abgerechnet werden:"
-Nothing is open in this period. Fetch the latest entries from Kimai or choose another period.,In diesem Zeitraum ist nichts offen. Rufen Sie die neuesten Einträge aus Kimai ab oder wählen Sie einen anderen Zeitraum.
-The API token for Kimai is missing.,Das API-Token für Kimai fehlt.
-The Kimai references of the entry are incomplete.,Die Kimai-Bezüge des Eintrags sind unvollständig.
-The Timesheet cannot be read.,Die Zeiterfassung ist nicht lesbar.
-The Timesheet has more than one time log.,Die Zeiterfassung hat mehr als eine Zeitbuchung.
-The address of the Kimai server is missing.,Die Adresse des Kimai-Servers fehlt.
-The company the invoices are issued by is missing.,"Das Unternehmen, das die Rechnungen ausstellt, fehlt."
-The currency of the selling price list differs from that of the company.,Die Währung der Verkaufspreisliste weicht von der des Unternehmens ab.
-The customer of the entry cannot be read.,Der Kunde des Eintrags ist nicht lesbar.
-The day from which time entries are fetched is missing.,"Der Tag, ab dem Zeiteinträge abgerufen werden, fehlt."
-The default item for the invoice lines is missing.,Der Standardartikel für die Rechnungspositionen fehlt.
-"The entries are shown, but these points need to be settled first:","Die Einträge werden angezeigt, aber zuerst müssen diese Punkte geklärt werden:"
-The open hours of the period are being read.,Die offenen Stunden des Zeitraums werden gelesen.
-The page could not be updated.,Die Seite konnte nicht aktualisiert werden.
-The rate of the entry cannot be read.,Der Satz des Eintrags ist nicht lesbar.
-The server did not say which period it chose. Try again.,"Der Server hat nicht mitgeteilt, welchen Zeitraum er gewählt hat. Versuchen Sie es erneut."
-The start of the entry cannot be read.,Der Beginn des Eintrags ist nicht lesbar.
-The state of the entry is not known.,Der Status des Eintrags ist unbekannt.
-Unknown problem: {0},Unbekanntes Problem: {0}
-You have no access to billing.,Sie haben keinen Zugriff auf die Abrechnung.
-{0} on a project of another customer,{0} auf einem Projekt eines anderen Kunden
-{0} unreadable,{0} nicht lesbar
-{0} without a customer mapping,{0} ohne Kundenzuordnung
-{0} without a rate,{0} ohne Satz
-{0} selected · {1},{0} ausgewählt · {1}
-"Applies to {0}, {1} and future fetches.","Gilt für {0}, {1} und künftige Abrufe."
-Move to the next or previous region,Zum nächsten oder vorherigen Bereich wechseln
-Move in the list,In der Liste bewegen
-Open the customer and move to its entries,Kunden öffnen und zu seinen Einträgen springen
-Select entries,Einträge auswählen
-Exclude the selected entries,Ausgewählte Einträge ausschließen
-Take the selected entries back in,Ausgewählte Einträge wieder aufnehmen
-Map an unmapped entry,Einen nicht zugeordneten Eintrag zuordnen
-Previous or next customer,Vorheriger oder nächster Kunde
-Switch between entries and preview,Zwischen Einträgen und Vorschau wechseln
-Filter the customer list,Kundenliste filtern
-Previous or next period,Vorheriger oder nächster Zeitraum
-Create the draft,Entwurf erstellen
-Show the keyboard shortcuts,Tastenkürzel anzeigen
-Select excluded entries to take back in first.,"Wählen Sie zuerst ausgeschlossene Einträge aus, die wieder aufgenommen werden sollen."
-Choose a customer first.,Wählen Sie zuerst einen Kunden.
-Entries without a customer cannot be billed. Map them first.,Einträge ohne Kunden können nicht abgerechnet werden. Ordnen Sie sie zuerst zu.
-There is no next customer.,Es gibt keinen nächsten Kunden.
-There is no previous customer.,Es gibt keinen vorherigen Kunden.
-{0} opened.,{0} geöffnet.
-Preview shown.,Vorschau angezeigt.
-Entries shown.,Einträge angezeigt.
-Period: {0},Zeitraum: {0}
-Select the entries to exclude first.,"Wählen Sie zuerst die Einträge aus, die ausgeschlossen werden sollen."
-Exclude 1 entry: choose a reason.,1 Eintrag ausschließen: Wählen Sie einen Grund.
-Exclude {0} entries: choose a reason.,{0} Einträge ausschließen: Wählen Sie einen Grund.
-No entry of this customer needs a mapping.,Kein Eintrag dieses Kunden braucht eine Zuordnung.
-Keyboard shortcuts,Tastenkürzel
-Entries without a customer have no invoice. Map them first.,Einträge ohne Kunden haben keine Rechnung. Ordnen Sie sie zuerst zu.
-1 blocked customer will be skipped.,1 blockierter Kunde wird übersprungen.
-1 customer with nothing open will be skipped.,1 Kunde ohne offene Einträge wird übersprungen.
-All billing runs,Alle Stapelläufe
-An invoice draft will be created for each of the {0} ready customers.,Für jeden der {0} bereiten Kunden wird ein Rechnungsentwurf erstellt.
-An invoice draft will be created for the 1 ready customer.,Für den 1 bereiten Kunden wird ein Rechnungsentwurf erstellt.
-"An invoice of this run has been submitted, so the run can no longer be undone.","Eine Rechnung dieses Stapellaufs wurde gebucht, daher kann der Stapellauf nicht mehr zurückgenommen werden."
-Billing run finished,Stapellauf abgeschlossen
-Billing run finished with errors,Stapellauf mit Fehlern abgeschlossen
-"Billing run finished: {0} drafts created, {1} skipped, {2} failed.","Stapellauf abgeschlossen: {0} Entwürfe erstellt, {1} übersprungen, {2} fehlgeschlagen."
-Billing run running,Stapellauf läuft
-Billing run running…,Stapellauf läuft …
-Billing run undone,Stapellauf zurückgenommen
-Billing run: {0} of {1},Stapellauf: {0} von {1}
-Create drafts for all ready customers,Entwürfe für alle bereiten Kunden erstellen
-Create {0} drafts,{0} Entwürfe erstellen
-Delete 1 draft,1 Entwurf löschen
-Delete {0} drafts,{0} Entwürfe löschen
-Draft {0},Entwurf {0}
-Drafts for all ready ({0}),Entwürfe für alle bereiten ({0})
-Drafts for all ready,Entwürfe für alle bereiten
-"Invoice {0} of this run has been submitted, so the run can no longer be undone.","Die Rechnung {0} dieses Stapellaufs wurde gebucht, daher kann der Stapellauf nicht mehr zurückgenommen werden."
-Keep the drafts,Entwürfe behalten
-Last billing runs,Letzte Stapelläufe
-Last: {0} – {1},Zuletzt: {0} – {1}
-Loading the last billing runs…,Die letzten Stapelläufe werden geladen …
-New billing run,Neuer Stapellauf
-No billing run has been started yet.,Es wurde noch kein Stapellauf gestartet.
-No customer is ready to bill in this period.,In diesem Zeitraum ist kein Kunde abrechnungsbereit.
-No customer of this run failed.,In diesem Stapellauf ist kein Kunde fehlgeschlagen.
-No reason was recorded.,Es wurde kein Grund festgehalten.
-Only a run that finished with errors can be retried.,Nur ein mit Fehlern abgeschlossener Stapellauf kann wiederholt werden.
-Only drafts are created. Nothing is submitted: you check and submit each invoice yourself.,Es werden nur Entwürfe erstellt. Nichts wird gebucht: Sie prüfen und buchen jede Rechnung selbst.
-Please wait until the current step has finished.,"Bitte warten Sie, bis der laufende Schritt abgeschlossen ist."
-Progress of the billing run,Fortschritt des Stapellaufs
-Ready ({0}),Bereit ({0})
-Result per customer,Ergebnis je Kunde
-Retry the failed ones,Fehlgeschlagene erneut versuchen
-Starting…,Wird gestartet …
-The billing run has been undone.,Der Stapellauf wurde zurückgenommen.
-The billing run has been undone; 1 draft was deleted.,Der Stapellauf wurde zurückgenommen; 1 Entwurf wurde gelöscht.
-The billing run has been undone; {0} drafts were deleted.,Der Stapellauf wurde zurückgenommen; {0} Entwürfe wurden gelöscht.
-The billing run has started.,Der Stapellauf wurde gestartet.
-The entries of these customers are open again afterwards.,Die Einträge dieser Kunden sind danach wieder offen.
-The failed customers are being tried again.,Die fehlgeschlagenen Kunden werden erneut versucht.
-"The run created no drafts, so there is nothing to undo.","Der Stapellauf hat keine Entwürfe erstellt, daher gibt es nichts zurückzunehmen."
-The run has been undone already.,Der Stapellauf wurde bereits zurückgenommen.
-The run has not finished yet.,Der Stapellauf ist noch nicht abgeschlossen.
-The server does not allow retrying this run.,Der Server lässt keine Wiederholung dieses Stapellaufs zu.
-The server does not allow undoing this run.,Der Server lässt keine Rücknahme dieses Stapellaufs zu.
-The state of the run is not known yet.,Der Zustand des Stapellaufs ist noch nicht bekannt.
-Undo billing run,Stapellauf zurücknehmen
-Undo the billing run? This deletes its 1 invoice draft.,Stapellauf zurücknehmen? Dabei wird sein 1 Rechnungsentwurf gelöscht.
-Undo the billing run? This deletes its {0} invoice drafts.,Stapellauf zurücknehmen? Dabei werden seine {0} Rechnungsentwürfe gelöscht.
-Waiting,Wartet
-You can close this dialog; the run goes on and its result stays under “Last billing runs”.,Sie können diesen Dialog schließen; der Stapellauf geht weiter und sein Ergebnis bleibt unter „Letzte Stapelläufe“ erreichbar.
-{0} blocked customers will be skipped.,{0} blockierte Kunden werden übersprungen.
-{0} customers handled,{0} Kunden bearbeitet
-{0} customers with nothing open will be skipped.,{0} Kunden ohne offene Einträge werden übersprungen.
-"{0} drafts created, {1} skipped, {2} failed · net {3}","{0} Entwürfe erstellt, {1} übersprungen, {2} fehlgeschlagen · netto {3}"
-{0} drafts · {1} skipped · {2} failed,{0} Entwürfe · {1} übersprungen · {2} fehlgeschlagen
-{0} of {1} customers,{0} von {1} Kunden
-{0} · started {1},{0} · gestartet {1}
 "Kimai accepted the API token, but its user may not list time entries. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf keine Zeiteinträge auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet."
 "Kimai refused to show a time entry to the user of the API token. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai, and access to the teams of the people whose entries are billed.","Kimai hat dem Benutzer des API-Tokens einen Zeiteintrag nicht gezeigt. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet und Zugriff auf die Teams der Personen, deren Einträge abgerechnet werden."
 "Kimai refused to set the export mark of a time entry. Give the role of the user of the API token the permissions edit_export_own_timesheet and edit_export_other_timesheet in Kimai.","Kimai hat es abgelehnt, die Exportmarkierung eines Zeiteintrags zu setzen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigungen edit_export_own_timesheet und edit_export_other_timesheet."
@@ -642,66 +182,309 @@ Own Entries Only,Nur eigene Einträge
 Kimai Users,Kimai-Benutzer
 The different Kimai users the entries read belong to.,"Die verschiedenen Kimai-Benutzer, denen die gelesenen Einträge gehören."
 "Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is.","Gelesene Einträge, wenn jeder davon dem Kimai-Benutzer des API-Tokens gehörte: Seiner Rolle fehlt vielleicht die Berechtigung view_other_timesheet. Ein Hinweis, der das Ergebnis unverändert lässt."
-only the API token's own entries,nur eigene Einträge des API-Tokens
-You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
-Activity Report File,Datei des Leistungsnachweises
-Billed Timesheets,Abgerechnete Zeiterfassungen
-"The activity report could not be made again when the invoice was submitted. The report attached to the invoice is the one from the draft and may not show changes made to the draft since.","Der Leistungsnachweis konnte beim Buchen der Rechnung nicht neu erstellt werden. Angehängt ist weiterhin der Leistungsnachweis aus dem Entwurf; spätere Änderungen am Entwurf zeigt er möglicherweise nicht."
-Activity report of the draft kept,Leistungsnachweis des Entwurfs beibehalten
-"The invoice no longer agrees with its Timesheets. The activity report was made again from the Timesheets the invoice lists now; if that was not intended, cancel the invoice and correct it.","Die Rechnung stimmt nicht mehr mit ihren Zeiterfassungen überein. Der Leistungsnachweis wurde aus den Zeiterfassungen neu erstellt, die jetzt auf der Rechnung stehen; falls das nicht beabsichtigt war, stornieren Sie die Rechnung und korrigieren Sie sie."
-The hours on invoice line {0} ({1}) differ from the hours of its entries on the activity report ({2}).,Die Stunden in Rechnungsposition {0} ({1}) weichen von den Stunden ihrer Einträge im Leistungsnachweis ab ({2}).
-"Timesheet {0} is named on an invoice line but no longer listed on the invoice, so the activity report leaves it out.","Die Zeiterfassung {0} ist in einer Rechnungsposition genannt, steht aber nicht mehr auf der Rechnung; der Leistungsnachweis führt sie daher nicht auf."
-Timesheet {0} is listed on the invoice but billed on no invoice line.,"Die Zeiterfassung {0} steht auf der Rechnung, wird aber in keiner Rechnungsposition abgerechnet."
-Timesheet {0} is billed on more than one invoice line.,Die Zeiterfassung {0} wird in mehr als einer Rechnungsposition abgerechnet.
-Activity report made again,Leistungsnachweis neu erstellt
-Loading the period…,Zeitraum wird geladen…
 "The Kimai address now points to another server. Enter the API token again in the same save, so that the token stored for the old server is never sent to the new one.","Die Kimai-Adresse zeigt jetzt auf einen anderen Server. Geben Sie das API-Token beim selben Speichern erneut ein, damit das für den alten Server gespeicherte Token nie an den neuen gesendet wird."
 "Enter the API token again together with the address: a stored token is only used for the address it was saved with.","Geben Sie das API-Token zusammen mit der Adresse erneut ein: Ein gespeichertes Token wird nur für die Adresse verwendet, mit der es gespeichert wurde."
-"Some entries belong to another company than the invoice.","Einige Einträge gehören zu einem anderen Unternehmen als die Rechnung."
-"These Timesheets belong to another company than {0}, the company Stempelwerk bills, so no draft is created: {1}","Diese Zeiterfassungen gehören zu einem anderen Unternehmen als {0}, dem Unternehmen, für das Stempelwerk abrechnet, daher wird kein Entwurf erstellt: {1}"
-"You may not read the customer {0}, so its entries are not shown.","Sie dürfen den Kunden {0} nicht lesen, daher werden seine Einträge nicht angezeigt."
-"You may not change these Timesheets in ERPNext, so no draft is created: {0}","Sie dürfen diese Zeiterfassungen in ERPNext nicht ändern, daher wird kein Entwurf erstellt: {0}"
-You may not change these Timesheets in ERPNext: {0},Sie dürfen diese Zeiterfassungen in ERPNext nicht ändern: {0}
-You may not read the billing run {0}.,Sie dürfen den Abrechnungslauf {0} nicht lesen.
-The person who started the run may not change a Timesheet of this customer.,"Wer den Lauf gestartet hat, darf eine Zeiterfassung dieses Kunden nicht ändern."
-"These Timesheets no longer match Kimai since the preview was read, so no draft is created: {0}","Diese Zeiterfassungen stimmen seit dem Lesen der Vorschau nicht mehr mit Kimai überein, deshalb wird kein Entwurf erstellt: {0}"
-Not in Kimai any more — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.,"Nicht mehr in Kimai – wird nicht abgerechnet. Sobald Kimai und ERPNext wieder übereinstimmen, wird der Eintrag wieder abgerechnet; sonst stornieren Sie die Zeiterfassung in ERPNext."
-Changed in Kimai after it was freed — not billed. It is billed again once Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.,"Nach der Freigabe in Kimai geändert – wird nicht abgerechnet. Sobald Kimai und ERPNext wieder übereinstimmen, wird der Eintrag wieder abgerechnet; sonst stornieren Sie die Zeiterfassung in ERPNext."
-No longer matches Kimai — not billed.,Stimmt nicht mehr mit Kimai überein – wird nicht abgerechnet.
-Belongs to another company than the invoice — not billed.,Gehört zu einem anderen Unternehmen als die Rechnung – wird nicht abgerechnet.
-1 entry of another company,1 Eintrag eines anderen Unternehmens
-{0} entries of another company,{0} Einträge eines anderen Unternehmens
-{0} not billed: no longer matching Kimai,{0} nicht abgerechnet: stimmen nicht mehr mit Kimai überein
-1 entry is not billed because it no longer matches Kimai.,"1 Eintrag wird nicht abgerechnet, weil er nicht mehr mit Kimai übereinstimmt."
-{0} entries are not billed because they no longer match Kimai.,"{0} Einträge werden nicht abgerechnet, weil sie nicht mehr mit Kimai übereinstimmen."
-Some entries belong to another company than the one Stempelwerk bills.,"Einige Einträge gehören zu einem anderen Unternehmen als dem, für das Stempelwerk abrechnet."
-ERPNext does not permit you to change these Timesheets.,"ERPNext erlaubt Ihnen nicht, diese Zeiterfassungen zu ändern."
-1 entry belongs to another company than the invoice.,1 Eintrag gehört zu einem anderen Unternehmen als die Rechnung.
-{0} entries belong to another company than the invoice.,{0} Einträge gehören zu einem anderen Unternehmen als die Rechnung.
-Not billed,Nicht abgerechnet
-"Not in Kimai any more — not billed, even once taken back in, until Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.","Nicht mehr in Kimai – wird auch nach dem Wiederaufnehmen nicht abgerechnet, bis Kimai und ERPNext wieder übereinstimmen; sonst stornieren Sie die Zeiterfassung in ERPNext."
-"Changed in Kimai after it was freed — not billed, even once taken back in, until Kimai and ERPNext agree; otherwise cancel the Timesheet in ERPNext.","Nach der Freigabe in Kimai geändert – wird auch nach dem Wiederaufnehmen nicht abgerechnet, bis Kimai und ERPNext wieder übereinstimmen; sonst stornieren Sie die Zeiterfassung in ERPNext."
-"No longer matches Kimai — not billed, even once taken back in, until Kimai and ERPNext agree.","Stimmt nicht mehr mit Kimai überein – wird auch nach dem Wiederaufnehmen nicht abgerechnet, bis Kimai und ERPNext wieder übereinstimmen."
-1 further entry of this customer is not visible to you; the customer is billed by someone who may see all of them.,"1 weiterer Eintrag dieses Kunden ist für Sie nicht sichtbar; abgerechnet wird der Kunde von jemandem, der alle seine Einträge sehen darf."
-{0} further entries of this customer are not visible to you; the customer is billed by someone who may see all of them.,"{0} weitere Einträge dieses Kunden sind für Sie nicht sichtbar; abgerechnet wird der Kunde von jemandem, der alle seine Einträge sehen darf."
-{0} selected · no total available for this selection,{0} ausgewählt · für diese Auswahl ist keine Summe verfügbar
-1 entry you may not see; only someone who may see all of them can bill this customer,"1 Eintrag, den Sie nicht sehen dürfen; abrechnen kann diesen Kunden nur, wer alle seine Einträge sehen darf"
-{0} entries you may not see; only someone who may see all of them can bill this customer,"{0} Einträge, die Sie nicht sehen dürfen; abrechnen kann diesen Kunden nur, wer alle seine Einträge sehen darf"
-1 entry you may not see,"1 Eintrag, den Sie nicht sehen dürfen"
-{0} entries you may not see,"{0} Einträge, die Sie nicht sehen dürfen"
-Some open entries of this customer are not visible to you. Only someone who may see all of them can create the draft.,"Einige offene Einträge dieses Kunden sind für Sie nicht sichtbar. Den Entwurf kann nur erstellen, wer alle davon sehen darf."
-1 entry of this customer is not visible to you. Only someone who may see all of its open entries can create the draft.,"1 Eintrag dieses Kunden ist für Sie nicht sichtbar. Den Entwurf kann nur erstellen, wer alle offenen Einträge des Kunden sehen darf."
-{0} entries of this customer are not visible to you. Only someone who may see all of its open entries can create the draft.,"{0} Einträge dieses Kunden sind für Sie nicht sichtbar. Den Entwurf kann nur erstellen, wer alle offenen Einträge des Kunden sehen darf."
-"The person who started the run may not see every open entry of this customer, so it was skipped.","Wer den Lauf gestartet hat, darf nicht alle offenen Einträge dieses Kunden sehen; der Kunde wurde deshalb übersprungen."
-"This run includes customers you may not see, so only someone who sees all of them can undo it.","Dieser Lauf umfasst Kunden, die Sie nicht sehen dürfen; zurücknehmen kann ihn nur, wer alle davon sieht."
-"This run includes customers you may not see, so only someone who sees all of them can retry it.","Dieser Lauf umfasst Kunden, die Sie nicht sehen dürfen; erneut versuchen kann ihn nur, wer alle davon sieht."
-Last: {0},Zuletzt: {0}
-"The customer {0} has open entries in this period that your permissions in ERPNext hide from you, so no draft is created. Someone who may read all of them can create it.","Der Kunde {0} hat in diesem Zeitraum offene Einträge, die Ihre Berechtigungen in ERPNext vor Ihnen verbergen, daher wird kein Entwurf erstellt. Wer alle lesen darf, kann ihn erstellen."
-Some entries of this customer may not be read by the person running the billing run.,"Einige Einträge dieses Kunden darf die Person, die den Abrechnungslauf ausführt, nicht lesen."
-"The billing run {0} failed for a customer you may not read, so only someone who may read every failed customer can retry it.","Der Abrechnungslauf {0} ist für einen Kunden fehlgeschlagen, den Sie nicht lesen dürfen. Nur wer alle fehlgeschlagenen Kunden lesen darf, kann ihn wiederholen."
 The API token contains a character that no Kimai token has. Copy the token from Kimai again.,"Das API-Token enthält ein Zeichen, das kein Kimai-Token hat. Kopieren Sie das Token erneut aus Kimai."
-1 entry without a customer that you may not see,"1 Eintrag ohne Kunden, den Sie nicht sehen dürfen"
-{0} entries without a customer that you may not see,"{0} Einträge ohne Kunden, die Sie nicht sehen dürfen"
-1 further entry without a customer is not visible to you.,1 weiterer Eintrag ohne Kunden ist für Sie nicht sichtbar.
-{0} further entries without a customer are not visible to you.,{0} weitere Einträge ohne Kunden sind für Sie nicht sichtbar.
 The Stempelwerk Settings cannot be saved under another name.,Die Stempelwerk-Einstellungen lassen sich nicht unter einem anderen Namen speichern.
+Timesheet not deleted,Zeiterfassung nicht gelöscht
+"The Timesheet was not deleted, because the export mark of its time entry could not be taken back in Kimai. Without the Timesheet, the marked entry would never be fetched again.","Die Zeiterfassung wurde nicht gelöscht, weil die Exportmarkierung ihres Zeiteintrags in Kimai nicht zurückgenommen werden konnte. Ohne die Zeiterfassung würde der markierte Eintrag nie wieder abgerufen."
+A fetch is working on the export mark of this time entry right now. Try again in a moment.,Ein Abruf bearbeitet gerade die Exportmarkierung dieses Zeiteintrags. Versuchen Sie es gleich noch einmal.
+"The cache of the site did not answer, so a fetch that sets the export mark of this time entry at the same moment cannot be ruled out. Try again later.","Der Cache der Site hat nicht geantwortet, daher lässt sich nicht ausschließen, dass ein Abruf im selben Moment die Exportmarkierung dieses Zeiteintrags setzt. Versuchen Sie es später erneut."
+Actions in Kimai,Aktionen in Kimai
+Mark entries as exported after import,Einträge nach dem Import als exportiert markieren
+Release the mark when a Timesheet is deleted,"Exportmarkierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird"
+"When ticked, Stempelwerk marks a time entry as exported in Kimai once its Timesheet is stored, which locks the entry there. Untick it and Stempelwerk changes no time entry in Kimai: the entries stay open there, and each fetch takes over what changes and removes what is deleted.","Wenn angehakt, markiert Stempelwerk einen Zeiteintrag in Kimai als exportiert, sobald seine Zeiterfassung gespeichert ist; der Eintrag ist dort damit gesperrt. Ohne Haken ändert Stempelwerk keinen Zeiteintrag in Kimai: Die Einträge bleiben dort offen, und jeder Abruf übernimmt, was sich ändert, und entfernt, was gelöscht wird."
+"When ticked, deleting an imported Timesheet first takes the export mark of its time entry back in Kimai, so that the next fetch imports the entry again; while Kimai cannot do that, the Timesheet is not deleted. Untick it to delete without asking Kimai; the entry then stays marked there.","Wenn angehakt, nimmt das Löschen einer importierten Zeiterfassung zuerst die Exportmarkierung ihres Zeiteintrags in Kimai zurück, damit der nächste Abruf den Eintrag erneut importiert; solange Kimai das nicht kann, wird die Zeiterfassung nicht gelöscht. Ohne Haken wird gelöscht, ohne Kimai zu fragen; der Eintrag bleibt dort dann markiert."
+"Marking entries as exported is switched off in the Stempelwerk Settings, so Stempelwerk changes no time entry in Kimai. Switch ""Mark entries as exported after import"" on to take the mark back, or switch ""Release the mark when a Timesheet is deleted"" off to delete the Timesheet and leave its entry marked.","Das Markieren der Einträge als exportiert ist in den Stempelwerk-Einstellungen ausgeschaltet, daher ändert Stempelwerk keinen Zeiteintrag in Kimai. Schalten Sie „Einträge nach dem Import als exportiert markieren“ ein, um die Markierung zurückzunehmen, oder schalten Sie „Markierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird“ aus, um die Zeiterfassung zu löschen und ihren Eintrag markiert zu lassen."
+Import overview,Importübersicht
+The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
+You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
+{0} more entries loaded.,{0} weitere Einträge geladen.
+The fetch has finished. The overview was updated.,Der Abruf ist abgeschlossen. Die Übersicht wurde aktualisiert.
+1 entry,1 Eintrag
+{0} entries,{0} Einträge
+All,Alle
+Mark set,Markierung gesetzt
+Mark pending,Markierung offen
+All customers,Alle Kunden
+Without customer ({0}),Ohne Kunde ({0})
+{0} open,{0} offen
+Without customer,Ohne Kunde
+Customer: {0},Kunde: {0}
+Entries by state,Einträge nach Stand
+Clear the customer filter,Kundenfilter aufheben
+Filter by customer,Nach Kunde filtern
+Search customers,Kunden suchen
+Customers,Kunden
+No customer matches.,Kein Kunde passt zur Suche.
+Customer missing,Kunde fehlt
+Project missing,Projekt fehlt
+Activity missing,Tätigkeit fehlt
+Person missing,Person fehlt
+Unknown,Unbekannt
+Set,Gesetzt
+Pending,Offen
+with the next fetch,beim nächsten Abruf
+Open Timesheet {0},Zeiterfassung {0} öffnen
+Kimai: “{0}”,Kimai: „{0}“
+Outdated,Veraltet
+Date,Datum
+Entry,Eintrag
+Duration,Dauer
+Timesheet,Zeiterfassung
+Person,Person
+Mapping,Zuordnung
+Action,Aktion
+Load more ({0} left),Weitere laden ({0} übrig)
+1 entry is not mapped: {0},1 Eintrag nicht zugeordnet: {0}
+{0} entries are not mapped: {1},{0} Einträge nicht zugeordnet: {1}
+Saved as a Timesheet; the mark in Kimai is retried with the next fetch.,Als Zeiterfassung gespeichert; die Exportmarkierung in Kimai wird beim nächsten Abruf nachgeholt.
+Everything here is mapped.,Hier ist alles zugeordnet.
+No entry matches the filters.,Kein Eintrag passt zu den Filtern.
+No entries in this period.,Keine Einträge in diesem Zeitraum.
+Map,Zuordnen
+Reset filters,Filter zurücksetzen
+Go to the first,Zum ersten
+Show only these,Nur diese zeigen
+Show,Anzeigen
+Imported entries,Importierte Einträge
+Loading the entries…,Einträge werden geladen …
+Enter the first and the last day.,Geben Sie den ersten und den letzten Tag ein.
+The last day must not be before the first.,Der letzte Tag darf nicht vor dem ersten liegen.
+A custom period has at most {0} days.,Ein eigener Zeitraum umfasst höchstens {0} Tage.
+Previous month,Vormonat
+Next month,Folgemonat
+Previous period,Vorheriger Zeitraum
+Next period,Nächster Zeitraum
+{0} to {1},{0} bis {1}
+Loading the period…,Zeitraum wird geladen …
+Choose a period,Zeitraum wählen
+Months,Monate
+Custom range,Eigener Zeitraum
+From,Von
+To,Bis
+Close,Schließen
+Apply,Übernehmen
+Fetching from Kimai is switched off.,Der Abruf aus Kimai ist ausgeschaltet.
+The address of the Kimai server is missing.,Die Adresse des Kimai-Servers fehlt.
+The API token for Kimai is missing.,Das API-Token für Kimai fehlt.
+The day from which time entries are fetched is missing.,"Der Tag, ab dem Zeiteinträge abgerufen werden, fehlt."
+The company the Timesheets belong to is missing.,"Das Unternehmen, zu dem die Zeiterfassungen gehören, fehlt."
+The period in the address is not one the overview can show. Choose another period.,"Der Zeitraum in der Adresse ist keiner, den die Übersicht zeigen kann. Wählen Sie einen anderen Zeitraum."
+The customer in the address cannot be read. Choose a customer from the filter.,Der Kunde in der Adresse ist nicht lesbar. Wählen Sie einen Kunden im Filter.
+The state in the address is not one the overview knows. Choose a state from the tiles.,"Der Stand in der Adresse ist keiner, den die Übersicht kennt. Wählen Sie einen Stand über die Kacheln."
+This part of the list does not exist. Load the list again.,Diesen Teil der Liste gibt es nicht. Laden Sie die Liste neu.
+Unknown problem: {0},Unbekanntes Problem: {0}
+Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
+Ask an administrator to complete the Stempelwerk Settings.,"Bitten Sie einen Administrator, die Stempelwerk-Einstellungen zu vervollständigen."
+Try again,Erneut versuchen
+As of {0}.,Stand {0}.
+The overview could not be updated.,Die Übersicht konnte nicht aktualisiert werden.
+The import is not set up completely.,Der Import ist nicht vollständig eingerichtet.
+"What was imported is shown, but nothing new is fetched until these points are settled:","Was importiert wurde, wird gezeigt, aber Neues wird erst abgerufen, wenn diese Punkte geklärt sind:"
+You have no access to the import overview.,Sie haben keinen Zugriff auf die Importübersicht.
+Ask an administrator for a role that may open it.,"Bitten Sie einen Administrator um eine Rolle, die sie öffnen darf."
+Loading the import overview…,Importübersicht wird geladen …
+The import is not set up yet.,Der Import ist noch nicht eingerichtet.
+Nothing can be fetched from Kimai until these points are settled:,"Aus Kimai lässt sich nichts abrufen, bis diese Punkte geklärt sind:"
+No entries in {0},Keine Einträge im Zeitraum {0}
+No entries in this period,Keine Einträge in diesem Zeitraum
+Nothing was imported for this period. Fetch the latest entries from Kimai or look at the period before.,Für diesen Zeitraum wurde nichts importiert. Rufen Sie die neuesten Einträge aus Kimai ab oder sehen Sie sich den Zeitraum davor an.
+Fetch now,Jetzt abrufen
+The import overview could not be loaded.,Die Importübersicht konnte nicht geladen werden.
+"Period, customer and fetch","Zeitraum, Kunde und Abruf"
+"The import overview cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.","Die Importübersicht kann noch nicht angezeigt werden, weil ihre Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
+Activity Type,Tätigkeitsart
+Applies to all entries of the Kimai activity “{0}” and to future fetches.,Gilt für alle Einträge der Kimai-Tätigkeit „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai customer “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Kunden „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai project “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Projekts „{0}“ und für künftige Abrufe.
+Applies to all entries of the Kimai user “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Benutzers „{0}“ und für künftige Abrufe.
+Applies to all entries of this Kimai activity and to future fetches.,Gilt für alle Einträge dieser Kimai-Tätigkeit und für künftige Abrufe.
+Applies to all entries of this Kimai customer and to future fetches.,Gilt für alle Einträge dieses Kimai-Kunden und für künftige Abrufe.
+Applies to all entries of this Kimai project and to future fetches.,Gilt für alle Einträge dieses Kimai-Projekts und für künftige Abrufe.
+Applies to all entries of this Kimai user and to future fetches.,Gilt für alle Einträge dieses Kimai-Benutzers und für künftige Abrufe.
+Cancel,Abbrechen
+Choose a value for {0}.,Wählen Sie einen Wert für {0}.
+Employee,Mitarbeiter
+Kimai activity,Kimai-Tätigkeit
+Kimai activity “{0}”,Kimai-Tätigkeit „{0}“
+Kimai customer,Kimai-Kunde
+Kimai customer “{0}”,Kimai-Kunde „{0}“
+Kimai project,Kimai-Projekt
+Kimai project “{0}”,Kimai-Projekt „{0}“
+Kimai user,Kimai-Benutzer
+Kimai user “{0}”,Kimai-Benutzer „{0}“
+Map the {0},{0} zuordnen
+Missing parts,Fehlende Angaben
+Save mapping,Zuordnung speichern
+"The server did not say which Kimai record this is, so it cannot be mapped here. Map it in the Kimai Mapping list.","Der Server hat nicht mitgeteilt, um welchen Kimai-Datensatz es sich handelt, daher lässt er sich hier nicht zuordnen. Ordnen Sie ihn in der Liste der Kimai-Zuordnungen zu."
+Mapping saved.,Zuordnung gespeichert.
+No entry changed.,Kein Eintrag hat sich geändert.
+1 entry is mapped now.,1 Eintrag ist jetzt zugeordnet.
+{0} entries are mapped now.,{0} Einträge sind jetzt zugeordnet.
+1 still misses another mapping.,1 wartet noch auf eine weitere Zuordnung.
+{0} still miss another mapping.,{0} warten noch auf eine weitere Zuordnung.
+{0} could not be changed.,{0} ließen sich nicht ändern.
+"You may not create Kimai Mappings, so you cannot map this value here. Ask a person who may.","Sie dürfen keine Kimai-Zuordnungen anlegen und können diesen Wert daher hier nicht zuordnen. Bitten Sie jemanden, der das darf."
+Fetched {0},Abgerufen {0}
+Fetching from Kimai…,Abruf aus Kimai läuft…
+Nothing has been fetched from Kimai yet.,Aus Kimai wurde noch nichts abgerufen.
+Retry,Erneut
+The last fetch failed.,Der letzte Abruf ist fehlgeschlagen.
+The last fetch failed: {0},Der letzte Abruf ist fehlgeschlagen: {0}
+The state of the fetch could not be read: {0},Der Stand des Abrufs konnte nicht gelesen werden: {0}
+The state of the fetch is not known yet.,Der Stand des Abrufs ist noch nicht bekannt.
+only the API token's own entries,nur eigene Einträge des API-Tokens
+{0} not saved,{0} nicht gespeichert
+{0} read,{0} gelesen
+{0} unmapped,{0} nicht zugeordnet
+1 mark pending,1 Markierung offen
+{0} marks pending,{0} Markierungen offen
+The fetch has finished: {0}. The overview was updated.,Der Abruf ist beendet: {0}. Die Übersicht wurde aktualisiert.
+Keyboard shortcuts,Tastenkürzel
+Move in the list,In der Liste bewegen
+Move to the next or previous region,Zum nächsten oder vorherigen Bereich wechseln
+Period: {0},Zeitraum: {0}
+Previous or next period,Vorheriger oder nächster Zeitraum
+Show the keyboard shortcuts,Tastenkürzel anzeigen
+Fetch log,Abrufprotokoll
+Map the entry,Eintrag zuordnen
+Move into the controls of the entry and back,In die Bedienelemente des Eintrags und zurück
+Open the Timesheet of the entry,Zeiterfassung des Eintrags öffnen
+Previous or next unmapped entry,Voriger oder nächster nicht zugeordneter Eintrag
+Move to an entry of the list first.,Gehen Sie zuerst auf einen Eintrag der Liste.
+This entry needs no mapping.,Dieser Eintrag braucht keine Zuordnung.
+There is no unmapped entry after this one.,Nach diesem Eintrag gibt es keinen nicht zugeordneten.
+There is no unmapped entry before this one.,Vor diesem Eintrag gibt es keinen nicht zugeordneten.
+Master data sync,Stammdaten-Sync
+Projects,Projekte
+Activity types,Tätigkeitsarten
+Off,Aus
+Released only,Nur freigeschaltete
+"Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Kunden aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jeden. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+"Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Projekte aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jedes. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+"Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+"Choose for each kind of master data whether none, the released or all records go to Kimai.","Bitte wählen Sie für jede Art von Stammdaten, ob keine, die freigeschalteten oder alle Datensätze nach Kimai gehen."
+Enter the Kimai address and the API token before you switch the master data sync on.,"Bitte geben Sie die Kimai-Adresse und das API-Token ein, bevor Sie den Stammdaten-Sync einschalten."
+Kimai Sync Item,Kimai-Sync-Vormerkung
+"A customer, project or activity type of ERPNext that waits to be sent to Kimai. Stempelwerk writes a row when such a record is saved and takes it away once Kimai holds the record; nobody writes these rows by hand.","Ein Kunde, ein Projekt oder eine Tätigkeitsart aus ERPNext, die darauf wartet, an Kimai gesendet zu werden. Stempelwerk schreibt eine Zeile, wenn ein solcher Datensatz gespeichert wird, und entfernt sie, sobald Kimai den Datensatz hat; von Hand schreibt niemand diese Zeilen."
+"Whether the record is a customer, a project or an activity type in ERPNext.","Ob der Datensatz in ERPNext ein Kunde, ein Projekt oder eine Tätigkeitsart ist."
+Record,Datensatz
+"The name of the record in ERPNext. It is kept as plain text, so that this row never stands in the way of renaming or deleting the record.","Der Name des Datensatzes in ERPNext. Er steht als einfacher Text hier, damit diese Zeile dem Umbenennen oder Löschen des Datensatzes nie im Weg steht."
+"The number of the record in Kimai, where Stempelwerk knew it when it wrote this row; 0 when it did not.","Die Nummer des Datensatzes in Kimai, sofern Stempelwerk sie beim Schreiben dieser Zeile kannte; sonst 0."
+Upsert,Anlegen oder aktualisieren
+Hide,Ausblenden
+"What is to happen in Kimai: Upsert creates the record there or brings it up to date, Hide makes it invisible there. Nothing is ever deleted in Kimai.","Was in Kimai geschehen soll: „Anlegen oder aktualisieren“ legt den Datensatz dort an oder bringt ihn auf den aktuellen Stand, „Ausblenden“ macht ihn dort unsichtbar. In Kimai wird nie etwas gelöscht."
+Refused,Abgelehnt
+"Pending waits for the next sync. Refused was turned down, by Kimai or by a rule of Stempelwerk, and is sent again only once the record or what stood in its way has changed.","„Offen“ wartet auf den nächsten Sync. „Abgelehnt“ wurde zurückgewiesen, von Kimai oder von einer Regel von Stempelwerk, und wird erst wieder gesendet, wenn sich der Datensatz oder das Hindernis geändert hat."
+"Why the last attempt failed, as a stable code.","Warum der letzte Versuch scheiterte, als fester Code."
+Sent Fingerprint,Gesendeter Fingerabdruck
+"A checksum of what was refused, by which Stempelwerk sees whether anything has changed since.","Eine Prüfsumme dessen, was abgelehnt wurde; an ihr erkennt Stempelwerk, ob sich seitdem etwas geändert hat."
+Saves,Speicherungen
+"How often the record was saved again while this row waited. A sync that finds a higher number than it started with leaves the row for the next sync.","Wie oft der Datensatz erneut gespeichert wurde, während diese Zeile wartete. Ein Sync, der eine höhere Zahl vorfindet als zu seinem Beginn, lässt die Zeile für den nächsten Sync stehen."
+"Kimai accepted the API token, but its user may not list the customers. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Kunden nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+Kimai refused to create a customer. Give the role of the user of the API token the permission create_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_customer."
+Kimai refused to change a customer. Give the role of the user of the API token the permission edit_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_customer."
+"Kimai accepted the API token, but its user may not list the activities. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Tätigkeiten nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+Kimai refused to create an activity. Give the role of the user of the API token the permission create_activity in Kimai.,"Kimai hat es abgelehnt, eine Tätigkeit anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_activity."
+Kimai refused to change an activity. Give the role of the user of the API token the permission edit_activity in Kimai.,"Kimai hat es abgelehnt, eine Tätigkeit zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_activity."
+Sync to Kimai,Nach Kimai syncen
+"Releases this customer for Kimai. It counts while the Stempelwerk Settings send customers as Released only; with All every customer is sent, with Off none.","Schaltet diesen Kunden für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Kunden „Nur freigeschaltete“ senden; bei „Alle“ geht jeder Kunde nach Kimai, bei „Aus“ keiner."
+"Releases this project for Kimai. It counts while the Stempelwerk Settings send projects as Released only; with All every project is sent, with Off none.","Schaltet dieses Projekt für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Projekten „Nur freigeschaltete“ senden; bei „Alle“ geht jedes Projekt nach Kimai, bei „Aus“ keines."
+"Releases this activity type for Kimai. It counts while the Stempelwerk Settings send activity types as Released only; with All every activity type is sent, with Off none.","Schaltet diese Tätigkeitsart für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Tätigkeitsarten „Nur freigeschaltete“ senden; bei „Alle“ geht jede Tätigkeitsart nach Kimai, bei „Aus“ keine."
+Kimai Sync Log,Kimai-Sync-Protokoll
+"One record per run of the master data sync that had something to do: when it ran, how it ended, how many records it created, changed, hid, mapped and failed for, and the reason of each failed record. Stempelwerk writes these records itself; nobody can make or change one.","Ein Datensatz je Lauf des Stammdaten-Syncs, der etwas zu tun hatte: wann er lief, wie er endete, wie viele Datensätze er angelegt, geändert, ausgeblendet und zugeordnet hat, bei wie vielen er gescheitert ist und aus welchem Grund. Stempelwerk schreibt diese Datensätze selbst; niemand kann einen anlegen oder ändern."
+Status,Status
+"Partial means that some records could not be sent, or that the run used up its time; they are listed below or wait for the next run. Failed means that the run ended with an error.","„Teilweise“ heißt: Einige Datensätze konnten nicht gesendet werden, oder der Lauf hat seine Zeit aufgebraucht; sie stehen unten oder warten auf den nächsten Lauf. „Fehlgeschlagen“ heißt: Der Lauf endete mit einem Fehler."
+Created,Angelegt
+Records of ERPNext this run created in Kimai.,"Datensätze aus ERPNext, die dieser Lauf in Kimai angelegt hat."
+Updated,Geändert
+Records this run changed in Kimai.,"Datensätze, die dieser Lauf in Kimai geändert hat."
+Hidden,Ausgeblendet
+Records this run hid in Kimai.,"Datensätze, die dieser Lauf in Kimai ausgeblendet hat."
+"Records of ERPNext this run tied to a record of the same name that Kimai held already, instead of creating one.","Datensätze aus ERPNext, die dieser Lauf einem gleichnamigen, in Kimai schon vorhandenen Datensatz zugeordnet hat, statt einen anzulegen."
+Records this run could not send; each is listed below with its reason.,"Datensätze, die dieser Lauf nicht senden konnte; jeder steht unten mit seinem Grund."
+Records Not Sent,Nicht gesendete Datensätze
+Further Records Not Listed,"Weitere, nicht aufgeführte Datensätze"
+"Records that failed but are left out of the list above, so that the record stays small.","Gescheiterte Datensätze, die in der Liste oben fehlen, damit der Protokolldatensatz klein bleibt."
+Kimai Sync Log Detail,Kimai-Sync-Protokoll-Detail
+"One record a run of the master data sync could not send to Kimai, with the reason.","Ein Datensatz, den ein Lauf des Stammdaten-Syncs nicht an Kimai senden konnte, mit dem Grund."
+"The name of the customer, project or activity type in ERPNext.","Der Name des Kunden, des Projekts oder der Tätigkeitsart in ERPNext."
+Only the master data sync writes a sync log record.,Nur der Stammdaten-Sync schreibt einen Datensatz des Sync-Protokolls.
+A sync log record cannot be changed.,Ein Datensatz des Sync-Protokolls kann nicht geändert werden.
+"The name is empty, and Kimai needs one.","Der Name ist leer, und Kimai braucht einen."
+The name is shorter than the 2 characters Kimai asks for.,"Der Name ist kürzer als die 2 Zeichen, die Kimai verlangt."
+The name is longer than the 150 characters Kimai allows.,"Der Name ist länger als die 150 Zeichen, die Kimai erlaubt."
+"The name holds one of the characters <, >, "" or =, which Kimai refuses.","Der Name enthält eines der Zeichen <, >, "" oder =, die Kimai ablehnt."
+Kimai holds several records of this name that no mapping names yet. Map the right one by hand or rename the others in Kimai.,"Kimai enthält mehrere Datensätze dieses Namens, die noch keine Zuordnung nennt. Ordnen Sie den richtigen von Hand zu oder benennen Sie die anderen in Kimai um."
+An unexpected error stopped this record. The Error Log holds the details.,Ein unerwarteter Fehler hat diesen Datensatz aufgehalten. Die Einzelheiten stehen im Fehlerprotokoll.
+This record could not be sent to Kimai.,Dieser Datensatz konnte nicht an Kimai gesendet werden.
+The Kimai address or the API token is missing in the Stempelwerk Settings.,In den Stempelwerk-Einstellungen fehlt die Kimai-Adresse oder das API-Token.
+The run used up the time of its job and stopped. The records it did not get to stay noted for the next run.,"Der Lauf hat die Zeit seines Jobs aufgebraucht und angehalten. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
+The run took longer than its queue allows and was stopped. The records it did not get to stay noted for the next run.,"Der Lauf dauerte länger, als seine Queue erlaubt, und wurde abgebrochen. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
+An unexpected error ended the run. The Error Log holds the details.,Ein unerwarteter Fehler hat den Lauf beendet. Die Einzelheiten stehen im Fehlerprotokoll.
+The run of the master data sync ended early.,Der Lauf des Stammdaten-Syncs endete vorzeitig.
+"Kimai accepted the API token, but its user may not list the projects. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber dessen Benutzer darf die Projekte nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+Kimai refused to create a project. Give the role of the user of the API token the permission create_project in Kimai.,"Kimai hat es abgelehnt, ein Projekt anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_project."
+Kimai refused to change a project. Give the role of the user of the API token the permission edit_project in Kimai.,"Kimai hat es abgelehnt, ein Projekt zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_project."
+"The project has no customer, and Kimai has no project without one. It is sent once it has a customer.","Das Projekt hat keinen Kunden, und Kimai kennt kein Projekt ohne Kunden. Es wird gesendet, sobald es einen Kunden hat."
+"The customer of the project is not in Kimai, and the Stempelwerk Settings send no customers. Switch the customers on in the section Master data sync, or map the customer by hand.","Der Kunde des Projekts ist nicht in Kimai, und die Stempelwerk-Einstellungen senden keine Kunden. Schalten Sie die Kunden im Abschnitt Stammdaten-Sync ein, oder ordnen Sie den Kunden von Hand zu."
+"The customer of the project is disabled and not in Kimai, so the project is not sent.","Der Kunde des Projekts ist deaktiviert und nicht in Kimai, deshalb wird das Projekt nicht gesendet."
+"Kimai hides the customer of the project and takes no new project under a hidden customer. The project is sent once Kimai shows the customer again.","Kimai blendet den Kunden des Projekts aus und nimmt unter einem ausgeblendeten Kunden kein neues Projekt an. Das Projekt wird gesendet, sobald Kimai den Kunden wieder einblendet."
+"The customer of the project could not be sent to Kimai, so the project was not sent either.","Der Kunde des Projekts konnte nicht an Kimai gesendet werden, deshalb wurde auch das Projekt nicht gesendet."
+"Several customers of Kimai are mapped to the customer of the project, so it is open under which of them the project belongs. Create the project in Kimai and map it by hand.","Dem Kunden des Projekts sind mehrere Kimai-Kunden zugeordnet, deshalb ist offen, unter welchen das Projekt gehört. Legen Sie das Projekt in Kimai an und ordnen Sie es von Hand zu."
+"Kimai refused the record, because a value of it does not fit the rules of Kimai. Change the record in ERPNext; it is sent again once it has changed.","Kimai hat den Datensatz abgelehnt, weil einer seiner Werte nicht zu den Regeln von Kimai passt. Ändern Sie den Datensatz in ERPNext; er wird erneut gesendet, sobald er sich geändert hat."
+Kimai gave this reason: {0},Kimai nannte diesen Grund: {0}
+Still open,Noch offen
+"Records that still waited to be sent to Kimai when this run ended, the refused ones among them. The list Kimai Sync Item names each.","Datensätze, die am Ende dieses Laufs noch darauf warteten, an Kimai gesendet zu werden, die abgelehnten eingeschlossen. Die Liste Kimai-Sync-Vormerkung nennt jeden einzelnen."
+"A checksum of what the master data sync last knew Kimai to hold for this row, by which Stempelwerk sees whether a saved record has anything new for Kimai. Empty for a row made by hand.","Eine Prüfsumme dessen, was Kimai nach dem Wissen des Stammdaten-Syncs zuletzt für diese Zeile hielt; an ihr erkennt Stempelwerk, ob ein gespeicherter Datensatz etwas Neues für Kimai hat. Leer bei einer von Hand angelegten Zeile."
+"The record of Kimai this record is mapped to no longer exists there. Nothing was created in its place: remove the mapping, or map the record that stands for it now.","Der Kimai-Datensatz, dem dieser Datensatz zugeordnet ist, existiert dort nicht mehr. An seiner Stelle wurde nichts angelegt: Entfernen Sie die Zuordnung oder ordnen Sie den Datensatz zu, der jetzt dafür steht."
+"Several records of Kimai are mapped to this record, so it is open which of them a change belongs to. None of them was changed.","Diesem Datensatz sind mehrere Kimai-Datensätze zugeordnet, deshalb ist offen, zu welchem eine Änderung gehört. Keiner von ihnen wurde geändert."
+Hidden in Kimai,In Kimai ausgeblendet
+"Whether the master data sync last knew Kimai to hide this record. Stempelwerk sets it when it hides or shows the record there; it says nothing for a row made by hand.","Ob Kimai diesen Datensatz nach dem Wissen des Stammdaten-Syncs zuletzt ausgeblendet hatte. Stempelwerk setzt es, wenn es den Datensatz dort aus- oder einblendet; bei einer von Hand angelegten Zeile sagt es nichts aus."
+Create in Kimai,In Kimai anlegen
+Change in Kimai,In Kimai ändern
+Hide and show in Kimai,In Kimai aus- und einblenden
+"Creates a record in Kimai for a record of ERPNext that Kimai does not hold yet. Switched off, nothing is created in Kimai; a record Kimai holds already under the same name is still taken over.","Legt in Kimai einen Datensatz für einen ERPNext-Datensatz an, den Kimai noch nicht hat. Ausgeschaltet wird in Kimai nichts angelegt; ein Datensatz, den Kimai unter demselben Namen schon hat, wird weiterhin übernommen."
+"Sends a changed name, and the changed customer of a project, to the record in Kimai. Switched off, Kimai keeps the name and the customer it has.","Sendet einen geänderten Namen und den geänderten Kunden eines Projekts an den Datensatz in Kimai. Ausgeschaltet behält Kimai den Namen und den Kunden, die es hat."
+"Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai.","Blendet in Kimai einen Datensatz aus, der in ERPNext nicht mehr in Gebrauch, gelöscht oder nicht mehr freigeschaltet ist, und blendet ihn wieder ein, sobald er zurück ist. Ausgeschaltet wird in Kimai nichts aus- oder eingeblendet."
+"Kimai does not hold this record yet, and Create in Kimai is switched off in the Stempelwerk Settings. The record is created once the switch is on.","Kimai hat diesen Datensatz noch nicht, und „In Kimai anlegen“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Der Datensatz wird angelegt, sobald der Schalter eingeschaltet ist."
+"The name, or the customer of the project, is not what Kimai holds, and Change in Kimai is switched off in the Stempelwerk Settings. The change is sent once the switch is on.","Der Name oder der Kunde des Projekts ist nicht der, den Kimai hat, und „In Kimai ändern“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Die Änderung wird gesendet, sobald der Schalter eingeschaltet ist."
+"The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the Stempelwerk Settings. That is done once the switch is on.","Der Datensatz soll in Kimai aus- oder eingeblendet werden, und „In Kimai aus- und einblenden“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Das geschieht, sobald der Schalter eingeschaltet ist."
+No record of ERPNext that takes part has this name. The record of Kimai is left as it is; map it by hand if it belongs to a record of ERPNext.,"Kein Datensatz in ERPNext, der am Abgleich teilnimmt, hat diesen Namen. Der Datensatz in Kimai bleibt, wie er ist; ordnen Sie ihn von Hand zu, wenn er zu einem Datensatz in ERPNext gehört."
+"The record of Kimai with this name is mapped to another record already, so nothing was mapped and no second record of the name was created. Rename one of the two, or create the record in Kimai and map it by hand.","Der Datensatz in Kimai mit diesem Namen ist schon einem anderen Datensatz zugeordnet; deshalb wurde nichts zugeordnet und kein zweiter Datensatz dieses Namens angelegt. Benennen Sie einen der beiden um, oder legen Sie den Datensatz in Kimai an und ordnen Sie ihn von Hand zu."
+"Several records of ERPNext have this name, so it is open which of them the record of Kimai belongs to. Map them by hand or rename them.","Mehrere Datensätze in ERPNext haben diesen Namen; es ist offen, zu welchem von ihnen der Datensatz in Kimai gehört. Ordnen Sie sie von Hand zu oder benennen Sie sie um."
+"The customer of the project is left open itself or takes no part, so the project is left open as well.","Der Kunde des Projekts bleibt selbst offen oder nimmt nicht teil, deshalb bleibt auch das Projekt offen."
+The reconciliation used up the time of its request and stopped. Start it again for the records it did not get to.,"Der Erstabgleich hat die Zeit seiner Anfrage aufgebraucht und angehalten. Starten Sie ihn erneut für die Datensätze, die er nicht mehr erreicht hat."
+A run of the master data sync is queued or running already.,Ein Lauf des Stammdaten-Syncs ist schon eingereiht oder läuft.
+"A run of the master data sync is under way, so nothing was written. Try again in a moment.","Ein Lauf des Stammdaten-Syncs ist im Gange, deshalb wurde nichts geschrieben. Versuchen Sie es gleich noch einmal."
+Confirm and write,Bestätigen und schreiben
+Create in Kimai ({0}),In Kimai anlegen ({0})
+In ERPNext: {0},Datensatz in ERPNext: {0}
+In Kimai: {0},Datensatz in Kimai: {0}
+Left open ({0}),Offen gelassen ({0})
+Map to the record Kimai holds ({0}),Dem Datensatz in Kimai zuordnen ({0})
+Mapped: {0}. Created in Kimai: {1}. Failed: {2}.,Zugeordnet: {0}. In Kimai angelegt: {1}. Fehlgeschlagen: {2}.
+Nothing would be written: no record to map and none to create.,Es würde nichts geschrieben: kein Datensatz zuzuordnen und keiner anzulegen.
+Only a System Manager may reconcile the master data with Kimai or start the master data sync.,Nur ein System Manager darf die Stammdaten mit Kimai abgleichen oder den Stammdaten-Sync starten.
+Plan,Plan
+Read again,Neu lesen
+Reading the records of ERPNext and of Kimai …,Die Datensätze von ERPNext und Kimai werden gelesen …
+Reconcile with Kimai,Mit Kimai abgleichen
+Switched off in the section Master data sync; takes no part.,Im Abschnitt Stammdaten-Sync ausgeschaltet; nimmt nicht teil.
+Sync now,Jetzt syncen
+The Kimai Sync Log holds the record of this reconciliation.,Das Kimai-Sync-Protokoll enthält den Datensatz dieses Abgleichs.
+The master data sync uses the saved settings. Save your changes and go on?,Der Stammdaten-Sync nutzt die gespeicherten Einstellungen. Änderungen speichern und fortfahren?
+"The master data sync was queued, but no record waits for Kimai: the run has nothing to do and leaves no record in the Kimai Sync Log.","Der Stammdaten-Sync wurde eingereiht, aber kein Datensatz wartet auf Kimai: Der Lauf hat nichts zu tun und hinterlässt keinen Datensatz im Kimai-Sync-Protokoll."
+"The master data sync was queued. {0} records wait for Kimai; the Kimai Sync Log gets a record of the run if it creates, changes or fails to send any of them.","Der Stammdaten-Sync wurde eingereiht. {0} Datensätze warten auf Kimai; das Kimai-Sync-Protokoll erhält einen Datensatz zu diesem Lauf, wenn er einen davon anlegt, ändert oder nicht senden kann."
+The plan could not be read. The message says why.,Der Plan konnte nicht gelesen werden. Die Meldung nennt den Grund.
+"The records of ERPNext or of Kimai, or the settings, changed since this plan was shown, so nothing was written. Look at the plan as it is now and confirm again.","Die Datensätze von ERPNext oder Kimai oder die Einstellungen haben sich geändert, seit dieser Plan gezeigt wurde; deshalb wurde nichts geschrieben. Sehen Sie sich den Plan an, wie er jetzt ist, und bestätigen Sie erneut."
+Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschrieben …
+{0} (Kimai ID {1}),{0} (Kimai-ID {1})
+"{0} (Kimai ID {1}, hidden in Kimai)","{0} (Kimai-ID {1}, in Kimai ausgeblendet)"
+"{0}, under the customer this plan creates","{0}, unter dem Kunden, den dieser Plan anlegt"
+"{0}, under the customer with Kimai ID {1}","{0}, unter dem Kunden mit der Kimai-ID {1}"
+{0} must be the checksum the reconciliation answered. Open the reconciliation again.,"{0} muss die Prüfsumme sein, die der Abgleich geantwortet hat. Öffnen Sie den Abgleich erneut."
+… and {0} more,… und {0} weitere
+… and {0} more with a later plan,… und {0} weitere mit einem späteren Plan
+"This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."

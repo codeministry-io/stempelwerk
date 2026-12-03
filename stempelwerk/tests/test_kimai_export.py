@@ -216,6 +216,40 @@ def test_set_exported_leaves_an_entry_alone_that_is_not_exported():
 	assert fake.toggles == []
 
 
+def test_set_exported_asks_before_it_toggles_whether_the_entry_is_still_the_one_meant():
+	# The mark locks the entry in Kimai, so the caller may look at what the read answered before the toggle is sent.
+	fake = EntryKimai({ENTRY_ID: False})
+	seen = []
+
+	def confirm(data) -> bool:
+		seen.append(data)
+		return False
+
+	result = kimai_with(fake).set_exported(ENTRY_ID, True, confirm=confirm)
+
+	assert seen == [entry(ENTRY_ID, False)]
+	# Nothing was toggled: the entry has the state it had, which is not the one asked for.
+	assert result == ExportResult(entry_id=ENTRY_ID, exported=False, changed=False)
+	assert fake.toggles == []
+	assert fake.flags[ENTRY_ID] is False
+
+
+def test_set_exported_toggles_an_entry_the_caller_confirms():
+	fake = EntryKimai({ENTRY_ID: False})
+	result = kimai_with(fake).set_exported(ENTRY_ID, True, confirm=lambda data: data["duration"] == 5400)
+	assert result == ExportResult(entry_id=ENTRY_ID, exported=True, changed=True)
+	assert len(fake.toggles) == 1
+
+
+def test_set_exported_does_not_ask_about_an_entry_that_needs_no_toggle():
+	fake = EntryKimai({ENTRY_ID: True})
+	asked = []
+	result = kimai_with(fake).set_exported(ENTRY_ID, True, confirm=asked.append)
+	assert result == ExportResult(entry_id=ENTRY_ID, exported=True, changed=False)
+	assert asked == []
+	assert fake.toggles == []
+
+
 def test_setting_the_same_state_twice_toggles_once():
 	# A retried submit or a catch-up after a failed run must not flip the mark back.
 	fake = EntryKimai({ENTRY_ID: False})

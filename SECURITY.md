@@ -29,12 +29,18 @@ them with invented values and addresses under `example.com`.
   Kimai address, never appear in a log, a message, an answer of the server or a `repr`, and never be sent on after a
   redirect. A way to read it in clear text, or to send it to another address, is a vulnerability.
 - **The permissions of the whitelisted methods** in `stempelwerk/api.py`. Each accepts one HTTP verb, refuses every
-  user without the role Accounts Manager or Accounts User, and then demands the right on the DocType the call works
-  on. A call that reads or changes data without these, as a guest or with the wrong verb, is a vulnerability.
+  user without one of the roles Accounts Manager, Accounts User, Projects Manager and Projects User, and then
+  demands the right on the DocType the call works on. The overview and the list of entries read only Timesheets the
+  session user may read. A call that reads or changes data without these, as a guest or with the wrong verb, or an
+  answer that counts or shows a Timesheet the user may not read, is a vulnerability.
 - **What the app writes into ERPNext:** the custom fields it adds to Timesheet, the Timesheets it keeps for Kimai
-  entries, its own DocTypes, and the Sales Invoice drafts it creates. The app never submits an invoice. Billing an
-  entry twice, for the wrong customer, or one that could not be read or mapped with certainty, or leaving data behind
-  after `bench uninstall-app`, is in scope. Parts of this are still under construction.
+  entries, and its own DocTypes. The app never creates, changes or submits an invoice. Storing an entry twice, with
+  the wrong customer, project or person, or as mapped although a part could not be mapped with certainty, or leaving
+  data behind after `bench uninstall-app`, is in scope. Parts of this are still under construction.
+- **What the app writes into Kimai:** the export mark of an entry, set after its Timesheet is stored and taken back
+  when that Timesheet is deleted, and nothing else. A mark set for an entry that has no stored Timesheet, a request
+  that changes anything else in Kimai, or any change in Kimai while "Mark entries as exported after import" is
+  unticked, is in scope.
 - **The pins of dependencies and workflows:** the exact versions in `requirements-dev.txt`, the hook revisions in
   `.pre-commit-config.yaml`, and the actions, tools, Frappe and ERPNext tags and rule commits in
   `.github/workflows/`.

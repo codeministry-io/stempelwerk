@@ -7,11 +7,15 @@ from pathlib import Path
 
 import pytest
 
+from stempelwerk import settings_rules
 from stempelwerk.settings_rules import (
 	DEFAULT_INTERVAL,
 	DUE_TOLERANCE,
 	INTERVAL_LENGTHS,
+	MARK_AFTER_IMPORT,
+	RELEASE_ON_DELETE,
 	SCHEDULER_STEP,
+	SWITCHES,
 	TOKEN_CHARACTERS,
 	Checked,
 	FetchInterval,
@@ -20,6 +24,7 @@ from stempelwerk.settings_rules import (
 	is_due,
 	is_kept_token,
 	same_origin,
+	switch_on,
 )
 
 DOCTYPE_FILE = (
@@ -36,7 +41,6 @@ COMPLETE = {
 	"address": "https://kimai.example.com",
 	"token": "invented-token-1234",
 	"start_date": "2026-01-01",
-	"default_item": "Consulting",
 	"interval": "Hourly",
 }
 
@@ -86,9 +90,7 @@ def test_complete_settings_pass_with_the_address_kept():
 
 
 def test_switched_off_settings_may_be_empty_so_they_can_be_filled_in_steps():
-	result = check(
-		enabled=False, address=None, token=None, start_date=None, default_item=None, interval="Daily"
-	)
+	result = check(enabled=False, address=None, token=None, start_date=None, interval="Daily")
 	assert result == Checked(address="", problems=())
 
 
@@ -106,8 +108,6 @@ def test_switched_off_settings_may_be_empty_so_they_can_be_filled_in_steps():
 		("token", " \t", Problem.TOKEN_MISSING),
 		("start_date", None, Problem.START_DATE_MISSING),
 		("start_date", "", Problem.START_DATE_MISSING),
-		("default_item", None, Problem.DEFAULT_ITEM_MISSING),
-		("default_item", "", Problem.DEFAULT_ITEM_MISSING),
 	],
 )
 def test_each_required_value_is_named_when_it_is_missing(field, value, problem):
@@ -115,13 +115,12 @@ def test_each_required_value_is_named_when_it_is_missing(field, value, problem):
 
 
 def test_every_missing_value_is_named_in_the_order_of_the_form():
-	result = checked(address="", token="", start_date=None, default_item=None, interval="x")
+	result = checked(address="", token="", start_date=None, interval="x")
 	assert result.problems == (
 		Problem.ADDRESS_MISSING,
 		Problem.TOKEN_MISSING,
 		Problem.INTERVAL_UNKNOWN,
 		Problem.START_DATE_MISSING,
-		Problem.DEFAULT_ITEM_MISSING,
 	)
 
 
@@ -198,7 +197,8 @@ def test_the_problems_are_stable_strings_for_the_controller_and_the_log():
 		"token_invalid",
 		"interval_unknown",
 		"start_date_missing",
-		"default_item_missing",
+		"sync_mode_unknown",
+		"sync_needs_connection",
 	}
 
 
@@ -228,8 +228,15 @@ def test_the_fields_are_the_settings_of_the_feature_in_the_order_of_the_form(doc
 		("fetch_interval", "Select", "\n".join(interval.value for interval in FetchInterval)),
 		("start_date", "Date", None),
 		("company", "Link", "Company"),
-		("default_item", "Link", "Item"),
 		("require_employee_mapping", "Check", None),
+		("sync_customers", "Select", "Off\nReleased only\nAll"),
+		("sync_create", "Check", None),
+		("sync_projects", "Select", "Off\nReleased only\nAll"),
+		("sync_update", "Check", None),
+		("sync_activity_types", "Select", "Off\nReleased only\nAll"),
+		("sync_hide", "Check", None),
+		("mark_after_import", "Check", None),
+		("release_on_delete", "Check", None),
 	]
 	assert doctype["field_order"] == [field["fieldname"] for field in doctype["fields"]]
 
@@ -242,10 +249,142 @@ def test_the_defaults_are_off_hourly_today_and_mapping_required(doctype):
 	assert fields["require_employee_mapping"]["default"] == "1"
 
 
+def test_the_actions_in_kimai_are_their_own_section_at_the_end_of_the_form_and_ticked_as_shipped(doctype):
+	assert [
+		(field["fieldname"], field["fieldtype"], field.get("label")) for field in doctype["fields"][-4:]
+	] == [
+		("section_kimai_actions", "Section Break", "Actions in Kimai"),
+		(MARK_AFTER_IMPORT, "Check", "Mark entries as exported after import"),
+		("column_break_kimai_actions", "Column Break", None),
+		(RELEASE_ON_DELETE, "Check", "Release the mark when a Timesheet is deleted"),
+	]
+	fields = fields_of(doctype)
+	assert SWITCHES == (MARK_AFTER_IMPORT, RELEASE_ON_DELETE)
+	assert [fields[name]["default"] for name in SWITCHES] == ["1", "1"]
+
+
+@pytest.mark.parametrize("stored", [None, "1", 1, True, " 1 "])
+def test_a_switch_is_on_when_it_is_ticked_or_was_never_stored(stored):
+	assert switch_on(stored)
+
+
+@pytest.mark.parametrize("stored", ["0", 0, False, " 0 "])
+def test_a_switch_is_off_only_when_it_was_stored_unticked(stored):
+	assert not switch_on(stored)
+
+
+# --- the master data sync -------------------------------------------------------------------------------------
+
+SYNC_FIELDS = ("sync_customers", "sync_projects", "sync_activity_types")
+
+
+def test_the_master_data_sync_is_a_section_with_one_mode_per_kind_shipped_off(doctype):
+	names = [field["fieldname"] for field in doctype["fields"]]
+	start = names.index("section_master_data_sync")
+	assert [
+		(field["fieldname"], field["fieldtype"], field.get("label"))
+		for field in doctype["fields"][start : start + 9]
+	] == [
+		("section_master_data_sync", "Section Break", "Master data sync"),
+		("sync_customers", "Select", "Customers"),
+		("sync_create", "Check", "Create in Kimai"),
+		("column_break_sync_projects", "Column Break", None),
+		("sync_projects", "Select", "Projects"),
+		("sync_update", "Check", "Change in Kimai"),
+		("column_break_sync_activity_types", "Column Break", None),
+		("sync_activity_types", "Select", "Activity types"),
+		("sync_hide", "Check", "Hide and show in Kimai"),
+	]
+	fields = fields_of(doctype)
+	assert [fields[name]["default"] for name in SYNC_FIELDS] == ["Off", "Off", "Off"]
+	assert doctype["fields"][start + 9]["fieldtype"] == "Section Break"
+
+
+def test_the_modes_are_exactly_three_and_each_kind_has_its_field():
+	assert [mode.value for mode in settings_rules.SyncMode] == ["Off", "Released only", "All"]
+	assert dict(settings_rules.SYNC_SWITCHES) == {
+		"Customer": "sync_customers",
+		"Project": "sync_projects",
+		"Activity Type": "sync_activity_types",
+	}
+	with pytest.raises(TypeError):
+		settings_rules.SYNC_SWITCHES["Employee"] = "sync_employees"
+
+
+@pytest.mark.parametrize("stored", ["Off", "Released only", "All"])
+def test_a_stored_mode_is_read_as_it_is(stored):
+	assert settings_rules.sync_mode(stored) is settings_rules.SyncMode(stored)
+
+
+@pytest.mark.parametrize("stored", [None, "", "all", " All ", "On", "1", 1, True, ["All"], {"All": 1}])
+def test_a_value_that_is_no_mode_or_was_never_stored_is_off(stored):
+	assert settings_rules.sync_mode(stored) is settings_rules.SyncMode.OFF
+
+
+def test_only_the_mode_all_notes_a_record_whose_release_is_not_named():
+	assert settings_rules.sync_notes("All") is True
+	for stored in ("Off", "Released only", None, "", "On", 1, ["All"]):
+		assert settings_rules.sync_notes(stored) is False, stored
+
+
+@pytest.mark.parametrize("released", [1, "1", True])
+def test_released_only_notes_a_record_whose_release_is_ticked(released):
+	assert settings_rules.sync_notes("Released only", released) is True
+
+
+@pytest.mark.parametrize("released", [0, "0", False, None, "", "yes", 2, [1]])
+def test_released_only_notes_no_record_whose_release_is_not_exactly_a_tick(released):
+	assert settings_rules.sync_notes("Released only", released) is False
+
+
+@pytest.mark.parametrize("released", [0, 1, None])
+def test_all_notes_every_record_and_off_none_whatever_its_release(released):
+	assert settings_rules.sync_notes("All", released) is True
+	for stored in ("Off", None, "", "On", 1, ["All"]):
+		assert settings_rules.sync_notes(stored, released) is False, stored
+
+
+def test_settings_checked_without_the_modes_are_judged_as_before():
+	assert checked().problems == ()
+
+
+@pytest.mark.parametrize("modes", [("Off", "Off", "Off"), ("All", "Released only", "Off"), (None, "", "All")])
+def test_modes_of_the_set_and_modes_not_stored_yet_are_accepted(modes):
+	assert checked(sync_modes=modes).problems == ()
+	assert checked(enabled=False, sync_modes=modes).problems == ()
+
+
+@pytest.mark.parametrize("mode", ["On", "all", " All", 1, True, ["All"]])
+def test_a_mode_outside_the_set_is_refused_once(mode):
+	assert checked(sync_modes=("Off", mode, mode)).problems == (Problem.SYNC_MODE_UNKNOWN,)
+
+
+@pytest.mark.parametrize("mode", ["All", "Released only"])
+@pytest.mark.parametrize("missing", [{"address": None}, {"token": None}, {"address": " ", "token": ""}])
+def test_a_kind_switched_on_needs_the_address_and_the_token_while_fetching_is_off(mode, missing):
+	problems = checked(enabled=False, sync_modes=("Off", mode, "Off"), **missing).problems
+	assert problems == (Problem.SYNC_NEEDS_CONNECTION,)
+
+
+@pytest.mark.parametrize("missing", [{"address": None}, {"token": None}])
+def test_every_kind_off_needs_no_connection_while_fetching_is_off(missing):
+	assert checked(enabled=False, sync_modes=("Off", None, ""), **missing).problems == ()
+
+
+def test_with_fetching_on_the_missing_connection_is_named_once_by_the_problems_of_the_fetch():
+	problems = checked(address=None, token=None, sync_modes=("All", "All", "All")).problems
+	assert problems == (Problem.ADDRESS_MISSING, Problem.TOKEN_MISSING)
+
+
+def test_a_kind_switched_on_with_an_address_that_cannot_be_read_names_the_address_only():
+	problems = checked(enabled=False, address="kimai.example.com", sync_modes=("All",)).problems
+	assert problems == (Problem.ADDRESS_INVALID,)
+
+
 def test_the_form_marks_what_the_rules_require_once_fetching_is_on(doctype):
 	fields = fields_of(doctype)
 	required = {name for name, field in fields.items() if field.get("mandatory_depends_on")}
-	assert required == {"kimai_url", "api_token", "start_date", "default_item"}
+	assert required == {"kimai_url", "api_token", "start_date"}
 	assert {fields[name]["mandatory_depends_on"] for name in required} == {"eval:doc.enabled"}
 	assert fields["fetch_interval"]["reqd"] == 1
 
@@ -545,3 +684,13 @@ def test_the_new_server_problem_follows_the_token_in_the_order_of_the_form():
 		members.index(Problem.STORED_TOKEN_NEEDS_ADDRESS)
 		== members.index(Problem.NEW_ADDRESS_NEEDS_TOKEN) + 1
 	)
+
+
+def test_the_actions_of_the_master_data_sync_are_three_switches_that_ship_ticked(doctype):
+	fields = fields_of(doctype)
+	assert settings_rules.SYNC_ACTIONS == ("sync_create", "sync_update", "sync_hide")
+	assert [(fields[name]["fieldtype"], fields[name]["default"]) for name in settings_rules.SYNC_ACTIONS] == [
+		("Check", "1")
+	] * 3
+	# Read like the switches of the section "Actions in Kimai": on unless someone saved it unticked.
+	assert [switch_on(stored) for stored in (None, "1", "0")] == [True, True, False]

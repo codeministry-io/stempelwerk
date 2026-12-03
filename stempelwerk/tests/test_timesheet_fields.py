@@ -1,5 +1,5 @@
 """The fields Stempelwerk adds to the stock DocType Timesheet, read without a bench: their names, which the fetch, the
-mapping and the billing read, their properties, the closed set of states, the Kimai id as it is stored, and the
+mapping and the page read, their properties, the closed set of states, the Kimai id as it is stored, and the
 Kimai references an entry keeps as JSON so the page can name an unmapped value without asking Kimai again.
 
 What a site makes of these definitions (the unique index, NULL for an empty Kimai id, read-only on the form, not
@@ -17,8 +17,8 @@ from stempelwerk.mapping.rules import MappingKind
 from stempelwerk.timesheet_fields import (
 	AFTER,
 	DOCTYPE,
-	EXCLUSION_REASON,
 	EXPORT_PENDING,
+	EXPORTED_AT,
 	FIELDS,
 	KIMAI_ID,
 	LAST_SEEN,
@@ -47,12 +47,12 @@ CET = timezone(timedelta(hours=1))
 EXPECTED = [
 	("stempelwerk_section", "Section Break", None),
 	("stempelwerk_kimai_id", "Data", None),
-	("stempelwerk_state", "Select", "\nUnmapped\nReady\nExcluded"),
+	("stempelwerk_state", "Select", "\nUnmapped\nMapped"),
 	("stempelwerk_missing_part", "Data", None),
-	("stempelwerk_exclusion_reason", "Small Text", None),
 	("stempelwerk_stale_reason", "Select", "\nGone from Kimai\nChanged"),
 	("stempelwerk_last_seen", "Datetime", None),
 	("stempelwerk_export_pending", "Check", None),
+	("stempelwerk_exported_at", "Datetime", None),
 	("stempelwerk_kimai_references", "Long Text", None),
 ]
 
@@ -72,10 +72,10 @@ def test_names_types_and_options_of_the_contract():
 		KIMAI_ID,
 		STATE,
 		MISSING_PART,
-		EXCLUSION_REASON,
 		STALE,
 		LAST_SEEN,
 		EXPORT_PENDING,
+		EXPORTED_AT,
 		REFERENCES,
 	) == NAMES
 	assert DOCTYPE == "Timesheet"
@@ -124,16 +124,17 @@ def test_the_kimai_id_is_a_unique_nullable_text_column_and_never_a_number():
 
 
 def test_the_states_are_a_closed_set_with_stable_values_and_an_empty_first_option():
-	assert [state.value for state in State] == ["Unmapped", "Ready", "Excluded"]
+	assert [state.value for state in State] == ["Unmapped", "Mapped"]
 	# The empty first option keeps the state empty on a Timesheet a person creates in the desk.
 	assert by_name(STATE)["options"] == "\n" + "\n".join(State)
 
 
-def test_only_the_fields_that_change_after_the_invoice_is_submitted_may_change_on_a_submitted_timesheet():
+def test_only_the_fields_the_fetch_writes_after_a_person_submitted_may_change_on_a_submitted_timesheet():
 	assert [f["fieldname"] for f in FIELDS if f.get("allow_on_submit")] == [
 		STALE,
 		LAST_SEEN,
 		EXPORT_PENDING,
+		EXPORTED_AT,
 		REFERENCES,
 	]
 
@@ -402,9 +403,17 @@ def test_the_module_imports_no_frappe():
 	assert "frappe" not in timesheet_fields.__dict__
 
 
-def test_the_pending_export_names_both_things_kimai_still_has_to_be_told():
-	# Submitting an invoice marks its entries as exported in Kimai, cancelling it releases them again; the flag is
-	# set for either until Kimai has been told.
-	description = next(field for field in FIELDS if field["fieldname"] == EXPORT_PENDING)["description"]
-	assert "submitted" in description
-	assert "cancelled" in description
+def test_the_pending_export_says_that_the_mark_after_the_import_is_still_to_come():
+	# The fetch stores the Timesheet first and marks the entry in Kimai after it; the flag is set in between and
+	# stays set while Kimai has not taken the mark. It names no invoice: the mark follows the import.
+	description = by_name(EXPORT_PENDING)["description"]
+	assert "after the import" in description
+	assert "next fetch" in description
+	assert "invoice" not in description.lower()
+
+
+def test_exported_to_kimai_holds_the_moment_kimai_took_the_mark():
+	field = by_name(EXPORTED_AT)
+	assert (field["fieldtype"], field["label"]) == ("Datetime", "Exported to Kimai")
+	assert "Empty" in field["description"]
+	assert "invoice" not in field["description"].lower()

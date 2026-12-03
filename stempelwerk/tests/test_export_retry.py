@@ -1,166 +1,171 @@
-"""A marking that fails in Kimai does not stop the submit, stays visible as pending on the Timesheet and is
-caught up by the next fetch. The token appears in none of the notice, the Error Log and the fetch log."""
+"""A mark Kimai does not take leaves the Timesheet stored and its flag set, and the next fetch catches it up. Until
+then the mark shows as pending on the Timesheet and in the fetch log of the run, with its counter and one detail per
+entry. The token appears in neither the Error Log nor the fetch log."""
 
 import frappe
 
+from stempelwerk.kimai import fetch
 from stempelwerk.kimai.client import ErrorCode
-from stempelwerk.kimai.fetch_result import Reason
-from stempelwerk.tests.export_case import ExportCase
+from stempelwerk.kimai.fetch_result import Outcome, Reason
+from stempelwerk.tests.mark_case import MarkCase
+from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT
+
+FETCH_LOG = "Kimai Fetch Log"
 
 
-class ExportRetryTest(ExportCase):
-	def assert_pending_after_submit(self, *entry_ids: int):
-		for entry_id in entry_ids:
-			self.assertEqual(self.pending(entry_id), 1)
-		(notice,) = self.notices()
-		self.assertEqual(notice["indicator"], "orange")
-		self.assertIn(str(len(entry_ids)), notice["message"])
-		self.assertEqual(self.notice_users(), ["Administrator"])
-		self.assert_export_logged()
+class ExportRetryTest(MarkCase):
+	def logged_fetch(self):
+		"""One run as the scheduler makes it, and the record it left in the fetch log."""
+		# The lock of a run is released when its transaction ends, which in a test is the end of the test.
+		frappe.cache.delete(fetch.lock_key())
+		self.addCleanup(frappe.cache.delete, fetch.lock_key())
+		name = fetch.fetch_and_log()
+		self.assertIsNotNone(name)
+		return frappe.get_doc(FETCH_LOG, name)
 
-	def fetch_catches_up(self, caught_up: int):
+	def export_rows(self, log) -> list[tuple[int, str]]:
+		return sorted(
+			(row.entry_id, row.text.split(":")[0]) for row in log.details if row.reason == "Export mark"
+		)
+
+	def test_a_mark_that_fails_once_shows_as_pending_on_the_timesheet_and_in_the_fetch_log_until_the_next_fetch(
+		self,
+	):
+		ids = [self.entry(), self.entry()]
+		self.kimai.revoke("edit_export_other_timesheet")
+
+		failed = self.logged_fetch()
+
+		# The Timesheets stay, each one saying that its mark is pending, in a field a person sees on the form.
+		for entry_id in ids:
+			doc = self.timesheet(entry_id)
+			self.assertEqual(doc.docstatus, 0)
+			self.assertEqual((doc.get(EXPORT_PENDING), doc.get(EXPORTED_AT)), (1, None))
+			self.assertFalse(self.exported(entry_id))
+		for fieldname in (EXPORT_PENDING, EXPORTED_AT):
+			self.assertFalse(frappe.get_meta("Timesheet").get_field(fieldname).hidden)
+		# The fetch log of the run counts the pending marks and names each entry Kimai refused with the reason.
+		self.assertEqual(failed.outcome, "Partial")
+		self.assertEqual(
+			(
+				failed.timesheets_created,
+				failed.entries_marked,
+				failed.exports_pending,
+				failed.exports_caught_up,
+			),
+			(2, 0, 2, 0),
+		)
+		self.assertEqual(
+			sorted(self.export_rows(failed)), [(entry_id, "permission_missing") for entry_id in ids]
+		)
+		self.assertIsNone(failed.error_code)
+		for fieldname in ("exports_pending", "exports_caught_up"):
+			self.assertFalse(frappe.get_meta(FETCH_LOG).get_field(fieldname).hidden)
+
+		self.kimai.grant("edit_export_other_timesheet")
+		settled = self.logged_fetch()
+
+		# The next fetch caught both up: Kimai shows the marks, the Timesheets say when, and its log has nothing open.
+		for entry_id in ids:
+			doc = self.timesheet(entry_id)
+			self.assertEqual(doc.get(EXPORT_PENDING), 0)
+			self.assertIsNotNone(doc.get(EXPORTED_AT))
+			self.assertTrue(self.exported(entry_id))
+		self.assertEqual(settled.outcome, "Success")
+		self.assertEqual((settled.exports_pending, settled.exports_caught_up), (0, 2))
+		self.assertEqual(self.export_rows(settled), [])
+		self.assertEqual(self.kimai_timesheets(), 2)
+
+	def fetch_catches_up(self, ids: list[int], caught_up: int):
 		result = self.run_fetch()
-		self.assertIsNone(result.error_code)
-		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (caught_up, 0))
-		for entry_id in self.billed_entries:
+		self.assert_caught_up(result, caught_up, 0)
+		for entry_id in ids:
 			self.assertEqual(self.pending(entry_id), 0)
 		return result
 
-	def test_an_unreachable_kimai_does_not_stop_the_submit_and_the_next_fetch_catches_up(self):
-		invoice = self.draft()
-		self.kimai.requests.clear()
+	def test_the_next_fetch_marks_what_is_pending_and_says_when(self):
+		ids = self.stored_pending()
+
+		result = self.fetch_catches_up(ids, 2)
+
+		for entry_id in ids:
+			self.assertTrue(self.exported(entry_id))
+			self.assertEqual((self.reads(entry_id), self.toggles(entry_id)), (1, 1))
+			self.assertIsNotNone(self.exported_at(entry_id))
+		self.assertEqual(result.outcome, Outcome.SUCCESS)
+
+	def test_an_unreachable_kimai_leaves_everything_pending_and_the_next_fetch_catches_up(self):
+		ids = self.stored_pending()
 		self.kimai.fail_next(ErrorCode.UNREACHABLE)
 
-		invoice.submit()
+		failed = self.run_fetch()
 
-		self.assertEqual(invoice.docstatus, 1)
 		# The round stops at the unreachable Kimai: one request, the second entry is not waited for.
 		self.assertEqual(len(self.entry_requests()), 1)
-		for entry_id in self.billed_entries:
+		self.assertEqual((failed.counters.export_caught_up, failed.counters.export_pending), (0, 2))
+		for entry_id in ids:
 			self.assertFalse(self.exported(entry_id))
-		self.assert_pending_after_submit(*self.billed_entries)
+			self.assertEqual(self.pending(entry_id), 1)
+			self.assertIsNone(self.exported_at(entry_id))
+			self.assertTrue(self.has_timesheet(entry_id))
+		self.assert_token_nowhere(failed)
 
-		result = self.fetch_catches_up(2)
-		for entry_id in self.billed_entries:
+		self.fetch_catches_up(ids, 2)
+		for entry_id in ids:
 			self.assertTrue(self.exported(entry_id))
-		self.assert_token_nowhere(result)
 
 	def test_a_revoked_permission_leaves_every_entry_pending_until_it_is_granted_again(self):
-		invoice = self.draft()
+		ids = self.stored_pending()
 		self.kimai.revoke("edit_export_other_timesheet")
-		self.kimai.requests.clear()
-
-		invoice.submit()
-
-		self.assertEqual(invoice.docstatus, 1)
-		# A 403 concerns the entry, not the connection, so every entry is tried.
-		for entry_id in self.billed_entries:
-			self.assertEqual((self.reads(entry_id), self.toggles(entry_id)), (1, 1))
-			self.assertFalse(self.exported(entry_id))
-		self.assert_pending_after_submit(*self.billed_entries)
 
 		still = self.run_fetch()
+
+		# Kimai decides a 403 per entry, so two refusals do not end a round: each entry is asked about once. Only
+		# three in a row would (test_export_round_ends).
+		for entry_id in ids:
+			self.assertEqual((self.reads(entry_id), self.toggles(entry_id)), (1, 1))
+			self.assertFalse(self.exported(entry_id))
+			self.assertEqual(self.pending(entry_id), 1)
 		self.assertEqual((still.counters.export_caught_up, still.counters.export_pending), (0, 2))
+		self.assertEqual(still.outcome, Outcome.PARTIAL)
 		exports = [detail for detail in still.details if detail.reason is Reason.EXPORT]
-		self.assertEqual(sorted(detail.entry_id for detail in exports), sorted(self.billed_entries))
+		self.assertEqual([detail.entry_id for detail in exports], ids)
 		self.assertTrue(all(detail.text.startswith("permission_missing: ") for detail in exports))
 		self.assert_token_nowhere(still)
 
 		self.kimai.grant("edit_export_other_timesheet")
-		self.fetch_catches_up(2)
-		for entry_id in self.billed_entries:
+		self.fetch_catches_up(ids, 2)
+		for entry_id in ids:
 			self.assertTrue(self.exported(entry_id))
 
 	def test_a_mark_toggled_at_the_same_moment_stays_pending_and_is_caught_up(self):
-		invoice = self.draft()
+		first, second = self.stored_pending()
 		self.kimai.race_next_toggle()
 
-		invoice.submit()
+		raced = self.run_fetch()
 
-		self.assertEqual(invoice.docstatus, 1)
-		self.assertEqual((self.pending(self.a1), self.pending(self.a2)), (1, 0))
-		self.assertFalse(self.exported(self.a1))
-		self.assertTrue(self.exported(self.a2))
-		self.assert_pending_after_submit(self.a1)
+		self.assertEqual((self.pending(first), self.pending(second)), (1, 0))
+		self.assertFalse(self.exported(first))
+		self.assertTrue(self.exported(second))
+		self.assertEqual((raced.counters.export_caught_up, raced.counters.export_pending), (1, 1))
 
-		self.fetch_catches_up(1)
-		self.assertTrue(self.exported(self.a1))
-		self.assert_token_nowhere()
+		self.fetch_catches_up([first, second], 1)
+		self.assertTrue(self.exported(first))
 
 	def test_an_entry_deleted_in_kimai_is_reported_and_not_pending_forever(self):
-		invoice = self.draft()
-		del self.kimai.entries[self.a1]
-
-		invoice.submit()
-
-		self.assertEqual(invoice.docstatus, 1)
-		self.assertEqual((self.pending(self.a1), self.pending(self.a2)), (0, 0))
-		self.assertTrue(self.exported(self.a2))
-		(notice,) = self.notices()
-		self.assertEqual(notice["indicator"], "orange")
-		self.assertIn("1", notice["message"])
+		first, second = self.stored_pending()
+		gone = self.name_of(first)
+		del self.kimai.entries[first]
 
 		result = self.run_fetch()
-		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (0, 0))
 
-	def test_switched_off_settings_leave_everything_pending_without_a_request(self):
-		invoice = self.draft()
-		self.settings(enabled=0)
-		self.kimai.requests.clear()
-
-		invoice.submit()
-
-		self.assertEqual(invoice.docstatus, 1)
-		self.assertEqual(self.kimai.requests, [])
-		self.assert_pending_after_submit(*self.billed_entries)
-
-		self.settings(enabled=1)
-		self.fetch_catches_up(2)
-		for entry_id in self.billed_entries:
-			self.assertTrue(self.exported(entry_id))
-
-	def test_incomplete_settings_leave_everything_pending_and_nothing_raises(self):
-		invoice = self.draft()
-		# Written past the form's validation, as a half-edited record would be found.
-		frappe.db.set_single_value("Stempelwerk Settings", "kimai_url", "")
-		self.kimai.requests.clear()
-
-		invoice.submit()
-
-		self.assertEqual(invoice.docstatus, 1)
-		self.assertEqual(self.kimai.requests, [])
-		self.assert_pending_after_submit(*self.billed_entries)
-
-	def test_a_failed_release_stays_pending_and_the_next_fetch_releases(self):
-		# The same flag after a cancel means "release": the state is derived from the cancelled invoice.
-		invoice = self.submitted()
-		self.published.reset_mock()
-		self.kimai.fail_next(ErrorCode.TIMEOUT)
-
-		invoice.cancel()
-
-		self.assertEqual(invoice.docstatus, 2)
-		for entry_id in self.billed_entries:
-			self.assertTrue(self.exported(entry_id))
-		self.assert_pending_after_submit(*self.billed_entries)
-
-		result = self.fetch_catches_up(2)
-		for entry_id in self.billed_entries:
-			self.assertFalse(self.exported(entry_id))
-		self.assert_token_nowhere(result)
-		names = sorted(self.name_of(entry_id) for entry_id in self.billed_entries)
-		self.assertEqual(self.billed(self.create()), names)
-
-	def test_a_submit_whose_marking_failed_but_was_cancelled_before_the_fetch_releases_nothing(self):
-		invoice = self.draft()
-		self.kimai.fail_next(ErrorCode.UNREACHABLE)
-		invoice.submit()
-		self.kimai.fail_next(ErrorCode.UNREACHABLE)
-		invoice.cancel()
-		self.kimai.requests.clear()
-
-		self.fetch_catches_up(2)
-
-		for entry_id in self.billed_entries:
-			self.assertFalse(self.exported(entry_id))
-			self.assertEqual(self.toggles(entry_id), 0)
+		# Nothing is left to mark: the flag goes without a time of a mark, and the entry is named once.
+		[detail] = [detail for detail in result.details if detail.reason is Reason.EXPORT]
+		self.assertEqual(detail.entry_id, first)
+		self.assertTrue(detail.text.startswith("entry_gone: "))
+		self.assertEqual((result.counters.export_caught_up, result.counters.export_pending), (2, 0))
+		self.assertTrue(self.exported(second))
+		self.assertEqual(self.pending(second), 0)
+		# The entry left Kimai's open set, so the same run removes its draft.
+		self.assertFalse(frappe.db.exists("Timesheet", gone))
+		self.assertEqual(result.counters.removed, 1)

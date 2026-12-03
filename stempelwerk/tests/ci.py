@@ -47,7 +47,7 @@ EXAMPLE_FIELD = "invented_note"
 # For each DocType in install.TRACES, the DocTypes of the app its examples name. The copy of the settings appears
 # only at the removal, when Frappe deletes the single document, so the check after it covers that one.
 EXAMPLE_TRACES = {
-	"Deleted Document": [install.FETCH_LOG, install.BILLING_RUN],
+	"Deleted Document": [install.FETCH_LOG, install.SYNC_ITEM, install.SYNC_LOG],
 	"Version": [install.MAPPING],
 	"Comment": [install.MAPPING],
 	"DocShare": [install.MAPPING],
@@ -313,7 +313,7 @@ KINDS = (
 	Kind(
 		"user settings",
 		found_user_settings,
-		lambda: [f"table {install.PAGE}::Administrator"],
+		lambda: [f"table {install.MAPPING}::Administrator", f"table {install.PAGE}::Administrator"],
 		used=True,
 	),
 	Kind(
@@ -322,14 +322,7 @@ KINDS = (
 		lambda: [f"{install.FETCH_LOG_SERIES}{now_datetime():%Y}-"],
 		used=True,
 	),
-	# The example run of make_examples counts in it.
-	Kind(
-		"counters of the billing run's naming series",
-		_series(install.BILLING_RUN_SERIES),
-		lambda: [f"{install.BILLING_RUN_SERIES}{now_datetime():%Y}-"],
-		used=True,
-	),
-	# The app brings no role: the billing page is for the Accounts Manager and the Accounts User of ERPNext.
+	# The app brings no role: its workspace and its page are for roles of ERPNext (api_contract.PAGE_ROLES).
 	Kind("roles", _roles, lambda: [], exact=True),
 	Kind("Scheduled Job Types", _scheduled_jobs, _expected_scheduled_jobs, exact=True),
 	Kind("Dock of the app", _docks, _expected_docks, exact=True),
@@ -379,6 +372,8 @@ def make_examples():
 
 	from stempelwerk.kimai.fetch_result import FetchResult
 	from stempelwerk.stempelwerk.doctype.kimai_fetch_log import kimai_fetch_log
+	from stempelwerk.stempelwerk.doctype.kimai_sync_log import kimai_sync_log
+	from stempelwerk.sync.result import CREATED, Outcome, Result
 
 	frappe.set_user("Administrator")
 
@@ -425,24 +420,24 @@ def make_examples():
 	doctype, fieldname = install.owned_fields()[0]
 	make_property_setter(doctype, fieldname, "hidden", "1", "Check")
 
-	# A billing run and a fetch log record that someone deleted, which leave copies, and the fetch log a counter.
-	run = frappe.get_doc(
-		{
-			"doctype": install.BILLING_RUN,
-			"from_date": "2026-11-01",
-			"to_date": "2026-11-30",
-			"company": site_data.company(),
-			"rounding": "15",
-			"grouping": "project",
-			"state": "Queued",
-		}
-	).insert(ignore_permissions=True)
-	frappe.delete_doc(install.BILLING_RUN, run.name, ignore_permissions=True)
+	# A fetch log record that someone deleted, which leaves a copy and a counter.
 	moment = datetime.now(UTC)
 	log = kimai_fetch_log.store(FetchResult(started=moment, finished=moment))
 	frappe.delete_doc(install.FETCH_LOG, log, ignore_permissions=True)
 
-	# What the billing page saves for its user, written from the cache to the table as Frappe does.
+	# A note of the master data sync that was deleted as a document, which leaves a copy with the name of its record.
+	note = frappe.get_doc({"doctype": install.SYNC_ITEM, "kind": "Customer", "record": EXAMPLE_CUSTOMER})
+	note.insert(ignore_permissions=True)
+	frappe.delete_doc(install.SYNC_ITEM, note.name, ignore_permissions=True)
+
+	# A record of the sync log that someone deleted, which leaves a copy with the names of the records of its run.
+	sync_log = kimai_sync_log.store(
+		Result(outcomes=(Outcome("Customer", EXAMPLE_CUSTOMER, CREATED),), started=moment, finished=moment)
+	)
+	frappe.delete_doc(install.SYNC_LOG, sync_log, ignore_permissions=True)
+
+	# What the list of a DocType and a page save for their user, written from the cache to the table as Frappe does.
+	update_user_settings(install.MAPPING, {"invented": 1})
 	update_user_settings(install.PAGE, {"invented": 1})
 	sync_user_settings()
 

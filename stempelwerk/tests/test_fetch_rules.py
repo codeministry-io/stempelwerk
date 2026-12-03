@@ -16,7 +16,6 @@ from stempelwerk.kimai.fetch_rules import (
 	RESOLVED,
 	Collected,
 	Draft,
-	Look,
 	Problem,
 	Refusal,
 	Resolution,
@@ -26,7 +25,6 @@ from stempelwerk.kimai.fetch_rules import (
 	draft_for,
 	hours_of,
 	local_naive,
-	marks_stale,
 	not_saved,
 	query,
 	refusal,
@@ -113,7 +111,6 @@ def draft(**changes) -> Draft:
 		"settings_company": "Invented Company",
 		"project_company": None,
 		"project_customer": "Invented Customer Ltd",
-		"kept_state": None,
 	}
 	values.update(changes)
 	the_entry = values.pop("entry", entry())
@@ -129,7 +126,6 @@ class TestRefusal:
 			"token": "invented-token",
 			"start_date": date(2026, 11, 1),
 			"company": "Invented Company",
-			"default_item": "Invented Service",
 			"interval": "Hourly",
 		}
 		values.update(changes)
@@ -150,7 +146,6 @@ class TestRefusal:
 			{"start_date": None},
 			{"company": None},
 			{"company": "  "},
-			{"default_item": ""},
 			{"interval": "Weekly"},
 		],
 	)
@@ -245,7 +240,7 @@ class TestCollect:
 
 
 class TestDraft:
-	def test_a_mapped_entry_is_ready_with_every_value(self):
+	def test_a_mapped_entry_is_mapped_with_every_value(self):
 		made = draft(entry=entry(break_seconds=900))
 		assert made.kimai_id == "4711"
 		assert (made.employee, made.customer, made.company) == (
@@ -253,7 +248,7 @@ class TestDraft:
 			"Invented Customer Ltd",
 			"Invented Company",
 		)
-		assert (made.state, made.missing_part) == (State.READY, "")
+		assert (made.state, made.missing_part) == (State.MAPPED, "")
 		assert made.from_time == datetime(2026, 11, 3, 9, 0)
 		# The row holds the working time from the begin on: the break is not part of it.
 		assert made.to_time == datetime(2026, 11, 3, 10, 30)
@@ -291,26 +286,17 @@ class TestDraft:
 		assert (made.state, made.missing_part, made.activity_type) == (State.UNMAPPED, "Activity", None)
 		assert made.project == "PROJ-0031"
 
-	def test_a_project_of_another_customer_is_not_ready(self):
+	def test_a_project_of_another_customer_is_not_mapped(self):
 		made = draft(project_customer="Another Customer")
 		assert (made.state, made.missing_part) == (State.UNMAPPED, PROJECT_OF_OTHER_CUSTOMER)
 
 	def test_a_project_without_a_customer_does_not_contradict_the_customer(self):
-		assert draft(project_customer=None).state is State.READY
+		assert draft(project_customer=None).state is State.MAPPED
 
 	def test_missing_parts_win_over_the_conflict(self):
 		missing = (MissingPart(MappingKind.CUSTOMER, 12, "Invented Customer Ltd"),)
 		made = draft(result=mapped(customer=None, missing=missing), project_customer="Another Customer")
 		assert made.missing_part == "Customer"
-
-	def test_an_excluded_entry_stays_excluded_whatever_its_mapping_says(self):
-		missing = (MissingPart(MappingKind.USER, 7, "Ada Example"),)
-		made = draft(result=mapped(employee=None, missing=missing), kept_state="Excluded")
-		assert (made.state, made.missing_part) == (State.EXCLUDED, "User")
-
-	@pytest.mark.parametrize("kept", ["Ready", "Unmapped", "", None])
-	def test_another_kept_state_is_decided_anew(self, kept):
-		assert draft(kept_state=kept).state is State.READY
 
 	def test_a_running_entry_has_no_draft(self):
 		with pytest.raises(ValueError, match="running"):
@@ -397,40 +383,28 @@ class TestVanished:
 		assert vanished(["07", "x", "", "5"], set(), clean=True) == ("5",)
 
 
-FREE = Look(invoiced=False, pending=False)
-STALE_MARKS = (Problem.STALE_GONE, Problem.STALE_CHANGED)
+class TestMarked:
+	"""Whether the absence of an entry from Kimai's open set may be the app's own doing."""
 
+	def test_an_entry_the_app_never_marked_is_expected_in_the_open_set(self):
+		assert not fetch_rules.marked(exported_at=None, pending=0)
+		assert not fetch_rules.marked(exported_at="", pending=None)
 
-class TestMarksStale:
-	"""A freed Timesheet is marked only when it was free before Kimai's open set was read and is still free after."""
+	def test_an_entry_whose_mark_kimai_took_is_marked(self):
+		assert fetch_rules.marked(exported_at=datetime(2026, 11, 30, 8, 0), pending=0)
 
-	@pytest.mark.parametrize("problem", STALE_MARKS)
-	def test_free_before_and_after_is_marked(self, problem):
-		assert marks_stale(problem, before=FREE, after=FREE)
+	def test_an_entry_whose_mark_is_still_pending_counts_as_marked(self):
+		# Kimai may have taken the mark while the flag could not be written.
+		assert fetch_rules.marked(exported_at=None, pending=1)
 
-	@pytest.mark.parametrize("problem", STALE_MARKS)
-	def test_on_an_invoice_before_the_read_is_not_marked(self, problem):
-		assert not marks_stale(problem, before=Look(invoiced=True, pending=False), after=FREE)
-
-	@pytest.mark.parametrize("problem", STALE_MARKS)
-	def test_put_on_an_invoice_during_the_read_is_not_marked(self, problem):
-		assert not marks_stale(problem, before=FREE, after=Look(invoiced=True, pending=False))
-
-	def test_gone_is_not_marked_while_the_release_was_pending_before_the_read(self):
-		assert not marks_stale(Problem.STALE_GONE, before=Look(invoiced=False, pending=True), after=FREE)
-
-	def test_gone_is_not_marked_when_the_flag_is_pending_after_the_read(self):
-		assert not marks_stale(Problem.STALE_GONE, before=FREE, after=Look(invoiced=False, pending=True))
-
-	def test_changed_is_marked_whatever_the_flag(self):
-		# Skipped for a pending flag, it would stay billable with values Kimai no longer has.
-		pending = Look(invoiced=False, pending=True)
-		assert marks_stale(Problem.STALE_CHANGED, before=pending, after=pending)
-
-	@pytest.mark.parametrize("problem", [problem for problem in Problem if problem not in STALE_MARKS])
-	def test_a_problem_that_leaves_no_stale_mark_is_refused(self, problem):
-		with pytest.raises(ValueError, match=problem.value):
-			marks_stale(problem, before=FREE, after=FREE)
+	def test_only_the_timesheet_decides(self):
+		# No word of an invoice or of billing is left in what the fetch reports or decides.
+		assert not hasattr(fetch_rules, "marks_stale")
+		assert not hasattr(fetch_rules, "Look")
+		for problem, text in fetch_rules.PROBLEM_TEXTS.items():
+			assert "bill" not in problem.value
+			assert "invoice" not in text
+			assert "bill" not in text
 
 
 class TestDetails:
@@ -456,7 +430,6 @@ class TestDetails:
 			"mandatory",
 			"validation",
 			"error",
-			"billed_changed",
 			"timesheet_cancelled",
 			"not_removed",
 			"stale_gone",
@@ -487,7 +460,6 @@ def resolution(**changes) -> Resolution:
 		"settings_company": "Invented Company",
 		"project_company": None,
 		"project_customer": "Invented Customer Ltd",
-		"kept_state": None,
 	}
 	values.update(changes)
 	result = values.pop("result", mapped())
@@ -500,7 +472,6 @@ class TestResolution:
 			{},
 			{"project_company": "Project Company"},
 			{"project_customer": "Another Customer"},
-			{"kept_state": "Excluded"},
 			{
 				"result": mapped(
 					activity_type=None, missing=(MissingPart(MappingKind.ACTIVITY, 5, "Invented"),)
@@ -514,12 +485,12 @@ class TestResolution:
 				name: getattr(resolved, name) for name in RESOLVED
 			}
 
-	def test_a_mapped_result_is_ready_with_every_target(self):
+	def test_a_mapped_result_is_mapped_with_every_target(self):
 		assert resolution() == Resolution(
 			employee="HR-EMP-00007",
 			customer="Invented Customer Ltd",
 			company="Invented Company",
-			state=State.READY,
+			state=State.MAPPED,
 			missing_part="",
 			activity_type="Consulting",
 			project="PROJ-0031",
@@ -530,13 +501,9 @@ class TestResolution:
 		made = resolution(result=mapped(employee=None, missing=missing))
 		assert (made.state, made.missing_part, made.employee) == (State.UNMAPPED, "User", None)
 
-	def test_a_project_of_another_customer_is_not_ready(self):
+	def test_a_project_of_another_customer_is_not_mapped(self):
 		made = resolution(project_customer="Another Customer")
 		assert (made.state, made.missing_part) == (State.UNMAPPED, PROJECT_OF_OTHER_CUSTOMER)
-
-	def test_an_excluded_entry_stays_excluded_and_its_targets_follow_the_mapping(self):
-		made = resolution(result=mapped(project="PROJ-0032"), kept_state="Excluded")
-		assert (made.state, made.missing_part, made.project) == (State.EXCLUDED, "", "PROJ-0032")
 
 
 class TestStoredReferences:
@@ -658,16 +625,51 @@ def _legacy(references: str) -> str:
 
 
 class TestStale:
-	def test_the_stale_problems_name_the_reason_and_that_the_entry_is_not_billed(self):
+	def test_the_stale_problems_name_the_reason_and_the_submitted_timesheet(self):
 		gone = not_saved(4711, Problem.STALE_GONE)
 		assert (gone.entry_id, gone.reason) == (4711, Reason.NOT_SAVED)
 		assert gone.text.startswith("stale_gone: ")
-		assert "never billed" in gone.text
+		assert "submitted" in gone.text
 		changed_detail = not_saved(4711, Problem.STALE_CHANGED)
 		assert changed_detail.text.startswith("stale_changed: ")
-		assert "never billed" in changed_detail.text
+		assert "submitted" in changed_detail.text
 
 	def test_the_stale_reason_of_a_problem(self):
 		assert fetch_rules.stale_reason(Problem.STALE_GONE) is Stale.GONE
 		assert fetch_rules.stale_reason(Problem.STALE_CHANGED) is Stale.CHANGED
-		assert fetch_rules.stale_reason(Problem.BILLED_CHANGED) is None
+		assert fetch_rules.stale_reason(Problem.OVERLAP) is None
+
+
+class TestSeenOpen:
+	"""What the fetch does about the mark of a Timesheet whose entry it has just read in Kimai's open set."""
+
+	MARKED_AT = datetime(2026, 11, 30, 8, 0)
+
+	def test_with_the_mark_on_an_entry_that_is_not_flagged_yet_is_flagged(self):
+		assert fetch_rules.seen_open(marks=True, pending=0, exported_at=None) is fetch_rules.Seen.FLAG
+		assert fetch_rules.seen_open(marks=True, pending=None, exported_at="") is fetch_rules.Seen.FLAG
+		# Kimai took the mark once and shows none now: the entry is marked again.
+		assert (
+			fetch_rules.seen_open(marks=True, pending=0, exported_at=self.MARKED_AT) is fetch_rules.Seen.FLAG
+		)
+
+	def test_with_the_mark_on_a_flagged_entry_is_left_to_the_catch_up(self):
+		assert fetch_rules.seen_open(marks=True, pending=1, exported_at=None) is fetch_rules.Seen.KEEP
+
+	def test_with_the_mark_off_an_entry_that_carries_nothing_of_a_mark_is_left_as_it_is(self):
+		assert fetch_rules.seen_open(marks=False, pending=0, exported_at=None) is fetch_rules.Seen.KEEP
+		assert fetch_rules.seen_open(marks=False, pending=None, exported_at="") is fetch_rules.Seen.KEEP
+
+	def test_with_the_mark_off_a_flag_or_a_time_of_the_mark_is_forgotten_as_kimai_shows_the_entry_open(self):
+		assert fetch_rules.seen_open(marks=False, pending=1, exported_at=None) is fetch_rules.Seen.FORGET
+		assert (
+			fetch_rules.seen_open(marks=False, pending=0, exported_at=self.MARKED_AT)
+			is fetch_rules.Seen.FORGET
+		)
+		assert (
+			fetch_rules.seen_open(marks=False, pending=1, exported_at=self.MARKED_AT)
+			is fetch_rules.Seen.FORGET
+		)
+
+	def test_the_values_are_stable(self):
+		assert [seen.value for seen in fetch_rules.Seen] == ["flag", "forget", "keep"]

@@ -9,9 +9,9 @@ repos:
       # Markdown uses two trailing spaces as a hard line break. The generated diagram pages under docs/ are
       # self-contained, and their check compares their bytes with the receipt of their render, so no hook rewrites them.
       - id: trailing-whitespace
-        exclude: '\.md$|^docs/(architecture|entry-lifecycle|submit-sequence)\.html$'
+        exclude: '\.md$|^docs/(architecture|entry-lifecycle|import-sequence)\.html$'
       - id: end-of-file-fixer
-        exclude: '^docs/(architecture|entry-lifecycle|submit-sequence)\.html$'
+        exclude: '^docs/(architecture|entry-lifecycle|import-sequence)\.html$'
       - id: mixed-line-ending
         args: ['--fix=lf']
       - id: check-merge-conflict
@@ -23,7 +23,7 @@ repos:
       # The generated diagram pages are the only files above the default of 500 kB: each carries its viewer, so it
       # opens without a network.
       - id: check-added-large-files
-        exclude: '^docs/(architecture|entry-lifecycle|submit-sequence)\.html$'
+        exclude: '^docs/(architecture|entry-lifecycle|import-sequence)\.html$'
       - id: check-executables-have-shebangs
       - id: detect-private-key
       # Changes reach main only through a reviewed pull request.

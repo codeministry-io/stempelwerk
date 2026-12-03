@@ -1,5 +1,5 @@
 """The common ground of the bench tests of the fetch: a fake Kimai behind the transport hook, switched-on settings,
-one ERPNext customer, project, activity type, employee and item from site_data, the matching Kimai customer,
+one ERPNext customer, project, activity type and employee from site_data, the matching Kimai customer,
 project, activity and user, and a mapping row for each. All data is invented.
 
 Each test runs in the transaction of IntegrationTestCase and is rolled back afterwards; the fetch itself never
@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from stempelwerk.kimai import fetch, site
+from stempelwerk.kimai import export, fetch, site
 from stempelwerk.mapping.rules import document_name
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import BASE_URL, TOKEN, FakeKimai
@@ -23,9 +23,17 @@ START_DATE = "2026-11-01"
 
 
 class FetchCase(IntegrationTestCase):
+	# Whether a fetch marks the entries it stored as exported in Kimai, as the app does when it ships: the switch of
+	# the settings every test of the class starts with. A test class about entries that stay in Kimai's open set
+	# after their import (followed, updated, removed when they vanish) switches it off.
+	marks_after_import = True
+
 	def setUp(self):
 		super().setUp()
 		frappe.set_user("Administrator")
+		# The place a stopped round of marking left for the next one is in the cache, which no rollback empties.
+		frappe.cache.delete_value(export.RESUME_KEY)
+		self.addCleanup(frappe.cache.delete_value, export.RESUME_KEY)
 		self.kimai = FakeKimai(token=TOKEN)
 		hook = patch.object(site, "transport", self.kimai.transport())
 		hook.start()
@@ -36,7 +44,6 @@ class FetchCase(IntegrationTestCase):
 		self.project = site_data.project(name="Fetch Test Project", customer=self.customer)
 		self.activity_type = site_data.activity_type(name="Fetch Test Consulting")
 		self.employee = site_data.employee(name="Fetch Test Person")
-		self.item = site_data.item(code="Fetch Test Service")
 		# The default of ERPNext, set here so a site that changed it does not hide the overlap check.
 		frappe.db.set_single_value("Projects Settings", "ignore_user_time_overlap", 0)
 		frappe.db.set_single_value("Projects Settings", "ignore_employee_time_overlap", 0)
@@ -68,8 +75,9 @@ class FetchCase(IntegrationTestCase):
 				"fetch_interval": "Hourly",
 				"start_date": START_DATE,
 				"company": self.company,
-				"default_item": self.item,
 				"require_employee_mapping": 1,
+				"mark_after_import": int(self.marks_after_import),
+				"release_on_delete": 1,
 				**values,
 			}
 		)

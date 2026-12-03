@@ -55,7 +55,7 @@ class FetchScheduleTest(FetchCase):
 		return [call for call in self.publish.call_args_list if call.args[:1] == (api_contract.FETCH_EVENT,)]
 
 	def page_user(self) -> str:
-		"""An invented user with a role of the billing page, made within the transaction of the test."""
+		"""An invented user with a role of the page, made within the transaction of the test."""
 		email = "stempelwerk-fetch-reader@example.com"
 		if not frappe.db.exists("User", email):
 			frappe.get_doc(
@@ -95,7 +95,7 @@ class FetchScheduleTest(FetchCase):
 	def test_the_first_run_fetches_and_writes_one_record_with_its_counters(self):
 		finished = self.entry()
 		self.entry(running=True)
-		# The status goes to the users of the billing page, and a fresh site has none: the Administrator is left
+		# The status goes to the users of the page, and a fresh site has none: the Administrator is left
 		# out on purpose. So this test gives the site one such user and looks for the event addressed to them.
 		reader = self.page_user()
 
@@ -182,10 +182,12 @@ class FetchScheduleTest(FetchCase):
 	# --- the hook -------------------------------------------------------------------------------------------------
 
 	def test_the_hook_calls_the_scheduled_fetch_every_15_minutes(self):
-		# The entry also closes dead billing runs (test_batch); the fetch is its first method.
 		self.assertEqual(list(hooks.scheduler_events), ["cron"])
 		self.assertEqual(list(hooks.scheduler_events["cron"]), [CRON])
-		self.assertEqual(hooks.scheduler_events["cron"][CRON][0], fetch.SCHEDULED)
+		# The entry of the master data sync stands beside it, in the same cadence (stempelwerk.sync.run.scheduled).
+		self.assertEqual(
+			hooks.scheduler_events["cron"][CRON], [fetch.SCHEDULED, "stempelwerk.sync.run.scheduled"]
+		)
 		self.assertEqual(fetch.SCHEDULED, "stempelwerk.kimai.fetch.scheduled")
 		# The record comes from sync_jobs, which migrate runs, but whether it is on the site when this test runs
 		# depends on the order of the tests: test_install calls after_uninstall, which deletes it through

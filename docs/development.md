@@ -6,21 +6,29 @@ are in [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md) and a
 ## Layers
 
 1. **Pure modules, without a Frappe import.** Every decision that can be made without a site: the Kimai client and
-   the reading of entries (`stempelwerk/kimai/client.py`, `records.py`, `fetch_rules.py`, `fetch_result.py`,
-   `messages.py`), the mapping (`stempelwerk/mapping/rules.py`), rounding, grouping, preview, draft plan, report,
-   runs and export mark (`stempelwerk/billing/rounding.py`, `grouping.py`, `preview.py`, `open_entries.py`,
-   `draft_plan.py`, `report.py`, `run_rules.py`, `batch_rules.py`, `export_rules.py`), the settings rules
-   (`stempelwerk/settings_rules.py`), the fields on stock DocTypes (`stempelwerk/timesheet_fields.py`,
-   `stempelwerk/invoice_fields.py`) and the contract of the page (`stempelwerk/api_contract.py`). The list that
+   the reading of entries (`stempelwerk/kimai/client.py`, `records.py`), what a fetch does with an entry and what
+   its result holds (`fetch_rules.py`, `fetch_result.py`), the export mark (`export_rules.py`), the messages
+   (`messages.py`), the mapping (`stempelwerk/mapping/rules.py`), the overview (`stempelwerk/overview/rules.py`),
+   the settings rules (`stempelwerk/settings_rules.py`), the fields on Timesheet
+   (`stempelwerk/timesheet_fields.py`), the contract of the page (`stempelwerk/api_contract.py`),
+   `stempelwerk/about.py`, and of the master data sync its rules, its result, its field and the rules of the
+   reconciliation (`stempelwerk/sync/rules.py`, `result.py`, `fields.py`, `reconcile_rules.py`). The list that
    counts is `[tool.coverage.run] source` in `pyproject.toml`.
-2. **The thin Frappe layer.** It reads and writes the site and calls the pure modules: the `site.py` modules, the
-   fetch (`stempelwerk/kimai/fetch.py`), drafts, batch, export and report on the site
-   (`stempelwerk/billing/drafts.py`, `batch.py`, `export.py`, `report_site.py`), the DocType controllers, the hooks,
-   the installer (`stempelwerk/install.py`), the functions callers use without the page (`stempelwerk/operations.py`)
-   and the whitelisted methods of the page (`stempelwerk/api.py`).
-3. **The page.** Vue components under `stempelwerk/public/js/billing/`, built by Frappe's own build from
-   `billing.bundle.js`. The decisions of each component live in a plain module beside it (`customer_list.js`,
-   `entry_list.js`, `summary_bar.js` and so on), so they are tested without a DOM.
+2. **The thin Frappe layer.** It reads and writes the site and calls the pure modules: the `site.py` modules in
+   `kimai/`, `mapping/` and `overview/`, the fetch (`stempelwerk/kimai/fetch.py`), the export mark on the site
+   (`stempelwerk/kimai/export.py`), the hook of a deleted Timesheet (`stempelwerk/timesheet_events.py`), the hooks,
+   the run and the reconciliation of the master data sync (`stempelwerk/sync/hooks.py`, `run.py`, `reconcile.py`,
+   which import Frappe only inside their functions), the DocType
+   controllers, the hooks, the installer (`stempelwerk/install.py`), the functions callers use without the page
+   (`stempelwerk/operations.py`) and the whitelisted methods of the page (`stempelwerk/api.py`). `operations.py`
+   itself imports neither Frappe nor `api.py`; the `site.py` modules import Frappe only inside their functions.
+3. **The page.** The desk page `stempelwerk-import` is a document with a short script and a style under
+   `stempelwerk/stempelwerk/page/stempelwerk_import/`: the script makes the frame of the page, names the brand mark
+   before the title and hands the element and the page object to the bundle. The interface is a set of Vue
+   components under `stempelwerk/public/js/import/`, built by Frappe's own build from `import.bundle.js`. The
+   decisions of each component live in a plain module beside it (the route, the store, the keyboard, the menu, the
+   states and one per component), so they are tested without a DOM. What the page shows is described in
+   [overview.md](overview.md#what-the-page-shows).
 
 `stempelwerk/tests/test_boundary.py` reads the syntax tree of every module and fails when a pure module imports
 Frappe or a module of the Frappe layer.
@@ -49,19 +57,49 @@ pure modules. These tests need neither Frappe nor a network.
 
 ### The harness of the page
 
-With bun, as `stempelwerk/tests/billing_harness/README.md` describes:
+`stempelwerk/tests/page_harness/` checks the import overview without a bench. It is development tooling: the app
+does not import it and Frappe does not build it. Its `README.md` lists every file; in short:
+
+- `contract.json` is a copy of `stempelwerk.api_contract.describe()`, which the tests of the harness hold the page
+  to; `stempelwerk/tests/test_page_harness.py` holds the copy to the contract itself, without bun.
+- `*.test.js` are unit tests of the page's plain modules and render each component to HTML with Vue's server
+  renderer and a stand-in store; `fixtures.js` holds invented example answers in the shapes of the contract.
+- `build.mjs` compiles and bundles the page the way Frappe's build does and checks what the bundle defines.
+- `index.html`, `desk.js` and `serve.mjs` show the compiled bundle in a browser on a stand-in desk that answers
+  from the fixtures, keeps what a mapping and a fetch change, and draws the head of the page with the app's own
+  icon sprite and page style.
+- `fetch_desk_css.mjs` reads the desk's real stylesheet and the faces of its font out of Frappe's official image,
+  pinned by digest, into `.cache/`; `shoot.mjs` drives the page in the Chromium of the machine. Neither `.cache/`
+  nor `shots/` is committed.
+
+With [bun](https://bun.sh) 1.4.4:
 
 ```sh
-cd stempelwerk/tests/billing_harness
+cd stempelwerk/tests/page_harness
 bun install --frozen-lockfile
-bun test
-bun build.mjs
+bun test                                        # the unit tests, with coverage
+bun build.mjs                                   # the build check
+bun fetch_desk_css.mjs                          # once: the desk's stylesheet into .cache/ (needs docker)
+CHROMIUM=/usr/bin/google-chrome bun shoot.mjs   # the browser run: screenshots and the keyboard walk into shots/
 ```
 
-`bun test` runs the unit tests of the page's modules and renders each component and layout to HTML with Vue's
-server renderer, with 100 % of lines and functions of the page's modules; `bun build.mjs` compiles and bundles the
-page and checks what the bundle defines. esbuild and Vue are pinned to the versions Frappe v16.61.0 builds with. No
-CI job runs the harness today; it runs locally.
+`bun test` fails below 100 % of lines and functions of the page's plain modules (`bunfig.toml`); the components
+themselves are rendered, not counted. `bun build.mjs && bun serve.mjs` serves the harness on
+`http://127.0.0.1:8137/` to look at the page in a browser. esbuild and Vue are pinned to the versions Frappe
+v16.61.0 builds with.
+
+The browser run takes every scenario of `fixtures.js` at 390, 820 and 1440 pixels in the light and the dark theme,
+in German, as a screenshot, and walks the page with the keyboard alone at each width in both themes
+(`shots/keyboard.md`). It fails on a console error, a failed request, horizontal overflow at 390 pixels, a touch
+target under 44 pixels below 1200, a flaw of the look it can measure (a dot that is not round, a pill cut by its
+cell, a fetch status of more than two lines, a date over two lines, a line cut without a title that says it whole)
+and on a step of the walk that does not land where it should with a focus ring that stands out from its ground.
+`bun shoot.mjs --check` runs the checks without screenshots and without the desk's stylesheet. The run proves the
+page on a stand-in desk, not inside a running desk.
+
+In CI, the workflow `.github/workflows/app.yml` runs the unit tests and the build check in the job "Import
+overview without bench" and the browser run in the job "Import overview in a browser", which keeps `shots/` as an
+artifact.
 
 ### Tests with a bench
 
@@ -77,7 +115,7 @@ records.
 | | Workflow audit (zizmor) | the workflows have no finding of zizmor at severity low or above |
 | `.github/workflows/app.yml` | Tests without bench | the pure modules pass their tests at 100 % coverage |
 | | Semgrep | the app passes the Frappe semgrep rules and the Python correctness rules, at pinned commits, run locally |
-| | Frappe site (ERPNext 16) | on a fresh site with Frappe and ERPNext v16.61.0, MariaDB and wkhtmltopdf: the app installs; a second migrate changes nothing the app owns on stock DocTypes; the assets build; the tests with a bench pass; everything the app puts on a site is present (`check_the_site_with_the_app`); after `bench uninstall-app` all of it is gone (`check_the_site_without_the_app`) and the site still migrates |
+| | Frappe site (ERPNext 16) | on a fresh site with Frappe and ERPNext v16.61.0 and MariaDB: the app installs; a second migrate changes nothing the app owns on stock DocTypes; the assets build; the tests with a bench pass; everything the app puts on a site is present (`check_the_site_with_the_app`); after `bench uninstall-app` all of it is gone (`check_the_site_without_the_app`) and the site still migrates |
 | `.github/workflows/release.yml` | | runs both workflows above on a tagged commit before it drafts a release |
 
 The presence and absence checks read one list of kinds in `stempelwerk/tests/ci.py`: DocTypes and their tables,
@@ -107,17 +145,41 @@ test commit before its implementation commit.
 Texts of the user interface are English in the source, `_()` in Python and `__()` in JavaScript, with a German row in
 `stempelwerk/translations/de.csv`. `stempelwerk/tests/test_translations.py` checks in both directions: every text of
 the app has its row, and every row belongs to a text that still exists. `stempelwerk/tests/translation_sources.py`
-collects the texts from Python, JavaScript, Vue, the DocType files, the Print Format and the field definitions,
+collects the texts from Python, JavaScript, Vue, the DocType files and the field definitions,
 reading them as source without running the modules.
 
 ## The page held to the Python contract
 
-`stempelwerk/api_contract.py` names every method of the page with its verb and arguments, the limits and the codes
-of a refusal; `stempelwerk/api.py` has one whitelisted method per entry. Both sides are held to it:
+`stempelwerk/api_contract.py` names every method of the page with its verb and arguments, the keys of its answer,
+the limits and the codes of a refusal; `stempelwerk/api.py` has one whitelisted method per entry, and
+`describe()` gives all of it as plain values for a tool that does not read Python. Both sides are held to it:
 
-- `stempelwerk/tests/test_api_contract.py` and `test_api_interface.py` check the server side;
-- `stempelwerk/tests/test_billing_page_contract.py` reads the page's files as text and holds `api.js` to the
-  contract, checks that every text of the page has its German row, that the page uses only the desk's custom
-  properties and no colour or browser storage of its own, and that the harness stays pinned;
-- `server_contract.test.js` and `contract_components.test.js` in the harness check the page's side of the same
-  answers.
+- `stempelwerk/tests/test_api_contract.py` checks the contract itself without a bench;
+  `stempelwerk/tests/test_api_access.py` checks on a site that the module holds exactly the methods of the
+  contract and that each refuses the wrong verb, a guest and a user without a role of the page, and
+  `test_api_interface.py` that a refusal leaves its code in the response;
+- `stempelwerk/tests/test_boundary.py` checks that every whitelisted method names one verb, starts with
+  `check_access` and calls its namesake in `operations.py`;
+- `stempelwerk/tests/test_page_harness.py` holds the harness's copy of the contract to it, and the tests of the
+  harness hold the page to that copy.
+
+## The removed invoicing
+
+Version 0.1.0 created invoice drafts; the app no longer does. Two tests keep it that way:
+`stempelwerk/tests/test_no_invoicing.py` checks on a site that fetch, mapping and the calls of the page read and
+write no Sales Invoice and that no hook or field of the app concerns one, and `stempelwerk/tests/test_app_files.py`
+checks without a bench that no file of the app names the removed parts.
+
+## The diagrams
+
+`docs/architecture.html`, `docs/entry-lifecycle.html` and `docs/import-sequence.html` are generated from the
+`.archify.json` files beside them with the diagram tool archify, and each `.svg` is exported
+from its HTML page. The JSON files are the sources: change them, never the generated files. Each node names the
+lines of the code it stands for, so a diagram is rendered again when those move.
+
+```sh
+node <archify>/bin/archify.mjs finalize architecture docs/architecture.archify.json docs/architecture.html --repo-root . --quality showcase --json
+node <archify>/bin/export-svg.mjs docs/architecture.html docs/architecture.svg
+```
+
+The other two are rendered the same way, with `lifecycle` and `sequence` as the type.

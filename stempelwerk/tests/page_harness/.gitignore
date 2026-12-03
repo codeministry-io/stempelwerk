@@ -1,0 +1,6 @@
+# The bundle build.mjs writes.
+dist/
+# Frappe's stylesheet, fetched by fetch_desk_css.mjs: MIT licensed, but not ours to ship.
+.cache/
+# The screenshots, the keyboard log and the report of shoot.mjs.
+shots/

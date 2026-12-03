@@ -119,11 +119,11 @@ from frappe import _, _lt
 
 frappe.throw(_("No Kimai entries in this period"))
 LABEL = _lt("Fetch now")
-WORD = N_("Billed")
+WORD = N_("Booked")
 frappe.msgprint(frappe._("Saved"))
 """
 	assert sorted(texts(python_texts(code, "app/example.py"))) == [
-		("Billed", None),
+		("Booked", None),
 		("Fetch now", None),
 		("No Kimai entries in this period", None),
 		("Saved", None),
@@ -165,7 +165,7 @@ _(LABELS["hours"])
 
 @pytest.mark.parametrize(
 	"call",
-	['_(f"Billed {count} entries")', '_("Billed " + str(count))', '_("Billed {0}".format(count))'],
+	['_(f"Booked {count} entries")', '_("Booked " + str(count))', '_("Booked {0}".format(count))'],
 )
 def test_python_text_built_before_the_lookup_stops_the_guard(call):
 	with pytest.raises(SourceError, match=r"app/example.py:1: a translated text must be one string"):
@@ -180,11 +180,11 @@ def test_python_context_that_is_not_a_string_stops_the_guard():
 def test_script_calls_in_every_kind_of_string_are_found():
 	code = """
 frappe.msgprint(__("Fetch finished"));
-const title = __('Billing');
+const title = __('Calendar');
 const hint = __(`Select a customer`);
 """
 	assert sorted(texts(script_texts(code, "app/example.js"))) == [
-		("Billing", None),
+		("Calendar", None),
 		("Fetch finished", None),
 		("Select a customer", None),
 	]
@@ -209,10 +209,10 @@ def test_script_calls_inside_placeholders_and_arguments_are_found():
 	code = """
 const line = `${__("Hours")}: ${format(hours, { unit: __("h") })}`;
 frappe.msgprint(__("{0} of {1}", [__("Entries"), total]));
-const label = __(billed ? __("Billed") : __("Open"));
+const label = __(booked ? __("Booked") : __("Open"));
 """
 	assert sorted(texts(script_texts(code, "app/example.js"))) == [
-		("Billed", None),
+		("Booked", None),
 		("Entries", None),
 		("Hours", None),
 		("Open", None),
@@ -269,7 +269,7 @@ def test_script_calls_without_a_string_are_translated_at_run_time():
 
 
 @pytest.mark.parametrize(
-	"call", ['__("Billed " + count);', "__(`Billed ${count} entries`);", '__("Billed" count);']
+	"call", ['__("Booked " + count);', "__(`Booked ${count} entries`);", '__("Booked" count);']
 )
 def test_script_text_built_before_the_lookup_stops_the_guard(call):
 	with pytest.raises(SourceError, match=r"app/example.js:1: a translated text must"):
@@ -298,13 +298,13 @@ def test_script_that_ends_inside_a_bracket_stops_the_guard():
 
 def test_template_calls_of_jinja_and_of_the_desk_are_found():
 	code = """
-<h1>{{ _("Activity report") }}</h1>
+<h1>{{ _("Fetch summary") }}</h1>
 <p>{{ _('Total', context="Sum") }}</p>
 <td title="{{ __('Hours') }}">{%= __("Rate") %}</td>
 <p>Plain text with a (bracket) and some_function("Not a text")</p>
 """
 	assert sorted(texts(template_texts(code, "app/example.html", ("_", "__")))) == [
-		("Activity report", None),
+		("Fetch summary", None),
 		("Hours", None),
 		("Rate", None),
 		("Total", None),
@@ -340,7 +340,7 @@ DOCTYPE = {
 		{"fieldname": "target", "fieldtype": "Link", "options": "Customer"},
 		{"fieldname": "column_break", "fieldtype": "Column Break"},
 	],
-	"links": [{"group": "Billing", "link_doctype": "Sales Invoice"}],
+	"links": [{"group": "Calendar", "link_doctype": "Timesheet"}],
 	"permissions": [{"role": "Accounts Manager", "read": 1}],
 }
 
@@ -349,7 +349,7 @@ def test_doctype_names_labels_descriptions_options_html_and_groups_are_found():
 	# HTML is kept whole, markup included, as Frappe's extractor takes it.
 	assert sorted(texts(json_texts(json.dumps(DOCTYPE), "app/kimai_mapping.json"))) == [
 		("<p>Map each record once.</p>", None),
-		("Billing", None),
+		("Calendar", None),
 		("Customer", None),
 		("Kimai ID", None),
 		("Kimai Mapping", None),
@@ -367,25 +367,25 @@ def test_workspace_labels_descriptions_formats_and_content_are_found():
 		"charts": [{"label": "Hours per month"}],
 		"number_cards": [{"label": "Open entries"}],
 		"links": [{"label": "Mappings", "description": "Kimai to ERPNext"}, {"type": "Card Break"}],
-		"shortcuts": [{"label": "Billing", "format": "{} open"}],
-		"quick_lists": [{"label": "Recent invoices"}],
+		"shortcuts": [{"label": "Calendar", "format": "{} open"}],
+		"quick_lists": [{"label": "Recent entries"}],
 		"content": json.dumps(
 			[
-				{"type": "header", "data": {"text": "Bill your time"}},
+				{"type": "header", "data": {"text": "Book your time"}},
 				{"type": "paragraph", "data": {"text": "From Kimai"}},
-				{"type": "shortcut", "data": {"shortcut_name": "Billing"}},
+				{"type": "shortcut", "data": {"shortcut_name": "Calendar"}},
 			]
 		),
 	}
 	assert sorted(texts(json_texts(json.dumps(workspace), "app/stempelwerk.json"))) == [
-		("Bill your time", None),
-		("Billing", None),
+		("Book your time", None),
+		("Calendar", None),
 		("From Kimai", None),
 		("Hours per month", None),
 		("Kimai to ERPNext", None),
 		("Mappings", None),
 		("Open entries", None),
-		("Recent invoices", None),
+		("Recent entries", None),
 		("Stempelwerk", None),
 		("{} open", None),
 	]
@@ -394,17 +394,17 @@ def test_workspace_labels_descriptions_formats_and_content_are_found():
 @pytest.mark.parametrize(
 	("document", "expected"),
 	[
-		({"doctype": "Sidebar", "title": "Time", "items": [{"label": "Billing"}, {}]}, ["Billing", "Time"]),
+		({"doctype": "Sidebar", "title": "Time", "items": [{"label": "Calendar"}, {}]}, ["Calendar", "Time"]),
 		({"doctype": "Workspace Sidebar", "title": "Time", "items": [{"label": "Runs"}]}, ["Runs", "Time"]),
 		({"doctype": "Desktop Icon", "label": "Stempelwerk"}, ["Stempelwerk"]),
 		({"doctype": "Report", "report_name": "Unbilled Hours"}, ["Unbilled Hours"]),
-		({"doctype": "Page", "name": "stempelwerk-billing", "title": "Billing"}, ["Billing"]),
-		({"doctype": "Page", "name": "stempelwerk-billing"}, ["stempelwerk-billing"]),
+		({"doctype": "Page", "name": "stempelwerk-import", "title": "Calendar"}, ["Calendar"]),
+		({"doctype": "Page", "name": "stempelwerk-import"}, ["stempelwerk-import"]),
 		(
-			{"doctype": "Print Format", "name": "Activity Report", "html": '<th>{{ _("Hours") }}</th>'},
+			{"doctype": "Print Format", "name": "Fetch Summary", "html": '<th>{{ _("Hours") }}</th>'},
 			["Hours"],
 		),
-		({"doctype": "Print Format", "name": "Activity Report"}, []),
+		({"doctype": "Print Format", "name": "Fetch Summary"}, []),
 		({"doctype": "Dock", "items": [{"title": "Stempelwerk"}]}, []),
 	],
 )
@@ -430,17 +430,17 @@ def test_hooks_give_the_app_title_and_labels_but_not_the_description():
 	code = """
 app_name = "stempelwerk"
 app_title = "Stempelwerk"
-app_description = "Bills time tracked in Kimai"
-add_to_apps_screen = [{"name": "stempelwerk", "title": "Stempelwerk Billing", "route": "/app/billing"}]
+app_description = "Keeps time tracked in Kimai"
+add_to_apps_screen = [{"name": "stempelwerk", "title": "Stempelwerk Calendar", "route": "/app/import"}]
 standard_navbar_items = [{"item_label": "Kimai Status", "item_type": "Route"}, {"item_type": "Separator"}]
-standard_help_items = [{"item_label": "Billing Guide"}]
+standard_help_items = [{"item_label": "Calendar Guide"}]
 x, y = 1, 2
 """
 	assert sorted(texts(hooks_texts(code, "app/hooks.py"))) == [
-		("Billing Guide", None),
+		("Calendar Guide", None),
 		("Kimai Status", None),
 		("Stempelwerk", None),
-		("Stempelwerk Billing", None),
+		("Stempelwerk Calendar", None),
 	]
 
 
@@ -450,9 +450,9 @@ def test_hooks_read_without_running_them_must_be_literals():
 
 
 def test_modules_are_one_per_line():
-	assert list(module_texts("Stempelwerk\n\n Billing \n", "app/modules.txt")) == [
+	assert list(module_texts("Stempelwerk\n\n Calendar \n", "app/modules.txt")) == [
 		(("Stempelwerk", None), "app/modules.txt:1"),
-		(("Billing", None), "app/modules.txt:3"),
+		(("Calendar", None), "app/modules.txt:3"),
 	]
 
 
@@ -608,4 +608,4 @@ def test_collect_reads_the_field_definitions_of_python_modules(tmp_path):
 
 def test_the_collector_sees_the_labels_of_the_timesheet_fields(found):
 	assert any(place.startswith("stempelwerk/timesheet_fields.py:") for place in found["Kimai ID", None])
-	assert ("Excluded", None) in found
+	assert ("Mapped", None) in found

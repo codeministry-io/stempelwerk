@@ -1,0 +1,195 @@
+{
+ "actions": [],
+ "allow_copy": 1,
+ "allow_import": 0,
+ "allow_rename": 0,
+ "autoname": "hash",
+ "creation": "2026-12-03 12:00:00.000000",
+ "description": "One record per run of the master data sync that had something to do: when it ran, how it ended, how many records it created, changed, hid, mapped and failed for, and the reason of each failed record. Stempelwerk writes these records itself; nobody can make or change one.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "title",
+  "started",
+  "finished",
+  "column_break_status",
+  "status",
+  "section_counts",
+  "records_created",
+  "records_updated",
+  "records_hidden",
+  "column_break_counts",
+  "records_mapped",
+  "records_failed",
+  "records_open",
+  "section_error",
+  "error_code",
+  "error_message",
+  "section_details",
+  "details",
+  "details_omitted"
+ ],
+ "fields": [
+  {
+   "fieldname": "title",
+   "fieldtype": "Data",
+   "label": "Title",
+   "hidden": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "started",
+   "fieldtype": "Datetime",
+   "label": "Started",
+   "reqd": 1,
+   "search_index": 1,
+   "in_standard_filter": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished",
+   "fieldtype": "Datetime",
+   "label": "Finished",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_status",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Success\nPartial\nFailed",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "read_only": 1,
+   "description": "Partial means that some records could not be sent, or that the run used up its time; they are listed below or wait for the next run. Failed means that the run ended with an error."
+  },
+  {
+   "fieldname": "section_counts",
+   "fieldtype": "Section Break",
+   "label": "Counts"
+  },
+  {
+   "fieldname": "records_created",
+   "fieldtype": "Int",
+   "label": "Created",
+   "non_negative": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Records of ERPNext this run created in Kimai."
+  },
+  {
+   "fieldname": "records_updated",
+   "fieldtype": "Int",
+   "label": "Updated",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Records this run changed in Kimai."
+  },
+  {
+   "fieldname": "records_hidden",
+   "fieldtype": "Int",
+   "label": "Hidden",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Records this run hid in Kimai."
+  },
+  {
+   "fieldname": "column_break_counts",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "records_mapped",
+   "fieldtype": "Int",
+   "label": "Mapped",
+   "non_negative": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Records of ERPNext this run tied to a record of the same name that Kimai held already, instead of creating one."
+  },
+  {
+   "fieldname": "records_failed",
+   "fieldtype": "Int",
+   "label": "Failed",
+   "non_negative": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "Records this run could not send; each is listed below with its reason."
+  },
+  {
+   "fieldname": "records_open",
+   "fieldtype": "Int",
+   "label": "Still open",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Records that still waited to be sent to Kimai when this run ended, the refused ones among them. The list Kimai Sync Item names each."
+  },
+  {
+   "fieldname": "section_error",
+   "fieldtype": "Section Break",
+   "label": "Error",
+   "depends_on": "eval:doc.error_code"
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code",
+   "read_only": 1
+  },
+  {
+   "fieldname": "error_message",
+   "fieldtype": "Small Text",
+   "label": "Error Message",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_details",
+   "fieldtype": "Section Break",
+   "label": "Records Not Sent"
+  },
+  {
+   "fieldname": "details",
+   "fieldtype": "Table",
+   "label": "Details",
+   "options": "Kimai Sync Log Detail",
+   "read_only": 1
+  },
+  {
+   "fieldname": "details_omitted",
+   "fieldtype": "Int",
+   "label": "Further Records Not Listed",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Records that failed but are left out of the list above, so that the record stays small."
+  }
+ ],
+ "hide_toolbar": 0,
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-03 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Kimai Sync Log",
+ "naming_rule": "Random",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "delete": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "started",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "title",
+ "track_changes": 0
+}

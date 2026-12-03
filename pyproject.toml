@@ -2,7 +2,7 @@
 name = "stempelwerk"
 # A neutral author: the repository is public, so no person, company or address appears here.
 authors = [{ name = "Stempelwerk contributors" }]
-description = "Bills time tracked in Kimai from ERPNext: finished Kimai time entries become Timesheets and Sales Invoice drafts"
+description = "Keeps time tracked in Kimai in ERPNext: finished Kimai time entries become Timesheets"
 requires-python = ">=3.14"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -72,32 +72,29 @@ docstring-code-format = true
 testpaths = [
   "stempelwerk/tests/test_about.py",
   "stempelwerk/tests/test_translations.py",
-  "stempelwerk/tests/test_rounding.py",
   "stempelwerk/tests/test_kimai_records.py",
   "stempelwerk/tests/test_kimai_client.py",
   "stempelwerk/tests/test_app_files.py",
-  "stempelwerk/tests/test_report.py",
   "stempelwerk/tests/test_mapping_rules.py",
-  "stempelwerk/tests/test_grouping.py",
   "stempelwerk/tests/test_kimai_paging.py",
-  "stempelwerk/tests/test_preview.py",
   "stempelwerk/tests/test_settings_rules.py",
   "stempelwerk/tests/test_timesheet_fields.py",
   "stempelwerk/tests/test_kimai_export.py",
-  "stempelwerk/tests/test_overview.py",
   "stempelwerk/tests/test_fake_kimai.py",
   "stempelwerk/tests/test_kimai_messages.py",
   "stempelwerk/tests/test_fetch_result.py",
   "stempelwerk/tests/test_boundary.py",
   "stempelwerk/tests/test_api_contract.py",
-  "stempelwerk/tests/test_run_rules.py",
   "stempelwerk/tests/test_fetch_rules.py",
-  "stempelwerk/tests/test_open_entries.py",
-  "stempelwerk/tests/test_billing_page_contract.py",
-  "stempelwerk/tests/test_draft_plan.py",
   "stempelwerk/tests/test_export_rules.py",
-  "stempelwerk/tests/test_batch_rules.py",
-  "stempelwerk/tests/test_report_files.py",
+  "stempelwerk/tests/test_overview_rules.py",
+  "stempelwerk/tests/test_page_harness.py",
+  "stempelwerk/tests/test_kimai_master_client.py",
+  "stempelwerk/tests/test_sync_rules.py",
+  "stempelwerk/tests/test_sync_fields.py",
+  "stempelwerk/tests/test_sync_result.py",
+  "stempelwerk/tests/test_reconcile_rules.py",
+  "stempelwerk/tests/test_sync_timeout_passes.py",
 ]
 addopts = "--strict-markers"
 
@@ -106,25 +103,21 @@ addopts = "--strict-markers"
 # module as they are added; a module that imports Frappe is tested with a bench and stays out of this list.
 source = [
   "stempelwerk.about",
-  "stempelwerk.billing.rounding",
   "stempelwerk.kimai.records",
   "stempelwerk.kimai.client",
-  "stempelwerk.billing.report",
   "stempelwerk.mapping.rules",
-  "stempelwerk.billing.grouping",
-  "stempelwerk.billing.preview",
   "stempelwerk.settings_rules",
   "stempelwerk.timesheet_fields",
   "stempelwerk.kimai.messages",
   "stempelwerk.kimai.fetch_result",
   "stempelwerk.api_contract",
-  "stempelwerk.billing.run_rules",
   "stempelwerk.kimai.fetch_rules",
-  "stempelwerk.billing.open_entries",
-  "stempelwerk.billing.draft_plan",
-  "stempelwerk.billing.export_rules",
-  "stempelwerk.billing.batch_rules",
-  "stempelwerk.invoice_fields",
+  "stempelwerk.kimai.export_rules",
+  "stempelwerk.overview.rules",
+  "stempelwerk.sync.rules",
+  "stempelwerk.sync.fields",
+  "stempelwerk.sync.result",
+  "stempelwerk.sync.reconcile_rules",
 ]
 branch = true
 

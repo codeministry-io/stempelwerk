@@ -12,7 +12,6 @@ from stempelwerk.kimai.fetch_result import Outcome, Reason
 from stempelwerk.tests.fake_kimai import PLUS_ONE, TOKEN
 from stempelwerk.tests.fetch_case import FetchCase
 from stempelwerk.timesheet_fields import (
-	EXCLUSION_REASON,
 	KIMAI_ID,
 	LAST_SEEN,
 	MISSING_PART,
@@ -40,9 +39,8 @@ class FetchCreatesTimesheetsTest(FetchCase):
 		self.assertEqual(doc.employee, self.employee)
 		self.assertEqual(doc.customer, self.customer)
 		self.assertEqual(doc.company, self.company)
-		self.assertEqual(doc.get(STATE), State.READY)
+		self.assertEqual(doc.get(STATE), State.MAPPED)
 		self.assertFalse(doc.get(MISSING_PART))
-		self.assertFalse(doc.get(EXCLUSION_REASON))
 		self.assertIsNotNone(doc.get(LAST_SEEN))
 
 		row = doc.time_logs[0]
