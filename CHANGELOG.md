@@ -43,8 +43,10 @@ The details are in `docs/app.md` under "Coming from version 0.1.0".
   "Released only" and is a filter of the list. A released project takes its customer along.
 - The reconciliation: "Reconcile with Kimai" on the settings form compares the customers, projects and activity
   types of both systems by their exact names, shows per kind what it would map, create in Kimai and leave open
-  with the reason, and writes only when the plan on the screen is confirmed and still current. "Sync now" beside it
-  queues a run. Both are for the System Manager alone.
+  with the reason, and writes only when the plan on the screen is confirmed and still current. A plan lists at most
+  100 records per list and a confirmation writes the listed ones and no other; the plans after it hold the rest.
+  "Sync now" beside it queues a run and says how many records wait for Kimai. Both are for the System Manager
+  alone.
 - The DocTypes Kimai Sync Log with Kimai Sync Log Detail, one record per run that had something to do with its
   counters (created, updated, hidden, mapped, failed, still open) and the reason of each failed record, kept for
   90 days, and Kimai Sync Item, the note of a record that waits for Kimai. Both are read by the System Manager
