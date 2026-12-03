@@ -1,0 +1,335 @@
+"""A call of the master data sync that the API token is not allowed to make names the Kimai permission that is
+missing, in the sync log, where an administrator reads it.
+
+Kimai answers each such call with 403 and says no more; which permission the call needs is read in Kimai's source
+(stempelwerk.kimai.client.PERMISSION_MESSAGES). Creating a customer, a project or an activity needs
+`create_customer`, `create_project` or `create_activity`, changing one `edit_customer`, `edit_project` or
+`edit_activity`, and the lists need the API permission alone, `api_access`. A run sends the lists and the creates;
+the changes are asked of the client and of the sentence the run would write for them.
+
+A token without a permission lacks it for every record, so a run that is refused three times in a row for a
+missing permission ends there, as the marking of the fetch does: the records it did not get to stay noted without
+a request, and the reason stands once on the record of the run. All data is invented."""
+
+import frappe
+
+from stempelwerk.kimai import site
+from stempelwerk.kimai.client import WRITES, Call, ErrorCode, KimaiError
+from stempelwerk.sync import fields, run
+from stempelwerk.tests import site_data
+from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
+from stempelwerk.tests.test_sync_switch import (
+	ALL,
+	CUSTOMERS,
+	NOTE,
+	PROJECTS,
+	RELEASED_ONLY,
+	SWITCHES,
+	SyncSwitchCase,
+)
+
+MAPPING = "Kimai Mapping"
+LOG = "Kimai Sync Log"
+ERROR_LOG = "Error Log"
+ROUTES = {"Customer": "/api/customers", "Project": "/api/projects", "Activity": "/api/activities"}
+CREATE_PERMISSIONS = {
+	"Customer": "create_customer",
+	"Project": "create_project",
+	"Activity": "create_activity",
+}
+# The permission each call of the client for master data needs, as the sentence of its 403 has to name it.
+PERMISSIONS = {
+	Call.CUSTOMERS: "api_access",
+	Call.PROJECTS: "api_access",
+	Call.ACTIVITIES: "api_access",
+	Call.CREATE_CUSTOMER: "create_customer",
+	Call.UPDATE_CUSTOMER: "edit_customer",
+	Call.CREATE_PROJECT: "create_project",
+	Call.UPDATE_PROJECT: "edit_project",
+	Call.CREATE_ACTIVITY: "create_activity",
+	Call.UPDATE_ACTIVITY: "edit_activity",
+}
+
+
+class SyncPermissionsCase(SyncSwitchCase):
+	"""Every kind switched on, a token that may create and change all three, and no trace of an earlier run."""
+
+	def setUp(self):
+		super().setUp()
+		self.kimai.permissions |= SYNC_PERMISSIONS
+		frappe.db.delete(MAPPING, {"kind": ["in", list(ROUTES)]})
+		frappe.db.delete(LOG)
+		frappe.db.delete(ERROR_LOG)
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL))
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+		self.customer_of_projects: str | None = None
+
+	def make(self, kind: str, name: str) -> str:
+		"""A new record of the kind, saved as a person saves it in the desk. A project belongs to a customer that
+		is in Kimai and mapped."""
+		if kind == "Customer":
+			return site_data.customer(name)
+		if kind == "Activity":
+			return site_data.activity_type(name)
+		if self.customer_of_projects is None:
+			customer = site_data.customer("Invented Customer Of Projects Without Permission Ltd")
+			frappe.get_doc(
+				{
+					"doctype": MAPPING,
+					"kind": "Customer",
+					"kimai_id": self.kimai.add_customer(
+						"Invented Customer Of Projects Without Permission Ltd"
+					),
+					"target": customer,
+				}
+			).insert(ignore_permissions=True)
+			frappe.db.delete(NOTE, {"kind": "Customer", "record": customer})
+			self.customer_of_projects = customer
+		return self.project(name, self.customer_of_projects)
+
+	def project(self, name: str, customer: str, **values) -> str:
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Project",
+					"project_name": name,
+					"company": self.company,
+					"customer": customer,
+					**values,
+				}
+			)
+			.insert(ignore_permissions=True, ignore_mandatory=True)
+			.name
+		)
+
+	def creates(self, kind: str) -> int:
+		return self.kimai.counts()[("POST", ROUTES[kind])]
+
+	def logs(self) -> list:
+		return [
+			frappe.get_doc(LOG, name) for name in frappe.get_all(LOG, pluck="name", order_by="creation asc")
+		]
+
+	def states(self) -> list[tuple[str, str, str | None]]:
+		return [(note["record"], note["state"], note["error_code"]) for note in self.notes()]
+
+
+class RefusedCreateTest(SyncPermissionsCase):
+	def test_the_403_of_each_create_names_its_permission_in_the_detail_of_the_log(self):
+		for kind, permission in CREATE_PERMISSIONS.items():
+			with self.subTest(kind=kind):
+				frappe.db.delete(LOG)
+				record = self.make(kind, f"Invented {kind} Without The Permission")
+				self.kimai.revoke(permission)
+
+				run.run_locked()
+
+				self.kimai.grant(permission)
+				(log,) = self.logs()
+				(detail,) = log.details
+				self.assertEqual(
+					(detail.kind, detail.record, detail.error_code), (kind, record, "permission_missing")
+				)
+				self.assertIn(permission, detail.text)
+				# No other permission of the sync is named: the sentence is about this call.
+				for other in SYNC_PERMISSIONS - {permission}:
+					self.assertNotIn(other, detail.text)
+				self.assertEqual((log.status, log.records_failed), ("Partial", 1))
+				self.assertEqual(self.creates(kind), 1)
+				self.assertEqual(self.states(), [(record, "Pending", "permission_missing")])
+				frappe.db.delete(NOTE)
+
+	def test_the_403_of_a_customer_sent_ahead_of_its_project_names_create_customer(self):
+		customer = site_data.customer("Invented Customer Ahead Without The Permission Ltd")
+		frappe.db.delete(NOTE)
+		name = self.project("Invented Project Behind It", customer)
+		self.kimai.revoke("create_customer")
+
+		run.run_locked()
+
+		(log,) = self.logs()
+		self.assertEqual(
+			[(row.kind, row.record, row.error_code) for row in log.details],
+			[("Customer", customer, "permission_missing"), ("Project", name, "customer_not_synced")],
+		)
+		self.assertIn("create_customer", log.details[0].text)
+		self.assertEqual(frappe.get_all(ERROR_LOG), [])
+
+
+class RefusedListTest(SyncPermissionsCase):
+	def test_the_403_of_each_list_names_the_api_permission_in_the_detail_and_on_the_run(self):
+		for kind in ROUTES:
+			with self.subTest(kind=kind):
+				frappe.db.delete(LOG)
+				frappe.db.delete(NOTE)
+				record = self.make(kind, f"Invented {kind} Behind A Refused List")
+				self.kimai.requests.clear()
+				self.kimai.revoke("api_access")
+
+				run.run_locked()
+
+				self.kimai.grant("api_access")
+				self.assertEqual(
+					[(request.method, request.route) for request in self.kimai.requests],
+					[("GET", ROUTES[kind])],
+				)
+				(log,) = self.logs()
+				(detail,) = log.details
+				self.assertEqual(
+					(detail.kind, detail.record, detail.error_code), (kind, record, "permission_missing")
+				)
+				self.assertIn("api_access", detail.text)
+				# Without the list nothing of the kind can be sent, so the run ends there with the same reason.
+				self.assertEqual((log.status, log.error_code), ("Failed", "permission_missing"))
+				self.assertIn("api_access", log.error_message)
+
+
+class EveryCallTest(SyncPermissionsCase):
+	def test_every_call_for_master_data_has_a_sentence_that_names_its_permission(self):
+		"""The run writes `site.describe` of the error into the detail, whichever call was refused; the changes,
+		which no run sends yet, are asked here."""
+		calls = [
+			call
+			for call in Call
+			if call in WRITES or call in (Call.CUSTOMERS, Call.PROJECTS, Call.ACTIVITIES)
+		]
+		self.assertEqual(set(calls), set(PERMISSIONS))
+
+		for language in ("en", "de"):
+			frappe.local.lang = language
+			self.addCleanup(setattr, frappe.local, "lang", "en")
+			for call, permission in PERMISSIONS.items():
+				with self.subTest(language=language, call=call):
+					text = site.describe(KimaiError(ErrorCode.PERMISSION_MISSING, status=403, call=call))
+
+					self.assertIn(permission, text)
+					for other in set(PERMISSIONS.values()) - {permission}:
+						self.assertNotIn(other, text)
+
+	def test_the_403_of_each_change_reaches_the_sentence_with_its_permission(self):
+		client = site.client()
+		customer = self.kimai.add_customer("Invented Kept Customer Ltd")
+		project = self.kimai.add_project("Invented Kept Project", customer=customer)
+		activity = self.kimai.add_activity("Invented Kept Work")
+		changes = {
+			"edit_customer": lambda: client.update_customer(customer, "Invented Renamed Customer Ltd", True),
+			"edit_project": lambda: client.update_project(
+				project, "Invented Renamed Project", True, customer
+			),
+			"edit_activity": lambda: client.update_activity(activity, "Invented Renamed Work", True),
+		}
+
+		for permission, change in changes.items():
+			with self.subTest(permission=permission):
+				self.kimai.revoke(permission)
+
+				with self.assertRaises(KimaiError) as refused:
+					change()
+
+				self.assertEqual(refused.exception.code, ErrorCode.PERMISSION_MISSING)
+				self.assertIn(permission, site.describe(refused.exception))
+
+
+class ThreeInARowTest(SyncPermissionsCase):
+	def test_three_refusals_in_a_row_end_the_run_and_the_rest_stays_pending_without_a_request(self):
+		names = sorted(
+			self.make("Customer", f"Invented Customer Without Permission {number}") for number in range(5)
+		)
+		self.kimai.revoke("create_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual(self.creates("Customer"), 3)
+		self.assertEqual((result.failed, result.stopped), (3, "permission_missing"))
+		self.assertEqual(
+			self.states(),
+			[(name, "Pending", "permission_missing") for name in names[:3]]
+			+ [(name, "Pending", None) for name in names[3:]],
+		)
+		(log,) = self.logs()
+		self.assertEqual(
+			(log.status, log.error_code, log.records_failed), ("Failed", "permission_missing", 3)
+		)
+		# The reason of the run stands once, with the permission; the two records it left are counted as open.
+		self.assertIn("create_customer", log.error_message)
+		self.assertEqual([row.record for row in log.details], names[:3])
+		self.assertEqual(log.records_open, 5)
+		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+
+		self.kimai.grant("create_customer")
+		later = run.run_locked()
+
+		self.assertEqual((later.created, later.stopped), (5, None))
+		self.assertEqual(self.notes(), [])
+
+	def test_two_refusals_in_a_row_do_not_end_the_run(self):
+		for number in range(2):
+			self.make("Customer", f"Invented Customer Refused Twice {number}")
+		activity = self.make("Activity", "Invented Work Behind Two Refusals")
+		self.kimai.revoke("create_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual((result.failed, result.created, result.stopped), (2, 1, None))
+		self.assertEqual(frappe.db.get_value(MAPPING, {"kind": "Activity"}, "target"), activity)
+
+	def test_any_other_outcome_starts_the_count_again(self):
+		"""Two customers Kimai refuses, a project it takes, two activities it refuses: never three in a row."""
+		for number in range(2):
+			self.make("Customer", f"Invented Customer Before A Taken Project {number}")
+		self.make("Project", "Invented Project Kimai Takes")
+		for number in range(2):
+			self.make("Activity", f"Invented Work After A Taken Project {number}")
+		self.kimai.revoke("create_customer")
+		self.kimai.revoke("create_activity")
+
+		result = run.run_locked()
+
+		self.assertEqual((result.failed, result.created, result.stopped), (4, 1, None))
+		self.assertEqual([self.creates(kind) for kind in ROUTES], [2, 1, 2])
+
+	def test_a_record_refused_for_another_reason_starts_the_count_again_as_well(self):
+		for name in ("Invented Customer A Without Permission", "Invented Customer B Without Permission"):
+			self.make("Customer", name)
+		# In the order of the run it stands between the two pairs, and its refusal is the name rule's.
+		self.make("Customer", "Invented Customer C")
+		frappe.db.set_value("Customer", "Invented Customer C", "customer_name", "X")
+		for name in ("Invented Customer D Without Permission", "Invented Customer E Without Permission"):
+			self.make("Customer", name)
+		self.kimai.revoke("create_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual((result.failed, result.stopped), (5, None))
+		self.assertEqual(self.creates("Customer"), 4)
+
+	def test_refusals_of_different_calls_count_together(self):
+		"""The count is about the token, not about one permission: two customers and then an activity."""
+		for number in range(2):
+			self.make("Customer", f"Invented Customer Before Refused Work {number}")
+		for number in range(2):
+			self.make("Activity", f"Invented Refused Work {number}")
+		self.kimai.revoke("create_customer")
+		self.kimai.revoke("create_activity")
+
+		result = run.run_locked()
+
+		self.assertEqual((result.failed, result.stopped), (3, "permission_missing"))
+		self.assertEqual([self.creates(kind) for kind in ROUTES], [2, 0, 1])
+		(log,) = self.logs()
+		self.assertIn("create_activity", log.error_message)
+
+	def test_customers_refused_ahead_of_their_projects_count_as_well(self):
+		"""Each project brings a customer of its own that Kimai refuses to create: the refusal is counted with the
+		note of the project, although the project itself fails for its customer."""
+		self.switch(**{CUSTOMERS: RELEASED_ONLY, PROJECTS: RELEASED_ONLY})
+		for number in range(4):
+			customer = site_data.customer(f"Invented Customer Ahead Of Project {number} Ltd")
+			self.project(f"Invented Project Behind Customer {number}", customer, **{fields.FIELD: 1})
+		self.kimai.revoke("create_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual(result.stopped, "permission_missing")
+		self.assertEqual([self.creates(kind) for kind in ROUTES], [3, 0, 0])
+		self.assertEqual(len(self.notes()), 4)

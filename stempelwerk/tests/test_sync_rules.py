@@ -403,6 +403,27 @@ def test_a_failure_of_one_record_does_not_end_the_run(code):
 	assert rules.ends_run(code) is False
 
 
+def test_a_missing_permission_is_counted_per_note_and_anything_else_starts_the_count_again():
+	assert rules.PERMISSION_REFUSALS == 3
+	assert rules.refusals_in_a_row(0, ["permission_missing"]) == 1
+	assert rules.refusals_in_a_row(2, ["permission_missing"]) == 3
+	# A note may carry two outcomes, the customer sent ahead of its project and the project itself.
+	assert rules.refusals_in_a_row(1, ["permission_missing", "customer_not_synced"]) == 2
+	assert rules.refusals_in_a_row(1, iter(["permission_missing", "permission_missing"])) == 2
+	for codes in ([None], ["name_too_short"], ["server_error"], ["customer_not_synced"], [], [None, None]):
+		assert rules.refusals_in_a_row(2, codes) == 0
+
+
+def test_three_missing_permissions_in_a_row_end_the_run_whatever_the_code_of_the_last():
+	assert rules.ends_run("permission_missing") is False
+	assert rules.ends_run("permission_missing", 2) is False
+	assert rules.ends_run("permission_missing", 3) is True
+	assert rules.ends_run("customer_not_synced", 3) is True
+	assert rules.ends_run(None, 4) is True
+	assert rules.ends_run("token_refused", 0) is True
+	assert rules.ends_run("server_error", 0) is False
+
+
 def test_the_time_of_a_run_is_a_share_of_the_timeout_of_its_job():
 	assert rules.deadline(1000.0, 300) == 1000.0 + rules.RUN_SHARE * 300
 	assert 0 < rules.RUN_SHARE < 1
