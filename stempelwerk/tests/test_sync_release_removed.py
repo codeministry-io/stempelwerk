@@ -7,6 +7,8 @@ project that Kimai shows belongs to it. All data is invented."""
 
 import frappe
 
+from stempelwerk import api
+from stempelwerk.sync import hooks as sync_hooks
 from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.test_sync_switch import ALL, OFF, RELEASED_ONLY, SWITCHES
@@ -250,3 +252,73 @@ class CustomerAlongTest(ReleaseCase):
 		run.run()
 
 		self.assertEqual(self.visible(records), [True, True, True])
+
+
+class MappedToAnotherRecordTest(ReleaseCase):
+	"""A person points the row of a customer the sync sent at another customer, one nobody released. What the row
+	remembered of Kimai was said about the customer before, so the row is one made by hand from then on, and no
+	run renames or hides the record of Kimai for a customer that was never sent."""
+
+	def moved(self, label: str, move) -> tuple[int, str]:
+		records = self.released(label)
+		kimai_id = self.kimai_id("Customer", records["Customer"])
+		other = site_data.customer(f"Invented {label} Other Customer Ltd")
+		self.assertTrue(sync_hooks.synced("Customer", records["Customer"]))
+
+		move(kimai_id, other)
+
+		self.assertEqual(
+			frappe.db.get_value(MAPPING, {"kind": "Customer", "kimai_id": kimai_id}, "target"), other
+		)
+		self.kimai.requests.clear()
+		return kimai_id, other
+
+	def assert_left_alone(self, label: str, kimai_id: int, other: str) -> None:
+		self.assertEqual(
+			frappe.db.get_value(
+				MAPPING, {"kind": "Customer", "kimai_id": kimai_id}, ["sent_fingerprint", "hidden_in_kimai"]
+			),
+			(None, 0),
+		)
+		self.assertFalse(sync_hooks.synced("Customer", other))
+		self.assertEqual(self.notes(), [])
+
+		run.scheduled()
+
+		self.assertEqual(self.kimai.requests, [])
+		held = self.kimai.customers[kimai_id]
+		self.assertEqual((held.name, held.visible), (f"Invented {label} Customer Ltd", True))
+		self.assertEqual(self.notes(), [])
+
+	def test_a_row_the_page_points_at_another_record_is_one_made_by_hand_and_the_scheduled_run_sends_nothing(
+		self,
+	):
+		kimai_id, other = self.moved(
+			"Moved On The Page",
+			lambda kimai_id, other: api.map(kind="Customer", kimai_id=str(kimai_id), target=other),
+		)
+
+		self.assert_left_alone("Moved On The Page", kimai_id, other)
+
+	def test_a_row_saved_with_another_target_is_one_made_by_hand_and_the_scheduled_run_sends_nothing(self):
+		def save(kimai_id: int, other: str) -> None:
+			row = frappe.get_doc(MAPPING, {"kind": "Customer", "kimai_id": kimai_id})
+			row.target = other
+			row.save()
+
+		kimai_id, other = self.moved("Moved By A Save", save)
+
+		self.assert_left_alone("Moved By A Save", kimai_id, other)
+
+	def test_a_row_saved_with_the_target_it_has_keeps_what_the_sync_remembered(self):
+		records = self.released("Saved As It Was")
+		row = frappe.get_doc(MAPPING, {"kind": "Customer", "target": records["Customer"]})
+		before = (row.sent_fingerprint, row.hidden_in_kimai)
+
+		row.save()
+
+		self.assertTrue(before[0])
+		self.assertEqual(
+			frappe.db.get_value(MAPPING, row.name, ["sent_fingerprint", "hidden_in_kimai"]), before
+		)
+		self.assertTrue(sync_hooks.synced("Customer", records["Customer"]))
