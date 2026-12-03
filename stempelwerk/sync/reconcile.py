@@ -70,10 +70,10 @@ def request_seconds() -> float:
 
 
 def plan() -> Plan:
-	"""What a reconciliation would do now: the part of it one confirmation carries out. It reads ERPNext and asks Kimai for the lists of the kinds that take
-	part, and writes nothing, on the site or in Kimai. Settings without an address or a token are refused with
-	the sentence of the settings (stempelwerk.kimai.site.client); a Kimai that cannot be read raises the error of
-	the client."""
+	"""What a reconciliation would do now: the part of it one confirmation carries out. It reads ERPNext and asks
+	Kimai for the lists of the kinds that take part, and writes nothing, on the site or in Kimai. Settings without
+	an address or a token are refused with the sentence of the settings (stempelwerk.kimai.site.client); a Kimai
+	that cannot be read raises the error of the client."""
 	return _read().plan
 
 
@@ -120,9 +120,9 @@ def shown() -> SyncPlan:
 
 def carry_out() -> Result | None:
 	"""Read both sides, make the plan and carry it out, under the lock of the sync, as a confirmation does that
-	names the plan of this moment; answer what became of each record, or None when a run or another reconciliation holds the lock, in which case nothing was read or
-	written. One record of the Kimai Sync Log is written when something was mapped, created or failed, as for a
-	run."""
+	names the plan of this moment; answer what became of each record, or None when a run or another
+	reconciliation holds the lock, in which case nothing was read or written. One record of the Kimai Sync Log is
+	written when something was mapped, created or failed, as for a run."""
 	return _locked(None)[1]
 
 
