@@ -645,6 +645,9 @@ def test_the_calls_are_stable():
 		"customers",
 		"create_customer",
 		"update_customer",
+		"activities",
+		"create_activity",
+		"update_activity",
 	}
 
 
