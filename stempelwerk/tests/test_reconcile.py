@@ -642,3 +642,80 @@ class RefusedNoteTest(ReconcileCase):
 			[(customer, "failed", "unreachable")],
 		)
 		self.assertEqual(self.notes(), refused)
+
+
+class CatchUpTest(ReconcileCase):
+	"""A record saved while a reconciliation holds the lock: the job its save queued finds the lock held and ends,
+	and the reconciliation works off no note. So a reconciliation that held the lock queues a run for after the
+	commit of its request, when a note is there by then."""
+
+	def setUp(self):
+		super().setUp()
+		frappe.flags.pop(run.QUEUED_FLAG, None)
+		self.addCleanup(frappe.flags.pop, run.QUEUED_FLAG, None)
+		self.addCleanup(frappe.db.after_commit.reset)
+
+	def saved(self, name: str) -> str:
+		"""A customer saved as a person saves it, without what its own save registered for after the commit."""
+		customer = site_data.customer(name)
+		frappe.db.after_commit.reset()
+		frappe.flags.pop(run.QUEUED_FLAG, None)
+		return customer
+
+	def queued_by(self, work) -> tuple[list, list]:
+		"""The calls for the job of the sync that reached the queue while `work` ran, and those that reached it
+		with the commit behind it."""
+		with patch.object(frappe, "enqueue") as enqueue:
+			work()
+			during = [call for call in enqueue.call_args_list if call.args[:1] == (run.JOB_METHOD,)]
+			frappe.db.after_commit.run()
+		return during, [call for call in enqueue.call_args_list if call.args[:1] == (run.JOB_METHOD,)]
+
+	def test_a_reconciliation_that_leaves_a_note_queues_a_run_for_after_its_commit(self):
+		# Left open for its name, so its note stays.
+		customer = self.saved("X")
+
+		during, after = self.queued_by(reconcile.carry_out)
+
+		self.assertEqual([note["record"] for note in self.notes()], [customer])
+		self.assertEqual(during, [])
+		(queued,) = after
+		self.assertEqual(queued.args, (run.JOB_METHOD,))
+		self.assertEqual(queued.kwargs, {"queue": "short", "job_id": run.JOB_ID, "deduplicate": True})
+		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+
+	def test_a_note_that_arrives_before_the_commit_is_counted(self):
+		def reconcile_and_save():
+			reconcile.carry_out()
+			self.assertEqual(self.notes(), [])
+			self.saved("Invented Customer Saved Behind The Reconciliation Ltd")
+
+		_during, after = self.queued_by(reconcile_and_save)
+
+		self.assertEqual(len(after), 1)
+
+	def test_a_confirmation_of_a_plan_out_of_date_held_the_lock_and_queues_the_run_as_well(self):
+		self.saved("X")
+
+		_during, after = self.queued_by(lambda: reconcile.confirm("0123456789abcdef" * 4))
+
+		self.assertEqual(len(after), 1)
+
+	def test_without_a_note_no_run_is_queued(self):
+		self.kimai.add_customer("Invented Customer Without A Note Left Ltd")
+		self.saved("Invented Customer Without A Note Left Ltd")
+
+		during, after = self.queued_by(reconcile.carry_out)
+
+		self.assertEqual((self.notes(), during, after), ([], [], []))
+
+	def test_a_reconciliation_that_found_the_lock_held_queues_nothing(self):
+		self.saved("X")
+		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		self.assertTrue(lock.acquire())
+		self.addCleanup(run._release, lock)
+
+		during, after = self.queued_by(reconcile.carry_out)
+
+		# The run that holds the lock takes the notes.
+		self.assertEqual((during, after), ([], []))
