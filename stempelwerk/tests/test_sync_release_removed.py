@@ -347,7 +347,11 @@ class MappedToAnotherRecordTest(ReleaseCase):
 		)
 		self.assertTrue(self.kimai.customers[kimai_id].visible)
 		self.assertEqual(self.held("Project", project).customer, kimai_id)
-		self.assertEqual(self.sent(), [("PATCH", "/api/customers/{id}"), ("POST", "/api/projects")])
+		# The show of the customer, the list a run reads before it creates a record, and the create.
+		self.assertEqual(
+			self.sent(),
+			[("PATCH", "/api/customers/{id}"), ("GET", "/api/projects"), ("POST", "/api/projects")],
+		)
 		self.assertEqual(self.notes(), [])
 
 	def test_a_row_saved_with_the_target_it_has_keeps_what_the_sync_remembered(self):
