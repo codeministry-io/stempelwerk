@@ -118,6 +118,7 @@ a save wait for a fetch of minutes, or drop its run.
 Frappe is imported inside the functions, so the package stays importable without a bench."""
 
 import dataclasses
+import functools
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -1224,6 +1225,7 @@ def _send(
 	customer: int | None = None,
 	*,
 	show: bool = True,
+	again: bool = False,
 ) -> Outcome:
 	"""Bring one record of ERPNext that has no mapping to Kimai and write its mapping: take over the record of
 	Kimai with its name that no mapping names yet, or create one. `note` is the note of the record, or None for a
@@ -1235,18 +1237,28 @@ def _send(
 	the note first, before Kimai is asked anything (`_refused_by_kimai`).
 
 	`show` says whether a record that is taken over while Kimai hides it is shown at once, which the run does. The
-	reconciliation does not: it sends no change of a record Kimai holds."""
+	reconciliation does not: it sends no change of a record Kimai holds.
+
+	`again` says that a person asked for this record, as the reconciliation does: a refusal the note holds
+	already is neither a reason to leave the record unsent nor one to keep quiet about it. The record is sent
+	whatever its note says, and a refusal is written to the note and reported, also when it is the one the note
+	held."""
 	from frappe import _
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
 
+	refuse = functools.partial(_refuse, kind, record, note, again=again)
 	try:
 		payload = rules.payload(kind, name, visible=True, customer=customer)
 	except rules.SyncRuleError as error:
-		return _refuse(kind, record, note, error.code, {"name": name})
+		return refuse(error.code, {"name": name})
 	fingerprint = rules.fingerprint(payload)
 	refused = _refused_by_kimai(kind, fingerprint, customer)
-	if note and (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, RECORD_REFUSED, refused):
+	if (
+		not again
+		and note
+		and (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, RECORD_REFUSED, refused)
+	):
 		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
 
 	try:
@@ -1258,17 +1270,17 @@ def _send(
 		)
 		if found.ambiguous:
 			# About the values that would be sent: the same ones meet the same namesakes, or none any more.
-			return _refuse(kind, record, note, AMBIGUOUS_NAME, {}, fingerprint=fingerprint)
+			return refuse(AMBIGUOUS_NAME, {}, fingerprint=fingerprint)
 		if found.kimai_id is None:
 			if not site.sync_action(settings_rules.SYNC_CREATE):
 				# Taking a record over above sends nothing and is no create; this would be one.
-				return _refuse(kind, record, note, rules.CREATE_SWITCHED_OFF, {})
+				return refuse(rules.CREATE_SWITCHED_OFF, {})
 			if kind == rules.Kind.PROJECT and (_known(rules.Kind.CUSTOMER, customer) or {}).get(
 				"hidden_in_kimai"
 			):
 				# Kimai takes no new project under a customer it hides. The run asks here again and creates the
 				# project once the mapping of the customer says that Kimai shows it.
-				return _refuse(kind, record, note, CUSTOMER_HIDDEN, {"customer": customer})
+				return refuse(CUSTOMER_HIDDEN, {"customer": customer})
 			created = getattr(_client(state), CLIENT_CALLS[kind][1])(**payload.values())
 			records.append(created)
 			held, result = created, CREATED
@@ -1279,7 +1291,7 @@ def _send(
 		code = error.code.value
 		text = _describe(state, kind, error)
 		if error.code is ErrorCode.RECORD_REFUSED:
-			return _refuse(kind, record, note, code, {}, text=text, fingerprint=refused)
+			return refuse(code, {}, text=text, fingerprint=refused)
 		if kind not in state.lists or rules.ends_run(code):
 			# Without the list no record of the kind can be sent in this run, and a failure of this kind meets the
 			# next note as well.
@@ -1311,6 +1323,7 @@ def _refuse(
 	*,
 	text: str | None = None,
 	fingerprint: str | None = None,
+	again: bool = False,
 ) -> Outcome:
 	"""A record that is refused, by a rule of the app or by Kimai: it is not sent, its note is set to refused with
 	the code and the fingerprint of the refusal, and the outcome is a failed one with the sentence of the reason.
@@ -1318,14 +1331,19 @@ def _refuse(
 	(rules.refusal_fingerprint).
 
 	A note that holds this very refusal already was reported by the run that set it: the outcome then is a
-	skipped one, which no log lists, and nothing is written. A record without a note, a customer that went ahead
-	of a project, gets one here, so that its refusal is known to the next run as well."""
+	skipped one, which no log lists, and nothing is written; unless a person asked for the record (`again`), who
+	is told the reason once more. A record without a note, a customer that went ahead of a project, gets one
+	here, so that its refusal is known to the next run as well."""
 	from frappe import _
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
 
 	fingerprint = fingerprint or rules.refusal_fingerprint(kind, code, facts)
-	if note and (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, code, fingerprint):
+	if (
+		not again
+		and note
+		and (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, code, fingerprint)
+	):
 		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
 	_mark(kind, record, note, REFUSED, code, fingerprint)
 	return Outcome(kind, record, FAILED, code, text or sync_result.record_text(code, _))

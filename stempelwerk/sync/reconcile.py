@@ -44,7 +44,7 @@ from stempelwerk.kimai import site
 from stempelwerk.kimai.client import MASK
 from stempelwerk.sync import fields, reconcile_rules, rules, run
 from stempelwerk.sync.reconcile_rules import Held, Plan, Record, Row, Side
-from stempelwerk.sync.result import ADOPTED, CREATED, FAILED, TIME_BUDGET, Outcome, Result
+from stempelwerk.sync.result import FAILED, TIME_BUDGET, Outcome, Result
 
 # How long a request may take when the site says nothing else: the timeout bench gives the web workers and the
 # proxy before them (`http_timeout`, 120 seconds in bench/config/supervisor.py:47 and
@@ -311,8 +311,11 @@ def _one(state, note, *, row: Row) -> Outcome:
 	the project, which only a mapping made by hand at this very moment brings about.
 
 	The record is sent whatever its note says: a person asked for it, so a refusal the run would not repeat is
-	tried again. Once the record is mapped its note has nothing left to say and is taken away, unless the record
-	was saved meanwhile (run._forget_note)."""
+	tried again and reported again (`again` of run._send). The note a save left for the record is the note of
+	this attempt as well: a refusal is written to it, so the run behind the reconciliation knows it and neither
+	sends the same values once more nor reports them a second time, and an outage leaves a refused note refused.
+	Once the record is mapped its note has nothing left to say and is taken away, unless the record was saved
+	meanwhile (run._forget_note)."""
 	kind, record = note.kind, note.record
 	customer = None
 	if kind == rules.Kind.PROJECT:
@@ -320,8 +323,6 @@ def _one(state, note, *, row: Row) -> Outcome:
 		if len(mapped) != 1 or row.kimai_customer not in (None, mapped[0]):
 			return run._pending(kind, record, None, run.CUSTOMER_NOT_SYNCED)
 		customer = mapped[0]
-	noted = run._note_of(kind, record)
-	sent = run._send(state, None, kind, record, row.name, customer, show=False)
-	if noted and sent.result in (CREATED, ADOPTED):
-		run._forget_note(noted)
-	return sent
+	return run._send(
+		state, run._note_of(kind, record), kind, record, row.name, customer, show=False, again=True
+	)

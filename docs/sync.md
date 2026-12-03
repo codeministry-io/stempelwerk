@@ -514,7 +514,10 @@ ERPNext, also when the cause lay in Kimai and was put right there ([Known limits
 the checksum also holds what the row of its customer says Kimai holds of the customer, its "Sent Fingerprint" and
 "Hidden in Kimai": Kimai refuses a project for its customer as well, so a refused project is sent again when the
 customer was renamed, hidden or shown through the sync (`_refused_by_kimai` in `run.py`). A reconciliation sends a
-record whatever its note says, since a person asked for it.
+record whatever its note says, since a person asked for it, and names a refusal in its answer also when the note
+held that very refusal already. It keeps the refusal on the note a save left for the record, with the code and the
+checksum, as a run does: the run that follows holds the same values against the note, sends nothing and reports
+nothing (`_one` in `reconcile.py`, `again` of `_send`, `stempelwerk/tests/test_reconcile.py`).
 
 ## Every code and what to do
 
