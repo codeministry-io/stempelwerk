@@ -68,21 +68,39 @@ function sync_now() {
 		method: SYNC_NOW,
 		callback: (r) => {
 			if (!r.message) return;
-			frappe.show_alert({
-				message: r.message.queued
-					? __("The master data sync was queued. The Kimai Sync Log shows what it did.")
-					: __("A run of the master data sync is queued or running already."),
-				indicator: r.message.queued ? "green" : "blue",
-			});
+			frappe.show_alert(queued_alert(r.message));
 		},
 	});
 }
 
+function queued_alert(answer) {
+	if (!answer.queued) {
+		return { message: __("A run of the master data sync is queued or running already."), indicator: "blue" };
+	}
+	// A run works off the records that are noted for Kimai and writes a record in the Kimai Sync Log only when it
+	// created, changed or failed something, so the alert promises no record a run with nothing to do never writes.
+	if (!answer.noted) {
+		return {
+			message: __(
+				"The master data sync was queued, but no record waits for Kimai: the run has nothing to do and leaves no record in the Kimai Sync Log."
+			),
+			indicator: "blue",
+		};
+	}
+	return {
+		message: __(
+			"The master data sync was queued. {0} records wait for Kimai; the Kimai Sync Log gets a record of the run if it creates, changes or fails to send any of them.",
+			[answer.noted]
+		),
+		indicator: "green",
+	};
+}
+
 // The dialog of the reconciliation: it shows the plan the server made, per kind what would be mapped, created in
 // Kimai and left open, and writes only when the plan on the screen is confirmed. The server carries out the rows it
-// listed and no other, so on a site with more records than a plan lists the dialog says how many wait. Every name of a record comes from
-// ERPNext or from Kimai and is written as text, never as markup: the dialog is built from elements and their
-// textContent alone.
+// listed and no other, so on a site with more records than a plan lists the dialog says how many wait. Every name
+// of a record comes from ERPNext or from Kimai and is written as text, never as markup: the dialog is built from
+// elements and their textContent alone.
 function reconcile() {
 	const dialog = new frappe.ui.Dialog({
 		title: __("Reconcile with Kimai"),

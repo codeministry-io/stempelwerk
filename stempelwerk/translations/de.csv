@@ -475,7 +475,8 @@ Switched off in the section Master data sync; takes no part.,Im Abschnitt Stammd
 Sync now,Jetzt syncen
 The Kimai Sync Log holds the record of this reconciliation.,Das Kimai-Sync-Protokoll enthält den Datensatz dieses Abgleichs.
 The master data sync uses the saved settings. Save your changes and go on?,Der Stammdaten-Sync nutzt die gespeicherten Einstellungen. Änderungen speichern und fortfahren?
-The master data sync was queued. The Kimai Sync Log shows what it did.,"Der Stammdaten-Sync wurde eingereiht. Das Kimai-Sync-Protokoll zeigt, was er getan hat."
+"The master data sync was queued, but no record waits for Kimai: the run has nothing to do and leaves no record in the Kimai Sync Log.","Der Stammdaten-Sync wurde eingereiht, aber kein Datensatz wartet auf Kimai: Der Lauf hat nichts zu tun und hinterlässt keinen Datensatz im Kimai-Sync-Protokoll."
+"The master data sync was queued. {0} records wait for Kimai; the Kimai Sync Log gets a record of the run if it creates, changes or fails to send any of them.","Der Stammdaten-Sync wurde eingereiht. {0} Datensätze warten auf Kimai; das Kimai-Sync-Protokoll erhält einen Datensatz zu diesem Lauf, wenn er einen davon anlegt, ändert oder nicht senden kann."
 The plan could not be read. The message says why.,Der Plan konnte nicht gelesen werden. Die Meldung nennt den Grund.
 "The records of ERPNext or of Kimai, or the settings, changed since this plan was shown, so nothing was written. Look at the plan as it is now and confirm again.","Die Datensätze von ERPNext oder Kimai oder die Einstellungen haben sich geändert, seit dieser Plan gezeigt wurde; deshalb wurde nichts geschrieben. Sehen Sie sich den Plan an, wie er jetzt ist, und bestätigen Sie erneut."
 Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschrieben …

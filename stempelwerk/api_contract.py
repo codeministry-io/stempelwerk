@@ -458,8 +458,10 @@ METHODS: tuple[Method, ...] = (
 		"sync_now",
 		"POST",
 		(),
-		("queued", "job"),
-		"Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone.",
+		("queued", "job", "noted"),
+		"Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone, and "
+		"answers how many records are noted for Kimai: a run works these off, and one that finds none, or nothing "
+		"to do for them, writes no record in the Kimai Sync Log.",
 	),
 )
 
@@ -736,13 +738,15 @@ class SyncConfirmed:
 
 @dataclass(frozen=True, slots=True)
 class SyncQueued:
-	"""The answer of sync_now: whether a run was queued now, and the id of the job that runs it."""
+	"""The answer of sync_now: whether a run was queued now, the id of the job that runs it, and how many records
+	are noted for Kimai at this moment, which is what a run works off."""
 
 	queued: bool
 	job: str | None
+	noted: int = 0
 
 	def as_json(self) -> dict:
-		return {"queued": bool(self.queued), "job": self.job}
+		return {"queued": bool(self.queued), "job": self.job, "noted": int(self.noted)}
 
 
 class SetupProblem(StrEnum):

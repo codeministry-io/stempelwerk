@@ -352,16 +352,19 @@ def _enqueue_noted() -> None:
 
 def enqueue() -> SyncQueued:
 	"""Queue one run now, for a person who asks for it in the form of the settings, unless one is queued or
-	running already, and answer whether it was queued and the id of its job. The run is the one a save queues:
-	it works off what is noted and does nothing while nothing is."""
+	running already, and answer whether it was queued, the id of its job and how many records are noted. The run
+	is the one a save queues: it works off what is noted and does nothing while nothing is, and it writes a
+	record in the Kimai Sync Log only when it had something to do, so the count is what tells the person whether
+	to expect one."""
 	import frappe
 	from frappe.utils.background_jobs import is_job_enqueued
 
+	noted = _open()
 	if is_job_enqueued(JOB_ID):
-		return SyncQueued(queued=False, job=JOB_ID)
+		return SyncQueued(queued=False, job=JOB_ID, noted=noted)
 	# deduplicate repeats the check inside enqueue and answers None when the job arrived in between.
 	queued = frappe.enqueue(JOB_METHOD, queue="short", job_id=JOB_ID, deduplicate=True)
-	return SyncQueued(queued=queued is not None, job=JOB_ID)
+	return SyncQueued(queued=queued is not None, job=JOB_ID, noted=noted)
 
 
 def job() -> None:

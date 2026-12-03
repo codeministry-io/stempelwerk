@@ -368,10 +368,11 @@
 			"arguments": [],
 			"answer": [
 				"queued",
-				"job"
+				"job",
+				"noted"
 			],
 			"realtime": null,
-			"doc": "Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone."
+			"doc": "Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone, and answers how many records are noted for Kimai: a run works these off, and one that finds none, or nothing to do for them, writes no record in the Kimai Sync Log."
 		}
 	]
 }
