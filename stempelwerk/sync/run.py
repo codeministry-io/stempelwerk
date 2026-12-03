@@ -52,9 +52,10 @@ code and the sentence of the reason, without the token (the client cuts it out o
 with the next note. It ends early when the next note would fail the same way: the list of Kimai cannot be read, a
 token Kimai refuses, a Kimai that does not answer, three notes in a row that Kimai refused for a missing permission
 (rules.ends_run), or the time of its job is used up (rules.deadline). The sentence of a missing permission names
-the permission of the refused call (stempelwerk.kimai.messages.permission_text), on the record and on the run. Only what no rule foresaw goes to the Error Log, as a traceback, which holds no values. The one
-exception a run lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it would
-let the job run on without a limit.
+the permission of the refused call (stempelwerk.kimai.messages.permission_text), on the record and on the run.
+Only what no rule foresaw goes to the Error Log, as a traceback with the API token cut out of it (`_log_error`). The
+one exception a run lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it
+would let the job run on without a limit.
 
 The run under its lock (`run_locked`) writes one record of the Kimai Sync Log per run that had something to do
 (stempelwerk.sync.result.Result.worth_a_record): the time, the counters and the reason of each failed record. A run
@@ -76,7 +77,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from stempelwerk.kimai import fetch, site
-from stempelwerk.kimai.client import ErrorCode, KimaiError
+from stempelwerk.kimai.client import MASK, ErrorCode, KimaiError
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.sync import fields, rules
 from stempelwerk.sync import result as sync_result
@@ -105,6 +106,13 @@ LOCK = "stempelwerk_sync_lock"
 LOCK_SECONDS = 15 * 60
 # The title of the Error Log of a failure.
 ERROR_TITLE = "Stempelwerk master data sync"
+# What stands in the Error Log in place of a traceback the token could not be cut out of, and the text of the
+# error a job ends with in place of one whose traceback holds the token. Neither is shown in the desk as a message.
+WITHHELD_TRACEBACK = "The traceback of this error was withheld: the API token could not be read, so it could not be cut out of it."
+WITHHELD_ERROR = (
+	"The master data sync ended at an unexpected error. The error was withheld, because its traceback held the "
+	"API token; the Error Log has the traceback without it."
+)
 # The flag of the request that says the run is queued for the commit of its transaction already.
 QUEUED_FLAG = "stempelwerk_sync_queued"
 # What a run reads of a note.
@@ -176,6 +184,10 @@ class _Unsent:
 	facts: dict = field(default_factory=dict)
 
 
+class Withheld(RuntimeError):
+	"""The error a job of the sync ends with in place of one whose traceback holds the API token."""
+
+
 class _NotConfigured(Exception):
 	"""The settings hold no address or no token to build a client from."""
 
@@ -220,7 +232,7 @@ def _enqueue() -> None:
 	except site.queue_timeout():
 		raise
 	except Exception:
-		frappe.log_error(title=ERROR_TITLE)
+		_log_error()
 
 
 def job() -> None:
@@ -262,7 +274,12 @@ def run_locked() -> Result | None:
 
 	A run the queue stops (site.queue_timeout) and a run that ends at an error of its own leave a failed record
 	with what the run did before (`_broken`), and the exception goes on to the runner of the job, which reports the
-	job as failed and, for the error, writes the Error Log."""
+	job as failed and, for the error, writes the Error Log.
+
+	The runner writes the traceback of that exception as it is. An error whose traceback holds the API token is
+	therefore not handed on: the sync writes the traceback itself, with the token cut out (`_log_error`), and
+	the job ends with an error of the sync's own that says so (`Withheld`), raised outside the handler, so that
+	the first error does not travel with it."""
 	import frappe
 
 	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
@@ -278,12 +295,61 @@ def run_locked() -> Result | None:
 		_broken(started, outcomes, JOB_TIMEOUT)
 		raise
 	except Exception:
+		# The traceback is read before the rollback, which may take back the very settings the token is read from.
+		cut, withheld = _traceback()
 		# Where the error came up is not known, so whatever the run wrote and did not commit is taken back.
 		frappe.db.rollback()
+		if withheld:
+			# Before the record of the run, whose commit makes both durable.
+			_log_error(cut)
 		_broken(started, outcomes, UNEXPECTED)
-		raise
+		if not withheld:
+			raise
 	finally:
 		_release(lock)
+	raise Withheld(WITHHELD_ERROR)
+
+
+def configured_token() -> str | None:
+	"""The API token as it is saved in the settings, or None when none is: read to be cut out of a text, compared
+	in memory and never returned further, logged or stored."""
+	from frappe.utils.password import get_decrypted_password
+
+	return get_decrypted_password(site.SETTINGS, site.SETTINGS, "api_token", raise_exception=False)
+
+
+def _traceback() -> tuple[str | None, bool]:
+	"""The traceback of the exception at hand with the API token cut out, and whether it held the token. When the
+	token could not be read, the answer is None and True: nothing can be cut out then, and a traceback that may
+	hold the token is not passed on.
+
+	The traceback is the fullest Frappe makes, the one its Error Log gets: in developer mode it lists the local
+	variables of every frame (frappe.utils.get_traceback with `with_context`, frappe/utils/__init__.py:391-411 at
+	v16.61.0). Frappe blanks the variables and the keys of a dict whose names sound like a secret (lines 414-455),
+	the Authorization header among them; the text of an exception and any other variable are written as they are,
+	which is what is cut here."""
+	import frappe
+
+	text = frappe.get_traceback(with_context=True)
+	try:
+		token = configured_token()
+	except site.queue_timeout():
+		raise
+	except Exception:
+		return None, True
+	if token and token in text:
+		return text.replace(token, MASK), True
+	return text, False
+
+
+def _log_error(*cut: str | None) -> None:
+	"""Write the exception at hand to the Error Log, as Frappe's own call does, but with the API token cut out of
+	the traceback. Where the token could not be read, the traceback is withheld as a whole and the Error Log says
+	so. A caller that read the traceback already hands it in (`cut`, the answer of `_traceback`)."""
+	import frappe
+
+	text = cut[0] if cut else _traceback()[0]
+	frappe.log_error(title=ERROR_TITLE, message=text or WITHHELD_TRACEBACK)
 
 
 def _store(result: Result) -> None:
@@ -305,7 +371,7 @@ def _store(result: Result) -> None:
 	except Exception:
 		frappe.db.rollback(save_point=_LOG_SAVEPOINT)
 		frappe.clear_messages()
-		frappe.log_error(title=ERROR_TITLE)
+		_log_error()
 		return
 	frappe.db.release_savepoint(_LOG_SAVEPOINT)
 	_commit()
@@ -317,7 +383,6 @@ def _broken(started: datetime, outcomes: list[Outcome], code: str) -> None:
 	(`_work_guarded`, `run_locked`); here a failed record is written with the outcomes of the notes before it and
 	committed on its own, as the runner of the job rolls back after the exception. The record is written before the
 	lock is freed (`run_locked`); one that cannot be written is left to the Error Log."""
-	import frappe
 	from frappe import _
 
 	try:
@@ -332,7 +397,7 @@ def _broken(started: datetime, outcomes: list[Outcome], code: str) -> None:
 			)
 		)
 	except Exception:
-		frappe.log_error(title=ERROR_TITLE)
+		_log_error()
 
 
 def _open() -> int:
@@ -441,7 +506,7 @@ def _work_guarded(state: _State, note) -> Outcome:
 		state.along.clear()
 		# A refused save leaves its messages behind; they belong to no request of a person.
 		frappe.clear_messages()
-		frappe.log_error(title=ERROR_TITLE)
+		_log_error()
 		return Outcome(note.kind, note.record, FAILED, UNEXPECTED, sync_result.record_text(UNEXPECTED, _))
 	frappe.db.release_savepoint(_SAVEPOINT)
 	_commit()
