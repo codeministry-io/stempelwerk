@@ -525,3 +525,56 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 
 		self.assertEqual((later.updated, later.created, later.stopped), (4, 4, None))
 		self.assertEqual(self.notes(), [])
+
+	def test_a_refused_show_counts_though_the_note_of_its_project_is_passed_over_for_a_call_that_is_left(
+		self,
+	):
+		"""The token lacks `edit_project` and `edit_customer`. Three changed projects under a customer Kimai shows
+		are refused, and the change of a project is left. The changed projects behind them stand each under a
+		customer of its own that Kimai hides: the show of the customer is refused while the note of the project is
+		passed over, and that refusal is one of the note all the same. After three of them the change of a customer
+		is left as well, and the fourth customer is not asked for."""
+		under_shown = [
+			self.make("Project", f"Invented Project {number} Under A Shown Customer") for number in range(3)
+		]
+		customers = [
+			site_data.customer(f"Invented Customer {word} Kimai Will Hide Ltd")
+			for word in ("One", "Two", "Three", "Four")
+		]
+		under_hidden = [
+			self.project(f"Invented Project Under A Customer Kimai Will Hide {number}", customer)
+			for number, customer in enumerate(customers)
+		]
+		self.assertEqual(run.run_locked().created, 11)
+		for customer in customers:
+			row = frappe.db.get_value(MAPPING, {"kind": "Customer", "target": customer}, ["name", "kimai_id"])
+			frappe.db.set_value(MAPPING, row[0], "hidden_in_kimai", 1)
+			self.kimai.customers[row[1]].visible = False
+		for number, project in enumerate([*under_shown, *under_hidden]):
+			doc = frappe.get_doc("Project", project)
+			doc.project_name = f"Invented Project With Another Name {number}"
+			doc.save(ignore_permissions=True)
+		frappe.db.delete(LOG)
+		self.kimai.requests.clear()
+		self.kimai.revoke("edit_project")
+		self.kimai.revoke("edit_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual(
+			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
+			[("Project", project, "failed", "permission_missing") for project in under_shown]
+			+ [("Project", project, "skipped", "permission_missing") for project in under_hidden],
+		)
+		counts = self.kimai.counts()
+		self.assertEqual(
+			(counts[("PATCH", "/api/projects/{id}")], counts[("PATCH", "/api/customers/{id}")]), (3, 3)
+		)
+		self.assertIsNone(result.stopped)
+
+		self.kimai.grant("edit_project")
+		self.kimai.grant("edit_customer")
+		later = run.run_locked()
+
+		self.assertEqual((later.updated, later.stopped), (11, None))
+		self.assertEqual(self.notes(), [])
