@@ -219,7 +219,10 @@ in the same step, and its outcome stands in the log before the project's. A proj
 customer's row. A customer that should be shown, because it is in use and, in the mode "Released only", released
 or needed by a project, is shown first, and that change stands in the log before the project as Updated
 (`_show_customer` in `run.py`). It is not shown while customers are Off, while "Hide and show in Kimai" is off, or
-when its own change failed in the same run. A project that would then be created under the hidden customer is
+when its own change failed in the same run. A customer that could not be shown, because Kimai refused the change
+or did not answer, is asked for once per run: its next projects in that run send no second request, and a refusal
+for a missing permission counts toward the three in a row after which the run sends no more changes of customers
+(`stempelwerk/tests/test_sync_permissions.py`). A project that would then be created under the hidden customer is
 refused before Kimai is asked, as `customer_hidden`; a project Kimai holds under that customer already is still
 taken over. No such project needs a save to get going: every run asks again, and the first one after the customer
 is shown sends it (`stempelwerk/tests/test_sync_hidden_customer.py`).

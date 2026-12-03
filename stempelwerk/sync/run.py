@@ -1204,7 +1204,9 @@ def _show_customer(state: _State, customer: str, kimai_id: int) -> None:
 	(`_State.along`).
 
 	Nothing is sent while the settings send no customers, while "Hide and show in Kimai" is off (`_show`), or for a
-	customer whose own change failed in this run already. The project then meets the hidden customer: a create is
+	customer whose own change failed in this run already, the change sent here among them: a customer that could
+	not be shown is remembered (`_State.failed_customers`), so each further project of it in the run sends no
+	second request. The project then meets the hidden customer: a create is
 	refused before Kimai is asked (CUSTOMER_HIDDEN), and Kimai answers a move."""
 	import frappe
 
@@ -1223,20 +1225,31 @@ def _show_customer(state: _State, customer: str, kimai_id: int) -> None:
 		released=released,
 		needed=released_only and not released and _needed(customer),
 	)
-	if wanted and _show(state, rules.Kind.CUSTOMER, kimai_id):
+	if not wanted:
+		return
+	if _show(state, rules.Kind.CUSTOMER, kimai_id):
 		state.along.append(Outcome(rules.Kind.CUSTOMER, customer, UPDATED))
+	else:
+		# Not shown, whatever the reason: the next project of the customer in this run does not ask again.
+		state.failed_customers.add(customer)
 
 
 def _show(state: _State, kind: str, kimai_id: int) -> bool:
 	"""Show a record of Kimai that the mapping says Kimai hides, with a PATCH that names `visible` alone, and keep
 	on the mapping what Kimai answered; whether Kimai shows the record now. Nothing is sent while "Hide and show in
 	Kimai" is off, or once the run sends no more changes of the kind (`_left`). A failure says nothing here and leaves the record hidden and the mapping as it was: the note of
-	the record, or the comparison of the scheduled run, brings it up again and reports it."""
+	the record, or the comparison of the scheduled run, brings it up again and reports it. A call Kimai refused
+	for a missing permission is kept for the count of the run all the same (`_State.denied`), as one the note at
+	hand met."""
 	if not site.sync_action(settings_rules.SYNC_HIDE) or _left(state, kind):
 		return False
 	try:
 		changed = getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, True)
-	except KimaiError, _NotConfigured:
+	except KimaiError as error:
+		if error.code is ErrorCode.PERMISSION_MISSING:
+			state.denied.append((str(kind), error.call))
+		return False
+	except _NotConfigured:
 		return False
 	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible)
 	return bool(changed.visible)
