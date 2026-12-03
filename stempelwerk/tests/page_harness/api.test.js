@@ -24,17 +24,22 @@ const PERIOD = { month: "2026-12" };
 const UNREACHABLE = "The server could not be reached. Try again.";
 const NO_PERMISSION = "You do not have permission to do this.";
 
+// The methods of the page: every method of the contract but those of the master data sync, which the form of the
+// settings calls for the System Manager and the page does not offer.
+const PAGE_METHODS = contract.methods.filter((method) => !contract.sync_methods.includes(method.name));
+
 describe("the contract", () => {
-	test("the table names exactly the methods of the server, each with its verb and its arguments in order", () => {
+	test("the table names exactly the methods of the page, each with its verb and its arguments in order", () => {
 		const expected = {};
-		for (const method of contract.methods) expected[method.name] = { verb: method.verb, args: method.arguments };
+		for (const method of PAGE_METHODS) expected[method.name] = { verb: method.verb, args: method.arguments };
+		expect(PAGE_METHODS.length).toBe(contract.methods.length - 3);
 		expect(METHODS).toEqual(expected);
 		expect(PATH).toBe("stempelwerk.api.");
 	});
 
 	test("every method is a function of the module", () => {
 		const api = create_api(fake_frappe().frappe);
-		expect(Object.keys(api).sort()).toEqual([...contract.methods.map((method) => method.name), "subscribe"].sort());
+		expect(Object.keys(api).sort()).toEqual([...PAGE_METHODS.map((method) => method.name), "subscribe"].sort());
 	});
 
 	test("the page listens to the event the server publishes after a fetch", () => {
