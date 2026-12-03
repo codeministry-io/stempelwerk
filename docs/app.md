@@ -391,6 +391,27 @@ the Kimai record of the row as one `PATCH`, and no record is created (`_update` 
 | The Kimai record is gone | A change Kimai answers with 404, while its list can be read and does not hold the record, is reported once as `kimai_record_gone`. Nothing is created in its place, and the row stays until a person removes or changes it. |
 | Several rows point at the record | None of the Kimai records is changed; the record is reported once as `mapped_ambiguous`. A record merged into another one by a rename hands its rows to that one and ends up here. |
 
+### The reconciliation
+
+The run decides record by record. The reconciliation compares the customers, projects and activity types of both
+systems as a whole (`stempelwerk/sync/reconcile_rules.py`, without Frappe, and `stempelwerk/sync/reconcile.py`): it
+is meant for the first time the sync is switched on for a Kimai that holds records already, and can be repeated at
+any time, as a record that has its row is no longer part of it.
+
+| What | How |
+|---|---|
+| A name matches | When it is the same letter for letter after the spaces around both names are cut off. Upper and lower case count. |
+| Exactly one free Kimai record has the name | The record is mapped to it. A row is written as the run writes one, and no call changes the Kimai record: a hidden one stays hidden until the next save of the record in ERPNext. |
+| Kimai has no record of the name | The record is created in Kimai and mapped. With "Create in Kimai" switched off it is left open (`create_switched_off`). |
+| Several Kimai records have the name | Left open (`ambiguous_name`), the record of ERPNext and each of the Kimai records. |
+| Several records of ERPNext have the name | Left open (`several_records`); two customers may share a customer name. None is created either. |
+| The one Kimai record of the name has a row already | Left open (`already_mapped`). No namesake is created beside it. |
+| A Kimai record no record of ERPNext names | Reported as `foreign` and left exactly as it is: never mapped, changed, hidden or deleted. |
+| A project | Is compared only with the Kimai projects of the Kimai customer its own customer is mapped to, by a row or by the same plan. Under a customer the plan creates, the project is created. A project without a customer (`project_without_customer`), under a customer that is left open (`customer_not_synced`), that several rows name (`customer_ambiguous`) or that cannot go because customers are Off (`customer_switched_off`) is left open. |
+| An activity type | Is compared with the global Kimai activities only; an activity of a Kimai project is not part of the reconciliation. |
+| Who takes part | What the run would send: a kind that is Off takes no part and its Kimai list is not read; with "Released only" the released records and the customer of a released project; never a record out of use or one that has its row. A record that takes no part is not listed, and a Kimai record only such a record names is `foreign`. |
+| Carrying out | Under the lock of the sync, customers before projects, each record by the steps of the run (`_send` in `stempelwerk/sync/run.py`), with one record in the Kimai Sync Log: mapped, created and failed with the reason. It ends like a run at a refused token or at three missing permissions in a row. It runs inside a request and stops after a share of the time a request may take (`http_timeout` of the site, 120 seconds unless set: `bench/config/supervisor.py:47` and `bench/config/templates/nginx.conf:99` at bench 5.31.1); what is left is part of the next plan. |
+
 ## Roles
 
 The app gives rights to ERPNext's roles only (the `permissions` of each DocType file under

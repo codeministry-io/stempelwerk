@@ -116,6 +116,7 @@ source = [
   "stempelwerk.sync.rules",
   "stempelwerk.sync.fields",
   "stempelwerk.sync.result",
+  "stempelwerk.sync.reconcile_rules",
 ]
 branch = true
 

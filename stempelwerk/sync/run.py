@@ -560,15 +560,19 @@ def _note_of(kind: str, record: str):
 	return frappe.db.get_value(DOCTYPE, name_of(kind, record), NOTE_FIELDS, as_dict=True)
 
 
-def _work_guarded(state: _State, note) -> Outcome:
+def _work_guarded(state: _State, note, work=None) -> Outcome:
 	"""One note inside a savepoint of its own: what the site wrote for a note that fails is taken back, and the
-	notes before it keep what they wrote. An error no rule foresaw goes to the Error Log and leaves the note."""
+	notes before it keep what they wrote. An error no rule foresaw goes to the Error Log and leaves the note.
+
+	`work` is what is done with the note, the work of the run unless another is given: the reconciliation
+	(stempelwerk.sync.reconcile) carries each record of its plan out under the same guard, with the kind and the
+	name of the record in the place of a note."""
 	import frappe
 	from frappe import _
 
 	frappe.db.savepoint(_SAVEPOINT)
 	try:
-		outcome = _work(state, note)
+		outcome = (work or _work)(state, note)
 	except site.queue_timeout():
 		# The job's time is up: what this note wrote is taken back, the run ends here, and `run_locked` writes
 		# the record of the run and frees the lock.
