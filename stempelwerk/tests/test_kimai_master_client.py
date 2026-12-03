@@ -11,6 +11,7 @@ import json
 import pytest
 
 from stempelwerk.kimai.client import (
+	MAX_REFUSAL_DETAIL,
 	PERMISSION_MESSAGES,
 	Call,
 	ErrorCode,
@@ -338,6 +339,21 @@ def test_the_reason_of_a_refusal_never_holds_the_token_and_is_cut_to_a_length_a_
 
 	assert error.detail.startswith("Authorization: Bearer ***")
 	assert len(error.detail) <= 300
+
+
+def test_no_cut_of_the_reason_leaves_a_part_of_the_token_behind():
+	"""The token is cut out before the reason is shortened: wherever the limit falls, it never falls inside a
+	token that is still there."""
+	for padding in range(MAX_REFUSAL_DETAIL - len(TOKEN) - 8, MAX_REFUSAL_DETAIL + 2):
+		kimai, client, _ = setup()
+		kimai.answer_next(
+			400, {"code": 400, "errors": {"errors": ["x" * padding + " " + TOKEN + " refused"]}}
+		)
+
+		error = refused(lambda client=client: client.create_customer("Invented Refused Ltd", True))
+
+		assert len(error.detail) <= MAX_REFUSAL_DETAIL
+		assert TOKEN[:8] not in error.detail
 
 
 def test_a_400_of_a_list_is_no_refusal_of_a_record():
