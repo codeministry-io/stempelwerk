@@ -321,6 +321,23 @@ def test_only_the_mode_all_notes_records_as_long_as_no_record_can_be_released():
 		assert settings_rules.sync_notes(stored) is False, stored
 
 
+@pytest.mark.parametrize("released", [1, "1", True])
+def test_released_only_notes_a_record_whose_release_is_ticked(released):
+	assert settings_rules.sync_notes("Released only", released) is True
+
+
+@pytest.mark.parametrize("released", [0, "0", False, None, "", "yes", 2, [1]])
+def test_released_only_notes_no_record_whose_release_is_not_exactly_a_tick(released):
+	assert settings_rules.sync_notes("Released only", released) is False
+
+
+@pytest.mark.parametrize("released", [0, 1, None])
+def test_all_notes_every_record_and_off_none_whatever_its_release(released):
+	assert settings_rules.sync_notes("All", released) is True
+	for stored in ("Off", None, "", "On", 1, ["All"]):
+		assert settings_rules.sync_notes(stored, released) is False, stored
+
+
 def test_settings_checked_without_the_modes_are_judged_as_before():
 	assert checked().problems == ()
 
