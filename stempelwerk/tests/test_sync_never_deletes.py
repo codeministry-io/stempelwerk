@@ -16,6 +16,7 @@ import frappe
 
 from stempelwerk.kimai import client as client_module
 from stempelwerk.kimai.client import KimaiClient, Request
+from stempelwerk.sync import run
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 from stempelwerk.tests.test_sync_switch import ALL, SWITCHES, SyncSwitchCase
 
@@ -227,3 +228,31 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 
 		self.assertEqual(deletes(self.kimai), {})
 		self.assertEqual(self.kimai.requests, [])
+
+	def test_changing_and_renaming_a_mapped_record_sends_no_delete_to_kimai(self):
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL))
+		self.kimai.permissions |= SYNC_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
+		frappe.db.delete("Kimai Mapping", {"kind": ["in", ["Customer", "Project", "Activity"]]})
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+		names = {
+			doctype: self.record(doctype, f"Invented {doctype} Changed In Kimai") for doctype in SWITCHES
+		}
+		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
+		self.assertEqual(run.run().created, 3)
+		before = (len(self.kimai.customers), len(self.kimai.projects), len(self.kimai.activities))
+
+		frappe.db.set_value("Customer", names["Customer"], "customer_name", "Invented Changed Customer Name")
+		frappe.db.set_value("Project", names["Project"], "project_name", "Invented Changed Project Name")
+		for doctype, name in names.items():
+			self.touch(doctype, name)
+		frappe.rename_doc(
+			"Activity Type", names["Activity Type"], "Invented Renamed Activity Never Deleted", force=True
+		)
+		result = run.run()
+
+		self.assertEqual(result.updated, 3)
+		self.assertEqual(deletes(self.kimai), {})
+		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST", "PATCH"})
+		self.assertEqual(
+			(len(self.kimai.customers), len(self.kimai.projects), len(self.kimai.activities)), before
+		)

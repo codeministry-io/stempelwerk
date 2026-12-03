@@ -372,3 +372,50 @@ class UnforeseenTest(SyncTokenCase):
 			self.assertNotIn("invented crash", log.error)
 			self.assertIn("withheld", log.error)
 		self.assert_no_token()
+
+
+class ChangeOfAMappedRecordTest(SyncTokenCase):
+	def test_a_change_kimai_refuses_fails_or_answers_with_the_token_in_its_text(self):
+		records = self.one_of_each("Changed With A Token")
+		self.keep(run.run_locked())
+		frappe.db.set_value("Customer", records["Customer"], "customer_name", "Invented Token Renamed Ltd")
+		frappe.db.set_value("Project", records["Project"], "project_name", "Invented Token Renamed Project")
+		for doctype, kind in (("Customer", "Customer"), ("Project", "Project")):
+			frappe.get_doc(doctype, records[kind]).save(ignore_permissions=True)
+		activity = frappe.rename_doc(
+			"Activity Type", records["Activity"], "Invented Token Renamed Consulting", force=True
+		)
+		answers = [
+			lambda fake: fake.answer_next(
+				400,
+				{
+					"code": 400,
+					"message": f"Validation Failed for Bearer {TOKEN}",
+					"errors": {"children": {"name": {"errors": [f"Refused with {TOKEN}"]}}},
+				},
+			),
+			lambda fake: fake.answer_next(500, {"code": 500, "message": f"Broken with {TOKEN}"}),
+			lambda fake: fake.answer_next(404, {"code": 404, "message": f"Nothing for {TOKEN}"}),
+		]
+		answer = self.kimai.transport()
+
+		def transport(request):
+			if request.method == "PATCH" and answers:
+				answers.pop(0)(self.kimai)
+			return answer(request)
+
+		self.transport(transport)
+
+		result = self.keep(run.run_locked())
+
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes],
+			[
+				("Customer", "failed", "record_refused"),
+				("Project", "failed", "server_error"),
+				("Activity", "failed", "not_found"),
+			],
+		)
+		self.assertTrue(frappe.db.exists(NOTE, {"kind": "Activity", "record": activity}))
+		self.assertNotIn(TOKEN, json.dumps(frappe.get_all(MAPPING, fields=["*"]), default=str))
+		self.assert_no_token()

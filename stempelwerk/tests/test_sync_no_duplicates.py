@@ -333,3 +333,32 @@ class SavedDuringTheRunTest(NoDuplicatesCase):
 		self.assertEqual(set(first), set(records.items()))
 		for key, count in first.items():
 			self.assertEqual(second[key], count + 1)
+
+
+class ChangedAfterTheCreateTest(NoDuplicatesCase):
+	def test_a_record_changed_and_renamed_after_its_create_stays_one_record_of_kimai(self):
+		records = self.one_of_each("Changed Later")
+		run.run()
+		held, created = self.held_in_kimai(), self.creates()
+
+		frappe.db.set_value(
+			"Customer", records["Customer"], "customer_name", "Invented Changed Later Name Ltd"
+		)
+		frappe.db.set_value("Project", records["Project"], "project_name", "Invented Changed Later Name")
+		for kind, record in records.items():
+			for _ in range(2):
+				self.touch(DOCTYPES[kind], record)
+		activity = frappe.rename_doc(
+			"Activity Type", records["Activity"], "Invented Changed Later Consulting Two", force=True
+		)
+		first = run.run()
+		for kind, record in {**records, "Activity": activity}.items():
+			self.touch(DOCTYPES[kind], record)
+		second = run.run()
+
+		self.assertEqual(first.updated, 3)
+		self.assertEqual((second.updated, second.created, second.adopted), (0, 0, 0))
+		self.assertEqual(self.held_in_kimai(), held)
+		self.assertEqual(self.creates(), created)
+		self.assertEqual({kind: len(targets) for kind, targets in self.mapped().items()}, held)
+		self.assertEqual(self.noted(), [])
