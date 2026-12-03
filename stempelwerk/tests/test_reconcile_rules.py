@@ -283,6 +283,71 @@ def test_the_customer_of_a_released_project_goes_along_without_a_release_of_its_
 	assert [(row.record, row.customer) for row in found.of(Kind.PROJECT).create] == [("P-2", "C-2")]
 
 
+def test_a_customer_goes_along_only_with_a_project_that_is_mapped_or_created_itself():
+	"""Where only released customers go, a customer that is not released is written for a project the plan maps
+	or creates, and for no project the plan leaves open: Kimai would get a customer nobody released and no project
+	under it."""
+	customers = Side(
+		RELEASED_ONLY,
+		(
+			Record("C-1", "Invented Customer Of A Short Name"),
+			Record("C-2", "Invented Customer Of Two Namesakes"),
+			Record("C-3", "Invented Customer Of A Taken Name"),
+			Record("C-4", "Invented Customer Of One Open And One Written"),
+			Record("C-5", "Invented Released Customer", released=True),
+			Record("C-6", "Invented Customer Kimai Has Twice"),
+		),
+		(
+			Held(1, "Invented Customer Of A Short Name"),
+			Held(3, "Invented Customer Of A Taken Name"),
+			Held(61, "Invented Customer Kimai Has Twice"),
+			Held(62, "Invented Customer Kimai Has Twice"),
+		),
+	)
+	projects = Side(
+		RELEASED_ONLY,
+		(
+			Record("P-1", "X", released=True, customer="C-1"),
+			Record("P-2", "Invented Namesake", released=True, customer="C-2"),
+			Record("P-3", "Invented Namesake", released=True, customer="C-2"),
+			Record("P-4", "Invented Taken", released=True, customer="C-3"),
+			Record("P-5", "Invented < Forbidden", released=True, customer="C-4"),
+			Record("P-6", "Invented Written", released=True, customer="C-4"),
+			Record("P-7", "Y", released=True, customer="C-5"),
+			Record("P-8", "Invented Waiting", released=True, customer="C-6"),
+		),
+		(Held(34, "Invented Taken", parent=3),),
+		{34: "P-0"},
+	)
+
+	found = plan(customers, projects)
+
+	written = found.of(Kind.CUSTOMER)
+	# The customer of a written project, and the released one, which goes on its own.
+	assert (written.map, [row.record for row in written.create]) == ((), ["C-4", "C-5"])
+	# A customer that would have gone along and is left open itself is still listed: nothing is written for it,
+	# and its reason is the one its project waits for. The Kimai records the others would have been mapped to are
+	# foreign, as for every record that takes no part.
+	assert opened(written) == [
+		("C-6", None, rules.AMBIGUOUS_NAME),
+		(None, 1, rules.FOREIGN),
+		(None, 3, rules.FOREIGN),
+		(None, 61, rules.AMBIGUOUS_NAME),
+		(None, 62, rules.AMBIGUOUS_NAME),
+	]
+	# Every project keeps the reason of its own.
+	assert [row.record for row in found.of(Kind.PROJECT).create] == ["P-6"]
+	assert opened(found.of(Kind.PROJECT)) == [
+		("P-1", None, "name_too_short"),
+		("P-2", None, rules.SEVERAL_RECORDS),
+		("P-3", None, rules.SEVERAL_RECORDS),
+		("P-4", None, rules.ALREADY_MAPPED),
+		("P-5", None, "name_forbidden_character"),
+		("P-7", None, "name_too_short"),
+		("P-8", None, rules.CUSTOMER_NOT_SYNCED),
+	]
+
+
 def test_with_the_projects_off_no_customer_goes_along():
 	customers = Side(RELEASED_ONLY, (Record("C-1", "Invented Customer"),), ())
 	projects = Side(OFF, (Record("P-1", "Invented One", released=True, customer="C-1"),), ())
