@@ -91,7 +91,11 @@ sources are in [kimai.md](kimai.md#what-the-master-data-sync-needs).
    (`frappe/model/document.py:1723-1739` at v16.61.0), so one event covers a new record and a changed one. When the
    mode of the kind lets the record go, the hook writes a Kimai Sync Item, the note, in the transaction of the save:
    the note exists exactly when the save does. There is one note per kind and record; a record saved again before
-   a run counts the save on its note (`note` in `hooks.py`).
+   a run counts the save on its note (`note` in `hooks.py`). The note is written by one statement, an insert that
+   counts where the row exists, with no read before it: at the isolation level a site's MariaDB runs at,
+   REPEATABLE READ, which Frappe v16.61.0 does not change (`frappe/database/mariadb/database.py` sets none), a
+   read that locks a row that is not there would make two saves of different records wait for each other and end
+   one of them as a deadlock (`stempelwerk/tests/test_sync_note_lock.py`).
 2. **A run is queued for after the commit.** One job per transaction, in the queue `short`, under the job id
    `stempelwerk_sync`; a run that is queued or started already is not queued again (`queue` and `_enqueue` in
    `run.py`, `deduplicate` of `frappe.enqueue`, `frappe/utils/background_jobs.py:119-129` at v16.61.0). A queue

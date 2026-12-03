@@ -178,14 +178,24 @@ def note(kind: str, record: str) -> None:
 	what would be sent has changed (stempelwerk.sync.run), so a save that changes nothing sends nothing.
 
 	The count is what keeps a save from being lost to a run that is sending the record at that moment
-	(stempelwerk.sync.run, `_forget_note`). The note is read with a lock on its row, so the save and the run that
-	wants to take the note away come one after the other: a run that comes second finds the higher number and
-	leaves the note, and a save that comes second finds no note and writes a new one.
+	(stempelwerk.sync.run, `_forget_note`). The run reads the note with a lock on its row before it takes it away,
+	and the statement here locks the same row, so the two come one after the other: a run that comes second finds
+	the higher number and leaves the note, and a save that comes second finds no note and writes a new one.
 
-	Two saves of a new record at the same moment, each in a transaction that does not see the other's note, would
-	both insert; the second insert then meets the primary key of the first, which the insert is told to pass over
-	(Document.db_insert, frappe/model/document.py:2827-2838 at v16.61.0)."""
+	It is one statement, INSERT ... ON DUPLICATE KEY UPDATE, and no read before it. The database of a site runs at
+	REPEATABLE READ: MariaDB's default, which Frappe does not change for it (frappe/database/mariadb/database.py
+	and mysqlclient.py at v16.61.0 set no isolation level; only the PostgreSQL connection does,
+	frappe/database/postgres/database.py:196). There a read that asks for a lock on a row that does not exist locks
+	the gap the row would stand in. Two saves of different records that each read so and then insert wait for
+	each other, and the database ends one of them as a deadlock (error 1213), which would fail a person's save. An
+	insert alone takes no such lock, and where the row exists the statement takes the lock on that row and counts,
+	so two saves of the same record at the same moment come one after the other as well
+	(stempelwerk/tests/test_sync_note_lock.py).
+
+	The statement writes the columns Frappe gives every document; a Kimai Sync Item has no hook of its own and
+	its name is the checksum of kind and record (kimai_sync_item.name_of)."""
 	import frappe
+	from frappe.utils import now
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import (
 		DOCTYPE,
@@ -194,11 +204,25 @@ def note(kind: str, record: str) -> None:
 		name_of,
 	)
 
-	name = name_of(kind, record)
-	noted = frappe.db.get_value(DOCTYPE, name, ["name", "changes"], as_dict=True, for_update=True)
-	if noted:
-		frappe.db.set_value(DOCTYPE, name, "changes", (noted.changes or 0) + 1, update_modified=False)
-		return
-	frappe.get_doc(
-		{"doctype": DOCTYPE, "kind": kind, "record": record, "action": UPSERT, "state": PENDING}
-	).insert(ignore_permissions=True, ignore_if_duplicate=True)
+	table = frappe.qb.DocType(DOCTYPE)
+	stamp, user = now(), frappe.session.user
+	values = {
+		"name": name_of(kind, record),
+		"creation": stamp,
+		"modified": stamp,
+		"modified_by": user,
+		"owner": user,
+		"docstatus": 0,
+		"idx": 0,
+		"kind": kind,
+		"record": record,
+		"action": UPSERT,
+		"state": PENDING,
+		"changes": 0,
+	}
+	(
+		frappe.qb.into(table)
+		.columns(*values)
+		.insert(*values.values())
+		.on_duplicate_key_update(table.changes, table.changes + 1)
+	).run()
