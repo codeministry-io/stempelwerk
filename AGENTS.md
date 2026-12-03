@@ -85,10 +85,14 @@ and activity types of ERPNext in Kimai and maps them, and never deletes there (`
    that could mean two things is refused, not guessed.
 3. **The app creates no invoice.** It never creates, changes, submits or reads a Sales Invoice; billing a Timesheet
    stays with a person and ERPNext. `stempelwerk/tests/test_no_invoicing.py` and `test_app_files.py` hold that.
-4. **Kimai is changed in one way only.** The export mark of an entry is set after its Timesheet is stored and
-   committed, and taken back when that Timesheet is deleted; with the mark switched off in the settings the app
+4. **Kimai is changed in two ways only, each behind its switches.** The export mark of an entry is set after its
+   Timesheet is stored and committed, and taken back when that Timesheet is deleted. The master data sync creates,
+   renames, moves, hides and shows a customer, a project or an activity of Kimai for a record of ERPNext; it never
+   calls Kimai inside a save and never deletes anything there, and it creates nothing before it looked for a free
+   record of the same name. With the mark switched off and every kind of the sync Off, as the sync ships, the app
    sends no request that changes anything in Kimai. Kimai cannot be rolled back, so no mark is set for a Timesheet
-   that is not durably stored.
+   that is not durably stored. `stempelwerk/tests/test_export_off_no_writes.py`, `test_sync_switch.py`,
+   `test_sync_never_deletes.py` and `test_sync_no_duplicates.py` hold that.
 5. **Exact durations.** A duration is a whole number of seconds and stays an integer until it becomes the hours of
    a Timesheet row (`fetch_rules.hours_of`); the exact seconds are kept in the Kimai references. The overview adds
    hours as decimals, as the database sums them.
