@@ -421,21 +421,47 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 		self.assert_no_token()
 
 	def test_a_hide_kimai_refuses_with_the_token_in_its_text(self):
+		"""Two refusals of a hide, each with the token in every text of the answer. The 400 is the one the client
+		reads a text of Kimai from, the reasons of the form, which reach the sentence of the record: without the
+		mask of the client the token would stand there, so this is the part of the test that can fail. Of a 403 the
+		client reads the status alone, whatever its body and its headers say."""
 		records = self.one_of_each("Hidden With A Token")
 		self.keep(run.run_locked())
-		frappe.db.set_value("Customer", records["Customer"], "disabled", 1)
-		frappe.get_doc("Customer", records["Customer"]).save(ignore_permissions=True)
-		self.answering(
-			"PATCH",
-			lambda fake: fake.answer_next(403, {"code": 403, "message": f"Forbidden for Bearer {TOKEN}"}),
-		)
+		for doctype, kind in (("Customer", "Customer"), ("Activity Type", "Activity")):
+			frappe.db.set_value(doctype, records[kind], "disabled", 1)
+			frappe.get_doc(doctype, records[kind]).save(ignore_permissions=True)
+		answers = [
+			lambda fake: fake.answer_next(
+				400,
+				{
+					"code": 400,
+					"message": f"Validation Failed for Bearer {TOKEN}",
+					"errors": {"children": {"visible": {"errors": [f"Refused with {TOKEN}"]}}},
+				},
+			),
+			lambda fake: fake.answer_next(
+				403,
+				{"code": 403, "message": f"Forbidden for Bearer {TOKEN}"},
+				{"location": f"/login?token={TOKEN}"},
+			),
+		]
+		answer = self.kimai.transport()
+
+		def transport(request):
+			if request.method == "PATCH" and answers:
+				answers.pop(0)(self.kimai)
+			return answer(request)
+
+		self.transport(transport)
 
 		result = self.keep(run.run_locked())
 
 		self.assertEqual(
 			[(one.kind, one.result, one.code) for one in result.outcomes],
-			[("Customer", "failed", "permission_missing")],
+			[("Customer", "failed", "record_refused"), ("Activity", "failed", "permission_missing")],
 		)
+		# The reason Kimai gave is in the sentence, with the mask where the token stood.
+		self.assertIn(f"Refused with {MASK}", result.outcomes[0].text)
 		self.assertNotIn(TOKEN, json.dumps(frappe.get_all(MAPPING, fields=["*"]), default=str))
 		self.assert_no_token()
 
