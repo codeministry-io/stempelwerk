@@ -149,7 +149,11 @@ is switched off, neither counts nor starts the count again; any other answer of 
 waits for, still ends at the third refusal of a call in a row. A single failed record never ends a run either; it
 keeps its note, and the run goes on with the next one. The timeout of the queue is the one exception a run lets pass, and it
 still writes its log record and frees the lock first (`run_locked` in `run.py`,
-`stempelwerk/tests/test_sync_customer.py`, `stempelwerk/tests/test_sync_permissions.py`).
+`stempelwerk/tests/test_sync_customer.py`, `stempelwerk/tests/test_sync_permissions.py`). It is a subclass of
+`Exception`, so every handler on the way of a run that catches `Exception` names it first and raises it again,
+also the one around the Timesheets a new row resolves (`apply_mapping` in `stempelwerk/mapping/site.py`);
+`stempelwerk/tests/test_sync_timeout_passes.py` reads that in the source of the hooks, the run, the reconciliation,
+the mapping and the three DocTypes.
 
 ## What goes to Kimai
 

@@ -13,7 +13,8 @@ inserted, after its target changed and after it is deleted, so a row edited in t
 the page.
 
 Transactions: nothing here commits. Each draft is written inside a savepoint of its own, as in the fetch, so one
-Timesheet ERPNext refuses stays as it was and is counted, and the others are kept."""
+Timesheet ERPNext refuses stays as it was and is counted, and the others are kept. The timeout of the queue is not
+such a refusal and passes (stempelwerk.kimai.site.queue_timeout)."""
 
 from dataclasses import dataclass
 
@@ -61,6 +62,7 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 	import frappe
 
 	from stempelwerk.kimai import fetch, fetch_rules
+	from stempelwerk.kimai import site as kimai_site
 	from stempelwerk.kimai.site import SETTINGS
 	from stempelwerk.timesheet_fields import (
 		KIMAI_ID,
@@ -127,6 +129,11 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 				# The fields are the app's, not a person's: the mapping that changes them is checked by its own
 				# permissions, and the Timesheets follow it whoever saved it.
 				doc.save(ignore_permissions=True)
+			except kimai_site.queue_timeout():
+				# A row the master data sync writes is applied inside its job (write_synced): the timeout of the
+				# queue is no Timesheet ERPNext refused, and the job ends here.
+				frappe.db.rollback(save_point=_SAVEPOINT)
+				raise
 			except Exception:
 				frappe.db.rollback(save_point=_SAVEPOINT)
 				# A refused save leaves its messages behind; they may name people and must not reach a response.

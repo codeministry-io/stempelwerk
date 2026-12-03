@@ -100,7 +100,9 @@ still sent (rules.refusals_in_a_row, `_State.left`). The sentence of a missing p
 the permission of the refused call (stempelwerk.kimai.messages.permission_text), on the record and on the run.
 Only what no rule foresaw goes to the Error Log, as a traceback with the API token cut out of it (`_log_error`). The
 one exception a run lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it
-would let the job run on without a limit.
+would let the job run on without a limit. Every handler that catches `Exception` on the way of a run, the one of
+the mapping it writes among them (stempelwerk.mapping.site.apply_mapping), lets it pass first
+(stempelwerk/tests/test_sync_timeout_passes.py).
 
 The run under its lock (`run_locked`) writes one record of the Kimai Sync Log per run that had something to do
 (stempelwerk.sync.result.Result.worth_a_record): the time, the counters and the reason of each failed record. A run
@@ -115,7 +117,6 @@ a save wait for a fetch of minutes, or drop its run.
 
 Frappe is imported inside the functions, so the package stays importable without a bench."""
 
-import contextlib
 import dataclasses
 import time
 from dataclasses import dataclass, field
@@ -598,6 +599,8 @@ def _broken(started: datetime, outcomes: list[Outcome], code: str) -> None:
 				open=_open(),
 			)
 		)
+	except site.queue_timeout():
+		raise
 	except Exception:
 		_log_error()
 
@@ -613,9 +616,14 @@ def _open() -> int:
 
 def _release(lock) -> None:
 	# A lock that expired already refuses the release, and so it is free either way. Its error class belongs to the
-	# Redis client under Frappe's cache, which the app does not import (test_boundary), hence the broad suppress.
-	with contextlib.suppress(Exception):
+	# Redis client under Frappe's cache, which the app does not import (test_boundary), hence the broad handler,
+	# which the timeout of the queue passes first like every other one of a run.
+	try:
 		lock.release()
+	except site.queue_timeout():
+		raise
+	except Exception:
+		return
 
 
 def run(outcomes: list[Outcome] | None = None) -> Result:
