@@ -90,6 +90,7 @@ testpaths = [
   "stempelwerk/tests/test_overview_rules.py",
   "stempelwerk/tests/test_page_harness.py",
   "stempelwerk/tests/test_kimai_master_client.py",
+  "stempelwerk/tests/test_sync_rules.py",
 ]
 addopts = "--strict-markers"
 
@@ -109,6 +110,7 @@ source = [
   "stempelwerk.kimai.fetch_rules",
   "stempelwerk.kimai.export_rules",
   "stempelwerk.overview.rules",
+  "stempelwerk.sync.rules",
 ]
 branch = true
 
