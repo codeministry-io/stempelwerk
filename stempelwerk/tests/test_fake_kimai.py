@@ -12,7 +12,15 @@ import pytest
 
 from stempelwerk.kimai.client import ErrorCode, KimaiClient, KimaiError, Request, TimesheetQuery
 from stempelwerk.kimai.records import parse_entry, parse_page
-from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, TOKEN, FakeKimai, LoggedRequest
+from stempelwerk.tests.fake_kimai import (
+	BASE_URL,
+	DEFAULT_PERMISSIONS,
+	NAME_MAX,
+	SYNC_PERMISSIONS,
+	TOKEN,
+	FakeKimai,
+	LoggedRequest,
+)
 
 PLUS_ONE = timezone(timedelta(hours=1))
 PLUS_TWO = timezone(timedelta(hours=2))
@@ -25,6 +33,8 @@ def call(
 	query: dict | None = None,
 	*,
 	token: str | None = TOKEN,
+	payload: object = None,
+	raw: bytes | None = None,
 ):
 	"""One raw request to the fake, for routes the client does not cover yet and for the exact answer bytes."""
 	url = f"{BASE_URL}/api/{path}"
@@ -33,7 +43,11 @@ def call(
 	headers = {"Accept": "application/json"}
 	if token is not None:
 		headers["Authorization"] = f"Bearer {token}"
-	return fake.transport()(Request(method=method, url=url, headers=headers))
+	if payload is not None:
+		raw = json.dumps(payload).encode()
+	if raw is not None:
+		headers["Content-Type"] = "application/json"
+	return fake.transport()(Request(method=method, url=url, headers=headers, body=raw))
 
 
 def body(response):
@@ -544,3 +558,502 @@ def test_the_log_records_method_path_and_query_but_never_the_token():
 
 def test_the_fake_does_not_show_its_token_in_repr():
 	assert TOKEN not in repr(FakeKimai())
+
+
+# --- customers, projects and activities ------------------------------------------------------------------------------
+
+KINDS = {"customers": "customer", "projects": "project", "activities": "activity"}
+
+
+def syncing() -> FakeKimai:
+	"""A fake whose API user may create and change master data, as the sync needs it."""
+	return FakeKimai(permissions=DEFAULT_PERMISSIONS | SYNC_PERMISSIONS)
+
+
+def names(response) -> list[str]:
+	return [row["name"] for row in body(response)]
+
+
+def failed_fields(response) -> dict[str, list[str]]:
+	"""The fields a refused form names with their messages."""
+	assert response.status == 400
+	answer = body(response)
+	assert (answer["code"], answer["message"]) == (400, "Validation Failed")
+	return {name: field["errors"] for name, field in answer["errors"]["children"].items() if field}
+
+
+def test_the_sync_permissions_are_create_and_edit_per_kind_and_no_delete():
+	assert {f"{verb}_{kind}" for verb in ("create", "edit") for kind in KINDS.values()} == SYNC_PERMISSIONS
+	assert not SYNC_PERMISSIONS & DEFAULT_PERMISSIONS
+	assert [
+		permission for permission in SYNC_PERMISSIONS | DEFAULT_PERMISSIONS if "delete" in permission
+	] == []
+
+
+@pytest.mark.parametrize("path", KINDS)
+def test_a_list_needs_the_api_and_nothing_else(path):
+	fake = FakeKimai()
+	assert (call(fake, "GET", path).status, body(call(fake, "GET", path))) == (200, [])
+	fake.revoke("api_access")
+	assert call(fake, "GET", path).status == 403
+	assert call(FakeKimai(), "GET", path, token=None).status == 401
+
+
+def test_a_list_holds_every_visible_record_by_name_without_paging_headers():
+	fake = FakeKimai()
+	second = fake.add_customer("beta Example Ltd")
+	first = fake.add_customer("Alpha Example Ltd")
+	fake.add_customer("Hidden Example Ltd", visible=False)
+
+	response = call(fake, "GET", "customers")
+
+	assert [row["id"] for row in body(response)] == [first, second]
+	assert not {"x-page", "x-total-count", "x-total-pages", "x-per-page"} & set(response.headers)
+	assert body(response)[0] == {
+		"id": first,
+		"name": "Alpha Example Ltd",
+		"number": None,
+		"comment": None,
+		"visible": True,
+		"billable": True,
+		"color": None,
+		"metaFields": [],
+		"teams": [],
+	}
+
+
+def test_visible_chooses_the_visible_the_hidden_or_both():
+	fake = FakeKimai()
+	fake.add_activity("Shown Activity")
+	fake.add_activity("Hidden Activity", visible=False)
+
+	assert names(call(fake, "GET", "activities", {"visible": 1})) == ["Shown Activity"]
+	assert names(call(fake, "GET", "activities", {"visible": 2})) == ["Hidden Activity"]
+	assert names(call(fake, "GET", "activities", {"visible": 3})) == ["Hidden Activity", "Shown Activity"]
+	assert call(fake, "GET", "activities", {"visible": 0}).status == 400
+	assert call(fake, "GET", "activities", {"visible": "all"}).status == 400
+
+
+def test_a_project_is_listed_only_while_its_customer_is_visible_unless_both_are_asked_for():
+	fake = FakeKimai()
+	hidden_customer = fake.add_customer("Hidden Example Ltd", visible=False)
+	fake.add_project("Project Of A Hidden Customer", customer=hidden_customer)
+	fake.add_project("Hidden Project Of A Hidden Customer", customer=hidden_customer, visible=False)
+	shown = fake.add_project("Shown Project")
+	fake.add_project("Hidden Project", visible=False)
+
+	assert names(call(fake, "GET", "projects")) == ["Shown Project"]
+	assert names(call(fake, "GET", "projects", {"visible": 2})) == ["Hidden Project"]
+	assert len(body(call(fake, "GET", "projects", {"visible": 3, "ignoreDates": 1}))) == 4
+	row = body(call(fake, "GET", "projects"))[0]
+	assert (row["id"], row["customer"], row["parentTitle"]) == (
+		shown,
+		fake.project(shown).customer,
+		"Example Customer Ltd",
+	)
+	assert row["globalActivities"] is True
+
+
+def test_an_activity_of_a_project_is_listed_only_while_project_and_customer_are_visible():
+	fake = FakeKimai()
+	hidden_project = fake.add_project("Hidden Project", visible=False)
+	hidden_customer = fake.add_customer("Hidden Example Ltd", visible=False)
+	orphaned = fake.add_project("Project Of A Hidden Customer", customer=hidden_customer)
+	shown_project = fake.add_project("Shown Project")
+	fake.add_activity("In A Hidden Project", project=hidden_project)
+	fake.add_activity("Under A Hidden Customer", project=orphaned)
+	bound = fake.add_activity("In A Shown Project", project=shown_project)
+	free = fake.add_activity("Global Activity")
+
+	rows = body(call(fake, "GET", "activities"))
+
+	assert [(row["id"], row["project"], row["parentTitle"]) for row in rows] == [
+		(free, None, None),
+		(bound, shown_project, "Shown Project"),
+	]
+	assert len(body(call(fake, "GET", "activities", {"visible": 3}))) == 4
+
+
+def test_a_list_orders_by_name_or_id_in_either_direction():
+	fake = FakeKimai()
+	late = fake.add_customer("Alpha Example Ltd")
+	early = fake.add_customer("Beta Example Ltd")
+	assert late < early
+
+	def ids(**query) -> list[int]:
+		return [row["id"] for row in body(call(fake, "GET", "customers", query))]
+
+	assert ids() == ids(orderBy="name", order="ASC") == [late, early]
+	assert ids(order="DESC") == [early, late]
+	assert ids(orderBy="id", order="DESC") == [early, late]
+	assert call(fake, "GET", "customers", {"orderBy": "number"}).status == 400
+	assert call(fake, "GET", "customers", {"order": "down"}).status == 400
+
+
+def test_a_list_is_paged_once_page_or_size_is_named():
+	fake = FakeKimai()
+	for number in range(5):
+		fake.add_customer(f"Example Customer {number}")
+
+	first = call(fake, "GET", "customers", {"size": 2})
+	last = call(fake, "GET", "customers", {"page": 3, "size": 2})
+
+	assert names(first) == ["Example Customer 0", "Example Customer 1"]
+	assert names(last) == ["Example Customer 4"]
+	assert {
+		name: first.headers[name] for name in ("x-page", "x-total-count", "x-total-pages", "x-per-page")
+	} == {
+		"x-page": "1",
+		"x-total-count": "5",
+		"x-total-pages": "3",
+		"x-per-page": "2",
+	}
+	assert call(fake, "GET", "customers", {"page": 4, "size": 2}).status == 404
+	assert call(fake, "GET", "customers", {"page": 0}).status == 404
+	assert call(fake, "GET", "customers", {"page": 1}).headers["x-per-page"] == "50"
+	assert call(fake, "GET", "customers", {"size": 0}).headers["x-per-page"] == "50"
+	assert call(fake, "GET", "customers", {"size": 9999}).headers["x-per-page"] == "500"
+	assert call(fake, "GET", "customers", {"size": "many"}).status == 400
+
+
+def test_a_list_parameter_the_fake_does_not_model_fails_loudly():
+	fake = FakeKimai()
+	with pytest.raises(NotImplementedError, match="'term' of GET /api/customers"):
+		call(fake, "GET", "customers", {"term": "Example"})
+	with pytest.raises(NotImplementedError, match="'full' of GET /api/projects"):
+		call(fake, "GET", "projects", {"full": 1})
+	assert call(fake, "GET", "customers", {"full": 1}).status == 200
+	assert call(fake, "GET", "customers", {"full": 2}).status == 400
+
+
+@pytest.mark.parametrize(("path", "kind"), KINDS.items())
+def test_creating_needs_the_create_permission_of_the_kind(path, kind):
+	fake = syncing()
+	parent = fake.add_customer("Example Parent Ltd")
+	payload = {"name": "Created Example", **({"customer": parent} if kind == "project" else {})}
+	fake.revoke(f"create_{kind}")
+
+	assert call(fake, "POST", path, payload=payload).status == 403
+	fake.grant(f"create_{kind}")
+	created = call(fake, "POST", path, payload=payload)
+
+	assert created.status == 200
+	assert (body(created)["name"], body(created)["visible"]) == ("Created Example", True)
+	assert "Created Example" in names(call(fake, "GET", path))
+
+
+def test_a_created_record_gets_the_next_id_and_can_be_created_hidden():
+	fake = syncing()
+	existing = fake.add_customer("Existing Example Ltd")
+
+	created = body(
+		call(fake, "POST", "customers", payload={"name": " Created Example Ltd ", "visible": False})
+	)
+
+	assert created["id"] == existing + 1
+	assert fake.customer(created["id"]).name == "Created Example Ltd"
+	assert fake.customer(created["id"]).visible is False
+
+
+@pytest.mark.parametrize("path", KINDS)
+@pytest.mark.parametrize(
+	("name", "message"),
+	[
+		(None, "This value should not be blank."),
+		("", "This value should not be blank."),
+		("   ", "This value should not be blank."),
+		(12, "This value should not be blank."),
+		("A", "This value is too short. It should have 2 characters or more."),
+		(" A ", "This value is too short. It should have 2 characters or more."),
+		("A" * (NAME_MAX + 1), "This value is too long. It should have 150 characters or less."),
+		("Example <b>", 'These characters are not allowed: < > " ='),
+		('Example "Ltd"', 'These characters are not allowed: < > " ='),
+		("=Example", 'These characters are not allowed: < > " ='),
+	],
+)
+def test_a_name_outside_the_rules_is_refused_and_nothing_is_created(path, name, message):
+	fake = syncing()
+	parent = fake.add_customer("Example Parent Ltd")
+	payload = {"name": name, "customer": parent} if path == "projects" else {"name": name}
+
+	refused = call(fake, "POST", path, payload=payload)
+
+	assert failed_fields(refused) == {"name": [message]}
+	assert "errors" not in body(refused)["errors"]
+	assert len(fake.customers) == 1 and not fake.projects and not fake.activities
+
+
+@pytest.mark.parametrize("path", KINDS)
+@pytest.mark.parametrize("name", ["Ab", "A" * NAME_MAX, "Müller & Söhne GmbH", "Example's (West) / 2026"])
+def test_a_name_of_two_to_150_characters_is_accepted(path, name):
+	fake = syncing()
+	parent = fake.add_customer("Example Parent Ltd")
+	payload = {"name": name, "customer": parent} if path == "projects" else {"name": name}
+
+	assert body(call(fake, "POST", path, payload=payload))["name"] == name
+
+
+def test_a_request_without_a_name_is_refused_as_blank():
+	fake = syncing()
+	assert failed_fields(call(fake, "POST", "customers", payload={})) == {
+		"name": ["This value should not be blank."]
+	}
+	assert failed_fields(call(fake, "POST", "customers")) == {"name": ["This value should not be blank."]}
+
+
+@pytest.mark.parametrize("raw", [b"not json", b"[]", b'"name"', b"12"])
+def test_a_body_that_is_no_json_object_is_refused(raw):
+	fake = syncing()
+	assert call(fake, "POST", "customers", raw=raw).status == 400
+	assert not fake.customers
+
+
+def test_a_project_needs_a_customer_that_exists():
+	fake = syncing()
+	customer = fake.add_customer("Example Parent Ltd")
+
+	assert failed_fields(call(fake, "POST", "projects", payload={"name": "Example Project"})) == {
+		"customer": ["This value should not be null."]
+	}
+	for missing in (None, ""):
+		refused = call(fake, "POST", "projects", payload={"name": "Example Project", "customer": missing})
+		assert failed_fields(refused) == {"customer": ["This value should not be null."]}
+	for unknown in (987654, "987654", "abc", 1.5, True, [customer]):
+		refused = call(fake, "POST", "projects", payload={"name": "Example Project", "customer": unknown})
+		assert failed_fields(refused) == {"customer": ["The selected choice is invalid."]}
+	assert failed_fields(call(fake, "POST", "projects", payload={"customer": 987654})) == {
+		"name": ["This value should not be blank."],
+		"customer": ["The selected choice is invalid."],
+	}
+	assert not fake.projects
+
+	for known in (customer, str(customer)):
+		created = body(
+			call(fake, "POST", "projects", payload={"name": f"Example {known!r}", "customer": known})
+		)
+		assert (created["customer"], created["parentTitle"]) == (customer, "Example Parent Ltd")
+
+
+def test_an_activity_is_global_without_a_project_and_bound_with_one():
+	fake = syncing()
+	project = fake.add_project("Example Project")
+
+	free = body(call(fake, "POST", "activities", payload={"name": "Global Example"}))
+	also_free = body(
+		call(fake, "POST", "activities", payload={"name": "Global Example Two", "project": None})
+	)
+	bound = body(call(fake, "POST", "activities", payload={"name": "Bound Example", "project": project}))
+	refused = call(fake, "POST", "activities", payload={"name": "Lost Example", "project": 987654})
+
+	assert (free["project"], also_free["project"], bound["project"]) == (None, None, project)
+	assert bound["parentTitle"] == "Example Project"
+	assert failed_fields(refused) == {"project": ["The selected choice is invalid."]}
+	assert len(fake.activities) == 3
+
+
+@pytest.mark.parametrize(("path", "kind"), KINDS.items())
+def test_changing_needs_the_edit_permission_of_the_kind_and_an_existing_record(path, kind):
+	fake = syncing()
+	record = {
+		"customer": fake.add_customer,
+		"project": fake.add_project,
+		"activity": fake.add_activity,
+	}[kind]("Example Before")
+	fake.revoke(f"edit_{kind}")
+
+	assert call(fake, "PATCH", f"{path}/{record}", payload={"name": "Example After"}).status == 403
+	assert call(fake, "PATCH", f"{path}/987654", payload={"name": "Example After"}).status == 404
+	fake.grant(f"edit_{kind}")
+	changed = call(fake, "PATCH", f"{path}/{record}", payload={"name": "Example After"})
+
+	assert (changed.status, body(changed)["id"], body(changed)["name"]) == (200, record, "Example After")
+	assert call(fake, "PATCH", f"{path}/987654", payload={"name": "Example After"}).status == 404
+	assert call(fake, "PUT", f"{path}/{record}", payload={"name": "Example After"}).status == 405
+	assert call(fake, "PATCH", path, payload={"name": "Example After"}).status == 405
+
+
+def test_a_change_touches_only_the_fields_it_names():
+	fake = syncing()
+	customer = fake.add_customer("Example Parent Ltd")
+	other = fake.add_customer("Example Other Ltd")
+	project = fake.add_project("Example Project", customer=customer)
+
+	hidden = body(call(fake, "PATCH", f"projects/{project}", payload={"visible": False}))
+	assert (hidden["name"], hidden["visible"], hidden["customer"]) == ("Example Project", False, customer)
+	renamed = body(call(fake, "PATCH", f"projects/{project}", payload={"name": "Example Renamed"}))
+	assert (renamed["name"], renamed["visible"], renamed["customer"]) == ("Example Renamed", False, customer)
+	moved = body(call(fake, "PATCH", f"projects/{project}", payload={"customer": other, "visible": True}))
+	assert (moved["name"], moved["visible"], moved["customer"]) == ("Example Renamed", True, other)
+	assert body(call(fake, "PATCH", f"projects/{project}", payload={}))["name"] == "Example Renamed"
+	assert body(call(fake, "PATCH", f"projects/{project}", payload={"comment": "ignored"}))["comment"] is None
+
+
+@pytest.mark.parametrize("value", [False, 0, "0", "false", "", None])
+def test_visible_reads_these_values_as_hidden(value):
+	fake = syncing()
+	customer = fake.add_customer("Example Ltd")
+	assert body(call(fake, "PATCH", f"customers/{customer}", payload={"visible": value}))["visible"] is False
+
+
+@pytest.mark.parametrize("value", [True, 1, "1", "true", "yes"])
+def test_visible_reads_any_other_value_as_shown(value):
+	fake = syncing()
+	customer = fake.add_customer("Example Ltd", visible=False)
+	assert body(call(fake, "PATCH", f"customers/{customer}", payload={"visible": value}))["visible"] is True
+
+
+def test_a_refused_change_leaves_the_record_as_it_was():
+	fake = syncing()
+	customer = fake.add_customer("Example Ltd")
+	project = fake.add_project("Example Project", customer=customer)
+
+	assert failed_fields(
+		call(fake, "PATCH", f"customers/{customer}", payload={"name": "A", "visible": False})
+	) == {"name": ["This value is too short. It should have 2 characters or more."]}
+	assert failed_fields(call(fake, "PATCH", f"projects/{project}", payload={"customer": None})) == {
+		"customer": ["This value should not be null."]
+	}
+	assert (fake.customer(customer).name, fake.customer(customer).visible) == ("Example Ltd", True)
+	assert fake.project(project).customer == customer
+
+
+def test_a_field_of_another_form_is_refused_as_an_extra_field():
+	fake = syncing()
+	customer = fake.add_customer("Example Ltd")
+	project = fake.add_project("Example Project", customer=customer)
+	free = fake.add_activity("Global Example")
+	bound = fake.add_activity("Bound Example", project=project)
+
+	for path, payload in (
+		(f"customers/{customer}", {"customer": customer}),
+		(f"customers/{customer}", {"project": project}),
+		(f"projects/{project}", {"project": project}),
+		(f"activities/{bound}", {"customer": customer}),
+		# An existing global activity has no project field any more.
+		(f"activities/{free}", {"project": project}),
+	):
+		refused = call(fake, "PATCH", path, payload=payload)
+		assert refused.status == 400, path
+		assert body(refused)["errors"]["errors"] == ["This form should not contain extra fields."]
+		assert failed_fields(refused) == {}
+	assert fake.activity(free).project is None
+	assert body(call(fake, "PATCH", f"activities/{bound}", payload={"project": None}))["project"] is None
+
+
+def test_a_field_the_fake_does_not_model_fails_loudly():
+	fake = syncing()
+	with pytest.raises(NotImplementedError, match="'country' of a customer"):
+		call(fake, "POST", "customers", payload={"name": "Example Ltd", "country": "DE"})
+
+
+@pytest.mark.parametrize(("path", "kind"), KINDS.items())
+def test_one_record_is_read_with_the_view_permission_of_the_kind(path, kind):
+	fake = FakeKimai()
+	record = {
+		"customer": fake.add_customer,
+		"project": fake.add_project,
+		"activity": fake.add_activity,
+	}[kind]("Example Record")
+
+	assert call(fake, "GET", f"{path}/{record}").status == 403
+	fake.grant(f"view_{kind}")
+	assert body(call(fake, "GET", f"{path}/{record}"))["name"] == "Example Record"
+	assert call(fake, "GET", f"{path}/987654").status == 404
+
+
+@pytest.mark.parametrize(("path", "kind"), KINDS.items())
+def test_a_delete_needs_the_delete_permission_which_the_sync_does_not_hold(path, kind):
+	fake = syncing()
+	record = {
+		"customer": fake.add_customer,
+		"project": fake.add_project,
+		"activity": fake.add_activity,
+	}[kind]("Example Record")
+
+	assert call(fake, "DELETE", f"{path}/{record}").status == 403
+	assert call(fake, "DELETE", f"{path}/987654").status == 404
+	assert call(fake, "DELETE", path).status == 405
+	assert record in getattr(fake, path)
+	fake.grant(f"delete_{kind}")
+	deleted = call(fake, "DELETE", f"{path}/{record}")
+
+	assert (deleted.status, deleted.body, dict(deleted.headers)) == (204, b"", {})
+	assert record not in getattr(fake, path)
+	assert call(fake, "DELETE", f"{path}/{record}").status == 404
+
+
+def test_a_deleted_customer_takes_its_projects_their_activities_and_their_entries_along():
+	fake = FakeKimai(
+		permissions=DEFAULT_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
+	)
+	customer = fake.add_customer("Doomed Example Ltd")
+	project = fake.add_project("Doomed Project", customer=customer)
+	bound = fake.add_activity("Doomed Activity", project=project)
+	free = fake.add_activity("Global Activity")
+	kept_project = fake.add_project("Kept Project")
+	doomed = [fake.add_entry(project=project, activity=bound), fake.add_entry(project=project, activity=free)]
+	kept = fake.add_entry(project=kept_project, activity=free)
+
+	assert call(fake, "DELETE", f"customers/{customer}").status == 204
+
+	assert (customer in fake.customers, project in fake.projects, bound in fake.activities) == (False,) * 3
+	assert list(fake.entries) == [kept]
+	assert doomed[0] not in fake.entries
+	assert call(fake, "DELETE", f"activities/{free}").status == 204
+	assert not fake.entries and kept_project in fake.projects
+	second = fake.add_entry(project=kept_project, activity=fake.add_activity("Another Global Activity"))
+	assert call(fake, "DELETE", f"projects/{kept_project}").status == 204
+	assert second not in fake.entries
+
+
+def test_every_request_is_counted_by_method_and_route_whatever_its_answer():
+	fake = syncing()
+	customer = fake.add_customer("Example Ltd")
+	entry = fake.add_entry()
+
+	call(fake, "GET", "customers")
+	call(fake, "GET", "customers", {"visible": 3})
+	call(fake, "PATCH", f"customers/{customer}", payload={"visible": False})
+	call(fake, "PATCH", "customers/987654", payload={"visible": False})
+	call(fake, "DELETE", f"customers/{customer}")
+	call(fake, "DELETE", "customers")
+	call(fake, "GET", f"timesheets/{entry}")
+	call(fake, "PATCH", f"timesheets/{entry}/export")
+	call(fake, "GET", "nothing-here")
+	call(fake, "GET", "customers", token="another-invented-token")
+
+	assert fake.counts() == {
+		("GET", "/api/customers"): 3,
+		("PATCH", "/api/customers/{id}"): 2,
+		("DELETE", "/api/customers/{id}"): 1,
+		("DELETE", "/api/customers"): 1,
+		("GET", "/api/timesheets/{id}"): 1,
+		("PATCH", "/api/timesheets/{id}/export"): 1,
+		("GET", "/api/nothing-here"): 1,
+	}
+	assert fake.counts()[("DELETE", "/api/projects/{id}")] == 0
+	assert LoggedRequest("GET", "/api/customers/12/rates/3").route == "/api/customers/{id}/rates/{id}"
+
+
+def test_an_entry_shows_whether_its_project_customer_and_activity_are_visible():
+	fake = FakeKimai()
+	customer = fake.add_customer("Hidden Example Ltd", visible=False)
+	project = fake.add_project("Hidden Project", customer=customer, visible=False)
+	activity = fake.add_activity("Hidden Activity", visible=False)
+	fake.add_entry(project=project, activity=activity)
+	fake.add_entry()
+
+	hidden, shown = sorted(
+		body(call(fake, "GET", "timesheets", {"user": "all", "full": "true"})), key=lambda e: e["id"]
+	)
+
+	assert (
+		hidden["project"]["visible"],
+		hidden["project"]["customer"]["visible"],
+		hidden["activity"]["visible"],
+	) == (False, False, False)
+	assert (
+		shown["project"]["visible"],
+		shown["project"]["customer"]["visible"],
+		shown["activity"]["visible"],
+	) == (True, True, True)

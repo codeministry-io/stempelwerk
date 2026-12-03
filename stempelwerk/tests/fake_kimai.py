@@ -16,6 +16,7 @@ import json
 import math
 import re
 import urllib.parse
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
@@ -41,6 +42,23 @@ DEFAULT_PERMISSIONS = frozenset(
 		"edit_export_own_timesheet",
 		"edit_export_other_timesheet",
 		"edit_exported_timesheet",
+	}
+)
+
+# What the master data sync needs on top: creating and changing customers, projects and activities. Creating is the
+# plain permission `create_customer`, `create_project` or `create_activity` (src/API/CustomerController.php:139,
+# ProjectController.php:201, ActivityController.php:154); changing is the voter attribute `edit` on the record
+# (CustomerController.php:164, ProjectController.php:228, ActivityController.php:179), which the voters grant with
+# `edit_customer`, `edit_project` or `edit_activity` (src/Voter/CustomerVoter.php:75, ProjectVoter.php:74,
+# ActivityVoter.php:72). The permissions to delete are in neither set: the app never deletes.
+SYNC_PERMISSIONS = frozenset(
+	{
+		"create_customer",
+		"edit_customer",
+		"create_project",
+		"edit_project",
+		"create_activity",
+		"edit_activity",
 	}
 )
 
@@ -83,6 +101,40 @@ _FIRST_ID = {"user": 1, "customer": 100, "project": 200, "activity": 300, "entry
 
 _COMPUTED = object()
 
+# The three kinds of master data: the path of each below /api and the word its permissions end with.
+_MASTER_DATA = {"customers": "customer", "projects": "project", "activities": "activity"}
+
+# The name of a customer, a project and an activity: 2 to 150 characters (Assert\Length(min: 2, max: 150),
+# src/Entity/Customer.php:51, Project.php:68, Activity.php:65) without the characters of
+# src/Validator/Constraints/NoSpecialCharacters.php:24-29 (Customer.php:49, Project.php:66, Activity.php:63).
+NAME_MIN = 2
+NAME_MAX = 150
+FORBIDDEN_IN_A_NAME = ("<", ">", '"', "=")
+
+# The values a yes/no field of a form reads as "no" (src/Form/Type/YesNoType.php:26); anything else is "yes".
+_FALSE_VALUES = (None, 0, False, "false", "", "0")
+
+# The fields of the edit forms the fake knows (src/Form/CustomerEditForm.php:49-66, ProjectEditForm.php:65-83 and
+# 113-116, ActivityEditForm.php:52-88, and the fields every form shares, src/Form/EntityFormTrait.php:24-66 with
+# the colour of ColorTrait). Of these it reads the name, the parent and `visible`; the others are accepted and
+# ignored. The forms have many more fields; one of those in a request makes the fake fail loudly, as it cannot say
+# what Kimai would answer. `customer` and `project` belong to the form of a project and of an activity only: in
+# another form they are an extra field, which a Symfony form refuses.
+_COMMON_FIELDS = frozenset({"name", "number", "comment", "color", "visible", "billable"})
+_PARENT_FIELDS = {"customer": None, "project": "customer", "activity": "project"}
+
+# The requirements of the three lists (CustomerController.php:83-89, ProjectController.php:101-112,
+# ActivityController.php:81-89), all strict. Only the parameters named here are modelled; another one makes the fake
+# fail loudly instead of answering with a list Kimai would not give.
+_LIST_REQUIREMENTS = {
+	"visible": r"1|2|3",
+	"order": r"ASC|DESC",
+	"orderBy": r"id|name",
+	"page": r"\d+",
+	"size": r"\d+",
+}
+_LIST_FLAGS = {"customers": {"full": r"0|1"}, "projects": {"ignoreDates": r"1"}, "activities": {}}
+
 
 @dataclass
 class User:
@@ -96,6 +148,7 @@ class Customer:
 	id: int
 	name: str
 	number: str | None
+	visible: bool = True
 
 
 @dataclass
@@ -104,6 +157,7 @@ class Project:
 	name: str
 	number: str | None
 	customer: int
+	visible: bool = True
 
 
 @dataclass
@@ -113,6 +167,7 @@ class Activity:
 	number: str | None
 	# None for a global activity that serves every project.
 	project: int | None
+	visible: bool = True
 
 
 @dataclass
@@ -146,6 +201,11 @@ class LoggedRequest:
 	def params(self) -> dict[str, str]:
 		# The last value of a repeated name wins, as PHP reads a query string.
 		return dict(self.query)
+
+	@property
+	def route(self) -> str:
+		"""The path with every id replaced by `{id}`, so that the requests for different records count as one route."""
+		return re.sub(r"/\d+(?=/|$)", "/{id}", self.path)
 
 
 class FakeKimai:
@@ -199,21 +259,25 @@ class FakeKimai:
 		self.users[user.id] = user
 		return user.id
 
-	def add_customer(self, name: str, *, number: str | None = None) -> int:
-		customer = Customer(self._new_id("customer"), name, number)
+	def add_customer(self, name: str, *, number: str | None = None, visible: bool = True) -> int:
+		customer = Customer(self._new_id("customer"), name, number, visible)
 		self.customers[customer.id] = customer
 		return customer.id
 
-	def add_project(self, name: str, *, customer: int | None = None, number: str | None = None) -> int:
+	def add_project(
+		self, name: str, *, customer: int | None = None, number: str | None = None, visible: bool = True
+	) -> int:
 		customer = self._default_customer() if customer is None else self.customers[customer].id
-		project = Project(self._new_id("project"), name, number, customer)
+		project = Project(self._new_id("project"), name, number, customer, visible)
 		self.projects[project.id] = project
 		return project.id
 
-	def add_activity(self, name: str, *, project: int | None = None, number: str | None = None) -> int:
+	def add_activity(
+		self, name: str, *, project: int | None = None, number: str | None = None, visible: bool = True
+	) -> int:
 		if project is not None:
 			project = self.projects[project].id
-		activity = Activity(self._new_id("activity"), name, number, project)
+		activity = Activity(self._new_id("activity"), name, number, project, visible)
 		self.activities[activity.id] = activity
 		return activity.id
 
@@ -368,6 +432,13 @@ class FakeKimai:
 		"""Someone else toggles the export mark of the entry right before the next PATCH .../export reaches it."""
 		self._races += 1
 
+	# --- what arrived ---------------------------------------------------------------------------------------------
+
+	def counts(self) -> Counter[tuple[str, str]]:
+		"""How many requests arrived per method and route, whatever each was answered with: a request the router or a
+		voter refused was still sent. A test asks this for the requests that must never be sent, a DELETE among them."""
+		return Counter((request.method, request.route) for request in self.requests)
+
 	# --- the transport --------------------------------------------------------------------------------------------
 
 	def transport(self) -> Callable[[Request], Response]:
@@ -397,7 +468,7 @@ class FakeKimai:
 		route = _route(request.method, path)
 		if isinstance(route, Response):
 			return route
-		action, entry_id = route
+		action, kind, entry_id = route
 
 		denied = self._authenticate(request)
 		if denied is not None:
@@ -405,6 +476,8 @@ class FakeKimai:
 		if not self._may("api_access"):
 			# TimesheetController.php:49 and src/API/StatusController.php:23, #[IsGranted('API')] on the class.
 			return _forbidden()
+		if action in _MASTER_ACTIONS:
+			return self._master_data(action, kind, entry_id, dict(query), request)
 		match action:
 			case "version":
 				return _json(200, VERSION)
@@ -580,6 +653,229 @@ class FakeKimai:
 		entry.modified_at = self.now
 		return _json(200, self._serialise(entry, full=False))
 
+	# --- customers, projects and activities -----------------------------------------------------------------------
+
+	def _records(self, kind: str) -> dict:
+		return {"customer": self.customers, "project": self.projects, "activity": self.activities}[kind]
+
+	def _master_data(
+		self, action: str, kind: str, record_id: int | None, params: dict, request: Request
+	) -> Response:
+		"""The routes of src/API/CustomerController.php, ProjectController.php and ActivityController.php, which are
+		built alike. Each class asks for the API first (#[IsGranted('API')], lines 40, 42 and 39), which `_handle`
+		has answered by now. The team rules of the voters (CustomerVoter.php:84-102 and its siblings) and of the
+		lists (addPermissionCriteria in the repositories) are not modelled: the API user is in no team and sees
+		every record."""
+		records = self._records(kind)
+		if action == "master_list":
+			return self._master_list(kind, params)
+		if action == "master_create":
+			# CustomerController.php:139-141, ProjectController.php:201-203, ActivityController.php:154-156.
+			if not self._may(f"create_{kind}"):
+				return _forbidden()
+			return self._master_save(kind, None, request)
+		# The record is resolved before its voter is asked, so an unknown id is 404 whatever the token may
+		# (the `Customer $customer` argument of each action; the order is that of the timesheet routes above and
+		# not verified for these).
+		record = records.get(record_id)
+		if record is None:
+			return _not_found()
+		if action == "master_get":
+			# #[IsGranted('view', ...)]: CustomerController.php:125, ProjectController.php:187,
+			# ActivityController.php:140; the voters turn it into view_customer and so on.
+			if not self._may(f"view_{kind}"):
+				return _forbidden()
+			return _json(200, self._master_object(kind, record))
+		if action == "master_update":
+			# #[IsGranted('edit', ...)]: CustomerController.php:164, ProjectController.php:228,
+			# ActivityController.php:179.
+			if not self._may(f"edit_{kind}"):
+				return _forbidden()
+			return self._master_save(kind, record, request)
+		# #[IsGranted('delete', ...)]: CustomerController.php:196, ProjectController.php:262,
+		# ActivityController.php:211; `delete` cannot come from a team (CustomerVoter.php:80-82).
+		if not self._may(f"delete_{kind}"):
+			return _forbidden()
+		self._delete(kind, record.id)
+		# 204 without a body (CustomerController.php:204, ProjectController.php:270, ActivityController.php:219).
+		return Response(status=204, headers={}, body=b"")
+
+	def _delete(self, kind: str, record_id: int) -> None:
+		"""Deletes a record and what the database deletes with it: the projects of a customer
+		(src/Entity/Project.php:56, onDelete CASCADE), the activities of a project (Activity.php:54) and the time
+		entries of a project or an activity (Timesheet.php:150 and 157). CustomerController.php:193 warns of exactly
+		this. Moving the entries to another record first, which Kimai's own pages offer, is not part of the API
+		call (CustomerController.php:202, deleteCustomer without a replacement)."""
+		del self._records(kind)[record_id]
+		if kind == "customer":
+			for project in [
+				project.id for project in self.projects.values() if project.customer == record_id
+			]:
+				self._delete("project", project)
+		elif kind == "project":
+			for activity in [item.id for item in self.activities.values() if item.project == record_id]:
+				self._delete("activity", activity)
+		for entry in [entry.id for entry in self.entries.values() if getattr(entry, kind, None) == record_id]:
+			del self.entries[entry]
+
+	def _master_list(self, kind: str, params: dict[str, str]) -> Response:
+		plural = next(path for path, name in _MASTER_DATA.items() if name == kind)
+		requirements = {**_LIST_REQUIREMENTS, **_LIST_FLAGS[plural]}
+		for name, value in params.items():
+			if name not in requirements:
+				raise NotImplementedError(
+					f"the fake Kimai does not model the parameter {name!r} of GET /api/{plural}"
+				)
+			if re.fullmatch(requirements[name], value) is None:
+				return _bad_request()
+
+		# visible: 1 the visible ones, the default; 2 the hidden ones; 3 both (CustomerController.php:83 and 96-99).
+		visibility = int(params.get("visible", "1"))
+		matching = [
+			record for record in self._records(kind).values() if self._listed(kind, record, visibility)
+		]
+		# Ordered by name, ascending, unless asked otherwise (CustomerController.php:84-85 and the defaults of
+		# src/Repository/Query/CustomerQuery.php:48-49). That the database compares names without regard to case, and
+		# the id as the second key, are assumed, not verified.
+		by_id = params.get("orderBy", "name") == "id"
+		matching.sort(
+			key=lambda record: (record.id,) if by_id else (record.name.casefold(), record.id),
+			reverse=params.get("order", "ASC") == "DESC",
+		)
+		rows = [self._master_object(kind, record) for record in matching]
+		# Without page and size the whole list comes back, without paging headers (BaseApiController.php:117-122,
+		# CustomerController.php:106-110); with one of them the list is paged like the time entries.
+		if "page" not in params and "size" not in params:
+			return _json(200, rows)
+		page = int(params.get("page", "1"))
+		size = int(params.get("size", str(DEFAULT_PAGE_SIZE)))
+		if size < 1:
+			size = DEFAULT_PAGE_SIZE
+		size = min(size, MAX_PAGE_SIZE)
+		pages = max(1, math.ceil(len(rows) / size))
+		if page < 1 or page > pages:
+			return _not_found()
+		headers = {
+			"x-page": str(page),
+			"x-total-count": str(len(rows)),
+			"x-total-pages": str(pages),
+			"x-per-page": str(size),
+		}
+		return _json(200, rows[(page - 1) * size : page * size], headers)
+
+	def _listed(self, kind: str, record, visibility: int) -> bool:
+		"""Whether a list shows the record. A project is listed as visible or as hidden only while its customer is
+		visible (src/Repository/ProjectRepository.php:244-257), an activity of a project only while its project and
+		that project's customer are (ActivityRepository.php:284-305); "both" lists everything."""
+		if visibility == 3:
+			return True
+		if record.visible != (visibility == 1):
+			return False
+		if kind == "project":
+			return self.customers[record.customer].visible
+		if kind == "activity" and record.project is not None:
+			project = self.projects[record.project]
+			return project.visible and self.customers[project.customer].visible
+		return True
+
+	def _master_save(self, kind: str, record, request: Request) -> Response:
+		"""POST and PATCH: the body is submitted to the edit form without clearing what it does not name
+		(`$form->submit($request->request->all(), false)`, CustomerController.php:150 and 179), so a PATCH changes
+		only the fields it sends, and an invalid form is answered with 400 and its errors (lines 152-154 and
+		181-183). The fake checks the fields the sync sends, name, customer, project and visible; the other fields
+		of a form are accepted and ignored."""
+		try:
+			payload = {} if request.body is None else json.loads(request.body)
+		except ValueError:
+			payload = None
+		if not isinstance(payload, dict):
+			# A body that is no JSON object; that Kimai answers it with 400 is not verified.
+			return _bad_request()
+
+		new = record is None
+		parent_field = _PARENT_FIELDS[kind]
+		if kind == "activity" and not new and record.project is None:
+			# The form of an existing global activity has no project field (ActivityEditForm.php:74-88).
+			parent_field = None
+		fields = set(_COMMON_FIELDS) | ({parent_field} if parent_field else set())
+		errors: dict[str, list[str]] = {}
+		extra = sorted(set(payload) - fields)
+		unknown = [name for name in extra if name not in _MASTER_DATA.values()]
+		if unknown:
+			raise NotImplementedError(f"the fake Kimai does not model the field {unknown[0]!r} of a {kind}")
+
+		name = record.name if record else None
+		if new or "name" in payload:
+			name, problem = _checked_name(payload.get("name"))
+			if problem:
+				errors["name"] = [problem]
+
+		parent = getattr(record, parent_field) if record and parent_field else None
+		if parent_field and (new or parent_field in payload):
+			parents = self._records(parent_field)
+			value = payload.get(parent_field)
+			if value in (None, ""):
+				# A project needs a customer (Assert\NotNull, src/Entity/Project.php:57); an activity without a
+				# project is a global one (Activity.php:54, nullable).
+				parent = None
+				if kind == "project":
+					errors[parent_field] = ["This value should not be null."]
+			elif type(value) is int and value in parents:
+				parent = value
+			elif isinstance(value, str) and value.isdigit() and int(value) in parents:
+				parent = int(value)
+			else:
+				# An id no record has is no choice of the field; the wording of the message is not verified.
+				errors[parent_field] = ["The selected choice is invalid."]
+
+		if extra or errors:
+			return _invalid_form(sorted(fields), errors, extra)
+
+		visible = record.visible if record else True
+		if "visible" in payload:
+			visible = payload["visible"] not in _FALSE_VALUES
+		if new:
+			builder = {
+				"customer": self.add_customer,
+				"project": self.add_project,
+				"activity": self.add_activity,
+			}
+			arguments = {parent_field: parent} if parent_field else {}
+			record = self._records(kind)[builder[kind](name, visible=visible, **arguments)]
+		else:
+			record.name, record.visible = name, visible
+			if parent_field:
+				setattr(record, parent_field, parent)
+		# Both answer 200 with the record (CustomerController.php:158 and 187, renderEntity with HTTP_OK).
+		return _json(200, self._master_object(kind, record))
+
+	def _master_object(self, kind: str, record) -> dict:
+		"""A record as the lists and the single routes write it: the Default fields that matter to Stempelwerk, and
+		the parent as its id with its name beside it (the virtual properties `customer` and `parentTitle` of
+		src/Entity/Project.php:31-32, `project` and `parentTitle` of Activity.php:32-33, in the groups Project and
+		Activity that both the collection and the entity carry). What Kimai fills in itself for a new customer,
+		number, country, currency and time zone (src/Customer/CustomerService.php:55-63), is left out but for the
+		currency of the nested customer below."""
+		data = {
+			"id": record.id,
+			"name": record.name,
+			"number": record.number,
+			"comment": None,
+			"visible": record.visible,
+			"billable": True,
+			"color": None,
+			"metaFields": [],
+			"teams": [],
+		}
+		if kind == "project":
+			data["customer"] = record.customer
+			data["parentTitle"] = self.customers[record.customer].name
+			data["globalActivities"] = True
+		elif kind == "activity":
+			data["project"] = record.project
+			data["parentTitle"] = None if record.project is None else self.projects[record.project].name
+		return data
+
 	# --- serialisation --------------------------------------------------------------------------------------------
 
 	def _serialise(self, entry: Entry, *, full: bool) -> dict:
@@ -634,7 +930,7 @@ class FakeKimai:
 			"number": project.number,
 			"orderNumber": None,
 			"comment": None,
-			"visible": True,
+			"visible": project.visible,
 			"billable": True,
 			"globalActivities": True,
 			"customer": {
@@ -642,7 +938,7 @@ class FakeKimai:
 				"name": customer.name,
 				"number": customer.number,
 				"comment": None,
-				"visible": True,
+				"visible": customer.visible,
 				"billable": True,
 				"currency": "EUR",
 			},
@@ -654,7 +950,7 @@ class FakeKimai:
 			"name": activity.name,
 			"number": activity.number,
 			"comment": None,
-			"visible": True,
+			"visible": activity.visible,
 			"billable": True,
 			# Activity.php: the project is in the group Expanded, so with full=true it is an object as well.
 			"project": None
@@ -683,28 +979,76 @@ def _sort_key(order_by: str) -> Callable[[Entry], tuple]:
 	return key
 
 
-def _route(method: str, path: str) -> tuple[str, int | None] | Response:
-	"""The action for a path below /api, or the answer of the router.
+# The actions of the routes of a kind of master data, by the method on the list and on one record.
+_MASTER_ACTIONS = ("master_list", "master_create", "master_get", "master_update", "master_delete")
+
+
+def _checked_name(value: object) -> tuple[str | None, str | None]:
+	"""The name a form would store and the message of the first rule it breaks, if any.
+
+	A text field trims its value and reads an empty one as none (the defaults of Symfony's form component, which
+	Kimai's forms leave alone: src/Form/CustomerEditForm.php:49-56; Symfony's own source was not read). None and
+	the empty text are refused as blank (NotBlank, src/Entity/Customer.php:50 and Activity.php:64;
+	NotNull, Project.php:67), then come the length and the characters (see NAME_MIN). The wording of the
+	messages is Symfony's and Kimai's (NoSpecialCharacters.php:31) and not verified letter by letter. A value that is
+	no text is refused as well; what Kimai makes of a number sent as the name is not verified."""
+	name = value.strip() if isinstance(value, str) else None
+	if not name:
+		return None, "This value should not be blank."
+	if len(name) < NAME_MIN:
+		return name, f"This value is too short. It should have {NAME_MIN} characters or more."
+	if len(name) > NAME_MAX:
+		return name, f"This value is too long. It should have {NAME_MAX} characters or less."
+	if any(character in name for character in FORBIDDEN_IN_A_NAME):
+		return name, f"These characters are not allowed: {' '.join(FORBIDDEN_IN_A_NAME)}"
+	return name, None
+
+
+def _invalid_form(fields: list[str], errors: Mapping[str, list[str]], extra: list[str]) -> Response:
+	"""The 400 of an invalid form: `errors.children` holds every field of the form, the failed ones with their
+	messages, and `errors.errors` the errors of the form itself, an extra field among them
+	(tests/API/APIControllerBaseTestCase.php:286-305, assertApiCallValidationError)."""
+	body: dict = {"children": {name: ({"errors": errors[name]} if name in errors else {}) for name in fields}}
+	if extra:
+		body["errors"] = ["This form should not contain extra fields."]
+	return _json(400, {"code": 400, "message": "Validation Failed", "errors": body})
+
+
+def _route(method: str, path: str) -> tuple[str, str | None, int | None] | Response:
+	"""The action for a path below /api with the kind of master data it is about and the id it names, or the answer
+	of the router.
 
 	Symfony routes before the firewall authenticates, so an unknown path is 404 whatever the token (not verified
-	against a running Kimai). The ids follow the requirement \\d+ of each route (TimesheetController.php:292, 553)."""
-	routes = [
-		(r"/api/version", "GET", "version"),
-		(r"/api/ping", "GET", "ping"),
-		(r"/api/users/me", "GET", "me"),
-		(r"/api/users", "GET", "users"),
-		(r"/api/timesheets", "GET", "list"),
-		(r"/api/timesheets/(\d+)", "GET", "get"),
-		(r"/api/timesheets/(\d+)/export", "PATCH", "export"),
+	against a running Kimai). The ids follow the requirement \\d+ of each route (TimesheetController.php:292, 553;
+	CustomerController.php:124, 168 and 199 and the same routes of the two other controllers)."""
+	routes: list[tuple[str, dict[str, str], str | None]] = [
+		(r"/api/version", {"GET": "version"}, None),
+		(r"/api/ping", {"GET": "ping"}, None),
+		(r"/api/users/me", {"GET": "me"}, None),
+		(r"/api/users", {"GET": "users"}, None),
+		(r"/api/timesheets", {"GET": "list"}, None),
+		(r"/api/timesheets/(\d+)", {"GET": "get"}, None),
+		(r"/api/timesheets/(\d+)/export", {"PATCH": "export"}, None),
 	]
-	for pattern, allowed, action in routes:
+	# GET and POST on the list, GET, PATCH and DELETE on one record (CustomerController.php:82, 136, 124, 168 and
+	# 199; ProjectController.php:100, 198, 186, 232 and 265; ActivityController.php:80, 151, 139, 183 and 214).
+	for plural, kind in _MASTER_DATA.items():
+		routes.append((rf"/api/{plural}", {"GET": "master_list", "POST": "master_create"}, kind))
+		routes.append(
+			(
+				rf"/api/{plural}/(\d+)",
+				{"GET": "master_get", "PATCH": "master_update", "DELETE": "master_delete"},
+				kind,
+			)
+		)
+	for pattern, actions, kind in routes:
 		matched = re.fullmatch(pattern, path)
 		if matched is None:
 			continue
-		if method != allowed:
+		if method not in actions:
 			# Symfony's MethodNotAllowedHttpException; the body shape is not verified.
 			return _json(405, {"code": 405, "message": "Method Not Allowed"})
-		return action, int(matched.group(1)) if matched.groups() else None
+		return actions[method], kind, int(matched.group(1)) if matched.groups() else None
 	return _not_found()
 
 

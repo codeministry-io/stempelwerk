@@ -22,6 +22,10 @@ about that API, where the app relies on it and where in Kimai's source it comes 
 >    `user=<a colleague's id>` while one with it gets only the colleague's (the basis of "Check Connection");
 > 8. the 403 of each call for its permission: the list without `view_own_timesheet` and `view_other_timesheet`, one
 >    entry of another user without `view_other_timesheet`, and the list for a colleague the token may not access.
+> 9. for the master data sync: that `POST` and `PATCH` on `/api/customers`, `/api/projects` and `/api/activities`
+>    accept a JSON body with `name`, `customer` or `project` and `visible`, what a new customer looks like with only
+>    a name sent, the 400 of a name of one character and of a project without a customer, and that `visible=3`
+>    with `ignoreDates=1` lists every project.
 
 The column "Status" says "read in the source" for every row today. A row moves to "confirmed against a running
 Kimai" only with a test run that shows it.
@@ -299,6 +303,59 @@ whose only Kimai user is the token's. It changes neither which entries are saved
 when nothing else went wrong, and a failed `users/me` leaves the guard silent and the run as it was. A team of one gets
 the warning on every run; that is the price of not having a setting for it.
 
+## Customers, projects and activities
+
+The master data sync is being built: with its settings switched on, the app will create customers, projects and
+activities in Kimai, rename them and hide them. So far no call of the client reads or writes them; this section
+holds what was read in Kimai's source for those calls, and the fake Kimai answers the routes accordingly
+(`stempelwerk/tests/fake_kimai.py`, proven in `stempelwerk/tests/test_fake_kimai.py`). The three controllers are
+built alike, so one row covers all three kinds unless it says otherwise.
+
+| What Kimai does | Source in Kimai 2.74.0 | Line checked | Status |
+|---|---|---|---|
+| `GET /api/customers`, `/api/projects`, `/api/activities` need the API permission and no other; which records a user sees beyond that follows from teams | [CustomerController.php:39-40](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L39-L40), [CustomerController.php:82](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L82); [ProjectController.php:41-42](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L41-L42), [ProjectController.php:100](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L100); [ActivityController.php:38-39](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L38-L39), [ActivityController.php:80](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L80) | yes | read in the source |
+| `visible` chooses the list: 1 the visible records, the default, 2 the hidden ones, 3 both | [CustomerController.php:83](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L83), [CustomerController.php:96-99](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L96-L99); [ProjectController.php:103](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L103); [ActivityController.php:83](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L83); [VisibilityInterface.php:14-16](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/Query/VisibilityInterface.php#L14-L16) | yes | read in the source |
+| a project is listed as visible or as hidden only while its customer is visible; an activity of a project only while its project and that project's customer are; `visible=3` lists everything | [ProjectRepository.php:244-257](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/ProjectRepository.php#L244-L257), [ActivityRepository.php:284-305](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/ActivityRepository.php#L284-L305) | yes | read in the source |
+| the list of projects leaves out a project outside its start and end dates unless `ignoreDates=1` is sent | [ProjectController.php:106](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L106), [ProjectController.php:143-166](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L143-L166) | yes | read in the source |
+| without `page` and `size` a list holds every record and no paging headers; with one of them it is paged like the time entries (default 50, at most 500) | [CustomerController.php:88-89](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L88-L89), [CustomerController.php:106-110](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L106-L110), [BaseApiController.php:76-95](https://github.com/kimai/kimai/blob/2.74.0/src/API/BaseApiController.php#L76-L95), [:117-122](https://github.com/kimai/kimai/blob/2.74.0/src/API/BaseApiController.php#L117-L122) | yes | read in the source |
+| a list is ordered by name, ascending, unless `orderBy` (`id`, `name`) and `order` say otherwise | [CustomerController.php:84-85](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L84-L85), [CustomerQuery.php:48-49](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/Query/CustomerQuery.php#L48-L49) | yes | read in the source |
+| `POST` needs `create_customer`, `create_project` or `create_activity` | [CustomerController.php:136-141](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L136-L141), [ProjectController.php:198-203](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L198-L203), [ActivityController.php:151-156](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L151-L156) | yes | read in the source |
+| `PATCH /api/<kind>/{id}` needs the voter attribute `edit` on the record: `edit_customer`, `edit_project` or `edit_activity`, or the team variants of each | [CustomerController.php:164-168](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L164-L168), [ProjectController.php:228-232](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L228-L232), [ActivityController.php:179-183](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L179-L183); [CustomerVoter.php:75-102](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/CustomerVoter.php#L75-L102), [ProjectVoter.php:74-123](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ProjectVoter.php#L74-L123), [ActivityVoter.php:72-136](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ActivityVoter.php#L72-L136) | yes | read in the source |
+| `POST` and `PATCH` submit the body to the edit form without clearing the fields it does not name, so a `PATCH` changes only what it sends; an invalid form is answered with 400 and its errors, a valid one with 200 and the record | [CustomerController.php:150-158](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L150-L158), [CustomerController.php:179-187](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L179-L187); the API forms take the edit forms as their parent, [CustomerApiEditForm.php:18-21](https://github.com/kimai/kimai/blob/2.74.0/src/Form/API/CustomerApiEditForm.php#L18-L21) | yes | read in the source |
+| a name has 2 to 150 characters and none of `<`, `>`, `"`, `=` | [Customer.php:49-51](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Customer.php#L49-L51), [Project.php:66-68](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L66-L68), [Activity.php:63-65](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L63-L65), [NoSpecialCharacters.php:24-29](https://github.com/kimai/kimai/blob/2.74.0/src/Validator/Constraints/NoSpecialCharacters.php#L24-L29) | yes | read in the source |
+| a project needs a customer; an activity without a project is a global one | [Project.php:55-61](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L55-L61), [Activity.php:53-58](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L53-L58); the form fields in [ProjectEditForm.php:113-116](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ProjectEditForm.php#L113-L116) and [ActivityEditForm.php:74-88](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ActivityEditForm.php#L74-L88), which also leave the project field out of the form of an existing global activity | yes | read in the source |
+| `visible` is a yes/no field of every form: `null`, `0`, `false`, `"false"`, `""` and `"0"` hide the record, anything else shows it | [EntityFormTrait.php:59-63](https://github.com/kimai/kimai/blob/2.74.0/src/Form/EntityFormTrait.php#L59-L63), [YesNoType.php:24-27](https://github.com/kimai/kimai/blob/2.74.0/src/Form/Type/YesNoType.php#L24-L27) | yes | read in the source |
+| Kimai fills in the number, country, language, currency and time zone of a new customer itself | [CustomerService.php:55-62](https://github.com/kimai/kimai/blob/2.74.0/src/Customer/CustomerService.php#L55-L62) | yes | read in the source |
+| `DELETE /api/<kind>/{id}` needs the voter attribute `delete`, which only `delete_customer`, `delete_project` or `delete_activity` grant, and answers 204 without a body | [CustomerController.php:196-207](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L196-L207), [ProjectController.php:262-270](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L262-L270), [ActivityController.php:211-219](https://github.com/kimai/kimai/blob/2.74.0/src/API/ActivityController.php#L211-L219); [CustomerVoter.php:75-82](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/CustomerVoter.php#L75-L82), [ProjectVoter.php:74-81](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ProjectVoter.php#L74-L81), [ActivityVoter.php:72-79](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ActivityVoter.php#L72-L79) | yes | read in the source |
+| a deleted customer takes its projects along, a deleted project its activities, and both and a deleted activity the time entries booked on them | [CustomerController.php:190-194](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L190-L194); [Project.php:55-56](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L55-L56), [Activity.php:53-54](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Activity.php#L53-L54), [Timesheet.php:149-157](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Timesheet.php#L149-L157) | yes | read in the source |
+
+### The app never deletes in Kimai
+
+Kimai's API can delete a customer, a project and an activity, and the delete cascades: the controller itself warns
+that deleting a customer deletes all its projects, their activities and their time entries, and points to
+`PATCH` with `visible: false` instead
+([CustomerController.php:190-194](https://github.com/kimai/kimai/blob/2.74.0/src/API/CustomerController.php#L190-L194); line checked: yes). The app therefore has
+no such call. `stempelwerk/kimai/client.py` sends `GET`, `POST` and `PATCH` and nothing else, and no module of the
+app names the method; the fake Kimai counts every request by method and route, whatever it answered, so a test can
+ask how many deletes arrived (`FakeKimai.counts`). `stempelwerk/tests/test_sync_never_deletes.py` holds all of it,
+and shows first that the fake would delete, with everything that hangs on the record, if it were asked by a token
+that may. A record that is deleted or disabled in ERPNext is to be hidden in Kimai, never removed. The role of the
+API token's user needs none of the three delete permissions and should not hold them.
+
+### What the fake does not model of these routes
+
+- Teams: the voters also grant `edit` and `view` through a team of the record or of its parents
+  ([CustomerVoter.php:84-102](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/CustomerVoter.php#L84-L102), [ProjectVoter.php:83-123](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ProjectVoter.php#L83-L123), [ActivityVoter.php:81-136](https://github.com/kimai/kimai/blob/2.74.0/src/Voter/ActivityVoter.php#L81-L136)),
+  and the lists show a user who may not see all data only the records without a team and those of the user's own
+  teams ([CustomerRepository.php:95-123](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/CustomerRepository.php#L95-L123);
+  line checked: yes). In the fake no record has a team and the API user sees every record.
+- Every query parameter of the lists but `visible`, `order`, `orderBy` (`id`, `name`), `page`, `size`, `full` on
+  customers and `ignoreDates` on projects, and every form field but the name, the parent, `visible` and the few
+  neighbours it ignores (`number`, `comment`, `color`, `billable`). A request that uses another one makes the fake
+  raise an error instead of answering with something Kimai might not.
+- Start and end dates of a project: a project of the fake has none, so `ignoreDates` changes nothing there.
+- Whether a project can be created for, or moved to, a hidden customer: the fake accepts it.
+
 ## Error answers
 
 Every failure ends as one `KimaiError` with a stable code (`stempelwerk/kimai/client.py`, `ErrorCode`); the Frappe
@@ -332,3 +389,8 @@ and "Check Connection" (for example `test_no_description_carries_the_token` in
 `stempelwerk/tests/fake_kimai.py` marks what it could not check with "not verified" or "is assumed": that page 0 is
 answered with 404, the body of a 400, the body of a 405, and that the database sorts a null end first in ascending
 order.
+For the routes of customers, projects and activities: that an unknown id is answered with 404 before the
+permission is asked, the wording of the messages of a refused form, that a text field trims its value and reads an
+empty one as none (Symfony's defaults, whose source was not read), what Kimai makes of a name that is no text or of
+a body that is no JSON object, and that the lists compare names without regard to case with the id as the second
+key.
