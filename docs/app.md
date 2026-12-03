@@ -84,50 +84,13 @@ The transport to Kimai accepts only `https://`, except for `localhost` and `127.
 (`stempelwerk/kimai/client.py`). The settings form does not check this; the first request does and answers that the
 address must start with `https://`.
 
-### The actions of the master data sync
+### The master data sync
 
 The section "Master data sync" holds one mode per kind (Customers, Projects, Activity types: Off, Released only,
-All) and three switches for what the sync may do in Kimai. The kinds ship Off and the three actions ship ticked, so
-switching a kind on is all it takes to sync it in full; settings saved before the switches existed get them ticked
-on the next migrate (`ensure_switches` in `stempelwerk/install.py`), and a switch nobody ever saved is read as on
-(`sync_action` in `stempelwerk/kimai/site.py`).
-
-| Switch | The calls it stands for | Switched off |
-|---|---|---|
-| Create in Kimai (`sync_create`) | `POST` of a customer, a project or an activity | No record is created. Taking over a record Kimai holds already under the same name sends nothing, is no create and still happens. |
-| Change in Kimai (`sync_update`) | `PATCH` that names the name of a record and, for a project, its customer | Kimai keeps the name and the customer it has. |
-| Hide and show in Kimai (`sync_hide`) | `PATCH` that names `visible`, whether it hides a record or shows it again, the hiding of a deleted record among it | Nothing is hidden or shown. |
-
-An action that is off sends no call of its kind. A change that would carry both a name and a visibility sends
-only the part whose action is on (`parts` in `stempelwerk/sync/rules.py`). What an action keeps from Kimai stays
-noted as Refused with the code `create_switched_off`, `update_switched_off` or `hide_switched_off`: the sync log
-names it once, and the first run after the switch is on sends it (`stempelwerk/tests/test_sync_actions.py`). Reading
-the lists of Kimai is none of the three and goes on.
-
-### A release that is taken away
-
-In the mode Released only the field "Sync to Kimai" of a record decides more than whether it is sent: a record the
-sync sent before, whose field is unticked since, is hidden in Kimai, keeps its row in the table and is shown again
-when the field is ticked again (`shown` in `stempelwerk/sync/rules.py`,
-`stempelwerk/tests/test_sync_release_removed.py`). In the mode All the field says nothing, and with the kind Off
-nothing is sent. A record that was never released and that the sync never sent, one a person only mapped by hand
-among them, is left alone: the rule reads the fingerprint only the sync writes to the row.
-
-One record is shown without its release. A released project takes its customer along to Kimai, whether the customer
-is released or not, and Kimai lists a project only under a visible customer and takes no new project under a hidden
-one (`docs/kimai.md`, "Showing and hiding"). So a customer that is not released stays shown while a project that
-Kimai shows belongs to it: a project in use that is released, or any project in use where every project goes, or,
-while the settings send no projects, a project in use that has its row. Once no such project is left the customer is
-hidden, and it is shown again when one is back; the save or the delete of a project notes its customer for that. A
-customer that is out of use is hidden whatever its projects say.
-
-Nothing else that nobody released arrives in Kimai (`stempelwerk/tests/test_sync_only_released.py`). The save of
-such a record notes nothing, the run asks for the release again when it reads a noted record, since the release may
-be gone by then, and the reconciliation leaves the record out of its plan, whatever Kimai holds under its name. A
-project that is only looked at because its release was taken away takes no customer along either: moved under a
-customer that is not in Kimai and not released, it stays where it was in Kimai and is reported once, until the
-project or the customer is released. What the sync does keep up for a record whose release was taken away is its
-row: the record is hidden, and a later change of its name still reaches the hidden record of Kimai.
+All) and three switches for what the sync may do in Kimai (Create in Kimai, Change in Kimai, Hide and show in
+Kimai). The kinds ship Off, so nothing goes to Kimai until one is switched on; the three actions ship ticked. What
+each mode and each switch means, the field "Sync to Kimai" on a record and everything the sync does with them is
+described in [sync.md](sync.md#the-settings).
 
 ### The token
 
@@ -358,8 +321,9 @@ row is imported as Unmapped and waits for the row.
 | User | Employee (needed only while "Users must be mapped to employees" is ticked) |
 
 A row has Kind, Kimai ID, Kimai Name (for reading only, it decides nothing), Target Type (follows from the kind),
-Target and Sent Fingerprint (the bookkeeping of the master data sync, see below). It is named `<Kind>-<Kimai ID>`,
-so each Kimai thing has at most one row; Kind and Kimai ID cannot be changed once the row is saved. Several rows may point at the same ERPNext record.
+Target, and Sent Fingerprint and Hidden in Kimai (the bookkeeping of the master data sync, see below). It is named
+`<Kind>-<Kimai ID>`, so each Kimai thing has at most one row; Kind and Kimai ID cannot be changed once the row is
+saved. Several rows may point at the same ERPNext record.
 
 An unmapped entry is kept, not skipped: its draft Timesheet holds the hours, every part that is mapped, the Mapping
 State "Unmapped", the missing kinds under "Missing Mapping" (such as `Project,User`) and the Kimai ids and names of
@@ -380,72 +344,14 @@ submitted Timesheet is never edited: when the mapping no longer gives what it ho
 Rows are made in the Kimai Mapping list or with "Map" on an unmapped entry of the
 [import overview](overview.md#what-the-page-shows).
 
-### Mapped records and the master data sync
+### Rows the master data sync writes
 
-While the kind of a record is switched on in the section "Master data sync", a Customer, Project or Activity Type
-that has a row is kept up to date in Kimai: its name, whether Kimai shows it and, for a project, its customer go to
-the Kimai record of the row as one `PATCH`, and no record is created (`_update` in `stempelwerk/sync/run.py`,
-`stempelwerk/tests/test_sync_update.py`).
-
-| What | How |
-|---|---|
-| A save that changes none of the three | Sends nothing. The row keeps a checksum of what Kimai answered last (Sent Fingerprint), which outlives the note of the save; the run compares what Kimai should hold with it. |
-| A row made by hand | Has no checksum, so the first save of its record brings the Kimai record to the name of ERPNext. |
-| Renaming the record | `rename_doc` writes the new name into the Target of every row, since Target is a Dynamic Link (`rename_dynamic_links`, `frappe/model/rename_doc.py:651-670`, called in line 178, at v16.61.0), so the row stays. A rename is no save and runs no `on_update` (`rename_doc.py:108-232`); the app follows it with `after_rename` (line 198), which takes away the note of the old name, since a note names its record as plain text that no rename follows, and notes the record under the new one. |
-| Kimai Name | Follows the name Kimai answers after a change. |
-| A record out of use | Is hidden in Kimai (`visible` false) and shown again once it is in use again. Out of use is a Customer or an Activity Type with "Disabled" ticked (`erpnext/selling/doctype/customer/customer.json:266-270`, `erpnext/projects/doctype/activity_type/activity_type.json:46-49` at v16.61.0) and a Project whose "Is Active" is No or whose status is Completed or Cancelled (`erpnext/projects/doctype/project/project.json:137-142` and `114-122`); a project on hold stays shown. The row says so in "Hidden in Kimai". The sync log counts the change that hid a record under Hidden and the one that shows it again under Updated. |
-| A record out of use that Kimai never held | Is not created in Kimai, whatever its kind; it is sent once it is in use and saved. |
-| Deleting the record | Removes its rows and hides each of their Kimai records with a `PATCH` that names `visible` alone; nothing is deleted in Kimai (`on_trash` in `stempelwerk/sync/hooks.py`, `stempelwerk/tests/test_sync_delete.py`). Frappe refuses to delete a document a Dynamic Link names unless its DocType is in the hook `ignore_links_on_delete` (`frappe/model/delete_doc.py:411-510` at v16.61.0, the hook in line 421), but it runs `on_trash` first and looks for links after it (`delete_doc.py:178` and `183-186`), so the rows are gone by then and the hook is not used. The rows go by their own delete, which resolves again every draft Timesheet that was resolved through them, as described above: the draft becomes Unmapped in that part, and a submitted Timesheet is marked stale. ERPNext still refuses to delete a record that another document names, a submitted Timesheet among them; the refused delete then takes back what the app did. While the kind is switched off the app does nothing, and a row holds the delete up as it did before the sync. |
-| The Kimai record is gone | A change Kimai answers with 404, while its list can be read and does not hold the record, is reported once as `kimai_record_gone`. Nothing is created in its place, and the row stays until a person removes or changes it. |
-| Several rows point at the record | None of the Kimai records is changed; the record is reported once as `mapped_ambiguous`. A record merged into another one by a rename hands its rows to that one and ends up here. |
-
-### The reconciliation
-
-The run decides record by record. The reconciliation compares the customers, projects and activity types of both
-systems as a whole (`stempelwerk/sync/reconcile_rules.py`, without Frappe, and `stempelwerk/sync/reconcile.py`): it
-is meant for the first time the sync is switched on for a Kimai that holds records already, and can be repeated at
-any time, as a record that has its row is no longer part of it.
-
-| What | How |
-|---|---|
-| A name matches | When it is the same letter for letter after the spaces around both names are cut off. Upper and lower case count. |
-| Exactly one free Kimai record has the name | The record is mapped to it. A row is written as the run writes one, and no call changes the Kimai record: a hidden one stays hidden until the next save of the record in ERPNext. |
-| Kimai has no record of the name | The record is created in Kimai and mapped. With "Create in Kimai" switched off it is left open (`create_switched_off`). |
-| Several Kimai records have the name | Left open (`ambiguous_name`), the record of ERPNext and each of the Kimai records. |
-| Several records of ERPNext have the name | Left open (`several_records`); two customers may share a customer name. None is created either. |
-| The one Kimai record of the name has a row already | Left open (`already_mapped`). No namesake is created beside it. |
-| A Kimai record no record of ERPNext names | Reported as `foreign` and left exactly as it is: never mapped, changed, hidden or deleted. |
-| A project | Is compared only with the Kimai projects of the Kimai customer its own customer is mapped to, by a row or by the same plan. Under a customer the plan creates, the project is created. A project without a customer (`project_without_customer`), under a customer that is left open (`customer_not_synced`), that several rows name (`customer_ambiguous`) or that cannot go because customers are Off (`customer_switched_off`) is left open. |
-| An activity type | Is compared with the global Kimai activities only; an activity of a Kimai project is not part of the reconciliation. |
-| Who takes part | What the run would send: a kind that is Off takes no part and its Kimai list is not read; with "Released only" the released records and the customer of a released project; never a record out of use or one that has its row. A record that takes no part is not listed, and a Kimai record only such a record names is `foreign`. |
-| Carrying out | Under the lock of the sync, customers before projects, each record by the steps of the run (`_send` in `stempelwerk/sync/run.py`), with one record in the Kimai Sync Log: mapped, created and failed with the reason. It ends like a run at a refused token or at three missing permissions in a row. It runs inside a request and stops after a share of the time a request may take (`http_timeout` of the site, 120 seconds unless set: `bench/config/supervisor.py:47` and `bench/config/templates/nginx.conf:99` at bench 5.31.1); what is left is part of the next plan. |
-
-The form of the Stempelwerk Settings offers the reconciliation to a System Manager under "Master data sync", beside
-"Sync now" (`stempelwerk_settings.js`, a plain form script with a `frappe.ui.Dialog`). "Reconcile with Kimai" asks
-the server for the plan and shows it per kind in three lists, each with its count: the records to map, the ones to
-create in Kimai and the ones left open with the reason. Nothing is written until "Confirm and write" is pressed; the
-button is off while the plan would write nothing. The dialog writes every name with `textContent`, so a name of
-Kimai or of ERPNext is never read as markup.
-
-| Method of `stempelwerk.api` | Verb | Argument | Answer |
-|---|---|---|---|
-| `sync_plan` | POST | none | `plan`, the checksum that names the plan (SHA-256 over every row of it, `Plan.digest` in `reconcile_rules.py`); `writes`, how many records it would map or create; `kinds`, per kind `takes_part` and the lists `map`, `create` and `open`, each cut at 100 rows with `<list>_total` and `<list>_more`. It writes nothing, on the site or in Kimai. It is a POST although it only reads: it sends the stored token to Kimai, as "Check Connection" does, and no link may start that. |
-| `sync_confirm` | POST | `plan`, the checksum of the plan on the screen | `status`: `done`, `stale` or `busy`; `mapped`, `created`, `failed`; `stopped` and `message` when it ended early; `failures`, the failed records with code and sentence, cut at 100. The plan is made anew under the lock of the sync and carried out only when its checksum is the one named; otherwise the answer is `stale` and nothing is written. `busy` means a run held the lock. |
-| `sync_now` | POST | none | `queued`, `job`: queues the run a save queues, unless one is queued or running already. |
-
-The three methods are for the System Manager alone (`SYNC_ROLE` in `stempelwerk/api_contract.py`, `check_access` in
-`stempelwerk/api.py`); a role of the import overview does not open them, and neither does the right to write the
-settings, which the Accounts Manager has. `stempelwerk.operations` offers the same three as plain functions for
-code of the site. A confirmation runs inside its request, not as a queued job: it stops when 70 % of the time a
-request may take is used up and says so (`stopped` is `time_budget`), and the next plan holds what is left, so a
-site with thousands of records is reconciled in several confirmations instead of one request that times out. The
-sentences of a failure are those of the sync log, with a text of Kimai escaped for HTML; the dialog writes them as
-plain text. No answer holds the API token: the client masks it in every text of Kimai, and a name that contains it
-is answered as `***`.
-
-The dialog was not exercised in a browser by the tests: they cover the three methods on a site, and of the script
-that it calls only these methods, sends the checksum of the plan it showed and builds nothing from markup
-(`stempelwerk/tests/test_reconcile_plan.py`).
+With the master data sync switched on, the app writes rows itself: one for every Customer, Project or Activity Type
+it created in Kimai or took over there by its name, by the run or by the reconciliation. Such a row carries a Sent
+Fingerprint, a checksum of what Kimai answered last, and "Hidden in Kimai"; both are read-only, empty on a row made
+by hand, and decide nothing about how an entry is resolved. A record that has a row is kept up to date in Kimai,
+and deleting the record removes its rows. All of it is described in
+[sync.md](sync.md#a-record-that-has-its-mapping).
 
 ## Roles
 

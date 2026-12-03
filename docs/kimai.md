@@ -361,7 +361,7 @@ be read (no positive id, no name, a `visible` that is no boolean, an id twice) r
 
 Kimai shows a record while it is in use in ERPNext, and the sync hides it with the same `PATCH` that carries its
 name once it is not: a disabled customer or activity type, and a project that is not active, completed or
-cancelled ([app.md](app.md#mapped-records-and-the-master-data-sync) names the fields). Taking the record into use
+cancelled ([sync.md](sync.md#hiding-and-showing) names the fields). Taking the record into use
 again shows it again. The sync hides a customer without touching its projects; Kimai stops listing them by itself.
 A record that is out of use before Kimai ever held it is not created there
 (`stempelwerk/tests/test_sync_visibility.py`).
