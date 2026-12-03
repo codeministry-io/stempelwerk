@@ -437,7 +437,7 @@ over, leaves no record (`worth_a_record` in `stempelwerk/sync/result.py`, `store
 | Hidden | Records the run hid in Kimai. |
 | Mapped | Records the run tied to a record of the same name Kimai held already. |
 | Failed | Records the run could not send; each is listed under "Records Not Sent". |
-| Still open | How many notes the site held when the run ended: everything that still waits, the refused records, the notes of a kind that is switched off and the notes that wait to hide a record among them. |
+| Still open | How many notes the site held when the run ended: everything that still waits, the refused records, the notes of a kind that is switched off, the notes a run left for a missing permission and the notes that wait to hide a record among them. |
 | Error Code, Error Message | Why the run ended early, as a stable code and a sentence. |
 | Details ("Records Not Sent") | One row per failed record: Kind, Record, Error Code and Reason. At most 50 rows; the rest is counted under "Further Records Not Listed". |
 
@@ -463,6 +463,20 @@ The list of notes is what "Still open" counts. Only a System Manager reads it, a
 delete a note (`kimai_sync_item.json`): a note made by hand would send a record past the switch of its kind, and a
 deleted one would leave a record unsent without a trace. A note of a kind that is switched off afterwards stays
 and waits; nothing is sent for it.
+
+A note no run could ever work off is taken away by the run that finds it, with the outcome `not_released`, which
+no log lists (`_work` in `run.py`, `stempelwerk/tests/test_sync_dead_notes.py`):
+
+- In the mode "Released only", the note of a record that is not released and that the sync never sent: one that
+  was noted while it was released, or while its kind was sent as "All". The save that releases the record notes
+  it again. A later switch to "All" does not: changing the settings notes no record, so such a record goes with
+  its next save or with a reconciliation.
+- The note a run wrote for a customer nobody released that went ahead of a released project and was refused. It
+  stays while a project that goes to Kimai still belongs to the customer, since it keeps that refusal from being
+  reported by every run, and goes once no such project is left.
+
+So the notes that remain are the ones something can still happen to, and a site without any takes no lock in the
+scheduled run.
 
 ## Failure and retry
 

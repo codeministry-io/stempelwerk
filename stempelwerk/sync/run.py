@@ -232,7 +232,8 @@ CUSTOMER_DISABLED = "customer_disabled"
 CUSTOMER_NOT_SYNCED = "customer_not_synced"
 # A project that would be created under a customer the mapping says Kimai hides, which Kimai would refuse.
 CUSTOMER_HIDDEN = "customer_hidden"
-# What a project waits for when its customer is not released and the project, not released either, takes none along.
+# What a project waits for when its customer is not released and the project, not released either, takes none along,
+# and why the note of a record is taken away that is not released any more and was never sent.
 NOT_RELEASED = "not_released"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
 # A record with a mapping whose values are what Kimai holds already: nothing is sent and nothing is reported.
@@ -746,7 +747,7 @@ def _commit() -> None:
 def _work(state: _State, note) -> Outcome:
 	import frappe
 
-	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import HIDE
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import HIDE, REFUSED
 
 	def outcome(result: str, code: str | None = None) -> Outcome:
 		return Outcome(note.kind, note.record, result, code)
@@ -771,7 +772,19 @@ def _work(state: _State, note) -> Outcome:
 	if not site.syncs(doctype, values[fields.FIELD]) and not (
 		released_only and mapped and sync_hooks.synced(note.kind, note.record)
 	):
-		return outcome(SKIPPED, SWITCHED_OFF)
+		if not released_only:
+			# The kind is switched off: the note waits for the switch, as no save notes the record until then.
+			return outcome(SKIPPED, SWITCHED_OFF)
+		if note.state == REFUSED and note.kind == rules.Kind.CUSTOMER and _needed(note.record):
+			# The note a run wrote for a customer nobody released that went ahead of a project and was refused
+			# (`_refuse`): it keeps that refusal from being reported by every run while a project needs the
+			# customer.
+			return outcome(SKIPPED, REFUSED_UNCHANGED)
+		# Noted while it was released, and not released any more before a run sent it, or a customer no project
+		# needs any longer: there is nothing to send, and no run could ever work the note off. The save that
+		# releases the record notes it again (stempelwerk.sync.hooks.on_update).
+		_forget_note(note)
+		return outcome(SKIPPED, NOT_RELEASED)
 	visible = rules.visible(
 		note.kind,
 		disabled=values.get("disabled"),
