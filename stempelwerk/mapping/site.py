@@ -157,6 +157,29 @@ def _affected(name: str, state: object, missing_part: object, stale: StaleReason
 		return None
 
 
+def write_synced(kind: MappingKind | str, kimai_id: int, kimai_name: str, target: str) -> Applied:
+	"""Write the Kimai Mapping record of a record the master data sync created in Kimai or took over there, and
+	answer what applying it did to the open entries of that Kimai thing.
+
+	The row is the app's own statement that the two records are one, so it is written whoever saved the record of
+	ERPNext: the run of the sync works in the name of that person, who may hold no right on Kimai Mapping at all.
+	Everything else is the mapping's own way: the controller checks the row as it checks one from the desk, a
+	second row for the same Kimai thing is refused, and saving the row applies it (KimaiMapping.on_update), so the
+	Timesheets that waited for it are resolved without a new fetch."""
+	import frappe
+
+	doc = frappe.get_doc(
+		{
+			"doctype": DOCTYPE,
+			"kind": MappingKind(kind).value,
+			"kimai_id": kimai_id,
+			"kimai_name": kimai_name,
+			"target": target,
+		}
+	).insert(ignore_permissions=True)
+	return doc.flags.get(APPLIED_FLAG)
+
+
 def save_mapping(request: MappingRequest) -> MapResult:
 	"""Save the Kimai Mapping record of the request and apply it to every open entry of the same Kimai thing, so
 	those entries are resolved without a new fetch; answer the record, what applying it counted and each Timesheet

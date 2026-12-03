@@ -3,7 +3,8 @@ Kimai, when its kind is switched on in the settings, and does nothing at all whe
 
 A hook never calls Kimai. A slow or unreachable Kimai would hold up every save, and a save that failed after Kimai
 took the record would leave it there without a trace in ERPNext. So the hook only writes a Kimai Sync Item, in the
-transaction of the save: the note exists exactly when the save does. Sending is the matter of a run outside any save.
+transaction of the save: the note exists exactly when the save does. Sending is the matter of a run outside any
+save (stempelwerk.sync.run), which the hook queues for the moment the save is committed.
 
 Frappe calls `on_update` after every save and after an insert as well (Document.run_post_save_methods, called by
 insert and save, frappe/model/document.py:1723-1739 at v16.61.0), so the one event covers a new record and a changed
@@ -19,12 +20,15 @@ KINDS = {doctype: kind.value for kind, doctype in TARGET_DOCTYPES.items() if kin
 
 
 def on_update(doc, method=None):
-	"""Customer, Project and Activity Type on_update: note the record when its kind is switched on."""
+	"""Customer, Project and Activity Type on_update: note the record when its kind is switched on, and queue the
+	run that sends it for after the commit of the save (stempelwerk.sync.run.queue)."""
 	from stempelwerk.kimai import site
+	from stempelwerk.sync import run
 
 	if not site.syncs(doc.doctype):
 		return
 	note(KINDS[doc.doctype], doc.name)
+	run.queue()
 
 
 def note(kind: str, record: str) -> None:
