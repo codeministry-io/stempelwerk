@@ -399,10 +399,15 @@ class RefusedByKimaiTest(SyncRetryCase):
 		self.assertIn(str(STRICT_NAME_MAX), log.details[0].text)
 		refused = self.note(kind, record)
 		self.assertEqual((refused["state"], refused["error_code"]), ("Refused", "record_refused"))
-		self.assertEqual(
-			refused["sent_fingerprint"],
-			rules.fingerprint(rules.payload(kind, long_name, visible=True, customer=customer)),
-		)
+		sent = rules.fingerprint(rules.payload(kind, long_name, visible=True, customer=customer))
+		if kind == "Project":
+			# Of a project the note keeps what the mapping of its customer said as well: Kimai refuses a project
+			# for its customer too, and a change there makes the project due again.
+			held = frappe.db.get_value(
+				"Kimai Mapping", {"kind": "Customer", "kimai_id": customer}, "sent_fingerprint"
+			)
+			sent = rules.refusal_fingerprint(kind, "record_refused", {"sent": sent, "customer": [held, 0]})
+		self.assertEqual(refused["sent_fingerprint"], sent)
 
 		# Neither a later run nor a save that changes nothing sends it again.
 		run.run_locked()
