@@ -485,3 +485,5 @@ Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschr
 "{0}, under the customer with Kimai ID {1}","{0}, unter dem Kunden mit der Kimai-ID {1}"
 {0} must be the checksum the reconciliation answered. Open the reconciliation again.,"{0} muss die Prüfsumme sein, die der Abgleich geantwortet hat. Öffnen Sie den Abgleich erneut."
 … and {0} more,… und {0} weitere
+… and {0} more with a later plan,… und {0} weitere mit einem späteren Plan
+"This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."

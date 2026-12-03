@@ -336,10 +336,11 @@
 			"answer": [
 				"plan",
 				"writes",
+				"remaining",
 				"kinds"
 			],
 			"realtime": null,
-			"doc": "What a reconciliation of the master data would do now, as SyncPlan, for SYNC_ROLE alone: the checksum that names the plan, how many records it would map or create, and per kind the records to map, to create in Kimai and left open, each list with SYNC_ROW_KEYS and at most MAX_SYNC_ROWS rows. It writes nothing."
+			"doc": "What a reconciliation of the master data would do now, as SyncPlan, for SYNC_ROLE alone: the checksum that names the plan, how many records a confirmation of it maps or creates, how many more wait for the plan after it, and per kind the records to map, to create in Kimai and left open, each list with SYNC_ROW_KEYS and at most MAX_SYNC_ROWS rows. A confirmation writes the listed rows and no other. It writes nothing."
 		},
 		{
 			"name": "sync_confirm",

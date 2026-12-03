@@ -77,7 +77,9 @@ _PAGE = re.compile(r"[1-9][0-9]{0,4}")
 SYNC_ROLE = "System Manager"
 SYNC_METHODS = ("sync_plan", "sync_confirm", "sync_now")
 # The most rows one list of a plan, and the list of what failed in a confirmation, names in an answer; the rest is
-# counted. A site may hold thousands of records, and the answer stays small enough for a dialog.
+# counted. A site may hold thousands of records, and the answer stays small enough for a dialog. A plan is the rows
+# its answer lists: a confirmation maps and creates those and no other, and the plan made after it holds the next
+# ones (stempelwerk.sync.reconcile_rules.Plan.first).
 MAX_SYNC_ROWS = 100
 # The checksum that names a plan: 64 characters of lower-case hex (stempelwerk.sync.reconcile_rules.Plan.digest).
 _PLAN = re.compile(r"[0-9a-f]{64}")
@@ -426,10 +428,11 @@ METHODS: tuple[Method, ...] = (
 		# does: a link or an image tag must not be able to start that, so it is no GET.
 		"POST",
 		(),
-		("plan", "writes", "kinds"),
+		("plan", "writes", "remaining", "kinds"),
 		"What a reconciliation of the master data would do now, as SyncPlan, for SYNC_ROLE alone: the checksum that "
-		"names the plan, how many records it would map or create, and per kind the records to map, to create in "
-		"Kimai and left open, each list with SYNC_ROW_KEYS and at most MAX_SYNC_ROWS rows. It writes nothing.",
+		"names the plan, how many records a confirmation of it maps or creates, how many more wait for the plan "
+		"after it, and per kind the records to map, to create in Kimai and left open, each list with SYNC_ROW_KEYS "
+		"and at most MAX_SYNC_ROWS rows. A confirmation writes the listed rows and no other. It writes nothing.",
 	),
 	Method(
 		"sync_confirm",
@@ -643,39 +646,46 @@ class SyncRow:
 class SyncKind:
 	"""One kind of a plan: whether it takes part, which it does not while its mode is Off, and its three lists.
 	Each list is answered with at most MAX_SYNC_ROWS rows, `<list>_total` counts them all and `<list>_more` says
-	that rows were left out."""
+	that rows were left out. `left` says how many rows each of the three lists was cut by before it came here,
+	in the order of SYNC_PARTS; they count into the totals."""
 
 	kind: str
 	takes_part: bool
 	map: tuple[SyncRow, ...] = ()
 	create: tuple[SyncRow, ...] = ()
 	open: tuple[SyncRow, ...] = ()
+	left: tuple[int, int, int] = (0, 0, 0)
 
 	def as_json(self) -> dict:
 		if self.kind not in SYNC_KINDS:
 			raise ValueError(f"no kind of master data: {self.kind!r}")
 		answer: dict = {"kind": self.kind, "takes_part": bool(self.takes_part)}
-		for part in SYNC_PARTS:
+		for part, left in zip(SYNC_PARTS, self.left, strict=True):
 			rows = getattr(self, part)
 			answer[part] = [row.as_json() for row in rows[:MAX_SYNC_ROWS]]
-			answer[f"{part}_total"] = len(rows)
-			answer[f"{part}_more"] = len(rows) > MAX_SYNC_ROWS
+			answer[f"{part}_total"] = len(rows) + int(left)
+			answer[f"{part}_more"] = answer[f"{part}_total"] > len(answer[part])
 		return answer
 
 
 @dataclass(frozen=True, slots=True)
 class SyncPlan:
-	"""The answer of sync_plan: `plan`, the checksum a confirmation names; `writes`, how many records carrying it
-	out would map or create, of all rows and not only of those listed; and the kinds in the order of SYNC_KINDS."""
+	"""The answer of sync_plan: `plan`, the checksum a confirmation names; `writes`, how many records a
+	confirmation maps or creates, which are the rows the lists `map` and `create` name; `remaining`, how many
+	records to map or to create those lists leave out, which the plan after this one holds; and the kinds in the
+	order of SYNC_KINDS."""
 
 	plan: str
 	kinds: tuple[SyncKind, ...]
 
 	def as_json(self) -> dict:
+		kinds = [kind.as_json() for kind in self.kinds]
+		written = [(kind[part], kind[f"{part}_total"]) for kind in kinds for part in SYNC_PARTS[:2]]
 		return {
 			"plan": self.plan,
-			"writes": sum(len(kind.map) + len(kind.create) for kind in self.kinds),
-			"kinds": [kind.as_json() for kind in self.kinds],
+			"writes": sum(len(rows) for rows, _total in written),
+			"remaining": sum(total - len(rows) for rows, total in written),
+			"kinds": kinds,
 		}
 
 

@@ -79,7 +79,8 @@ function sync_now() {
 }
 
 // The dialog of the reconciliation: it shows the plan the server made, per kind what would be mapped, created in
-// Kimai and left open, and writes only when the plan on the screen is confirmed. Every name of a record comes from
+// Kimai and left open, and writes only when the plan on the screen is confirmed. The server carries out the rows it
+// listed and no other, so on a site with more records than a plan lists the dialog says how many wait. Every name of a record comes from
 // ERPNext or from Kimai and is written as text, never as markup: the dialog is built from elements and their
 // textContent alone.
 function reconcile() {
@@ -141,6 +142,19 @@ function plan_of(plan) {
 	if (plan.writes === 0) {
 		box.appendChild(element("p", __("Nothing would be written: no record to map and none to create.")));
 	}
+	if (plan.remaining > 0) {
+		// The server writes the rows it listed and no other, so the dialog shows everything a confirmation does.
+		box.appendChild(
+			element(
+				"p",
+				__(
+					"This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.",
+					[plan.remaining]
+				),
+				"alert alert-info"
+			)
+		);
+	}
 	for (const kind of plan.kinds) {
 		box.appendChild(element("h5", kind_label(kind.kind)));
 		if (!kind.takes_part) {
@@ -150,19 +164,26 @@ function plan_of(plan) {
 			continue;
 		}
 		for (const part of PARTS) {
-			box.appendChild(element("div", part_label(part, kind[`${part}_total`]), "bold"));
-			box.appendChild(list_of(kind[part].map((row) => row_text(kind.kind, part, row)), kind[`${part}_total`]));
+			const lines = kind[part].map((row) => row_text(kind.kind, part, row));
+			const left_out = kind[`${part}_total`] - lines.length;
+			if (part === "open") {
+				// Nothing of this list is written, so its count is all of it.
+				box.appendChild(element("div", part_label(part, kind[`${part}_total`]), "bold"));
+				box.appendChild(list_of(lines, left_out, __("… and {0} more", [left_out])));
+			} else {
+				// The count is what a confirmation writes: the rows listed here.
+				box.appendChild(element("div", part_label(part, lines.length), "bold"));
+				box.appendChild(list_of(lines, left_out, __("… and {0} more with a later plan", [left_out])));
+			}
 		}
 	}
 	return box;
 }
 
-function list_of(lines, total) {
+function list_of(lines, left_out, more) {
 	const list = element("ul");
 	for (const line of lines) list.appendChild(element("li", line));
-	if (total > lines.length) {
-		list.appendChild(element("li", __("… and {0} more", [total - lines.length]), "text-muted"));
-	}
+	if (left_out > 0) list.appendChild(element("li", more, "text-muted"));
 	return list;
 }
 
@@ -237,7 +258,8 @@ function outcome_of(done) {
 		box.appendChild(
 			list_of(
 				done.failures.map((failure) => __("{0}: {1}", [failure.record, failure.text || failure.code || ""])),
-				done.failures_total
+				done.failures_total - done.failures.length,
+				__("… and {0} more", [done.failures_total - done.failures.length])
 			)
 		);
 	}

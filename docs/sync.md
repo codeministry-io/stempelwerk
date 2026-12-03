@@ -388,21 +388,35 @@ The form of the Stempelwerk Settings offers "Reconcile with Kimai" and "Sync now
 (`stempelwerk_settings.js`). The dialog asks the server for the plan and shows it per kind in three lists, each
 with its count: the records to map, the ones to create in Kimai and the ones left open with the sentence of the
 reason. Nothing is written until "Confirm and write" is pressed, and the button is off while the plan would write
-nothing. The dialog writes every name with `textContent`, so a name of Kimai or of ERPNext is never read as markup.
+nothing.
+
+**A plan is the rows its answer lists.** An answer lists at most 100 rows per list (`MAX_SYNC_ROWS` in
+`stempelwerk/api_contract.py`), and a plan holds no other row: of each list the first 100 in the order of the
+document names (`Plan.first` in `reconcile_rules.py`, read once in `_read` of `reconcile.py`). What the dialog
+shows, what the checksum names and what a confirmation writes are therefore the same rows, on a site of any size.
+A project whose customer the plan maps or creates is in it only when that customer is, so no project is listed
+before its customer; the projects that wait make room for the next ones. The rows a plan leaves out are counted
+(`<list>_total`, `remaining`), the dialog says above the lists that they are not written now, and the plan that
+is read after a confirmation holds them: a site with thousands of records is reconciled plan by plan, and the
+dialog reads the next plan by itself after each confirmation. A record whose confirmation fails every time keeps
+its place at the head of its list; 100 such records of one list would keep the ones behind them from ever being
+listed, until they are renamed, mapped by hand or taken out of use. The dialog writes every name with `textContent`, so a name of Kimai or of ERPNext is never read as markup.
 
 | Method of `stempelwerk.api` | Verb | Argument | Answer |
 |---|---|---|---|
-| `sync_plan` | POST | none | `plan`, the checksum that names the plan (SHA-256 over every row of it, `Plan.digest` in `reconcile_rules.py`); `writes`, how many records it would map or create; `kinds`, per kind `takes_part` and the lists `map`, `create` and `open`, each cut at 100 rows with `<list>_total` and `<list>_more`. A project to map or to create names the Kimai customer it goes under as `kimai_customer`, which is empty while the plan creates that customer; the dialog shows it. It writes nothing, on the site or in Kimai. It is a POST although it only reads: it sends the stored token to Kimai, as "Check Connection" does, and no link may start that. |
+| `sync_plan` | POST | none | `plan`, the checksum that names the plan (SHA-256 over every row of it, `Plan.digest` in `reconcile_rules.py`); `writes`, how many records a confirmation maps or creates, which are the rows of `map` and `create`; `remaining`, how many more records to map or to create wait for the plans after it; `kinds`, per kind `takes_part` and the lists `map`, `create` and `open`, each with at most 100 rows, `<list>_total` with the rows left out counted in, and `<list>_more`. A project to map or to create names the Kimai customer it goes under as `kimai_customer`, which is empty while the plan creates that customer; the dialog shows it. It writes nothing, on the site or in Kimai. It is a POST although it only reads: it sends the stored token to Kimai, as "Check Connection" does, and no link may start that. |
 | `sync_confirm` | POST | `plan`, the checksum of the plan on the screen | `status`: `done`, `stale` or `busy`; `mapped`, `created`, `failed`; `stopped` and `message` when it ended early; `failures`, the failed records with code and sentence, cut at 100. |
 | `sync_now` | POST | none | `queued`, `job`: queues the run a save queues, unless one is queued or running already. |
 
 **The checksum refuses a plan that is out of date.** A confirmation makes the plan anew under the lock of the sync,
 from both sides as they are at that moment, and carries it out only when its checksum is the one named. When a
-record, a mapping or a setting changed since the plan was shown, the checksums differ, the answer is `stale`,
+record of the plan, a mapping or a setting changed since the plan was shown, the checksums differ, the answer is `stale`,
 nothing is written, and the dialog shows the plan as it is now. The row of a project holds the Kimai customer it
 goes under, so a customer that was mapped to another Kimai record meanwhile makes the plan stale as well, also
 while customers are Off and their list is not compared; and a project is not sent when the row of its customer
-names another Kimai customer at the moment it is carried out (`customer_not_synced`). `busy` means a run held the lock; nothing was read
+names another Kimai customer at the moment it is carried out (`customer_not_synced`). A change behind the rows
+of the plan, a record that would be listed by a later plan for instance, leaves the checksum as it is: the plan
+on the screen is carried out as it was shown. `busy` means a run held the lock; nothing was read
 or written (`confirm` and `_locked` in `reconcile.py`, `stempelwerk/tests/test_reconcile_plan.py`).
 
 **Carrying out.** Customers before projects, inside a kind the records to map before the ones to create, each
@@ -410,8 +424,7 @@ record by the steps of the run for a record without a mapping (`_send` in `run.p
 Sync Log. It ends like a run at a refused token, and at the third refusal of one call in a row for a missing permission. It runs inside the
 request, not as a queued job, and stops when 70 % of the time a request may take is used up (`http_timeout` of the
 site, 120 seconds unless set: `bench/config/supervisor.py:47` and `bench/config/templates/nginx.conf:99` at bench
-5.31.1); `stopped` is then `time_budget`, and the next plan holds what is left, so a site with thousands of
-records is reconciled in several confirmations. A record the reconciliation maps loses the note a save left for
+5.31.1); `stopped` is then `time_budget`, and the next plan holds what is left. A record the reconciliation maps loses the note a save left for
 it.
 
 **Who may call it.** The three methods are for the System Manager alone (`SYNC_ROLE` in

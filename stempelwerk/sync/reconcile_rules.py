@@ -125,13 +125,15 @@ class Row:
 class KindPlan:
 	"""What the reconciliation would do with one kind: the records to map, each in the order of the document names,
 	the ones to create in Kimai, and the ones left open, those of ERPNext before those of Kimai. A kind that is
-	switched off takes no part and lists nothing."""
+	switched off takes no part and lists nothing. `left` counts the rows a part of a plan leaves out of the three
+	lists, in that order (`Plan.first`)."""
 
 	kind: Kind
 	takes_part: bool
 	map: tuple[Row, ...] = ()
 	create: tuple[Row, ...] = ()
 	open: tuple[Row, ...] = ()
+	left: tuple[int, int, int] = (0, 0, 0)
 
 	@property
 	def writes(self) -> int:
@@ -156,11 +158,42 @@ class Plan:
 		return sum(one.writes for one in self.kinds)
 
 	@property
+	def left(self) -> int:
+		"""How many records to map or to create a part of a plan leaves out (`first`)."""
+		return sum(one.left[0] + one.left[1] for one in self.kinds)
+
+	def first(self, limit: int) -> Plan:
+		"""The part of the plan that one answer lists and one confirmation carries out: of each list its first
+		`limit` rows, in the order of the plan. A site may hold thousands of records and an answer lists a bounded
+		number of them, so the part is the plan a person sees, and nothing else is written.
+
+		A project whose customer this plan maps or creates stands in the part only when that customer does: a
+		project never goes before its customer, and what a row says about the customer of Kimai it goes under is
+		true of the part. The projects that wait make room for the next ones. What a part leaves out is counted
+		per list (`KindPlan.left`) and is in the plan that is made once the part was carried out, since a record
+		that has its mapping is no longer part of one."""
+		waiting: set[str] = set()
+		kinds = []
+		for one in self.kinds:
+			ready = [[row for row in rows if row.customer not in waiting] for rows in (one.map, one.create)]
+			lists = [tuple(rows[:limit]) for rows in (*ready, one.open)]
+			if one.kind is Kind.CUSTOMER:
+				kept = {row.record for rows in lists[:2] for row in rows}
+				waiting = {row.record for row in (*one.map, *one.create)} - kept
+			left = tuple(
+				len(rows) - len(part)
+				for rows, part in zip((one.map, one.create, one.open), lists, strict=True)
+			)
+			kinds.append(dataclasses.replace(one, map=lists[0], create=lists[1], open=lists[2], left=left))
+		return Plan(tuple(kinds))
+
+	@property
 	def digest(self) -> str:
 		"""A checksum of the whole plan, every row of every list: the same for the same plan, another one as soon
 		as a record is mapped, created or left open differently, or a project would go under another customer of
-		Kimai. The confirmation names it, so that what is carried out is what was shown. 64 characters of
-		lower-case hex."""
+		Kimai. The confirmation names it, so that what is carried out is what was shown. Of a part of a plan
+		(`first`) it covers the rows of the part and none it leaves out, nor their number: a part is carried out
+		as it was shown whatever became of the records behind it. 64 characters of lower-case hex."""
 		canonical = json.dumps(
 			[
 				[one.kind.value, one.takes_part]

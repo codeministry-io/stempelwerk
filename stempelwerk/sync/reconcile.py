@@ -15,6 +15,11 @@ with certainty, and a person can look at the plan before it is carried out (`pla
 again, under the lock of the sync, and does what that reading says: a run cannot start in between, and no run is
 under way.
 
+A plan of the site is a part of what the rules find: of each list the first rows, as many as an answer lists
+(stempelwerk.api_contract.MAX_SYNC_ROWS, reconcile_rules.Plan.first). What is shown, what the checksum names and
+what is carried out are these rows and no other; a site with more records is reconciled plan by plan, each one
+holding what the ones before it left.
+
 It heeds the settings like the run: a kind whose mode is Off takes no part, and its list is not even read from
 Kimai; where only released records go, the others take no part; with Create in Kimai off nothing is created. It
 sends no change of a record Kimai holds, so the switches for changing and hiding say nothing here.
@@ -33,7 +38,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from stempelwerk import settings_rules
+from stempelwerk import api_contract, settings_rules
 from stempelwerk.api_contract import SyncConfirmed, SyncFailure, SyncKind, SyncPlan, SyncRow
 from stempelwerk.kimai import site
 from stempelwerk.kimai.client import MASK
@@ -65,7 +70,7 @@ def request_seconds() -> float:
 
 
 def plan() -> Plan:
-	"""What a reconciliation would do now. It reads ERPNext and asks Kimai for the lists of the kinds that take
+	"""What a reconciliation would do now: the part of it one confirmation carries out. It reads ERPNext and asks Kimai for the lists of the kinds that take
 	part, and writes nothing, on the site or in Kimai. Settings without an address or a token are refused with
 	the sentence of the settings (stempelwerk.kimai.site.client); a Kimai that cannot be read raises the error of
 	the client."""
@@ -74,7 +79,8 @@ def plan() -> Plan:
 
 def shown() -> SyncPlan:
 	"""The plan as the form of the settings shows it (stempelwerk.api_contract.SyncPlan): the checksum that names
-	it and per kind its three lists, each row left open with the sentence of its reason. A name that holds the API
+	it and per kind its three lists, each row left open with the sentence of its reason, and how many rows each
+	list leaves for the plans after it. A name that holds the API
 	token is not answered, on either side: the mask of the client stands in its place."""
 	from frappe import _
 
@@ -105,6 +111,7 @@ def shown() -> SyncPlan:
 				map=tuple(row(each) for each in one.map),
 				create=tuple(row(each) for each in one.create),
 				open=tuple(row(each) for each in one.open),
+				left=one.left,
 			)
 			for one in found.kinds
 		),
@@ -112,8 +119,8 @@ def shown() -> SyncPlan:
 
 
 def carry_out() -> Result | None:
-	"""Read both sides, make the plan and carry it out, under the lock of the sync; answer what became of each
-	record, or None when a run or another reconciliation holds the lock, in which case nothing was read or
+	"""Read both sides, make the plan and carry it out, under the lock of the sync, as a confirmation does that
+	names the plan of this moment; answer what became of each record, or None when a run or another reconciliation holds the lock, in which case nothing was read or
 	written. One record of the Kimai Sync Log is written when something was mapped, created or failed, as for a
 	run."""
 	return _locked(None)[1]
@@ -124,7 +131,8 @@ def confirm(named: str) -> SyncConfirmed:
 	became of it (stempelwerk.api_contract.SyncConfirmed).
 
 	The plan is made anew under the lock, from both sides as they are now, and carried out only when its checksum
-	is the one named: then what is written is what was shown. When a record, a mapping or a setting changed in
+	is the one named: then what is written is what was shown, row for row, since the plan holds no row its answer
+	did not list. When a record of the plan, a mapping or a setting changed in
 	between, the plans differ, nothing is written, and the person is asked to look again. While a run holds the
 	lock nothing is read or written either. A text that holds the API token is withheld as in the sync log."""
 	from frappe import _
@@ -204,7 +212,8 @@ def _read() -> _Read:
 		sides[rules.Kind.ACTIVITY],
 		create=site.sync_action(settings_rules.SYNC_CREATE),
 	)
-	return _Read(found, state)
+	# The bound is read here and nowhere after: what an answer lists and what is carried out are one plan.
+	return _Read(found.first(api_contract.MAX_SYNC_ROWS), state)
 
 
 def _records(kind: rules.Kind, doctype: str) -> tuple[Record, ...]:
