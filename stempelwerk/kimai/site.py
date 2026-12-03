@@ -64,6 +64,16 @@ def syncs(doctype: str, released: object = None) -> bool:
 	return settings_rules.sync_notes(_stored(settings_rules.SYNC_SWITCHES[doctype]), released)
 
 
+def sync_mode(doctype: str):
+	"""The mode of the kind of this DocType of ERPNext, as the field of its kind in the section "Master data sync"
+	was last saved: Off, Released only or All (settings_rules.SyncMode), and Off for a field nobody ever saved."""
+	from stempelwerk import settings_rules
+
+	if doctype not in settings_rules.SYNC_SWITCHES:
+		raise ValueError(f"no kind of master data the app syncs: {doctype!r}")
+	return settings_rules.sync_mode(_stored(settings_rules.SYNC_SWITCHES[doctype]))
+
+
 def sync_action(fieldname: str) -> bool:
 	"""Whether an action of the master data sync is on, as last saved: creating, changing, or hiding and showing
 	in Kimai (settings_rules.SYNC_ACTIONS). Read like a switch of the section "Actions in Kimai": an action nobody

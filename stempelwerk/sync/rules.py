@@ -159,6 +159,19 @@ def visible(
 	return str(disabled).strip() not in {"1", "True"}
 
 
+def shown(in_use: bool, *, released_only: bool, released: bool, needed: bool = False) -> bool:
+	"""Whether Kimai shows a record that has its mapping. It is shown while it is in use in ERPNext (`visible`)
+	and, where only released records of its kind go to Kimai (`released_only`), while it is released as well: a
+	record whose release is taken away is hidden, though it is in use. With every record of the kind going, or
+	none, the release says nothing.
+
+	`needed` keeps a customer shown that is not released itself: one that went to Kimai along with a released
+	project stays shown while a project that Kimai shows belongs to it, since Kimai lists a project only under a
+	visible customer and takes no new one under a hidden customer. A customer out of use is hidden all the
+	same."""
+	return in_use and (not released_only or released or needed)
+
+
 @dataclass(frozen=True, slots=True)
 class Payload:
 	"""What is sent to Kimai for one record: the name, trimmed, whether Kimai shows the record, and for a project

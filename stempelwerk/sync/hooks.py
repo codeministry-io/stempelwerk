@@ -1,6 +1,7 @@
 """What the app does when a customer, a project or an activity type of ERPNext is saved: it notes the record for
 Kimai, when the settings send its kind and, in the mode "Released only", the record's own field "Sync to Kimai" is
-ticked (stempelwerk.sync.fields), and does nothing at all when they do not.
+ticked (stempelwerk.sync.fields), and does nothing at all when they do not. One record is noted without its
+release: one the sync sent before, whose release was taken away since, so that the run hides it in Kimai (`_goes`).
 
 A hook never calls Kimai. A slow or unreachable Kimai would hold up every save, and a save that failed after Kimai
 took the record would leave it there without a trace in ERPNext. So the hook only writes a Kimai Sync Item, in the
@@ -38,13 +39,63 @@ KINDS = {doctype: kind.value for kind, doctype in TARGET_DOCTYPES.items() if kin
 def on_update(doc, method=None):
 	"""Customer, Project and Activity Type on_update: note the record when the mode of its kind lets it go to
 	Kimai, and queue the run that sends it for after the commit of the save (stempelwerk.sync.run.queue)."""
-	from stempelwerk.kimai import site
-	from stempelwerk.sync import fields, run
+	from stempelwerk.sync import run
 
-	if not site.syncs(doc.doctype, doc.get(fields.FIELD)):
+	if _goes(doc):
+		note(KINDS[doc.doctype], doc.name)
+		run.queue()
+	_note_customers(doc)
+
+
+def _goes(doc) -> bool:
+	"""Whether a saved, renamed or deleted record is the sync's matter: the settings send it (site.syncs), or only
+	released records of its kind go and this one, though not released, was sent before. A release that is taken
+	away is itself something to tell Kimai, which then hides the record (rules.shown). A record that was never
+	released and never sent, one a person only mapped by hand among them, stays out of it."""
+	from stempelwerk import settings_rules
+	from stempelwerk.kimai import site
+	from stempelwerk.sync import fields
+
+	if site.syncs(doc.doctype, doc.get(fields.FIELD)):
+		return True
+	released_only = site.sync_mode(doc.doctype) is settings_rules.SyncMode.RELEASED_ONLY
+	return released_only and synced(KINDS[doc.doctype], doc.name)
+
+
+def synced(kind: str, record: str) -> bool:
+	"""Whether the master data sync has sent this record to Kimai or taken it over there: a mapping of the record
+	holds the fingerprint only the sync writes."""
+	import frappe
+
+	from stempelwerk.mapping import site as mapping_site
+
+	return bool(
+		frappe.db.exists(
+			mapping_site.DOCTYPE, {"kind": kind, "target": record, "sent_fingerprint": ["is", "set"]}
+		)
+	)
+
+
+def _note_customers(doc) -> None:
+	"""Note the customer of a saved or deleted project, and the one it had before the save, where only released
+	customers go to Kimai and the customer was sent before: whether Kimai shows a customer that is not released
+	itself hangs on its projects (rules.shown), so a project that is released, taken out of use, moved or deleted
+	may show or hide its customer. The run finds out which, and sends nothing when nothing changed."""
+	from stempelwerk import settings_rules
+	from stempelwerk.kimai import site
+	from stempelwerk.mapping.rules import MappingKind
+	from stempelwerk.sync import run
+
+	customer_doctype = TARGET_DOCTYPES[MappingKind.CUSTOMER]
+	if doc.doctype != TARGET_DOCTYPES[MappingKind.PROJECT]:
 		return
-	note(KINDS[doc.doctype], doc.name)
-	run.queue()
+	if site.sync_mode(customer_doctype) is not settings_rules.SyncMode.RELEASED_ONLY:
+		return
+	before = doc.get_doc_before_save()
+	for customer in {doc.get("customer"), before.get("customer") if before else None}:
+		if customer and synced(KINDS[customer_doctype], customer):
+			note(KINDS[customer_doctype], customer)
+			run.queue()
 
 
 def after_rename(doc, method=None, old=None, new=None, merge=False):
@@ -55,13 +106,12 @@ def after_rename(doc, method=None, old=None, new=None, merge=False):
 	(rename_doc.py:178); the run then finds several and changes none (stempelwerk.sync.run)."""
 	import frappe
 
-	from stempelwerk.kimai import site
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, name_of
-	from stempelwerk.sync import fields, run
+	from stempelwerk.sync import run
 
 	kind = KINDS[doc.doctype]
 	frappe.db.delete(DOCTYPE, {"name": name_of(kind, old)})
-	if not site.syncs(doc.doctype, doc.get(fields.FIELD)):
+	if not _goes(doc):
 		return
 	note(kind, new)
 	run.queue()
@@ -82,11 +132,10 @@ def on_trash(doc, method=None):
 	with everything else.
 
 	The note of a change the record still had is taken away: there is no record left to send. While the kind is
-	switched off, or the record is not released while only released ones go, nothing happens here, and a mapping
-	holds the delete up as before the sync."""
+	switched off, or the record is not released and was never sent while only released ones go, nothing happens
+	here, and a mapping holds the delete up as before the sync."""
 	import frappe
 
-	from stempelwerk.kimai import site
 	from stempelwerk.mapping import site as mapping_site
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import (
 		DOCTYPE,
@@ -94,9 +143,10 @@ def on_trash(doc, method=None):
 		PENDING,
 		name_of,
 	)
-	from stempelwerk.sync import fields, run
+	from stempelwerk.sync import run
 
-	if not site.syncs(doc.doctype, doc.get(fields.FIELD)):
+	_note_customers(doc)
+	if not _goes(doc):
 		return
 	kind = KINDS[doc.doctype]
 	frappe.db.delete(DOCTYPE, {"name": name_of(kind, doc.name)})

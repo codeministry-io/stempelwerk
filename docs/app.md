@@ -104,6 +104,23 @@ noted as Refused with the code `create_switched_off`, `update_switched_off` or `
 names it once, and the first run after the switch is on sends it (`stempelwerk/tests/test_sync_actions.py`). Reading
 the lists of Kimai is none of the three and goes on.
 
+### A release that is taken away
+
+In the mode Released only the field "Sync to Kimai" of a record decides more than whether it is sent: a record the
+sync sent before, whose field is unticked since, is hidden in Kimai, keeps its row in the table and is shown again
+when the field is ticked again (`shown` in `stempelwerk/sync/rules.py`,
+`stempelwerk/tests/test_sync_release_removed.py`). In the mode All the field says nothing, and with the kind Off
+nothing is sent. A record that was never released and that the sync never sent, one a person only mapped by hand
+among them, is left alone: the rule reads the fingerprint only the sync writes to the row.
+
+One record is shown without its release. A released project takes its customer along to Kimai, whether the customer
+is released or not, and Kimai lists a project only under a visible customer and takes no new project under a hidden
+one (`docs/kimai.md`, "Showing and hiding"). So a customer that is not released stays shown while a project that
+Kimai shows belongs to it: a project in use that is released, or any project in use where every project goes, or,
+while the settings send no projects, a project in use that has its row. Once no such project is left the customer is
+hidden, and it is shown again when one is back; the save or the delete of a project notes its customer for that. A
+customer that is out of use is hidden whatever its projects say.
+
 ### The token
 
 The API token lives in a Password field, which Frappe stores encrypted; the form shows it masked, and saving again

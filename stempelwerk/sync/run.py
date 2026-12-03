@@ -17,6 +17,14 @@ record that would carry both a name and a visibility sends only the part whose a
 `_change`). What an action that is off keeps from Kimai stays noted as refused with the code of the action, so it
 is reported once and sent by the first run after the switch is on.
 
+Where only the released records of a kind go to Kimai, a record that was sent before and whose release is taken
+away is hidden in Kimai and keeps its mapping, and is shown again when the release is set again (rules.shown); with
+every record of the kind going the release says nothing, and with the kind off nothing is sent. A customer that
+went to Kimai along with a released project, without being released itself, is not hidden by this while a project
+that Kimai shows belongs to it (`_needed`); the save of a project notes its customer for that
+(stempelwerk.sync.hooks). A record the sync never sent, one mapped by hand among them, is left alone while it is
+not released.
+
 A record with a mapping is changed, never created: the name, whether Kimai shows it and, for a project, its
 customer go as one PATCH to the record of Kimai its mapping names. Kimai shows a record while it is in use in
 ERPNext (rules.visible): a disabled customer or activity type and an inactive, completed or cancelled project are
@@ -108,6 +116,7 @@ from stempelwerk.kimai import fetch, site
 from stempelwerk.kimai.client import MASK, ErrorCode, KimaiError
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.sync import fields, rules
+from stempelwerk.sync import hooks as sync_hooks
 from stempelwerk.sync import result as sync_result
 from stempelwerk.sync.result import (
 	ADOPTED,
@@ -609,9 +618,14 @@ def _work(state: _State, note) -> Outcome:
 	# Asked again here, as the save asked: the mode of the kind and the release of the record may both have changed
 	# since the note was written. The note stays, as the record is still not in Kimai; nothing is sent for it while
 	# the settings do not let it through.
-	if not site.syncs(doctype, values[fields.FIELD]):
-		return outcome(SKIPPED, SWITCHED_OFF)
 	mapped = _kimai_ids_of(note.kind, note.record)
+	released_only = site.sync_mode(doctype) is settings_rules.SyncMode.RELEASED_ONLY
+	# A record that was sent before and is no longer released is still looked at where only released ones go: the
+	# release that was taken away hides it (rules.shown). One the sync never sent stays out of it.
+	if not site.syncs(doctype, values[fields.FIELD]) and not (
+		released_only and mapped and sync_hooks.synced(note.kind, note.record)
+	):
+		return outcome(SKIPPED, SWITCHED_OFF)
 	visible = rules.visible(
 		note.kind,
 		disabled=values.get("disabled"),
@@ -623,6 +637,13 @@ def _work(state: _State, note) -> Outcome:
 		# a Kimai Mapping refuses a disabled target. Taking it into use again is a save, which notes it again.
 		_forget_note(note)
 		return outcome(SKIPPED, RECORD_DISABLED)
+	if mapped and visible and released_only and not settings_rules.is_released(values[fields.FIELD]):
+		visible = rules.shown(
+			visible,
+			released_only=True,
+			released=False,
+			needed=note.kind == rules.Kind.CUSTOMER and _needed(note.record),
+		)
 	name = values[NAME_FIELDS[doctype]]
 	problem = rules.name_problem(name)
 	if problem:
@@ -647,6 +668,28 @@ def _work(state: _State, note) -> Outcome:
 	if mapped:
 		return _update(state, note, name, visible, mapped[0], customer)
 	return _send(state, note, note.kind, note.record, name, customer)
+
+
+def _needed(customer: str) -> bool:
+	"""Whether a project that Kimai shows belongs to this customer, which keeps a customer shown that is not
+	released itself (rules.shown): a project in use that goes to Kimai, because every project does or because it
+	is released, or, while the settings send no projects, one in use that has a mapping."""
+	import frappe
+
+	doctype = rules.doctype_of(rules.Kind.PROJECT)
+	mode = site.sync_mode(doctype)
+	projects = frappe.get_all(
+		doctype, filters={"customer": customer}, fields=["name", "status", "is_active", fields.FIELD]
+	)
+	for project in projects:
+		if not rules.visible(rules.Kind.PROJECT, status=project.status, is_active=project.is_active):
+			continue
+		if mode is settings_rules.SyncMode.OFF:
+			if _kimai_ids_of(rules.Kind.PROJECT, project.name):
+				return True
+		elif mode is settings_rules.SyncMode.ALL or settings_rules.is_released(project[fields.FIELD]):
+			return True
+	return False
 
 
 def _update(state: _State, note, name: object, visible: bool, kimai_id: int, customer: int | None) -> Outcome:
