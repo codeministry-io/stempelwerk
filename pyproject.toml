@@ -94,6 +94,7 @@ testpaths = [
   "stempelwerk/tests/test_sync_fields.py",
   "stempelwerk/tests/test_sync_result.py",
   "stempelwerk/tests/test_reconcile_rules.py",
+  "stempelwerk/tests/test_sync_timeout_passes.py",
 ]
 addopts = "--strict-markers"
 
