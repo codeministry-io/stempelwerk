@@ -88,6 +88,30 @@ def test_a_server_error_without_a_status_reads_as_its_text():
 	assert messages.describe(error, identity) == MESSAGES[ErrorCode.SERVER_ERROR]
 
 
+def test_a_refused_record_reads_with_the_reason_kimai_gave():
+	error = KimaiError(
+		ErrorCode.RECORD_REFUSED,
+		status=400,
+		detail="name: This value is too short.",
+		call=Call.CREATE_CUSTOMER,
+	)
+	assert messages.describe(error, marked) == (
+		f"[{MESSAGES[ErrorCode.RECORD_REFUSED]}] [Kimai gave this reason: name: This value is too short.]"
+	)
+
+
+def test_a_refused_record_without_a_reason_reads_as_its_text():
+	error = KimaiError(ErrorCode.RECORD_REFUSED, status=400)
+	assert messages.describe(error, identity) == MESSAGES[ErrorCode.RECORD_REFUSED]
+
+
+def test_the_reason_of_kimai_is_escaped_as_the_desk_shows_messages_as_html():
+	error = KimaiError(ErrorCode.RECORD_REFUSED, status=400, detail='name: <script>alert("x")</script>')
+	described = messages.describe(error, identity)
+	assert "<script>" not in described
+	assert "&lt;script&gt;" in described
+
+
 def test_the_status_of_other_errors_is_left_out():
 	error = KimaiError(ErrorCode.NOT_FOUND, status=404)
 	assert messages.describe(error, identity) == MESSAGES[ErrorCode.NOT_FOUND]

@@ -823,7 +823,7 @@ def test_no_hook_belongs_to_the_removed_flow():
 	assert "ignore_links_on_delete" not in values
 	assert set(values.get("doc_events", {})) <= {"Timesheet", "Customer", "Project", "Activity Type"}
 	scheduled = [method for methods in hooks.scheduler_events["cron"].values() for method in methods]
-	assert scheduled == ["stempelwerk.kimai.fetch.scheduled"]
+	assert scheduled == ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]
 
 
 def test_the_fields_on_the_timesheet_know_mapped_and_unmapped_and_nothing_of_an_invoice():

@@ -350,6 +350,7 @@ def test_the_codes_are_stable():
 		"too_many_pages",
 		"entry_gone",
 		"export_conflict",
+		"record_refused",
 	}
 
 

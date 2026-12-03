@@ -55,6 +55,14 @@ def test_an_empty_result_counts_nothing_and_is_a_success_without_a_record():
 	assert (result.started, result.finished, result.stopped) == (None, None, None)
 
 
+def test_a_result_says_how_many_records_still_wait_when_it_is_told():
+	assert Result().open == 0
+	assert Result(open=4).open == 4
+	# What waits is no reason for a record of its own: a run that only found refused records says nothing new.
+	assert not Result(open=4).worth_a_record
+	assert Result(open=4).status is Status.SUCCESS
+
+
 def test_each_counter_counts_the_outcomes_of_its_kind():
 	result = Result(
 		outcomes=(

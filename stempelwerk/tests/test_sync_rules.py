@@ -247,6 +247,53 @@ def test_a_fingerprint_fits_the_field_of_a_note():
 	assert set(fingerprint) <= set("0123456789abcdef")
 
 
+def test_the_fingerprint_of_a_refusal_is_a_checksum_of_the_kind_the_reason_and_what_it_was_about():
+	canonical = json.dumps(
+		{"kind": "Project", "code": "customer_disabled", "facts": {"customer": "Invented Customer Ltd"}},
+		sort_keys=True,
+		separators=(",", ":"),
+		ensure_ascii=False,
+	)
+
+	found = rules.refusal_fingerprint(
+		Kind.PROJECT, "customer_disabled", {"customer": "Invented Customer Ltd"}
+	)
+
+	assert found == hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def test_the_same_refusal_gives_the_same_fingerprint_and_any_other_one_another():
+	base = rules.refusal_fingerprint("Customer", "name_too_short", {"name": "X"})
+	others = [
+		rules.refusal_fingerprint("Customer", "name_too_short", {"name": "Y"}),
+		rules.refusal_fingerprint("Customer", "name_blank", {"name": "X"}),
+		rules.refusal_fingerprint("Activity", "name_too_short", {"name": "X"}),
+		rules.refusal_fingerprint("Customer", "name_too_short", {"name": None}),
+		rules.refusal_fingerprint("Customer", "name_too_short", {}),
+		rules.refusal_fingerprint("Customer", "name_too_short", {"name": "X", "mapped": [100, 101]}),
+	]
+
+	assert rules.refusal_fingerprint(Kind.CUSTOMER, "name_too_short", {"name": "X"}) == base
+	assert len({base, *others}) == len(others) + 1
+	for fingerprint in (base, *others):
+		assert len(fingerprint) == 64
+		assert set(fingerprint) <= set("0123456789abcdef")
+
+
+def test_a_refusal_of_no_kind_has_no_fingerprint():
+	with pytest.raises(SyncRuleError) as refused:
+		rules.refusal_fingerprint("Employee", "name_too_short", {})
+
+	assert refused.value.code == rules.UNKNOWN_KIND
+
+
+def test_a_value_of_a_record_that_is_no_text_still_gives_a_fingerprint():
+	"""A name read from a record may be anything; it is written as its text, never refused here."""
+	assert rules.refusal_fingerprint("Customer", "name_blank", {"name": object}) != rules.refusal_fingerprint(
+		"Customer", "name_blank", {"name": None}
+	)
+
+
 # --- the order ----------------------------------------------------------------------------------------------------
 
 

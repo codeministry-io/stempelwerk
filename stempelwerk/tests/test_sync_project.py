@@ -191,7 +191,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		result = run.run()
 
 		self.assertEqual(self.kimai.projects, {})
-		self.assertEqual(self.outcomes(result), [("Project", name, "failed", "unexpected_status")])
+		self.assertEqual(self.outcomes(result), [("Project", name, "failed", "record_refused")])
 		self.assertEqual([note["record"] for note in self.notes()], [name])
 
 	def test_a_customer_that_several_customers_of_kimai_are_mapped_to_leaves_the_project_unsent(self):
@@ -399,8 +399,9 @@ class SyncProjectCustomersOffTest(SyncProjectCase):
 		self.assertEqual((self.kimai.customers, self.kimai.projects), ({}, {}))
 		self.assertEqual(self.outcomes(result), [("Project", name, "failed", "customer_switched_off")])
 		self.assertEqual((self.pairs("Customer"), self.pairs()), ([], []))
-		# It waits as pending: switching the customers on is no save of the project.
-		self.assertEqual([(note["record"], note["state"]) for note in self.notes()], [(name, "Pending")])
+		# It waits as refused, and every run looks at it again: switching the customers on is no save of the
+		# project.
+		self.assertEqual([(note["record"], note["state"]) for note in self.notes()], [(name, "Refused")])
 		(log,) = self.logs()
 		self.assertEqual(
 			[(row.kind, row.record, row.error_code) for row in log.details],
@@ -436,7 +437,7 @@ class SyncProjectWithoutCustomerTest(SyncProjectCase):
 		self.assertIn("customer", log.details[0].text)
 		self.assertEqual(frappe.get_all(ERROR_LOG), [])
 
-	def test_it_is_reported_once_and_not_again_until_it_is_saved(self):
+	def test_it_is_reported_once_and_not_again_while_it_has_no_customer(self):
 		name = self.project("Invented Project Reported Once")
 		run.run_locked()
 		self.assertEqual(
@@ -446,18 +447,20 @@ class SyncProjectWithoutCustomerTest(SyncProjectCase):
 
 		again = run.run_locked()
 
-		self.assertEqual(again.outcomes, ())
+		self.assertEqual([one for one in again.outcomes if one.result == "failed"], [])
 		self.assertEqual(len(self.logs()), 1)
 		self.assertEqual(self.kimai.requests, [])
 
-		# Saved without a customer still, it is asked and reported once more.
+		# Saved without a customer still, nothing has changed: it is not reported a second time.
 		self.touch("Project", name)
-		self.assertEqual([(note["state"], note["error_code"]) for note in self.notes()], [("Pending", None)])
 		third = run.run_locked()
 
-		self.assertEqual(self.outcomes(third), [("Project", name, "failed", "project_without_customer")])
-		self.assertEqual(len(self.logs()), 2)
-		self.assertEqual(len(self.notes()), 1)
+		self.assertEqual([one for one in third.outcomes if one.result == "failed"], [])
+		self.assertEqual(len(self.logs()), 1)
+		self.assertEqual(
+			[(note["state"], note["error_code"]) for note in self.notes()],
+			[("Refused", "project_without_customer")],
+		)
 
 	def test_once_it_has_a_customer_it_is_sent(self):
 		name = self.project("Invented Project That Gets A Customer")

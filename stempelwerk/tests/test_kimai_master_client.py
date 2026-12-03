@@ -243,8 +243,110 @@ def test_a_name_kimai_refuses_raises_and_creates_nothing():
 
 	error = refused(lambda: client.create_customer("X", True))
 
-	assert (error.code, error.status) == (ErrorCode.UNEXPECTED_STATUS, 400)
+	assert (error.code, error.status, error.call) == (ErrorCode.RECORD_REFUSED, 400, Call.CREATE_CUSTOMER)
+	assert error.detail == "name: This value is too short. It should have 2 characters or more."
 	assert kimai.customers == {}
+
+
+def test_a_change_kimai_refuses_raises_with_the_reason_and_changes_nothing():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Kept Ltd")
+	project = kimai.add_project("Invented Kept Project", customer=customer)
+	activity = kimai.add_activity("Invented Kept Work")
+
+	for change, call in (
+		(lambda: client.update_customer(customer, "X", True), Call.UPDATE_CUSTOMER),
+		(lambda: client.update_project(project, "X", True, customer), Call.UPDATE_PROJECT),
+		(lambda: client.update_activity(activity, "X", True), Call.UPDATE_ACTIVITY),
+	):
+		error = refused(change)
+		assert (error.code, error.status, error.call) == (ErrorCode.RECORD_REFUSED, 400, call)
+		assert error.detail.startswith("name: This value is too short.")
+
+	assert kimai.customer(customer).name == "Invented Kept Ltd"
+	assert kimai.project(project).name == "Invented Kept Project"
+	assert kimai.activity(activity).name == "Invented Kept Work"
+
+
+def test_the_reason_of_a_refusal_names_every_field_kimai_refused_and_the_errors_of_the_form():
+	kimai, client, _ = setup()
+	kimai.answer_next(
+		400,
+		{
+			"code": 400,
+			"message": "Validation Failed",
+			"errors": {
+				"errors": ["This form should not contain extra fields."],
+				"children": {
+					"name": {"errors": ["This value is too short.", "These characters are not allowed."]},
+					"visible": {},
+					"comment": {"errors": []},
+					"number": {"errors": ["This value is already used."]},
+				},
+			},
+		},
+	)
+
+	error = refused(lambda: client.create_customer("Invented Refused Twice Ltd", True))
+
+	assert error.code is ErrorCode.RECORD_REFUSED
+	assert error.detail == (
+		"This form should not contain extra fields. "
+		"name: This value is too short. "
+		"name: These characters are not allowed. "
+		"number: This value is already used."
+	)
+
+
+@pytest.mark.parametrize(
+	"body",
+	[
+		b"",
+		b"<html>Bad Request</html>",
+		b"[]",
+		b'"refused"',
+		b'{"code": 400, "message": "Bad Request"}',
+		b'{"code": 400, "errors": "many"}',
+		b'{"code": 400, "errors": {"children": ["name"], "errors": "one"}}',
+		b'{"code": 400, "errors": {"children": {"name": "short", "visible": {"errors": "no"}}}}',
+		b'{"code": 400, "errors": {"children": {"name": {"errors": [1, null, {"a": 2}]}}, "errors": [3]}}',
+	],
+)
+def test_a_refusal_without_the_errors_of_a_form_has_no_reason(body):
+	_, client, recorder = setup()
+	recorder.inner = lambda request: Response(status=400, headers={}, body=body)
+
+	error = refused(lambda: client.create_customer("Invented Refused Ltd", True))
+
+	assert (error.code, error.status, error.detail) == (ErrorCode.RECORD_REFUSED, 400, "")
+
+
+def test_the_reason_of_a_refusal_never_holds_the_token_and_is_cut_to_a_length_a_person_reads():
+	kimai, client, _ = setup()
+	kimai.answer_next(
+		400,
+		{
+			"code": 400,
+			"errors": {
+				"errors": [f"Authorization: Bearer {TOKEN}"],
+				"children": {"name": {"errors": [f"{TOKEN} " * 40]}, TOKEN: {"errors": ["refused"]}},
+			},
+		},
+	)
+
+	error = refused(lambda: client.create_customer("Invented Refused Ltd", True))
+
+	assert error.detail.startswith("Authorization: Bearer ***")
+	assert len(error.detail) <= 300
+
+
+def test_a_400_of_a_list_is_no_refusal_of_a_record():
+	kimai, client, _ = setup()
+	kimai.answer_next(400)
+
+	error = refused(client.customers)
+
+	assert (error.code, error.status) == (ErrorCode.UNEXPECTED_STATUS, 400)
 
 
 @pytest.mark.parametrize(
@@ -538,7 +640,8 @@ def test_a_name_of_an_activity_kimai_refuses_raises_and_creates_nothing():
 
 	error = refused(lambda: client.create_activity("X", True))
 
-	assert (error.code, error.status) == (ErrorCode.UNEXPECTED_STATUS, 400)
+	assert (error.code, error.status, error.call) == (ErrorCode.RECORD_REFUSED, 400, Call.CREATE_ACTIVITY)
+	assert error.detail.startswith("name: This value is too short.")
 	assert kimai.activities == {}
 
 
@@ -796,7 +899,8 @@ def test_a_project_kimai_refuses_raises_and_creates_nothing():
 
 	for name, parent in (("X", customer), ("Invented Project", 987654), ("Invented Project", hidden)):
 		error = refused(lambda name=name, parent=parent: client.create_project(name, True, parent))
-		assert (error.code, error.status) == (ErrorCode.UNEXPECTED_STATUS, 400)
+		assert (error.code, error.status, error.call) == (ErrorCode.RECORD_REFUSED, 400, Call.CREATE_PROJECT)
+		assert error.detail.startswith(("name: ", "customer: "))
 
 	assert kimai.projects == {}
 
