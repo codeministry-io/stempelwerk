@@ -47,7 +47,7 @@ EXAMPLE_FIELD = "invented_note"
 # For each DocType in install.TRACES, the DocTypes of the app its examples name. The copy of the settings appears
 # only at the removal, when Frappe deletes the single document, so the check after it covers that one.
 EXAMPLE_TRACES = {
-	"Deleted Document": [install.FETCH_LOG],
+	"Deleted Document": [install.FETCH_LOG, install.SYNC_ITEM],
 	"Version": [install.MAPPING],
 	"Comment": [install.MAPPING],
 	"DocShare": [install.MAPPING],
@@ -422,6 +422,11 @@ def make_examples():
 	moment = datetime.now(UTC)
 	log = kimai_fetch_log.store(FetchResult(started=moment, finished=moment))
 	frappe.delete_doc(install.FETCH_LOG, log, ignore_permissions=True)
+
+	# A note of the master data sync that was deleted as a document, which leaves a copy with the name of its record.
+	note = frappe.get_doc({"doctype": install.SYNC_ITEM, "kind": "Customer", "record": EXAMPLE_CUSTOMER})
+	note.insert(ignore_permissions=True)
+	frappe.delete_doc(install.SYNC_ITEM, note.name, ignore_permissions=True)
 
 	# What the list of a DocType and a page save for their user, written from the cache to the table as Frappe does.
 	update_user_settings(install.MAPPING, {"invented": 1})

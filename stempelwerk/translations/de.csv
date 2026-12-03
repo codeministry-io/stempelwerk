@@ -366,3 +366,17 @@ Released only,Nur freigeschaltete
 "Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing.","Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigeschaltete“ sendet die einzeln für Kimai freigeschalteten; noch lässt sich kein Datensatz freischalten, daher sendet diese Auswahl vorerst nichts."
 "Choose for each kind of master data whether none, the released or all records go to Kimai.","Bitte wählen Sie für jede Art von Stammdaten, ob keine, die freigeschalteten oder alle Datensätze nach Kimai gehen."
 Enter the Kimai address and the API token before you switch the master data sync on.,"Bitte geben Sie die Kimai-Adresse und das API-Token ein, bevor Sie den Stammdaten-Sync einschalten."
+Kimai Sync Item,Kimai-Sync-Vormerkung
+"A customer, project or activity type of ERPNext that waits to be sent to Kimai. Stempelwerk writes a row when such a record is saved and takes it away once Kimai holds the record; nobody writes these rows by hand.","Ein Kunde, ein Projekt oder eine Tätigkeitsart aus ERPNext, die darauf wartet, an Kimai gesendet zu werden. Stempelwerk schreibt eine Zeile, wenn ein solcher Datensatz gespeichert wird, und entfernt sie, sobald Kimai den Datensatz hat; von Hand schreibt niemand diese Zeilen."
+"Whether the record is a customer, a project or an activity type in ERPNext.","Ob der Datensatz in ERPNext ein Kunde, ein Projekt oder eine Tätigkeitsart ist."
+Record,Datensatz
+"The name of the record in ERPNext. It is kept as plain text, so that this row never stands in the way of renaming or deleting the record.","Der Name des Datensatzes in ERPNext. Er steht als einfacher Text hier, damit diese Zeile dem Umbenennen oder Löschen des Datensatzes nie im Weg steht."
+"The number of the record in Kimai, where Stempelwerk knew it when it wrote this row; 0 when it did not.","Die Nummer des Datensatzes in Kimai, sofern Stempelwerk sie beim Schreiben dieser Zeile kannte; sonst 0."
+Upsert,Anlegen oder aktualisieren
+Hide,Ausblenden
+"What is to happen in Kimai: Upsert creates the record there or brings it up to date, Hide makes it invisible there. Nothing is ever deleted in Kimai.","Was in Kimai geschehen soll: „Anlegen oder aktualisieren“ legt den Datensatz dort an oder bringt ihn auf den aktuellen Stand, „Ausblenden“ macht ihn dort unsichtbar. In Kimai wird nie etwas gelöscht."
+Refused,Abgelehnt
+Pending waits for the next sync. Refused was not accepted by Kimai and waits until the record changes.,"„Offen“ wartet auf den nächsten Sync. „Abgelehnt“ hat Kimai nicht angenommen; die Zeile wartet, bis sich der Datensatz ändert."
+"Why the last attempt failed, as a stable code.","Warum der letzte Versuch scheiterte, als fester Code."
+Sent Fingerprint,Gesendeter Fingerabdruck
+"A checksum of the values Kimai refused, by which Stempelwerk sees whether the record has changed since.","Eine Prüfsumme der Werte, die Kimai abgelehnt hat; an ihr erkennt Stempelwerk, ob sich der Datensatz seitdem geändert hat."

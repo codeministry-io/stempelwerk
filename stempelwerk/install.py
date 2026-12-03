@@ -31,9 +31,12 @@ FETCH_LOG_DETAIL = "Kimai Fetch Log Detail"
 FETCH_LOG_SERIES = "KIMAI-FETCH-"
 # The rows that tie a Kimai customer, project, activity or user to a record in ERPNext.
 MAPPING = "Kimai Mapping"
+# The notes of the master data sync: the records of ERPNext that wait to be sent to Kimai. Their names are checksums,
+# so they leave no counter of a naming series.
+SYNC_ITEM = "Kimai Sync Item"
 # Every DocType of the app. The records that other DocTypes keep about them name them, not the module, so the
 # removal needs the names after Frappe has deleted the DocTypes; a bench test compares the list with the module.
-DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL)
+DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, SYNC_ITEM)
 # The DocTypes among them that keep their values in the table Singles instead of a table of their own.
 SINGLES = (SETTINGS,)
 # The workspace of the module and the page "Import overview". Frappe removes both with the module; the name of the

@@ -1,0 +1,112 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "creation": "2026-12-03 12:00:00.000000",
+ "description": "A customer, project or activity type of ERPNext that waits to be sent to Kimai. Stempelwerk writes a row when such a record is saved and takes it away once Kimai holds the record; nobody writes these rows by hand.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "kind",
+  "record",
+  "kimai_id",
+  "column_break_state",
+  "action",
+  "state",
+  "error_code",
+  "sent_fingerprint"
+ ],
+ "fields": [
+  {
+   "fieldname": "kind",
+   "fieldtype": "Select",
+   "label": "Kind",
+   "options": "Customer\nProject\nActivity",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Whether the record is a customer, a project or an activity type in ERPNext."
+  },
+  {
+   "fieldname": "record",
+   "fieldtype": "Data",
+   "label": "Record",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "The name of the record in ERPNext. It is kept as plain text, so that this row never stands in the way of renaming or deleting the record."
+  },
+  {
+   "fieldname": "kimai_id",
+   "fieldtype": "Int",
+   "label": "Kimai ID",
+   "read_only": 1,
+   "non_negative": 1,
+   "description": "The number of the record in Kimai, where Stempelwerk knew it when it wrote this row; 0 when it did not."
+  },
+  {
+   "fieldname": "column_break_state",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "action",
+   "fieldtype": "Select",
+   "label": "Action",
+   "options": "Upsert\nHide",
+   "default": "Upsert",
+   "reqd": 1,
+   "read_only": 1,
+   "description": "What is to happen in Kimai: Upsert creates the record there or brings it up to date, Hide makes it invisible there. Nothing is ever deleted in Kimai."
+  },
+  {
+   "fieldname": "state",
+   "fieldtype": "Select",
+   "label": "State",
+   "options": "Pending\nRefused",
+   "default": "Pending",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "description": "Pending waits for the next sync. Refused was not accepted by Kimai and waits until the record changes."
+  },
+  {
+   "fieldname": "error_code",
+   "fieldtype": "Data",
+   "label": "Error Code",
+   "read_only": 1,
+   "description": "Why the last attempt failed, as a stable code."
+  },
+  {
+   "fieldname": "sent_fingerprint",
+   "fieldtype": "Data",
+   "label": "Sent Fingerprint",
+   "read_only": 1,
+   "description": "A checksum of the values Kimai refused, by which Stempelwerk sees whether the record has changed since."
+  }
+ ],
+ "in_create": 1,
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-03 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Kimai Sync Item",
+ "naming_rule": "By script",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "permlevel": 0,
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "search_fields": "kind,record",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "record",
+ "track_changes": 0
+}

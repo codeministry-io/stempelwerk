@@ -1,0 +1,50 @@
+"""One note of the master data sync: a customer, project or activity type of ERPNext that waits to be sent to Kimai.
+
+A hook writes the note in the transaction that saves the record (stempelwerk.sync.hooks); nothing is sent to Kimai
+there. The note names its record as plain text and holds no link, so it never stands in the way of renaming or
+deleting the record.
+
+There is one note per kind and record, and the database itself holds that: the name of a note is a checksum of both,
+and the name is the primary key of the table. The record's own name cannot be part of it as it is, since a name in
+ERPNext may be as long as the key may be (140 characters, the length of the column `name`).
+
+Only a System Manager reads the notes. They hold the names of customers and projects whatever the reader may see of
+those, and the sync is the administrator's matter like the settings that switch it on. Nobody writes a note by hand:
+the DocType grants no role the right to create, change or delete one, a note made by hand would send a record to
+Kimai past the switch of its kind, and a deleted one would leave a record unsent without a trace."""
+
+import hashlib
+
+from frappe.model.document import Document
+
+DOCTYPE = "Kimai Sync Item"
+UPSERT = "Upsert"
+PENDING = "Pending"
+
+
+def name_of(kind: str, record: str) -> str:
+	"""The name of the note of a record: the same for the same kind and record, so a second note of the same record
+	meets the first one's primary key. The line break separates the two parts; no kind holds one."""
+	return hashlib.sha256(f"{kind}\n{record}".encode()).hexdigest()[:40]
+
+
+class KimaiSyncItem(Document):
+	# begin: auto-generated types
+	# This code is auto-generated. Do not modify anything in this block.
+
+	from typing import TYPE_CHECKING
+
+	if TYPE_CHECKING:
+		from frappe.types import DF
+
+		action: DF.Literal["Upsert", "Hide"]
+		error_code: DF.Data | None
+		kimai_id: DF.Int
+		kind: DF.Literal["Customer", "Project", "Activity"]
+		record: DF.Data
+		sent_fingerprint: DF.Data | None
+		state: DF.Literal["Pending", "Refused"]
+	# end: auto-generated types
+
+	def autoname(self):
+		self.name = name_of(self.kind, self.record)

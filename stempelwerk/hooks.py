@@ -27,7 +27,15 @@ scheduler_events = {"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled
 
 # The export mark in Kimai follows the Timesheet: the fetch sets it once the Timesheet is stored
 # (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).
-doc_events = {"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"}}
+#
+# The master data sync follows Customer, Project and Activity Type: saving one notes it for Kimai when its kind is
+# switched on in the settings, and does nothing when it is not (stempelwerk.sync.hooks). No hook calls Kimai.
+doc_events = {
+	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},
+	"Customer": {"on_update": "stempelwerk.sync.hooks.on_update"},
+	"Project": {"on_update": "stempelwerk.sync.hooks.on_update"},
+	"Activity Type": {"on_update": "stempelwerk.sync.hooks.on_update"},
+}
 
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext
 # (_run_before_test_hooks in frappe/testing/environment.py at v16.61.0), and a fresh test site has no Company. The
