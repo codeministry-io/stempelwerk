@@ -248,6 +248,12 @@ def test_every_answer_key_list_matches_the_value_that_builds_it():
 	assert answers["fetch_status"] == tuple(contract.FetchStatus(None, False, False, True).as_json())
 	assert answers["fetch_now"] == tuple(contract.FetchQueued(True, None).as_json())
 	assert answers["map"] == tuple(contract.MapResult("M", 0).as_json())
+	assert answers["sync_preview"] == tuple(contract.SyncPreview("p", ()).as_json())
+	assert answers["sync_confirm"] == tuple(contract.SyncConfirmed("done").as_json())
+	assert answers["sync_now"] == tuple(contract.SyncQueued(True, None).as_json())
+	assert tuple(contract.SyncKind("Customer", True).as_json()) == contract.SYNC_KIND_KEYS
+	assert tuple(contract.SyncRow().as_json()) == contract.SYNC_ROW_KEYS
+	assert tuple(contract.SyncFailure("Customer", "R", "c", "t").as_json()) == contract.SYNC_FAILURE_KEYS
 
 
 # The table of methods against api.py
@@ -334,6 +340,7 @@ def test_a_refused_field_delivers_the_refusal_named_after_it():
 		"bad_customer",
 		"bad_state",
 		"bad_page",
+		"bad_preview",
 		"not_permitted",
 	]
 	for field in Field:
@@ -358,13 +365,15 @@ def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the
 		assert "refusal_codes()" not in ast.unparse(functions[name]), name
 
 
-# The six methods of the page, and nothing else
+# The six methods of the page, the three of the master data sync, and nothing else
 
 PAGE_METHODS = ("fetch_now", "fetch_status", "overview", "entries", "map", "setup_status")
+SYNC_METHODS = ("sync_preview", "sync_confirm", "sync_now")
 
 
 def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and_nothing_else():
-	assert tuple(method.name for method in contract.METHODS) == PAGE_METHODS
+	assert tuple(method.name for method in contract.METHODS) == PAGE_METHODS + SYNC_METHODS
+	assert contract.SYNC_METHODS == SYNC_METHODS
 	assert {method.name: method.verb for method in contract.METHODS} == {
 		"fetch_now": "POST",
 		"fetch_status": "GET",
@@ -372,6 +381,9 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"entries": "GET",
 		"map": "POST",
 		"setup_status": "GET",
+		"sync_preview": "POST",
+		"sync_confirm": "POST",
+		"sync_now": "POST",
 	}
 	assert {method.name: method.arguments for method in contract.METHODS} == {
 		"fetch_now": (),
@@ -380,6 +392,9 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"entries": ("period", "customer", "state", "page"),
 		"map": ("kind", "kimai_id", "target"),
 		"setup_status": (),
+		"sync_preview": (),
+		"sync_confirm": ("preview",),
+		"sync_now": (),
 	}
 	assert {method.realtime for method in contract.METHODS} - {None} == {contract.FETCH_EVENT}
 	assert all(set(method.arguments) <= {field.value for field in Field} for method in contract.METHODS)
@@ -392,6 +407,7 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"customer",
 		"state",
 		"page",
+		"preview",
 	]
 	assert {code.value for code in Code} == {
 		"missing",
@@ -404,6 +420,7 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"period_reversed",
 		"period_too_long",
 		"not_a_page",
+		"not_a_preview",
 	}
 
 
@@ -461,7 +478,7 @@ def test_the_contract_imports_only_the_mapping_from_the_app():
 	assert imported == ["stempelwerk.mapping.rules"]
 
 
-def test_the_contract_defines_no_value_and_no_reader_beyond_its_six_methods():
+def test_the_contract_defines_no_value_and_no_reader_beyond_its_methods():
 	defined = {
 		node.name
 		for node in ast.parse(Path(contract.__file__).read_text(encoding="utf-8")).body
@@ -501,6 +518,13 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_six_methods():
 		"Entry",
 		"Day",
 		"EntriesPage",
+		"read_preview",
+		"SyncRow",
+		"SyncKind",
+		"SyncPreview",
+		"SyncFailure",
+		"SyncConfirmed",
+		"SyncQueued",
 		"describe",
 	}
 
@@ -898,7 +922,12 @@ def test_the_contract_describes_itself_in_plain_values():
 		"mark_counts": ["marked", "export_caught_up", "export_pending"],
 		"line_counts": list(contract.LINE_COUNT_KEYS),
 		"error": list(contract.ERROR_KEYS),
+		"sync_kind": list(contract.SYNC_KIND_KEYS),
+		"sync_row": list(contract.SYNC_ROW_KEYS),
+		"sync_failure": list(contract.SYNC_FAILURE_KEYS),
 	}
+	assert (described["sync_role"], described["sync_methods"]) == ("System Manager", list(SYNC_METHODS))
+	assert (described["max_sync_rows"], described["sync_states"]) == (100, ["done", "stale", "busy"])
 	assert described["run_states"] == ["success", "partial", "failed"]
 	assert described["methods"][1]["answer"] == ["last_run", "running", "queued", "export_mark"]
 	assert described["max_affected"] == 500
@@ -911,7 +940,7 @@ def test_the_contract_describes_itself_in_plain_values():
 		"affected_total",
 		"affected_more",
 	]
-	assert [method["name"] for method in described["methods"]] == list(PAGE_METHODS)
+	assert [method["name"] for method in described["methods"]] == list(PAGE_METHODS + SYNC_METHODS)
 	assert described["methods"][3] == {
 		"name": "entries",
 		"verb": "GET",
@@ -932,3 +961,110 @@ def test_the_contract_describes_itself_in_plain_values():
 		"doc": next(method.doc for method in contract.METHODS if method.name == "entries"),
 	}
 	assert described["methods"][0]["realtime"] == contract.FETCH_EVENT
+
+
+# The reconciliation of the master data sync
+
+
+def test_a_confirmation_names_its_preview_by_a_checksum_of_64_hex_characters():
+	digest = "0123456789abcdef" * 4
+	assert contract.read_preview(digest) == digest
+	assert contract.read_preview(f" {digest} ") == digest
+	assert refused(contract.read_preview, None) == (Code.MISSING, Field.PREVIEW)
+	assert refused(contract.read_preview, "") == (Code.MISSING, Field.PREVIEW)
+	assert refused(contract.read_preview, 12) == (Code.NOT_TEXT, Field.PREVIEW)
+	assert refused(contract.read_preview, [digest]) == (Code.NOT_TEXT, Field.PREVIEW)
+	assert refused(contract.read_preview, "   ") == (Code.BLANK, Field.PREVIEW)
+	assert refused(contract.read_preview, "x" * 141) == (Code.TOO_LONG, Field.PREVIEW)
+	for value in (digest[:-1], digest + "0", digest.upper(), "g" * 64, "\u0660" * 64):
+		assert refused(contract.read_preview, value) == (Code.NOT_A_PREVIEW, Field.PREVIEW)
+
+
+def test_a_preview_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cut_at_the_bound():
+	assert contract.MAX_SYNC_ROWS == 100
+	rows = tuple(contract.SyncRow(record=f"R-{number}", name=f"Invented {number}") for number in range(101))
+	mapped = contract.SyncRow("R-0", "Invented", 7, " Invented ", True)
+	left = contract.SyncRow(kimai_id=8, kimai_name="Invented Foreign", reason="foreign", text="Why.")
+	kinds = (
+		contract.SyncKind("Customer", True, (mapped,), rows, (left,)),
+		contract.SyncKind("Project", False),
+		contract.SyncKind("Activity", True, rows[:100]),
+	)
+
+	answer = contract.SyncPreview("abc", kinds).as_json()
+
+	assert (answer["preview"], answer["writes"]) == ("abc", 1 + 101 + 100)
+	customers, projects, activities = answer["kinds"]
+	assert customers["map"] == [
+		{
+			"record": "R-0",
+			"name": "Invented",
+			"kimai_id": 7,
+			"kimai_name": " Invented ",
+			"hidden": True,
+			"reason": None,
+			"text": None,
+		}
+	]
+	assert (len(customers["create"]), customers["create_total"], customers["create_more"]) == (100, 101, True)
+	assert customers["create"][-1]["record"] == "R-99"
+	assert customers["open"][0] == {
+		"record": None,
+		"name": None,
+		"kimai_id": 8,
+		"kimai_name": "Invented Foreign",
+		"hidden": False,
+		"reason": "foreign",
+		"text": "Why.",
+	}
+	assert (customers["open_total"], customers["open_more"], customers["map_more"]) == (1, False, False)
+	assert projects == {
+		"kind": "Project",
+		"takes_part": False,
+		**{
+			f"{part}{suffix}": value
+			for part in ("map", "create", "open")
+			for suffix, value in (("", []), ("_total", 0), ("_more", False))
+		},
+	}
+	assert (len(activities["map"]), activities["map_total"], activities["map_more"]) == (100, 100, False)
+	assert json.loads(json.dumps(answer)) == answer
+	with pytest.raises(ValueError):
+		contract.SyncKind("Team", True).as_json()
+	# A name that is no text, as a record of ERPNext without one, is answered as the text of it or as nothing.
+	assert contract.SyncRow(record="R", name=12).as_json()["name"] == "12"
+
+
+def test_a_confirmation_answers_how_it_ended_what_it_counted_and_what_failed_cut_at_the_bound():
+	failures = tuple(
+		contract.SyncFailure("Activity", f"R-{number}", "permission_missing", "Why.") for number in range(101)
+	)
+
+	answer = contract.SyncConfirmed("done", 2, 3, 101, "permission_missing", "Stopped.", failures).as_json()
+
+	assert {key: answer[key] for key in ("status", "mapped", "created", "failed", "stopped", "message")} == {
+		"status": "done",
+		"mapped": 2,
+		"created": 3,
+		"failed": 101,
+		"stopped": "permission_missing",
+		"message": "Stopped.",
+	}
+	assert (len(answer["failures"]), answer["failures_total"], answer["failures_more"]) == (100, 101, True)
+	assert answer["failures"][0] == {
+		"kind": "Activity",
+		"record": "R-0",
+		"code": "permission_missing",
+		"text": "Why.",
+	}
+	assert contract.SYNC_STATES == ("done", "stale", "busy")
+	for status in ("stale", "busy"):
+		refused_answer = contract.SyncConfirmed(status, message="Why.").as_json()
+		assert (refused_answer["status"], refused_answer["failures"], refused_answer["failures_more"]) == (
+			status,
+			[],
+			False,
+		)
+	with pytest.raises(ValueError):
+		contract.SyncConfirmed("finished").as_json()
+	assert contract.SyncQueued(False, "job").as_json() == {"queued": False, "job": "job"}
