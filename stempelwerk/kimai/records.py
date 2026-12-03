@@ -52,11 +52,11 @@ class KimaiRecordError(ValueError):
 
 
 class KimaiMasterDataError(ValueError):
-	"""A customer or an activity of Kimai, or a list of them, that cannot be read with certainty.
+	"""A customer, a project or an activity of Kimai, or a list of them, that cannot be read with certainty.
 
 	`record_id` is the Kimai id of the record, None when the id itself could not be read or the list as a whole is
 	meant; `field` is the field, or `list` and `record` for the whole value; `kind` is the word for the record,
-	"customer" or "activity". The message holds no value of Kimai but the id, so it can go to a log as it is."""
+	"customer", "project" or "activity". The message holds no value of Kimai but the id, so it can go to a log as it is."""
 
 	def __init__(self, record_id: int | None, field: str, reason: str, kind: str = "customer"):
 		self.record_id = record_id
@@ -78,6 +78,20 @@ class KimaiCustomerRecord:
 	id: int
 	name: str
 	visible: bool
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiProjectRecord:
+	"""A project as the master data sync reads it from `GET /api/projects` and from the answer of a create or a
+	change: the id, the name, whether Kimai shows it, and the id of its customer. The first three are in the group
+	Default of the entity (src/Entity/Project.php:45-51, 65-72 and 137-142 at Kimai 2.74.0); the customer comes as
+	its id in the group Project, which the list and the single answer both carry (Project.php:32,
+	src/API/ProjectController.php:47-48). Every project of Kimai has a customer (Project.php:55-61)."""
+
+	id: int
+	name: str
+	visible: bool
+	customer: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -303,6 +317,23 @@ def parse_customer_record(data: object) -> KimaiCustomerRecord:
 def parse_customer_records(data: object) -> tuple[KimaiCustomerRecord, ...]:
 	"""The list of `GET /api/customers`, refused as a whole for one row that cannot be read (_master_list)."""
 	return _master_list(data, "customer", parse_customer_record)
+
+
+def parse_project_record(data: object) -> KimaiProjectRecord:
+	"""One project of Kimai, or `KimaiMasterDataError`. Beyond the id, the name and `visible` it must name its
+	customer by a positive id: the sync takes a project over only under the customer it belongs to, and a project
+	whose customer cannot be read could be tied to the wrong one."""
+	record_id, name, visible = _master_values(data, "project")
+	try:
+		customer = _identifier(data, "customer")
+	except KimaiRecordError as error:
+		raise KimaiMasterDataError(record_id, error.field, error.reason, "project") from None
+	return KimaiProjectRecord(id=record_id, name=name, visible=visible, customer=customer)
+
+
+def parse_project_records(data: object) -> tuple[KimaiProjectRecord, ...]:
+	"""The list of `GET /api/projects`, refused as a whole for one row that cannot be read (_master_list)."""
+	return _master_list(data, "project", parse_project_record)
 
 
 def parse_activity_record(data: object) -> KimaiActivityRecord:

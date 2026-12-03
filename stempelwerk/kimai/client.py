@@ -27,10 +27,13 @@ from stempelwerk.kimai.records import (
 	KimaiActivityRecord,
 	KimaiCustomerRecord,
 	KimaiMasterDataError,
+	KimaiProjectRecord,
 	parse_activity_record,
 	parse_activity_records,
 	parse_customer_record,
 	parse_customer_records,
+	parse_project_record,
+	parse_project_records,
 )
 
 # Long enough for a slow Kimai behind a proxy, short enough that a form waiting on the connection check does not
@@ -146,6 +149,9 @@ class Call(StrEnum):
 	ACTIVITIES = "activities"
 	CREATE_ACTIVITY = "create_activity"
 	UPDATE_ACTIVITY = "update_activity"
+	PROJECTS = "projects"
+	CREATE_PROJECT = "create_project"
+	UPDATE_PROJECT = "update_project"
 
 
 # The permission each call checks in Kimai 2.74.0:
@@ -165,7 +171,11 @@ class Call(StrEnum):
 # - the list of activities: only #[IsGranted('API')] on the controller (src/API/ActivityController.php:38-39 and 80);
 # - creating an activity: create_activity (ActivityController.php:154-156);
 # - changing an activity: `edit` on it (ActivityController.php:179), which src/Voter/ActivityVoter.php:72-136 grants
-#   with edit_activity, or with a team variant of it for an activity of a team of the user.
+#   with edit_activity, or with a team variant of it for an activity of a team of the user;
+# - the list of projects: only #[IsGranted('API')] on the controller (src/API/ProjectController.php:41-42 and 100);
+# - creating a project: create_project (ProjectController.php:201-203);
+# - changing a project: `edit` on it (ProjectController.php:228), which src/Voter/ProjectVoter.php:74-123 grants
+#   with edit_project, or with a team variant of it for a project of a team of the user.
 PERMISSION_MESSAGES: Mapping[Call, str] = {
 	Call.VERSION: MESSAGES[ErrorCode.PERMISSION_MISSING],
 	Call.USER: MESSAGES[ErrorCode.PERMISSION_MISSING],
@@ -209,6 +219,18 @@ PERMISSION_MESSAGES: Mapping[Call, str] = {
 	Call.UPDATE_ACTIVITY: (
 		"Kimai refused to change an activity. Give the role of the user of the API token the permission "
 		"edit_activity in Kimai."
+	),
+	Call.PROJECTS: (
+		"Kimai accepted the API token, but its user may not list the projects. "
+		"Give the role of this user the permission api_access in Kimai."
+	),
+	Call.CREATE_PROJECT: (
+		"Kimai refused to create a project. Give the role of the user of the API token the permission "
+		"create_project in Kimai."
+	),
+	Call.UPDATE_PROJECT: (
+		"Kimai refused to change a project. Give the role of the user of the API token the permission "
+		"edit_project in Kimai."
 	),
 }
 
@@ -526,16 +548,19 @@ def _check_record_id(record_id: object, kind: str) -> None:
 		raise ValueError(f"{kind}_id must be a positive Kimai {kind} id")
 
 
-def _master_body(name: object, visible: object) -> bytes:
-	"""The JSON body of a create or a change of a customer or an activity: the name and `visible`, the only two
-	values the app ever sends for one. A name that is no text or blank and a `visible` that is no boolean are
-	refused here, before any request: Kimai's form would read the number 1, the text "0" and null each in its own
-	way (src/Form/Type/YesNoType.php:24-27 at 2.74.0)."""
+def _master_body(name: object, visible: object, customer: int | None = None) -> bytes:
+	"""The JSON body of a create or a change of a customer, a project or an activity: the name and `visible`, and
+	for a project the id of its customer, the only values the app ever sends for one. A name that is no text or
+	blank and a `visible` that is no boolean are refused here, before any request: Kimai's form would read the
+	number 1, the text "0" and null each in its own way (src/Form/Type/YesNoType.php:24-27 at 2.74.0)."""
 	if not isinstance(name, str) or not name.strip():
 		raise ValueError("name must be a text that is not blank")
 	if type(visible) is not bool:
 		raise ValueError("visible must be True or False")
-	return json.dumps({"name": name, "visible": visible}).encode()
+	sent = {"name": name, "visible": visible}
+	if customer is not None:
+		sent["customer"] = customer
+	return json.dumps(sent).encode()
 
 
 def _is_kimai_not_found(response: Response) -> bool:
@@ -904,6 +929,75 @@ class KimaiClient:
 			call=Call.UPDATE_CUSTOMER,
 		)
 		return self._record(response, parse_customer_record, customer_id)
+
+	def projects(self) -> tuple[KimaiProjectRecord, ...]:
+		"""Every project of Kimai the API user sees, the hidden ones and those of a hidden customer included, in
+		the order of their ids.
+
+		`GET /api/projects` leaves out a project that has not started or has ended unless `ignoreDates=1` is sent
+		(src/API/ProjectController.php:106 and 143-166 at 2.74.0), and it lists a project only while its customer
+		is visible unless `visible=3` asks for both, which drops the two conditions together
+		(ProjectController.php:103 and 133-136, src/Repository/ProjectRepository.php:244-257). Without `page` and
+		`size` the whole list comes in one answer (ProjectController.php:173-177), as for the customers, and the
+		call needs the API permission and no other (ProjectController.php:41-42 and 100).
+
+		Every row names its customer by its id (records.parse_project_record). A list that is no array, or one row
+		of it that cannot be read, raises NOT_KIMAI for the whole list."""
+		return self._whole_list("projects", [("ignoreDates", "1")], Call.PROJECTS, parse_project_records)
+
+	def create_project(self, name: str, visible: bool, customer: int) -> KimaiProjectRecord:
+		"""Creates a project in Kimai with this name under the customer with the Kimai id `customer`, shown or
+		hidden, and answers it as Kimai stored it.
+
+		`POST /api/projects` needs create_project (src/API/ProjectController.php:198-203 at 2.74.0). The name, the
+		customer and `visible` are all the app sends; Kimai gives the project its number itself
+		(src/Project/ProjectService.php:51-54) and lets it use the global activities
+		(src/Entity/Project.php:183). A project needs a customer (Project.php:55-61), and the form takes only a
+		visible customer for a new project (src/Form/ProjectEditForm.php:41-48 and 113-116,
+		src/Repository/CustomerRepository.php:147-156): a customer Kimai does not know, or a hidden one, is
+		answered with 400 and raises UNEXPECTED_STATUS, and nothing is created.
+
+		The answer must be a project with an id under this very customer, otherwise NOT_KIMAI. Kimai has no call
+		that creates a project only when no other one has its name; a caller that must not create a second one
+		reads `projects` first."""
+		_check_record_id(customer, "customer")
+		response = self._send(
+			"POST", "projects", _master_body(name, visible, customer), call=Call.CREATE_PROJECT
+		)
+		return self._project(response, customer)
+
+	def update_project(self, project_id: int, name: str, visible: bool, customer: int) -> KimaiProjectRecord:
+		"""Gives the project `project_id` of Kimai this name and this customer and shows or hides it, and answers
+		it as Kimai stored it.
+
+		`PATCH /api/projects/{id}` needs `edit` on the project, which edit_project grants
+		(src/API/ProjectController.php:228-232, src/Voter/ProjectVoter.php:74-123 at 2.74.0). Kimai changes only
+		the fields the request names (ProjectController.php:245), so the number, the dates, the budget and
+		everything else a person keeps in Kimai stay as they are. An id Kimai has no project for is answered with
+		404 and raises with that status; an answer that is not this very project under this customer raises
+		NOT_KIMAI."""
+		_check_record_id(project_id, "project")
+		_check_record_id(customer, "customer")
+		response = self._send(
+			"PATCH",
+			f"projects/{project_id}",
+			_master_body(name, visible, customer),
+			call=Call.UPDATE_PROJECT,
+		)
+		return self._project(response, customer, project_id)
+
+	def _project(
+		self, response: Response, customer: int, project_id: int | None = None
+	) -> KimaiProjectRecord:
+		"""The project a create or a change answers with, which must belong to the customer that was sent."""
+		record = self._record(response, parse_project_record, project_id)
+		if record.customer != customer:
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI,
+				status=response.status,
+				detail=f"customer {customer} was sent, the answer is project {record.id} of customer {record.customer}",
+			)
+		return record
 
 	def activities(self) -> tuple[KimaiActivityRecord, ...]:
 		"""Every global activity of Kimai the API user sees, the hidden ones included, in the order of their ids.

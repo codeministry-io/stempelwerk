@@ -305,11 +305,11 @@ the warning on every run; that is the price of not having a setting for it.
 
 ## Customers, projects and activities
 
-The master data sync is being built: with its settings switched on, the app creates customers and global
-activities in Kimai, and will create projects, rename the records and hide them. So far the client reads, creates
-and changes customers and global activities (`KimaiClient.customers`, `create_customer`, `update_customer`,
-`activities`, `create_activity`, `update_activity`, tested in
-`stempelwerk/tests/test_kimai_master_client.py`) and has no call for projects; this section
+The master data sync is being built: with its settings switched on, the app creates customers, projects and global
+activities in Kimai, and will rename the records and hide them. The client reads, creates and changes customers,
+projects and global activities (`KimaiClient.customers`, `create_customer`, `update_customer`, `projects`,
+`create_project`, `update_project`, `activities`, `create_activity`, `update_activity`, tested in
+`stempelwerk/tests/test_kimai_master_client.py`); this section
 holds what was read in Kimai's source for those calls, and the fake Kimai answers the routes accordingly
 (`stempelwerk/tests/fake_kimai.py`, proven in `stempelwerk/tests/test_fake_kimai.py`). The three controllers are
 built alike, so one row covers all three kinds unless it says otherwise.
@@ -350,6 +350,27 @@ The client reads the list of customers in one request, with `visible=3`, `orderB
 for one of the same name. An answer with a paging header is refused as a part of the list, and one row that cannot
 be read (no positive id, no name, a `visible` that is no boolean, an id twice) refuses the whole list.
 
+### What the app sends for a project
+
+| What | Source at 2.74.0 | Line checked | How verified |
+| --- | --- | --- | --- |
+| the id, the name and `visible` of a project are in every answer that holds one (group `Default`), and its customer as an id (group `Project`, which the list and the single answer both carry) | [Project.php:45-51](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L45-L51), [Project.php:65-72](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L65-L72), [Project.php:137-142](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L137-L142), [Project.php:32](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L32), [ProjectController.php:47-48](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L47-L48) | yes | read in the source |
+| Kimai gives a new project its number itself, and a new project uses the global activities | [ProjectService.php:51-54](https://github.com/kimai/kimai/blob/2.74.0/src/Project/ProjectService.php#L51-L54), [Project.php:183](https://github.com/kimai/kimai/blob/2.74.0/src/Entity/Project.php#L183) | yes | read in the source |
+| a `PATCH` changes only the fields the request names | [ProjectController.php:245](https://github.com/kimai/kimai/blob/2.74.0/src/API/ProjectController.php#L245) | yes | read in the source |
+| the customers a project may choose from are the visible ones; a hidden customer is a choice only for the project that has it already | [ProjectEditForm.php:41-48](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ProjectEditForm.php#L41-L48), [ProjectEditForm.php:113-116](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ProjectEditForm.php#L113-L116), [CustomerRepository.php:147-156](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/CustomerRepository.php#L147-L156) | yes | read in the source; that the API answers such a request with 400 is assumed from the form, not verified against a running Kimai |
+
+A project of Kimai belongs to a customer, so the app sends the name, `visible` and the Kimai id of the customer, and
+nothing else, on a create and on a change alike. The client reads the list of projects with `ignoreDates=1`,
+`visible=3`, `orderBy=id` and neither `page` nor `size`, so it holds every project: the hidden ones, those of a
+hidden customer and those outside their dates. Each row must name its customer by a positive id; a row that does
+not refuses the whole list. An answer to a create or a change that names another customer than the one sent is
+refused.
+
+The sync sends a project under the Kimai customer its customer in ERPNext is mapped to. Before it creates a project
+it looks among the projects of that customer in Kimai for one of the same name that no mapping names yet; a project
+of the same name under another customer is another project and is never taken over. A customer that is not in Kimai
+yet is sent first.
+
 ### What the app sends for an activity
 
 An Activity Type of ERPNext belongs to no project, so it becomes a global activity of Kimai: the app sends the name
@@ -386,7 +407,8 @@ API token's user needs none of the three delete permissions and should not hold 
   neighbours it ignores (`number`, `comment`, `color`, `billable`). A request that uses another one makes the fake
   raise an error instead of answering with something Kimai might not.
 - Start and end dates of a project: a project of the fake has none, so `ignoreDates` changes nothing there.
-- Whether a project can be created for, or moved to, a hidden customer: the fake accepts it.
+- Whether the API answers a project created for, or moved to, a hidden customer with 400: read from the form
+  (the table above), and the fake answers so, with a message whose wording is not verified.
 
 ## Error answers
 

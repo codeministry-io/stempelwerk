@@ -201,6 +201,27 @@ def record_text(code: object, _: Translate) -> str:
 			)
 		case "unexpected_error":
 			return _("An unexpected error stopped this record. The Error Log holds the details.")
+		case "project_without_customer":
+			return _(
+				"The project has no customer, and Kimai has no project without one. It is sent once it has a "
+				"customer."
+			)
+		case "customer_switched_off":
+			return _(
+				"The customer of the project is not in Kimai, and the Stempelwerk Settings send no customers. "
+				"Switch the customers on in the section Master data sync, or map the customer by hand."
+			)
+		case "customer_disabled":
+			return _("The customer of the project is disabled and not in Kimai, so the project is not sent.")
+		case "customer_not_synced":
+			return _(
+				"The customer of the project could not be sent to Kimai, so the project was not sent either."
+			)
+		case "customer_ambiguous":
+			return _(
+				"Several customers of Kimai are mapped to the customer of the project, so it is open under which "
+				"of them the project belongs. Create the project in Kimai and map it by hand."
+			)
 	return _("This record could not be sent to Kimai.")
 
 

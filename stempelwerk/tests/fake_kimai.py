@@ -838,6 +838,16 @@ class FakeKimai:
 			else:
 				# An id no record has is no choice of the field; the wording of the message is not verified.
 				errors[parent_field] = ["The selected choice is invalid."]
+			if (
+				kind == "project"
+				and parent is not None
+				and not parents[parent].visible
+				and (new or parent != record.customer)
+			):
+				# The customers a project may choose from are the visible ones, and a hidden one only when the
+				# project has it already (src/Form/ProjectEditForm.php:41-48 and 113-116,
+				# src/Repository/CustomerRepository.php:147-156).
+				errors[parent_field] = ["The selected choice is invalid."]
 
 		if extra or errors:
 			return _invalid_form(sorted(fields), errors, extra)

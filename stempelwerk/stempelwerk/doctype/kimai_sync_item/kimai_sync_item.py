@@ -20,6 +20,7 @@ from frappe.model.document import Document
 DOCTYPE = "Kimai Sync Item"
 UPSERT = "Upsert"
 PENDING = "Pending"
+REFUSED = "Refused"
 
 
 def name_of(kind: str, record: str) -> str:

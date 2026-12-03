@@ -148,6 +148,21 @@ def permission_text(call: Call, _: Translate) -> str:
 				"Kimai refused to change an activity. Give the role of the user of the API token the permission "
 				"edit_activity in Kimai."
 			)
+		case Call.PROJECTS:
+			return _(
+				"Kimai accepted the API token, but its user may not list the projects. "
+				"Give the role of this user the permission api_access in Kimai."
+			)
+		case Call.CREATE_PROJECT:
+			return _(
+				"Kimai refused to create a project. Give the role of the user of the API token the permission "
+				"create_project in Kimai."
+			)
+		case Call.UPDATE_PROJECT:
+			return _(
+				"Kimai refused to change a project. Give the role of the user of the API token the permission "
+				"edit_project in Kimai."
+			)
 	raise LookupError(f"no text for the Kimai call {call!r}")
 
 

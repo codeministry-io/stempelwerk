@@ -278,10 +278,10 @@ class SyncCustomerLeftTest(SyncCustomerCase):
 		self.assertEqual([outcome.code for outcome in result.outcomes], ["name_too_short"])
 		self.assertEqual(result.failed, 1)
 
-	def test_the_notes_of_projects_wait_for_their_own_run(self):
+	def test_a_project_without_a_customer_beside_a_customer_asks_kimai_for_customers_alone(self):
 		self.switch(**{CUSTOMERS: ALL, PROJECTS: ALL})
 		customer = self.customer("Invented Customer Beside Other Kinds Ltd")
-		site_data.project("Invented Project Waiting For Its Run")
+		site_data.project("Invented Project Without A Customer Beside A Customer")
 
 		run.run()
 

@@ -33,7 +33,9 @@ def on_update(doc, method=None):
 
 
 def note(kind: str, record: str) -> None:
-	"""Write the note of a record, unless it has one already: a record saved twice before a run waits once.
+	"""Write the note of a record, unless it has one already: a record saved twice before a run waits once. A
+	note a run refused, a project without a customer for instance, is set back to pending instead: the save may be
+	the change it waited for, and the run asks again.
 
 	The check alone would not hold when two people save the same record at the same moment, each in a transaction
 	that does not see the other's note; the second insert then meets the primary key of the first, which the insert
@@ -43,11 +45,16 @@ def note(kind: str, record: str) -> None:
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import (
 		DOCTYPE,
 		PENDING,
+		REFUSED,
 		UPSERT,
 		name_of,
 	)
 
-	if frappe.db.exists(DOCTYPE, name_of(kind, record)):
+	name = name_of(kind, record)
+	state = frappe.db.get_value(DOCTYPE, name, "state")
+	if state == REFUSED:
+		frappe.db.set_value(DOCTYPE, name, {"state": PENDING, "error_code": None, "sent_fingerprint": None})
+	if state:
 		return
 	frappe.get_doc(
 		{"doctype": DOCTYPE, "kind": kind, "record": record, "action": UPSERT, "state": PENDING}
