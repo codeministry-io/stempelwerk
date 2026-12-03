@@ -1,0 +1,397 @@
+"""The calls of the client for customers, without a bench: it reads the whole list of customers, the hidden ones
+included, creates a customer and changes one, and refuses every answer that is not what Kimai 2.74.0 sends.
+
+Every request goes to the fake Kimai (stempelwerk/tests/fake_kimai.py), which answers the routes as Kimai's source
+says; a recorder in front of it keeps the requests as the client built them, body and headers included. All data is
+invented."""
+
+import json
+
+import pytest
+
+from stempelwerk.kimai.client import (
+	PERMISSION_MESSAGES,
+	Call,
+	ErrorCode,
+	KimaiClient,
+	KimaiError,
+	Request,
+	Response,
+)
+from stempelwerk.kimai.records import KimaiCustomerRecord
+from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
+
+
+class Recorder:
+	"""A transport that keeps every request as the client built it and hands it on to the fake Kimai."""
+
+	def __init__(self, kimai: FakeKimai):
+		self.inner = kimai.transport()
+		self.sent: list[Request] = []
+
+	def __call__(self, request: Request) -> Response:
+		self.sent.append(request)
+		return self.inner(request)
+
+
+def setup(**options) -> tuple[FakeKimai, KimaiClient, Recorder]:
+	kimai = FakeKimai(permissions=DEFAULT_PERMISSIONS | SYNC_PERMISSIONS, **options)
+	recorder = Recorder(kimai)
+	return kimai, KimaiClient(BASE_URL, TOKEN, transport=recorder), recorder
+
+
+def refused(do) -> KimaiError:
+	with pytest.raises(KimaiError) as caught:
+		do()
+	error = caught.value
+	for text in (str(error), repr(error), error.message, error.detail):
+		assert TOKEN not in text
+	return error
+
+
+# --- the list -----------------------------------------------------------------------------------------------------
+
+
+def test_the_list_holds_every_customer_the_hidden_ones_included_in_the_order_of_their_ids():
+	kimai, client, _ = setup()
+	second = kimai.add_customer("Invented Beta Ltd")
+	hidden = kimai.add_customer("Invented Hidden Ltd", visible=False)
+	first_by_name = kimai.add_customer("Invented Alpha Ltd")
+
+	customers = client.customers()
+
+	assert customers == (
+		KimaiCustomerRecord(id=second, name="Invented Beta Ltd", visible=True),
+		KimaiCustomerRecord(id=hidden, name="Invented Hidden Ltd", visible=False),
+		KimaiCustomerRecord(id=first_by_name, name="Invented Alpha Ltd", visible=True),
+	)
+
+
+def test_the_list_is_complete_beyond_the_size_of_a_page_of_kimai():
+	"""Kimai pages a list at 50 records once a page or a size is named, and answers the whole list without either
+	(src/API/BaseApiController.php:117-122 at 2.74.0). The client reads all of them, whatever their number."""
+	kimai, client, recorder = setup()
+	ids = [kimai.add_customer(f"Invented Customer {number:03}") for number in range(620)]
+
+	customers = client.customers()
+
+	assert [customer.id for customer in customers] == ids
+	assert {request.method for request in recorder.sent} == {"GET"}
+	assert {request.route for request in kimai.requests} == {"/api/customers"}
+
+
+def test_the_list_asks_for_visible_and_hidden_customers_alike():
+	kimai, client, _ = setup()
+
+	assert client.customers() == ()
+
+	for request in kimai.requests:
+		assert request.params["visible"] == "3"
+
+
+def test_the_list_of_a_kimai_without_customers_is_empty():
+	_, client, _ = setup()
+
+	assert client.customers() == ()
+
+
+def test_a_refused_list_names_the_api_permission():
+	kimai, client, _ = setup()
+	kimai.revoke("api_access")
+
+	error = refused(client.customers)
+
+	assert (error.code, error.status, error.call) == (ErrorCode.PERMISSION_MISSING, 403, Call.CUSTOMERS)
+	assert error.message == PERMISSION_MESSAGES[Call.CUSTOMERS]
+	assert "api_access" in error.message
+
+
+@pytest.mark.parametrize(
+	"answer",
+	[
+		{"id": 100, "name": "Invented Alone Ltd", "visible": True},
+		"customers",
+		None,
+		[["id", 100]],
+		[{"name": "Invented Without Id Ltd", "visible": True}],
+		[{"id": "100", "name": "Invented Text Id Ltd", "visible": True}],
+		[{"id": True, "name": "Invented Boolean Id Ltd", "visible": True}],
+		[{"id": 0, "name": "Invented Zero Id Ltd", "visible": True}],
+		[{"id": 100, "visible": True}],
+		[{"id": 100, "name": None, "visible": True}],
+		[{"id": 100, "name": 7, "visible": True}],
+		[{"id": 100, "name": "   ", "visible": True}],
+		[{"id": 100, "name": "Invented Without Visible Ltd"}],
+		[{"id": 100, "name": "Invented Numbered Visible Ltd", "visible": 1}],
+		[{"id": 100, "name": "Invented Null Visible Ltd", "visible": None}],
+		[
+			{"id": 100, "name": "Invented Twin Ltd", "visible": True},
+			{"id": 100, "name": "Invented Other Twin Ltd", "visible": True},
+		],
+	],
+)
+def test_a_list_of_a_foreign_shape_is_refused_as_a_whole(answer):
+	"""One row that cannot be read spoils the list: the sync looks in it for a customer of the same name before it
+	creates one, and a row it skipped could be exactly that customer."""
+	kimai, client, _ = setup()
+	kimai.add_customer("Invented Readable Ltd")
+	kimai.answer_next(200, answer)
+
+	error = refused(client.customers)
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+def test_a_list_that_is_not_json_is_refused():
+	client = KimaiClient(BASE_URL, TOKEN, transport=lambda request: Response(200, {}, b"<html>"))
+
+	error = refused(client.customers)
+
+	assert error.code is ErrorCode.NOT_KIMAI
+
+
+def test_a_list_cut_into_pages_is_refused():
+	"""The client asks for the whole list. An answer with the headers of a page holds a part of it only, whoever
+	cut it."""
+	kimai, client, _ = setup()
+	kimai.add_customer("Invented First Ltd")
+	kimai.answer_next(
+		200,
+		[{"id": 100, "name": "Invented First Ltd", "visible": True}],
+		{"x-page": "1", "x-total-count": "2", "x-total-pages": "2", "x-per-page": "1"},
+	)
+
+	error = refused(client.customers)
+
+	assert error.code is ErrorCode.PAGING_INCONSISTENT
+
+
+@pytest.mark.parametrize(
+	("status", "code"),
+	[(401, ErrorCode.TOKEN_REFUSED), (500, ErrorCode.SERVER_ERROR), (404, ErrorCode.NOT_FOUND)],
+)
+def test_a_list_kimai_does_not_answer_with_success_raises_the_code_of_its_status(status, code):
+	kimai, client, _ = setup()
+	kimai.answer_next(status)
+
+	assert refused(client.customers).code is code
+
+
+def test_a_list_without_an_answer_raises_the_code_of_the_transport():
+	kimai, client, _ = setup()
+	kimai.fail_next(ErrorCode.TIMEOUT)
+
+	assert refused(client.customers).code is ErrorCode.TIMEOUT
+
+
+# --- creating -----------------------------------------------------------------------------------------------------
+
+
+def test_a_customer_is_created_with_its_name_and_visible_and_nothing_else():
+	kimai, client, recorder = setup()
+
+	created = client.create_customer("Invented New Ltd", True)
+
+	assert created == KimaiCustomerRecord(id=created.id, name="Invented New Ltd", visible=True)
+	assert kimai.customer(created.id).name == "Invented New Ltd"
+	(request,) = recorder.sent
+	assert (request.method, request.url) == ("POST", f"{BASE_URL}/api/customers")
+	assert json.loads(request.body) == {"name": "Invented New Ltd", "visible": True}
+	# Kimai reads the body as JSON only when the request says it is.
+	assert request.headers["Content-Type"] == "application/json"
+	assert request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_a_customer_can_be_created_hidden():
+	kimai, client, recorder = setup()
+
+	created = client.create_customer("Invented Hidden New Ltd", False)
+
+	assert created.visible is False
+	assert kimai.customer(created.id).visible is False
+	assert json.loads(recorder.sent[0].body)["visible"] is False
+
+
+def test_a_name_with_letters_beyond_ascii_arrives_as_it_was_sent():
+	kimai, client, _ = setup()
+
+	created = client.create_customer("Erfundene Bäckerei Müßig & Söhne", True)
+
+	assert kimai.customer(created.id).name == "Erfundene Bäckerei Müßig & Söhne"
+	assert created.name == "Erfundene Bäckerei Müßig & Söhne"
+
+
+def test_creating_without_the_permission_names_create_customer():
+	kimai, client, _ = setup()
+	kimai.revoke("create_customer")
+
+	error = refused(lambda: client.create_customer("Invented Refused Ltd", True))
+
+	assert (error.code, error.status, error.call) == (
+		ErrorCode.PERMISSION_MISSING,
+		403,
+		Call.CREATE_CUSTOMER,
+	)
+	assert error.message == PERMISSION_MESSAGES[Call.CREATE_CUSTOMER]
+	assert "create_customer" in error.message
+	assert kimai.customers == {}
+
+
+def test_a_name_kimai_refuses_raises_and_creates_nothing():
+	kimai, client, _ = setup()
+
+	error = refused(lambda: client.create_customer("X", True))
+
+	assert (error.code, error.status) == (ErrorCode.UNEXPECTED_STATUS, 400)
+	assert kimai.customers == {}
+
+
+@pytest.mark.parametrize(
+	"answer",
+	[
+		[],
+		"created",
+		{"name": "Invented New Ltd", "visible": True},
+		{"id": "100", "name": "Invented New Ltd", "visible": True},
+		{"id": -4, "name": "Invented New Ltd", "visible": True},
+		{"id": 100, "visible": True},
+		{"id": 100, "name": "", "visible": True},
+		{"id": 100, "name": "Invented New Ltd"},
+		{"id": 100, "name": "Invented New Ltd", "visible": "yes"},
+	],
+)
+def test_an_answer_of_a_foreign_shape_to_a_create_is_refused(answer):
+	kimai, client, _ = setup()
+	kimai.answer_next(200, answer)
+
+	error = refused(lambda: client.create_customer("Invented New Ltd", True))
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+@pytest.mark.parametrize("name", [None, 7, b"Invented Bytes Ltd", ["Invented List Ltd"], "", "   "])
+def test_a_name_that_is_no_text_or_blank_is_refused_before_any_request(name):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError):
+		client.create_customer(name, True)
+	with pytest.raises(ValueError):
+		client.update_customer(kimai.add_customer("Invented Kept Ltd"), name, True)
+
+	assert kimai.requests == []
+
+
+@pytest.mark.parametrize("visible", [None, 1, 0, "true", "0"])
+def test_a_visible_that_is_no_boolean_is_refused_before_any_request(visible):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError):
+		client.create_customer("Invented New Ltd", visible)
+	with pytest.raises(ValueError):
+		client.update_customer(kimai.add_customer("Invented Kept Ltd"), "Invented New Ltd", visible)
+
+	assert kimai.requests == []
+
+
+# --- changing -----------------------------------------------------------------------------------------------------
+
+
+def test_a_customer_is_changed_in_its_name_and_visible_and_nothing_else():
+	kimai, client, recorder = setup()
+	customer = kimai.add_customer("Invented Old Name Ltd", number="C-0042")
+
+	changed = client.update_customer(customer, "Invented New Name Ltd", False)
+
+	assert changed == KimaiCustomerRecord(id=customer, name="Invented New Name Ltd", visible=False)
+	stored = kimai.customer(customer)
+	assert (stored.name, stored.visible, stored.number) == ("Invented New Name Ltd", False, "C-0042")
+	(request,) = recorder.sent
+	assert (request.method, request.url) == ("PATCH", f"{BASE_URL}/api/customers/{customer}")
+	assert json.loads(request.body) == {"name": "Invented New Name Ltd", "visible": False}
+	assert request.headers["Content-Type"] == "application/json"
+
+
+def test_changing_without_the_permission_names_edit_customer():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Kept Ltd")
+	kimai.revoke("edit_customer")
+
+	error = refused(lambda: client.update_customer(customer, "Invented Renamed Ltd", True))
+
+	assert (error.code, error.status, error.call) == (
+		ErrorCode.PERMISSION_MISSING,
+		403,
+		Call.UPDATE_CUSTOMER,
+	)
+	assert error.message == PERMISSION_MESSAGES[Call.UPDATE_CUSTOMER]
+	assert "edit_customer" in error.message
+	assert kimai.customer(customer).name == "Invented Kept Ltd"
+
+
+def test_changing_a_customer_kimai_does_not_know_raises_with_its_status():
+	_, client, _ = setup()
+
+	error = refused(lambda: client.update_customer(987654, "Invented Gone Ltd", True))
+
+	assert error.status == 404
+
+
+@pytest.mark.parametrize("customer_id", [0, -1, True, "100", 1.0, None])
+def test_an_id_that_is_no_positive_whole_number_is_refused_before_any_request(customer_id):
+	kimai, client, _ = setup()
+
+	with pytest.raises(ValueError):
+		client.update_customer(customer_id, "Invented Named Ltd", True)
+
+	assert kimai.requests == []
+
+
+def test_an_answer_about_another_customer_to_a_change_is_refused():
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Asked Ltd")
+	other = kimai.add_customer("Invented Other Ltd")
+	kimai.answer_next(200, {"id": other, "name": "Invented Other Ltd", "visible": True})
+
+	error = refused(lambda: client.update_customer(customer, "Invented Renamed Ltd", True))
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+@pytest.mark.parametrize("answer", [[], {"id": 100}, {"id": 100, "name": "Invented Ltd", "visible": 0}])
+def test_an_answer_of_a_foreign_shape_to_a_change_is_refused(answer):
+	kimai, client, _ = setup()
+	customer = kimai.add_customer("Invented Asked Ltd")
+	kimai.answer_next(200, answer)
+
+	error = refused(lambda: client.update_customer(customer, "Invented Renamed Ltd", True))
+
+	assert (error.code, error.status) == (ErrorCode.NOT_KIMAI, 200)
+
+
+# --- what the calls are -------------------------------------------------------------------------------------------
+
+
+def test_the_three_calls_have_their_own_sentences():
+	sentences = {
+		PERMISSION_MESSAGES[call] for call in (Call.CUSTOMERS, Call.CREATE_CUSTOMER, Call.UPDATE_CUSTOMER)
+	}
+
+	assert len(sentences) == 3
+	assert (Call.CUSTOMERS.value, Call.CREATE_CUSTOMER.value, Call.UPDATE_CUSTOMER.value) == (
+		"customers",
+		"create_customer",
+		"update_customer",
+	)
+
+
+def test_no_request_for_a_customer_is_anything_but_get_post_and_patch():
+	kimai, client, _ = setup()
+	customer = client.create_customer("Invented Round Trip Ltd", True)
+	client.update_customer(customer.id, "Invented Round Trip Renamed Ltd", False)
+	client.customers()
+
+	assert sorted(kimai.counts()) == [
+		("GET", "/api/customers"),
+		("PATCH", "/api/customers/{id}"),
+		("POST", "/api/customers"),
+	]

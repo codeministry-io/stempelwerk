@@ -635,7 +635,17 @@ def test_only_https_or_plain_http_on_this_machine_counts_as_secure(address, secu
 
 
 def test_the_calls_are_stable():
-	assert {call.value for call in Call} == {"version", "user", "list", "entry", "export", "unexport"}
+	assert {call.value for call in Call} == {
+		"version",
+		"user",
+		"list",
+		"entry",
+		"export",
+		"unexport",
+		"customers",
+		"create_customer",
+		"update_customer",
+	}
 
 
 def test_every_call_has_a_sentence_that_names_the_kimai_permission_it_needs():
