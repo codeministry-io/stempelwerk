@@ -47,8 +47,8 @@ OPERATIONS = {
 	"entries": ("request",),
 	"map": ("request",),
 	"setup_status": (),
-	"sync_preview": (),
-	"sync_confirm": ("preview",),
+	"sync_plan": (),
+	"sync_confirm": ("plan",),
 	"sync_now": (),
 }
 

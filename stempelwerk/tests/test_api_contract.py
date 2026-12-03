@@ -248,7 +248,7 @@ def test_every_answer_key_list_matches_the_value_that_builds_it():
 	assert answers["fetch_status"] == tuple(contract.FetchStatus(None, False, False, True).as_json())
 	assert answers["fetch_now"] == tuple(contract.FetchQueued(True, None).as_json())
 	assert answers["map"] == tuple(contract.MapResult("M", 0).as_json())
-	assert answers["sync_preview"] == tuple(contract.SyncPreview("p", ()).as_json())
+	assert answers["sync_plan"] == tuple(contract.SyncPlan("p", ()).as_json())
 	assert answers["sync_confirm"] == tuple(contract.SyncConfirmed("done").as_json())
 	assert answers["sync_now"] == tuple(contract.SyncQueued(True, None).as_json())
 	assert tuple(contract.SyncKind("Customer", True).as_json()) == contract.SYNC_KIND_KEYS
@@ -340,7 +340,7 @@ def test_a_refused_field_delivers_the_refusal_named_after_it():
 		"bad_customer",
 		"bad_state",
 		"bad_page",
-		"bad_preview",
+		"bad_plan",
 		"not_permitted",
 	]
 	for field in Field:
@@ -368,7 +368,7 @@ def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the
 # The six methods of the page, the three of the master data sync, and nothing else
 
 PAGE_METHODS = ("fetch_now", "fetch_status", "overview", "entries", "map", "setup_status")
-SYNC_METHODS = ("sync_preview", "sync_confirm", "sync_now")
+SYNC_METHODS = ("sync_plan", "sync_confirm", "sync_now")
 
 
 def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and_nothing_else():
@@ -381,7 +381,7 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"entries": "GET",
 		"map": "POST",
 		"setup_status": "GET",
-		"sync_preview": "POST",
+		"sync_plan": "POST",
 		"sync_confirm": "POST",
 		"sync_now": "POST",
 	}
@@ -392,8 +392,8 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"entries": ("period", "customer", "state", "page"),
 		"map": ("kind", "kimai_id", "target"),
 		"setup_status": (),
-		"sync_preview": (),
-		"sync_confirm": ("preview",),
+		"sync_plan": (),
+		"sync_confirm": ("plan",),
 		"sync_now": (),
 	}
 	assert {method.realtime for method in contract.METHODS} - {None} == {contract.FETCH_EVENT}
@@ -407,7 +407,7 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"customer",
 		"state",
 		"page",
-		"preview",
+		"plan",
 	]
 	assert {code.value for code in Code} == {
 		"missing",
@@ -420,7 +420,7 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"period_reversed",
 		"period_too_long",
 		"not_a_page",
-		"not_a_preview",
+		"not_a_plan",
 	}
 
 
@@ -518,10 +518,10 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_methods():
 		"Entry",
 		"Day",
 		"EntriesPage",
-		"read_preview",
+		"read_plan",
 		"SyncRow",
 		"SyncKind",
-		"SyncPreview",
+		"SyncPlan",
 		"SyncFailure",
 		"SyncConfirmed",
 		"SyncQueued",
@@ -966,21 +966,21 @@ def test_the_contract_describes_itself_in_plain_values():
 # The reconciliation of the master data sync
 
 
-def test_a_confirmation_names_its_preview_by_a_checksum_of_64_hex_characters():
+def test_a_confirmation_names_its_plan_by_a_checksum_of_64_hex_characters():
 	digest = "0123456789abcdef" * 4
-	assert contract.read_preview(digest) == digest
-	assert contract.read_preview(f" {digest} ") == digest
-	assert refused(contract.read_preview, None) == (Code.MISSING, Field.PREVIEW)
-	assert refused(contract.read_preview, "") == (Code.MISSING, Field.PREVIEW)
-	assert refused(contract.read_preview, 12) == (Code.NOT_TEXT, Field.PREVIEW)
-	assert refused(contract.read_preview, [digest]) == (Code.NOT_TEXT, Field.PREVIEW)
-	assert refused(contract.read_preview, "   ") == (Code.BLANK, Field.PREVIEW)
-	assert refused(contract.read_preview, "x" * 141) == (Code.TOO_LONG, Field.PREVIEW)
+	assert contract.read_plan(digest) == digest
+	assert contract.read_plan(f" {digest} ") == digest
+	assert refused(contract.read_plan, None) == (Code.MISSING, Field.PLAN)
+	assert refused(contract.read_plan, "") == (Code.MISSING, Field.PLAN)
+	assert refused(contract.read_plan, 12) == (Code.NOT_TEXT, Field.PLAN)
+	assert refused(contract.read_plan, [digest]) == (Code.NOT_TEXT, Field.PLAN)
+	assert refused(contract.read_plan, "   ") == (Code.BLANK, Field.PLAN)
+	assert refused(contract.read_plan, "x" * 141) == (Code.TOO_LONG, Field.PLAN)
 	for value in (digest[:-1], digest + "0", digest.upper(), "g" * 64, "\u0660" * 64):
-		assert refused(contract.read_preview, value) == (Code.NOT_A_PREVIEW, Field.PREVIEW)
+		assert refused(contract.read_plan, value) == (Code.NOT_A_PLAN, Field.PLAN)
 
 
-def test_a_preview_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cut_at_the_bound():
+def test_a_plan_lists_per_kind_what_is_mapped_created_and_left_open_each_list_cut_at_the_bound():
 	assert contract.MAX_SYNC_ROWS == 100
 	rows = tuple(contract.SyncRow(record=f"R-{number}", name=f"Invented {number}") for number in range(101))
 	mapped = contract.SyncRow("R-0", "Invented", 7, " Invented ", True)
@@ -991,9 +991,9 @@ def test_a_preview_lists_per_kind_what_is_mapped_created_and_left_open_each_list
 		contract.SyncKind("Activity", True, rows[:100]),
 	)
 
-	answer = contract.SyncPreview("abc", kinds).as_json()
+	answer = contract.SyncPlan("abc", kinds).as_json()
 
-	assert (answer["preview"], answer["writes"]) == ("abc", 1 + 101 + 100)
+	assert (answer["plan"], answer["writes"]) == ("abc", 1 + 101 + 100)
 	customers, projects, activities = answer["kinds"]
 	assert customers["map"] == [
 		{
