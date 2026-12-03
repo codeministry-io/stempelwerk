@@ -118,6 +118,21 @@ def permission_text(call: Call, _: Translate) -> str:
 				"Kimai refused to take back the export mark of a time entry, as an exported entry is locked. Give "
 				"the role of the user of the API token the permission edit_exported_timesheet in Kimai."
 			)
+		case Call.CUSTOMERS:
+			return _(
+				"Kimai accepted the API token, but its user may not list the customers. "
+				"Give the role of this user the permission api_access in Kimai."
+			)
+		case Call.CREATE_CUSTOMER:
+			return _(
+				"Kimai refused to create a customer. Give the role of the user of the API token the permission "
+				"create_customer in Kimai."
+			)
+		case Call.UPDATE_CUSTOMER:
+			return _(
+				"Kimai refused to change a customer. Give the role of the user of the API token the permission "
+				"edit_customer in Kimai."
+			)
 	raise LookupError(f"no text for the Kimai call {call!r}")
 
 

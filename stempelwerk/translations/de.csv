@@ -380,3 +380,6 @@ Pending waits for the next sync. Refused was not accepted by Kimai and waits unt
 "Why the last attempt failed, as a stable code.","Warum der letzte Versuch scheiterte, als fester Code."
 Sent Fingerprint,Gesendeter Fingerabdruck
 "A checksum of the values Kimai refused, by which Stempelwerk sees whether the record has changed since.","Eine Prüfsumme der Werte, die Kimai abgelehnt hat; an ihr erkennt Stempelwerk, ob sich der Datensatz seitdem geändert hat."
+"Kimai accepted the API token, but its user may not list the customers. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Kunden nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
+Kimai refused to create a customer. Give the role of the user of the API token the permission create_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_customer."
+Kimai refused to change a customer. Give the role of the user of the API token the permission edit_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_customer."

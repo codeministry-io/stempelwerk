@@ -50,6 +50,36 @@ class KimaiRecordError(ValueError):
 		super().__init__(f"{entry}: {field} {reason}")
 
 
+class KimaiMasterDataError(ValueError):
+	"""A customer of Kimai, or a list of them, that cannot be read with certainty.
+
+	`record_id` is the Kimai id of the record, None when the id itself could not be read or the list as a whole is
+	meant; `field` is the field, or `list` and `record` for the whole value. The message holds no value of Kimai
+	but the id, so it can go to a log as it is."""
+
+	def __init__(self, record_id: int | None, field: str, reason: str):
+		self.record_id = record_id
+		self.field = field
+		self.reason = reason
+		record = (
+			"Kimai customer without a readable id" if record_id is None else f"Kimai customer {record_id}"
+		)
+		super().__init__(f"{record}: {field} {reason}")
+
+
+@dataclass(frozen=True, slots=True)
+class KimaiCustomerRecord:
+	"""A customer as the master data sync reads it from `GET /api/customers` and from the answer of a create or a
+	change: the id, the name and whether Kimai shows it. All three are in the group Default of the entity, which
+	every one of those answers carries (src/Entity/Customer.php:41-55 and 68-73 at Kimai 2.74.0). Whatever else
+	Kimai sends, the number, the country, the currency and the time zone among it, is not read: the sync neither
+	sends nor compares it."""
+
+	id: int
+	name: str
+	visible: bool
+
+
 @dataclass(frozen=True, slots=True)
 class KimaiUser:
 	id: int
@@ -211,6 +241,40 @@ def parse_page(data: object) -> KimaiPage:
 	return KimaiPage(
 		entries=tuple(entry for entry in parsed if counts[entry.id] == 1), refused=tuple(refused)
 	)
+
+
+def parse_customer_record(data: object) -> KimaiCustomerRecord:
+	"""One customer of Kimai; anything that is not an object with a positive id, a name that is a text and not
+	blank, and a boolean `visible` raises `KimaiMasterDataError`. The name is kept as Kimai sent it."""
+	if not isinstance(data, dict):
+		raise KimaiMasterDataError(None, "record", f"must be an object, got {_kind(data)}")
+	try:
+		record_id = _identifier(data, "id")
+	except KimaiRecordError as error:
+		raise KimaiMasterDataError(None, error.field, error.reason) from None
+	try:
+		name = _text(data, "name", "")
+		visible = _flag(data, "visible")
+	except KimaiRecordError as error:
+		raise KimaiMasterDataError(record_id, error.field, error.reason) from None
+	if not name.strip():
+		raise KimaiMasterDataError(record_id, "name", "must not be blank")
+	return KimaiCustomerRecord(id=record_id, name=name, visible=visible)
+
+
+def parse_customer_records(data: object) -> tuple[KimaiCustomerRecord, ...]:
+	"""The list of `GET /api/customers`, in the order Kimai sent it. One row that cannot be read, or an id that
+	two rows share, refuses the whole list: the sync looks in it for the customer of a name before it creates one,
+	and a row left out could be exactly that customer."""
+	if not isinstance(data, list):
+		raise KimaiMasterDataError(None, "list", f"must be an array, got {_kind(data)}")
+	records = tuple(parse_customer_record(row) for row in data)
+	repeated = [
+		record_id for record_id, count in Counter(record.id for record in records).items() if count > 1
+	]
+	if repeated:
+		raise KimaiMasterDataError(repeated[0], "id", "is the id of more than one row of the list")
+	return records
 
 
 def _entry(entry_id: int, data: dict) -> KimaiEntry:

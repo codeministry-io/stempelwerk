@@ -23,6 +23,12 @@ from enum import StrEnum
 from typing import Literal
 
 from stempelwerk import __version__
+from stempelwerk.kimai.records import (
+	KimaiCustomerRecord,
+	KimaiMasterDataError,
+	parse_customer_record,
+	parse_customer_records,
+)
 
 # Long enough for a slow Kimai behind a proxy, short enough that a form waiting on the connection check does not
 # appear to hang.
@@ -131,6 +137,9 @@ class Call(StrEnum):
 	ENTRY = "entry"
 	EXPORT = "export"
 	UNEXPORT = "unexport"
+	CUSTOMERS = "customers"
+	CREATE_CUSTOMER = "create_customer"
+	UPDATE_CUSTOMER = "update_customer"
 
 
 # The permission each call checks in Kimai 2.74.0:
@@ -142,7 +151,11 @@ class Call(StrEnum):
 #   view_own_timesheet for the API user's own entry and view_other_timesheet plus team access for anyone else's;
 # - the export toggle: `edit_export` on the entry (TimesheetController.php:550), the same voter with
 #   edit_export_own_timesheet or edit_export_other_timesheet; taking the mark back additionally needs
-#   edit_exported_timesheet (line 556).
+#   edit_exported_timesheet (line 556);
+# - the list of customers: only #[IsGranted('API')] on the controller (src/API/CustomerController.php:39-40 and 82);
+# - creating a customer: create_customer (CustomerController.php:139-141);
+# - changing a customer: `edit` on it (CustomerController.php:164), which src/Voter/CustomerVoter.php:75-102 grants
+#   with edit_customer, or with edit_team_customer or edit_teamlead_customer for a customer of a team of the user.
 PERMISSION_MESSAGES: Mapping[Call, str] = {
 	Call.VERSION: MESSAGES[ErrorCode.PERMISSION_MISSING],
 	Call.USER: MESSAGES[ErrorCode.PERMISSION_MISSING],
@@ -162,6 +175,18 @@ PERMISSION_MESSAGES: Mapping[Call, str] = {
 	Call.UNEXPORT: (
 		"Kimai refused to take back the export mark of a time entry, as an exported entry is locked. Give the role "
 		"of the user of the API token the permission edit_exported_timesheet in Kimai."
+	),
+	Call.CUSTOMERS: (
+		"Kimai accepted the API token, but its user may not list the customers. "
+		"Give the role of this user the permission api_access in Kimai."
+	),
+	Call.CREATE_CUSTOMER: (
+		"Kimai refused to create a customer. Give the role of the user of the API token the permission "
+		"create_customer in Kimai."
+	),
+	Call.UPDATE_CUSTOMER: (
+		"Kimai refused to change a customer. Give the role of the user of the API token the permission "
+		"edit_customer in Kimai."
 	),
 }
 
@@ -473,6 +498,24 @@ def _check_entry_id(entry_id: object) -> None:
 		raise ValueError("entry_id must be a positive Kimai time entry id")
 
 
+def _check_customer_id(customer_id: object) -> None:
+	# The id ends up in the path, so only a positive whole number may get there; bool is an int to Python.
+	if not (type(customer_id) is int and customer_id > 0):
+		raise ValueError("customer_id must be a positive Kimai customer id")
+
+
+def _customer_body(name: object, visible: object) -> bytes:
+	"""The JSON body of a create or a change of a customer: the name and `visible`, the only two values the app
+	ever sends for one. A name that is no text or blank and a `visible` that is no boolean are refused here, before
+	any request: Kimai's form would read the number 1, the text "0" and null each in its own way
+	(src/Form/Type/YesNoType.php:24-27 at 2.74.0)."""
+	if not isinstance(name, str) or not name.strip():
+		raise ValueError("name must be a text that is not blank")
+	if type(visible) is not bool:
+		raise ValueError("visible must be True or False")
+	return json.dumps({"name": name, "visible": visible}).encode()
+
+
 def _is_kimai_not_found(response: Response) -> bool:
 	"""Whether a 404 carries Kimai's own error body, as for an id it has no entity for.
 
@@ -763,6 +806,94 @@ class KimaiClient:
 			)
 		return data, response.status
 
+	def customers(self) -> tuple[KimaiCustomerRecord, ...]:
+		"""Every customer of Kimai the API user sees, the hidden ones included, in the order of their ids.
+
+		`GET /api/customers` lists only the visible customers unless `visible=3` asks for both
+		(src/API/CustomerController.php:83 and 96-99 at 2.74.0). Without `page` and `size` Kimai answers the whole
+		list in one answer and without paging headers (src/API/BaseApiController.php:117-122,
+		CustomerController.php:106-110), which is what the client asks for: one read cannot lose a customer
+		between two pages. An answer that carries a paging header all the same holds a part of the list only and
+		raises PAGING_INCONSISTENT. The order by id (CustomerController.php:84-85) keeps the answer the same from
+		one read to the next.
+
+		The call needs the API permission and no other (CustomerController.php:39-40 and 82); a user who may not
+		see all data gets the customers without a team and those of the user's own teams
+		(src/Repository/CustomerRepository.php:95-123). A list that is no array, or one row of it that cannot be
+		read, raises NOT_KIMAI for the whole list (records.parse_customer_records)."""
+		response = self._send(
+			"GET",
+			"customers",
+			query=[("visible", "3"), ("orderBy", "id"), ("order", "ASC")],
+			call=Call.CUSTOMERS,
+		)
+		paged = sorted(name for name in _PAGING_HEADERS if name in response.headers)
+		if paged:
+			raise KimaiError(
+				ErrorCode.PAGING_INCONSISTENT,
+				status=response.status,
+				detail=f"the whole list of /api/customers was asked for, the answer carries {', '.join(paged)}",
+			)
+		try:
+			return parse_customer_records(self._json(response))
+		except KimaiMasterDataError as error:
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI, status=response.status, detail=self._mask(str(error))
+			) from None
+
+	def create_customer(self, name: str, visible: bool) -> KimaiCustomerRecord:
+		"""Creates a customer in Kimai with this name, shown or hidden, and answers it as Kimai stored it.
+
+		`POST /api/customers` needs create_customer (src/API/CustomerController.php:136-141 at 2.74.0). The name and
+		`visible` are all the app sends: Kimai builds the new customer with its own number, country, language,
+		currency and time zone before it reads the request (CustomerController.php:143,
+		src/Customer/CustomerService.php:55-62), and it reads the request without clearing what the request does
+		not name (CustomerController.php:150), so the name alone makes a valid customer, as Kimai's own test of
+		the call shows (tests/API/CustomerControllerTest.php:490-510, testPostActionWithLeastFields). A name Kimai
+		refuses, shorter than 2 or longer than 150 characters or with one of `<`, `>`, `"`, `=`
+		(src/Entity/Customer.php:49-51), is answered with 400 and raises UNEXPECTED_STATUS; nothing is created.
+
+		The answer must be a customer with an id (records.parse_customer_record), otherwise NOT_KIMAI. Kimai has
+		no call that creates a customer only when no other one has its name; a caller that must not create a second
+		one reads `customers` first."""
+		response = self._send("POST", "customers", _customer_body(name, visible), call=Call.CREATE_CUSTOMER)
+		return self._customer(response)
+
+	def update_customer(self, customer_id: int, name: str, visible: bool) -> KimaiCustomerRecord:
+		"""Gives the customer `customer_id` of Kimai this name and shows or hides it, and answers it as Kimai
+		stored it.
+
+		`PATCH /api/customers/{id}` needs `edit` on the customer, which edit_customer grants
+		(src/API/CustomerController.php:164-168, src/Voter/CustomerVoter.php:75-102 at 2.74.0). Kimai changes only
+		the fields the request names (CustomerController.php:179), so the number, the country, the currency, the
+		time zone and everything else a person keeps in Kimai stay as they are. An id Kimai has no customer for is
+		answered with 404 and raises with that status; an answer that is not this very customer raises
+		NOT_KIMAI."""
+		_check_customer_id(customer_id)
+		response = self._send(
+			"PATCH",
+			f"customers/{customer_id}",
+			_customer_body(name, visible),
+			call=Call.UPDATE_CUSTOMER,
+		)
+		return self._customer(response, customer_id)
+
+	def _customer(self, response: Response, customer_id: int | None = None) -> KimaiCustomerRecord:
+		"""The customer a create or a change answers with; with `customer_id`, that very customer."""
+		try:
+			record = parse_customer_record(self._json(response))
+		except KimaiMasterDataError as error:
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI, status=response.status, detail=self._mask(str(error))
+			) from None
+		if customer_id is not None and record.id != customer_id:
+			raise KimaiError(
+				ErrorCode.NOT_KIMAI,
+				status=response.status,
+				detail=f"the answer for customer {customer_id} is about customer {record.id}",
+			)
+		return record
+
 	def _send(
 		self,
 		method: str,
@@ -793,16 +924,15 @@ class KimaiClient:
 		url = f"{self.base_url}/api/{path}"
 		if query:
 			url += "?" + urllib.parse.urlencode(query, quote_via=urllib.parse.quote)
-		request = Request(
-			method=method,
-			url=url,
-			headers={
-				"Authorization": f"Bearer {self._token}",
-				"Accept": "application/json",
-				"User-Agent": f"Stempelwerk/{__version__}",
-			},
-			body=body,
-		)
+		headers = {
+			"Authorization": f"Bearer {self._token}",
+			"Accept": "application/json",
+			"User-Agent": f"Stempelwerk/{__version__}",
+		}
+		if body is not None:
+			# Every body the client sends is JSON, and Kimai reads a body by the type the request names.
+			headers["Content-Type"] = "application/json"
+		request = Request(method=method, url=url, headers=headers, body=body)
 		try:
 			response = self.transport(request)
 		except TransportError as error:
