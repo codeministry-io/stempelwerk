@@ -960,12 +960,16 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 		return _change_failed(state, note, kimai_id, error, refused, gone)
 	except _NotConfigured:
 		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
-	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible)
+	held = _held(kind, changed)
+	mapping_site.note_sent(kind, kimai_id, changed.name, held, hidden=not changed.visible)
 	# Hidden is the change that took the record out of sight; every other one, showing it again among them, is an
 	# update.
 	hidden = parts.visible and not changed.visible and not before.hidden_in_kimai
 	done = Outcome(kind, record, HIDDEN if hidden else UPDATED)
-	if parts.off:
+	# Kimai answers a change with the whole record. A mapping made by hand said nothing about Kimai, so both
+	# parts counted as changed (rules.parts); where the answer shows that Kimai holds what it should, the action
+	# that is off kept nothing back, and nothing is refused.
+	if parts.off and held != fingerprint:
 		# The other part stays away from Kimai: what was sent is counted, and the note stays for the rest.
 		state.along.append(done)
 		return _refuse(kind, record, note, parts.off, {})
