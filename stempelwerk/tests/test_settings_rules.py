@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from stempelwerk import settings_rules
 from stempelwerk.settings_rules import (
 	DEFAULT_INTERVAL,
 	DUE_TOLERANCE,
@@ -196,6 +197,8 @@ def test_the_problems_are_stable_strings_for_the_controller_and_the_log():
 		"token_invalid",
 		"interval_unknown",
 		"start_date_missing",
+		"sync_mode_unknown",
+		"sync_needs_connection",
 	}
 
 
@@ -226,6 +229,9 @@ def test_the_fields_are_the_settings_of_the_feature_in_the_order_of_the_form(doc
 		("start_date", "Date", None),
 		("company", "Link", "Company"),
 		("require_employee_mapping", "Check", None),
+		("sync_customers", "Select", "Off\nReleased only\nAll"),
+		("sync_projects", "Select", "Off\nReleased only\nAll"),
+		("sync_activity_types", "Select", "Off\nReleased only\nAll"),
 		("mark_after_import", "Check", None),
 		("release_on_delete", "Check", None),
 	]
@@ -262,6 +268,94 @@ def test_a_switch_is_on_when_it_is_ticked_or_was_never_stored(stored):
 @pytest.mark.parametrize("stored", ["0", 0, False, " 0 "])
 def test_a_switch_is_off_only_when_it_was_stored_unticked(stored):
 	assert not switch_on(stored)
+
+
+# --- the master data sync -------------------------------------------------------------------------------------
+
+SYNC_FIELDS = ("sync_customers", "sync_projects", "sync_activity_types")
+
+
+def test_the_master_data_sync_is_a_section_with_one_mode_per_kind_shipped_off(doctype):
+	names = [field["fieldname"] for field in doctype["fields"]]
+	start = names.index("section_master_data_sync")
+	assert [
+		(field["fieldname"], field["fieldtype"], field.get("label"))
+		for field in doctype["fields"][start : start + 6]
+	] == [
+		("section_master_data_sync", "Section Break", "Master data sync"),
+		("sync_customers", "Select", "Customers"),
+		("column_break_sync_projects", "Column Break", None),
+		("sync_projects", "Select", "Projects"),
+		("column_break_sync_activity_types", "Column Break", None),
+		("sync_activity_types", "Select", "Activity types"),
+	]
+	fields = fields_of(doctype)
+	assert [fields[name]["default"] for name in SYNC_FIELDS] == ["Off", "Off", "Off"]
+	assert doctype["fields"][start + 6]["fieldtype"] == "Section Break"
+
+
+def test_the_modes_are_exactly_three_and_each_kind_has_its_field():
+	assert [mode.value for mode in settings_rules.SyncMode] == ["Off", "Released only", "All"]
+	assert dict(settings_rules.SYNC_SWITCHES) == {
+		"Customer": "sync_customers",
+		"Project": "sync_projects",
+		"Activity Type": "sync_activity_types",
+	}
+	with pytest.raises(TypeError):
+		settings_rules.SYNC_SWITCHES["Employee"] = "sync_employees"
+
+
+@pytest.mark.parametrize("stored", ["Off", "Released only", "All"])
+def test_a_stored_mode_is_read_as_it_is(stored):
+	assert settings_rules.sync_mode(stored) is settings_rules.SyncMode(stored)
+
+
+@pytest.mark.parametrize("stored", [None, "", "all", " All ", "On", "1", 1, True, ["All"], {"All": 1}])
+def test_a_value_that_is_no_mode_or_was_never_stored_is_off(stored):
+	assert settings_rules.sync_mode(stored) is settings_rules.SyncMode.OFF
+
+
+def test_only_the_mode_all_notes_records_as_long_as_no_record_can_be_released():
+	assert settings_rules.sync_notes("All") is True
+	for stored in ("Off", "Released only", None, "", "On", 1, ["All"]):
+		assert settings_rules.sync_notes(stored) is False, stored
+
+
+def test_settings_checked_without_the_modes_are_judged_as_before():
+	assert checked().problems == ()
+
+
+@pytest.mark.parametrize("modes", [("Off", "Off", "Off"), ("All", "Released only", "Off"), (None, "", "All")])
+def test_modes_of_the_set_and_modes_not_stored_yet_are_accepted(modes):
+	assert checked(sync_modes=modes).problems == ()
+	assert checked(enabled=False, sync_modes=modes).problems == ()
+
+
+@pytest.mark.parametrize("mode", ["On", "all", " All", 1, True, ["All"]])
+def test_a_mode_outside_the_set_is_refused_once(mode):
+	assert checked(sync_modes=("Off", mode, mode)).problems == (Problem.SYNC_MODE_UNKNOWN,)
+
+
+@pytest.mark.parametrize("mode", ["All", "Released only"])
+@pytest.mark.parametrize("missing", [{"address": None}, {"token": None}, {"address": " ", "token": ""}])
+def test_a_kind_switched_on_needs_the_address_and_the_token_while_fetching_is_off(mode, missing):
+	problems = checked(enabled=False, sync_modes=("Off", mode, "Off"), **missing).problems
+	assert problems == (Problem.SYNC_NEEDS_CONNECTION,)
+
+
+@pytest.mark.parametrize("missing", [{"address": None}, {"token": None}])
+def test_every_kind_off_needs_no_connection_while_fetching_is_off(missing):
+	assert checked(enabled=False, sync_modes=("Off", None, ""), **missing).problems == ()
+
+
+def test_with_fetching_on_the_missing_connection_is_named_once_by_the_problems_of_the_fetch():
+	problems = checked(address=None, token=None, sync_modes=("All", "All", "All")).problems
+	assert problems == (Problem.ADDRESS_MISSING, Problem.TOKEN_MISSING)
+
+
+def test_a_kind_switched_on_with_an_address_that_cannot_be_read_names_the_address_only():
+	problems = checked(enabled=False, address="kimai.example.com", sync_modes=("All",)).problems
+	assert problems == (Problem.ADDRESS_INVALID,)
 
 
 def test_the_form_marks_what_the_rules_require_once_fetching_is_on(doctype):
