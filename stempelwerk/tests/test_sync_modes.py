@@ -268,7 +268,8 @@ class SyncModeCustomerRunTest(SyncModeCase):
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.kimai_names(), [])
-		self.assertEqual(self.noted("Customer"), [released])
+		# Nothing is left to send, so the note goes; the save that releases the record again notes it anew.
+		self.assertEqual(self.noted("Customer"), [])
 		self.assertEqual((result.created, result.failed), (0, 0))
 
 	def test_a_mode_narrowed_since_the_note_sends_only_what_the_new_mode_lets_through(self):
@@ -278,8 +279,9 @@ class SyncModeCustomerRunTest(SyncModeCase):
 
 		run.run()
 
+		# The note of the record that no longer goes is taken away: no run could work it off.
 		self.assertEqual(self.kimai_names(), [released])
-		self.assertEqual(self.noted("Customer"), [unreleased])
+		self.assertEqual(self.noted("Customer"), [])
 
 	def test_a_mode_switched_off_since_the_note_sends_nothing(self):
 		released, unreleased = self.customers_in(ALL)
@@ -290,13 +292,19 @@ class SyncModeCustomerRunTest(SyncModeCase):
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.noted("Customer"), sorted([released, unreleased]))
 
-	def test_a_note_kept_while_its_record_was_not_released_is_sent_once_the_mode_is_all(self):
+	def test_a_record_whose_note_went_while_it_was_not_released_is_sent_by_its_next_save_in_the_mode_all(
+		self,
+	):
 		_, unreleased = self.customers_in(ALL)
 		self.switch(**{CUSTOMERS: RELEASED_ONLY})
 		run.run()
-		self.assertEqual(self.noted("Customer"), [unreleased])
+		self.assertEqual(self.noted("Customer"), [])
 		self.switch(**{CUSTOMERS: ALL})
 
+		# Changing the mode notes no record; the next save of the record does.
+		run.run()
+		self.assertNotIn(unreleased, self.kimai_names())
+		self.touch("Customer", unreleased)
 		run.run()
 
 		self.assertIn(unreleased, self.kimai_names())

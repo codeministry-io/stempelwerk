@@ -74,7 +74,8 @@ class RunTest(OnlyReleasedCase):
 
 		result = run.run()
 
-		self.assertEqual({one[2:] for one in self.outcomes(result)}, {("skipped", "switched_off")})
+		self.assertEqual({one[2:] for one in self.outcomes(result)}, {("skipped", "not_released")})
+		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.writes(), [])
 		self.assertEqual(self.count(), {"Customer": 1, "Project": 0, "Activity": 1})
 		self.assertEqual([self.targets(kind) for kind in records], [set(), set(), set()])
