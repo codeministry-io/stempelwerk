@@ -356,3 +356,13 @@ Move to an entry of the list first.,Gehen Sie zuerst auf einen Eintrag der Liste
 This entry needs no mapping.,Dieser Eintrag braucht keine Zuordnung.
 There is no unmapped entry after this one.,Nach diesem Eintrag gibt es keinen nicht zugeordneten.
 There is no unmapped entry before this one.,Vor diesem Eintrag gibt es keinen nicht zugeordneten.
+Master data sync,Stammdaten-Sync
+Projects,Projekte
+Activity types,Tätigkeitsarten
+Off,Aus
+Released only,Nur freigeschaltete
+"Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing.","Welche Kunden aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jeden. „Nur freigeschaltete“ sendet die einzeln für Kimai freigeschalteten; noch lässt sich kein Datensatz freischalten, daher sendet diese Auswahl vorerst nichts."
+"Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing.","Welche Projekte aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jedes. „Nur freigeschaltete“ sendet die einzeln für Kimai freigeschalteten; noch lässt sich kein Datensatz freischalten, daher sendet diese Auswahl vorerst nichts."
+"Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing.","Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigeschaltete“ sendet die einzeln für Kimai freigeschalteten; noch lässt sich kein Datensatz freischalten, daher sendet diese Auswahl vorerst nichts."
+"Choose for each kind of master data whether none, the released or all records go to Kimai.","Bitte wählen Sie für jede Art von Stammdaten, ob keine, die freigeschalteten oder alle Datensätze nach Kimai gehen."
+Enter the Kimai address and the API token before you switch the master data sync on.,"Bitte geben Sie die Kimai-Adresse und das API-Token ein, bevor Sie den Stammdaten-Sync einschalten."

@@ -18,6 +18,12 @@
   "company",
   "section_employees",
   "require_employee_mapping",
+  "section_master_data_sync",
+  "sync_customers",
+  "column_break_sync_projects",
+  "sync_projects",
+  "column_break_sync_activity_types",
+  "sync_activity_types",
   "section_kimai_actions",
   "mark_after_import",
   "column_break_kimai_actions",
@@ -105,6 +111,43 @@
    "description": "When ticked, a time entry counts as mapped only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to accept the entries of users without an employee as well."
   },
   {
+   "fieldname": "section_master_data_sync",
+   "fieldtype": "Section Break",
+   "label": "Master data sync"
+  },
+  {
+   "fieldname": "sync_customers",
+   "fieldtype": "Select",
+   "label": "Customers",
+   "options": "Off\nReleased only\nAll",
+   "default": "Off",
+   "description": "Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing."
+  },
+  {
+   "fieldname": "column_break_sync_projects",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sync_projects",
+   "fieldtype": "Select",
+   "label": "Projects",
+   "options": "Off\nReleased only\nAll",
+   "default": "Off",
+   "description": "Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing."
+  },
+  {
+   "fieldname": "column_break_sync_activity_types",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sync_activity_types",
+   "fieldtype": "Select",
+   "label": "Activity types",
+   "options": "Off\nReleased only\nAll",
+   "default": "Off",
+   "description": "Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those released for Kimai one by one; no record can be released yet, so for now it sends nothing."
+  },
+  {
    "fieldname": "section_kimai_actions",
    "fieldtype": "Section Break",
    "label": "Actions in Kimai"
@@ -131,7 +174,7 @@
  "index_web_pages_for_search": 0,
  "issingle": 1,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-03 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Stempelwerk Settings",
