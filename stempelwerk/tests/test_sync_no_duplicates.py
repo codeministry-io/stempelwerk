@@ -413,3 +413,18 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 		self.assertEqual(self.held_in_kimai(), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.creates(), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.noted(), [])
+
+	def test_a_release_taken_away_and_set_again_leaves_one_record_of_kimai(self):
+		self.switch(**dict.fromkeys(SWITCHES.values(), "Released only"))
+		records = self.one_of_each("Released And Not")
+		doctypes = {"Customer": "Customer", "Project": "Project", "Activity": "Activity Type"}
+		for released in (1, 0, 1, 0, 1):
+			for kind, record in records.items():
+				frappe.db.set_value(doctypes[kind], record, "stempelwerk_sync_to_kimai", released)
+				frappe.get_doc(doctypes[kind], record).save(ignore_permissions=True)
+			for _ in range(2):
+				run.run()
+
+		self.assertEqual(self.held_in_kimai(), {"Customer": 1, "Project": 1, "Activity": 1})
+		self.assertEqual(self.creates(), {"Customer": 1, "Project": 1, "Activity": 1})
+		self.assertEqual(self.noted(), [])

@@ -486,3 +486,24 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 		)
 		self.assertIn(MASK, result.outcomes[0].text)
 		self.assert_no_token()
+
+	def test_a_hide_for_a_release_taken_away_that_fails_with_the_token_in_its_text(self):
+		self.switch(**dict.fromkeys(SWITCHES.values(), "Released only"))
+		activity = site_data.activity_type("Invented Unreleased With A Token Consulting")
+		frappe.db.set_value("Activity Type", activity, "stempelwerk_sync_to_kimai", 1)
+		frappe.get_doc("Activity Type", activity).save(ignore_permissions=True)
+		self.keep(run.run_locked())
+		frappe.db.set_value("Activity Type", activity, "stempelwerk_sync_to_kimai", 0)
+		frappe.get_doc("Activity Type", activity).save(ignore_permissions=True)
+		self.answering(
+			"PATCH",
+			lambda fake: fake.answer_next(500, {"code": 500, "message": f"Broken for Bearer {TOKEN}"}),
+		)
+
+		result = self.keep(run.run_locked())
+
+		self.assertEqual(
+			[(one.kind, one.result, one.code) for one in result.outcomes],
+			[("Activity", "failed", "server_error")],
+		)
+		self.assert_no_token()

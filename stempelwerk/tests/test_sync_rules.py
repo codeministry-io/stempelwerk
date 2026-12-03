@@ -541,3 +541,28 @@ def test_the_codes_of_the_switched_off_actions_are_stable():
 		"update_switched_off",
 		"hide_switched_off",
 	)
+
+
+# --- shown while released -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+	("in_use", "released_only", "released", "needed", "expected"),
+	[
+		(True, False, False, False, True),
+		(True, False, True, False, True),
+		(True, True, True, False, True),
+		(True, True, False, False, False),
+		(True, True, False, True, True),
+		(False, True, True, True, False),
+		(False, False, True, True, False),
+	],
+)
+def test_a_mapped_record_is_shown_while_in_use_and_where_only_released_ones_go_while_released_or_needed(
+	in_use, released_only, released, needed, expected
+):
+	assert rules.shown(in_use, released_only=released_only, released=released, needed=needed) is expected
+
+
+def test_nothing_needs_a_record_unless_it_is_said():
+	assert rules.shown(True, released_only=True, released=False) is False

@@ -338,3 +338,18 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 
 		self.assertEqual(deletes(self.kimai), {})
 		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST", "PATCH"})
+
+	def test_taking_the_release_of_a_mapped_record_away_hides_it_and_sends_no_delete(self):
+		self.kimai.permissions |= SYNC_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
+		frappe.db.delete("Kimai Mapping", {"kind": ["in", ["Customer", "Project", "Activity"]]})
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+		self.switch(**dict.fromkeys(SWITCHES.values(), "Released only"))
+		activity = site_data_activity("Invented Release Taken Away Consulting")
+		for released in (1, 0, 1, 0):
+			frappe.db.set_value("Activity Type", activity, "stempelwerk_sync_to_kimai", released)
+			self.touch("Activity Type", activity)
+			run.run()
+
+		self.assertEqual([record.visible for record in self.kimai.activities.values()], [False])
+		self.assertEqual(deletes(self.kimai), {})
+		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST", "PATCH"})
