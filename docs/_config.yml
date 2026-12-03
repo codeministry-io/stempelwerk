@@ -1,0 +1,6 @@
+# GitHub Pages serves this folder with Jekyll. The title heads every page and links back to the start page; the
+# description replaces the one Pages would otherwise take from the repository.
+title: Stempelwerk
+description: >-
+  Documentation of Stempelwerk, a Frappe app that imports time entries from Kimai into ERPNext 16 as Timesheets and
+  keeps customers, projects and activity types of ERPNext in Kimai.

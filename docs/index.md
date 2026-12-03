@@ -6,17 +6,11 @@ Kimai, and shows what it imported on a page of its own. Billing the Timesheets s
 also keeps the customers, projects and activity types of ERPNext in Kimai, so the time booked there arrives
 mapped.
 
-The parts of the app, the way of an hour through them and the way of master data to Kimai. The
-[interactive version](https://codeministry-io.github.io/stempelwerk/architecture.html) names the source of each part.
+This site is the documentation of the app: the pages below and three diagrams, each drawn from the code and
+linked to the lines it stands for.
 
-[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
+## Documentation
 
-- [Architecture](architecture.html): an interactive overview of the parts, how an hour gets from Kimai into a
-  Timesheet and how master data gets to Kimai.
-- [Entry lifecycle](entry-lifecycle.html): the states one Kimai entry passes through and what moves it between them.
-- [Import sequence](import-sequence.html): an interactive sequence of what one fetch does, from the read of the
-  open entries over the stored and committed Timesheets to the export mark in Kimai, including the catch-up by the
-  next fetch.
 - [The app](app.md): installing, every setting with the switches for Kimai, the token, the schedule, the export
   mark, deleting a Timesheet, the fetch log, mappings, roles, the fields on Timesheet and on Customer, Project and
   Activity Type, removing the app and what changes for a site that ran version 0.1.0.
@@ -29,4 +23,38 @@ The parts of the app, the way of an hour through them and the way of master data
   role of the token's user needs for the import and for the master data sync.
 - [Development](development.md): the layers, the checks and the rebuilt Kimai of the tests.
 
-The source is at [github.com/codeministry-io/stempelwerk](https://github.com/codeministry-io/stempelwerk).
+## Diagrams
+
+Each drawing opens its interactive version, which names the source of every part.
+
+### Architecture
+
+The parts of the app, the way of an hour through them and the way of master data to Kimai.
+
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](architecture.svg)](architecture.html)
+
+[Open the interactive architecture](architecture.html)
+
+### Entry lifecycle
+
+The states one Kimai entry passes through, from the open set over the Timesheet to the export mark, and what moves it
+between them.
+
+[![The states of a Kimai entry: open, mapped or unmapped, marked and submitted, beside them a pending mark, an entry followed open, a removed draft and a stale Timesheet](entry-lifecycle.svg)](entry-lifecycle.html)
+
+[Open the interactive lifecycle](entry-lifecycle.html)
+
+### Import sequence
+
+What one fetch does: the catch-up of pending marks, the read of the open entries, the stored and committed
+Timesheets, the export mark in Kimai, and what happens when Kimai fails.
+
+[![One fetch between the scheduler or the page, the fetch, the Timesheets, the export mark, the Kimai client and Kimai, in four parts: catch-up first, read and store, commit and then mark, and when Kimai fails](import-sequence.svg)](import-sequence.html)
+
+[Open the interactive sequence](import-sequence.html)
+
+## Source
+
+The source is at [github.com/codeministry-io/stempelwerk](https://github.com/codeministry-io/stempelwerk); the
+[README](https://github.com/codeministry-io/stempelwerk/blob/main/README.md) there is the short entry, [README.de.md](https://github.com/codeministry-io/stempelwerk/blob/main/README.de.md) the German one, and the
+[changelog](https://github.com/codeministry-io/stempelwerk/blob/main/CHANGELOG.md) records every version.

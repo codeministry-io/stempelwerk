@@ -59,7 +59,8 @@ Tätigkeitsarten aus ERPNext in Kimai aktuell, damit die dort gebuchte Zeit zuge
 
 Die ausführliche Dokumentation ist englisch und steht in der [README.md](README.md): Ablauf, Voraussetzungen in
 Kimai und ERPNext, Installation auf einer Testinstanz, erste Schritte und was das Entfernen der App löscht und was es
-stehen lässt. Im Ordner `docs/`, ebenfalls englisch:
+stehen lässt. Die ganze Dokumentation mit den interaktiven Diagrammen steht als eine Seite unter
+**[codeministry-io.github.io/stempelwerk](https://codeministry-io.github.io/stempelwerk/)**. Im Ordner `docs/`, ebenfalls englisch:
 
 - [docs/app.md](docs/app.md): Installation, Einstellungen mit den Schaltern für Kimai, Token, Zeitplan,
   Exportmarkierung, Löschen einer Zeiterfassung, Abrufprotokoll, Zuordnung, Rollen, Entfernen der App und was sich für
