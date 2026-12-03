@@ -21,6 +21,7 @@ class KimaiMapping(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
+		hidden_in_kimai: DF.Check
 		kimai_id: DF.Int
 		kimai_name: DF.Data | None
 		kind: DF.Literal["Customer", "Project", "Activity", "User"]

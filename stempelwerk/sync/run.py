@@ -6,7 +6,13 @@ its mapping up to date there (`_update`). A note that asks to hide a record is l
 built yet.
 
 A record with a mapping is changed, never created: the name, whether Kimai shows it and, for a project, its
-customer go as one PATCH to the record of Kimai its mapping names. Nothing is sent while what Kimai should hold is
+customer go as one PATCH to the record of Kimai its mapping names. Kimai shows a record while it is in use in
+ERPNext (rules.visible): a disabled customer or activity type and an inactive, completed or cancelled project are
+hidden by the same PATCH, and shown again once they are in use again; the run counts the change that hid a record
+as hidden and every other one as updated. Hiding a customer leaves its projects as they are: Kimai asks for no
+order and stops listing them by itself (docs/kimai.md). One rule holds for all three kinds about a record that is
+out of use before Kimai ever held it: it is not created there only to be hidden, and its note is taken away; taking
+it into use is a save, which notes it again. Nothing is sent while what Kimai should hold is
 what it holds already: the mapping keeps a fingerprint of the values Kimai answered last (`sent_fingerprint` of the
 Kimai Mapping, which outlives the note), and a save that changed none of the three leaves the run with nothing to
 do. The name on the mapping follows the name Kimai answers. A mapped record that Kimai no longer has, a 404 the
@@ -94,6 +100,7 @@ from stempelwerk.sync.result import (
 	ADOPTED,
 	CREATED,
 	FAILED,
+	HIDDEN,
 	JOB_TIMEOUT,
 	LEFT,
 	NOT_CONFIGURED,
@@ -135,7 +142,7 @@ _LOG_SAVEPOINT = "stempelwerk_sync_log"
 NAME_FIELDS = {"Customer": "customer_name", "Project": "project_name", "Activity Type": "activity_type"}
 
 # The fields of a record of ERPNext that say whether it is in use, by its DocType (rules.visible).
-USE_FIELDS = {"Customer": ("disabled",), "Project": ("status",), "Activity Type": ("disabled",)}
+USE_FIELDS = {"Customer": ("disabled",), "Project": ("status", "is_active"), "Activity Type": ("disabled",)}
 
 # The calls of the client that list, create and change the records of a kind in Kimai.
 CLIENT_CALLS = {
@@ -562,10 +569,15 @@ def _work(state: _State, note) -> Outcome:
 	if not site.syncs(doctype, values[fields.FIELD]):
 		return outcome(SKIPPED, SWITCHED_OFF)
 	mapped = _kimai_ids_of(note.kind, note.record)
-	visible = rules.visible(note.kind, disabled=values.get("disabled"), status=values.get("status"))
+	visible = rules.visible(
+		note.kind,
+		disabled=values.get("disabled"),
+		status=values.get("status"),
+		is_active=values.get("is_active"),
+	)
 	if not mapped and not visible:
-		# A record out of use that Kimai never held is not created there only to be hidden, and a Kimai Mapping
-		# refuses a disabled target. Taking it into use again is a save, which notes it again.
+		# A record out of use that Kimai never held is not created there only to be hidden, whatever its kind, and
+		# a Kimai Mapping refuses a disabled target. Taking it into use again is a save, which notes it again.
 		_forget_note(note)
 		return outcome(SKIPPED, RECORD_DISABLED)
 	name = values[NAME_FIELDS[doctype]]
@@ -614,7 +626,8 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 	except rules.SyncRuleError as error:
 		return _refuse(kind, record, note, error.code, {"name": name})
 	fingerprint = rules.fingerprint(payload)
-	if _sent_fingerprint(kind, kimai_id) == fingerprint:
+	before = _known(kind, kimai_id)
+	if before.sent_fingerprint == fingerprint:
 		_forget_note(note)
 		return Outcome(kind, record, SKIPPED, UNCHANGED)
 	# What a refusal of a record that is gone is about: the record of Kimai and the values it should have got.
@@ -643,9 +656,12 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 		state.stopped = NOT_CONFIGURED
 		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
 		return _pending(kind, record, note, NOT_CONFIGURED, state.stopped_text)
-	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed))
+	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible)
 	_forget_note(note)
-	return Outcome(kind, record, UPDATED)
+	# Hidden is the change that took the record out of sight; every other one, showing it again among them, is an
+	# update.
+	hidden = not changed.visible and not before.hidden_in_kimai
+	return Outcome(kind, record, HIDDEN if hidden else UPDATED)
 
 
 def _gone(state: _State, kind: str, kimai_id: int) -> bool:
@@ -671,10 +687,17 @@ def _held(kind: str, held) -> str | None:
 		return None
 
 
-def _sent_fingerprint(kind: str, kimai_id: int) -> str | None:
+def _known(kind: str, kimai_id: int):
+	"""What the mapping of a record of Kimai says the sync last knew Kimai to hold: the fingerprint of the values
+	and whether Kimai hid the record. A mapping made by hand says neither."""
 	import frappe
 
-	return frappe.db.get_value(mapping_site.DOCTYPE, {"kind": kind, "kimai_id": kimai_id}, "sent_fingerprint")
+	return frappe.db.get_value(
+		mapping_site.DOCTYPE,
+		{"kind": kind, "kimai_id": kimai_id},
+		["sent_fingerprint", "hidden_in_kimai"],
+		as_dict=True,
+	)
 
 
 def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
@@ -798,7 +821,7 @@ def _send(state: _State, note, kind: str, record: str, name: object, customer: i
 	# The name as Kimai holds it, which may carry spaces around it that the comparison cut off, and the
 	# fingerprint of what Kimai holds: a record taken over may be hidden there, which its next save brings in line.
 	mapping_site.write_synced(kind, held.id, held.name, record)
-	mapping_site.note_sent(kind, held.id, held.name, _held(kind, held))
+	mapping_site.note_sent(kind, held.id, held.name, _held(kind, held), hidden=not held.visible)
 	if note:
 		_forget_note(note)
 	return Outcome(kind, record, result)

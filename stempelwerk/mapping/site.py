@@ -180,18 +180,20 @@ def write_synced(kind: MappingKind | str, kimai_id: int, kimai_name: str, target
 	return doc.flags.get(APPLIED_FLAG)
 
 
-def note_sent(kind: MappingKind | str, kimai_id: int, kimai_name: str, fingerprint: str | None) -> None:
+def note_sent(
+	kind: MappingKind | str, kimai_id: int, kimai_name: str, fingerprint: str | None, *, hidden: bool
+) -> None:
 	"""Keep on the Kimai Mapping record of a Kimai thing what the master data sync knows Kimai to hold after it
 	created, took over or changed the record there: the name as Kimai answered it and the checksum of the values
 	(stempelwerk.sync.rules.fingerprint), by which a later save of the record sends a change only when there is
-	one. Neither value decides how an entry is resolved, so the row is written past its controller and no draft is
+	one, and whether Kimai hides the record (`hidden`). None of them decides how an entry is resolved, so the row is written past its controller and no draft is
 	resolved again."""
 	import frappe
 
 	frappe.db.set_value(
 		DOCTYPE,
 		document_name(MappingKind(kind), kimai_id),
-		{"kimai_name": kimai_name, "sent_fingerprint": fingerprint},
+		{"kimai_name": kimai_name, "sent_fingerprint": fingerprint, "hidden_in_kimai": int(hidden)},
 		update_modified=False,
 	)
 

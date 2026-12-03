@@ -52,10 +52,13 @@ VISIBLE_UNREADABLE = "visible_unreadable"
 CUSTOMER_MISSING = "customer_missing"
 CUSTOMER_UNEXPECTED = "customer_unexpected"
 
-# The status of a project of ERPNext that hides it in Kimai (the options Open, Completed and Cancelled of the field
-# `status`, erpnext/projects/doctype/project/project.json at v16.61.0). Only a completed project is hidden, as
-# decided for the sync; a cancelled one is left shown.
-HIDDEN_PROJECT_STATUS = "Completed"
+# What takes a project of ERPNext out of use and so hides it in Kimai: the status Completed or Cancelled (the field
+# `status` with the options Open, On hold, Completed and Cancelled, erpnext/projects/doctype/project/project.json:
+# 114-122 at v16.61.0) and the value No of "Is Active" (the field `is_active` with the options Yes and No,
+# project.json:137-142). A completed project is hidden as decided for the sync; one on hold is still in use, and so
+# is one whose "Is Active" was never set, as ERPNext leaves the field of a new project empty.
+HIDDEN_PROJECT_STATUSES = ("Completed", "Cancelled")
+INACTIVE_PROJECT = "No"
 
 # The failures of a call to Kimai that would repeat for every record behind it: a token Kimai refuses, a Kimai that
 # does not answer, and an address or a token the client refuses before any request (the codes of
@@ -133,12 +136,17 @@ def kimai_name(name: object) -> str:
 	return name.strip()
 
 
-def visible(kind: object, *, disabled: object = None, status: object = None) -> bool:
-	"""Whether Kimai shows the record, from the fields of ERPNext: a customer and an activity type unless they are
-	disabled (the Check field `disabled` of both), a project unless its status is Completed
-	(HIDDEN_PROJECT_STATUS). The field of another kind is not read."""
+def visible(
+	kind: object, *, disabled: object = None, status: object = None, is_active: object = None
+) -> bool:
+	"""Whether the record is in use in ERPNext, which is whether Kimai shows it: a customer and an activity type
+	unless they are disabled (the Check field `disabled` of both, erpnext/selling/doctype/customer/customer.json:
+	266-270 and erpnext/projects/doctype/activity_type/activity_type.json:46-49 at v16.61.0), a project unless its
+	status is Completed or Cancelled or its "Is Active" is No (HIDDEN_PROJECT_STATUSES, INACTIVE_PROJECT). The
+	field of another kind is not read."""
 	if _kind(kind) is Kind.PROJECT:
-		return status != HIDDEN_PROJECT_STATUS
+		# A tuple: a value read past the form may be a list, which cannot be hashed.
+		return status not in HIDDEN_PROJECT_STATUSES and is_active != INACTIVE_PROJECT
 	return str(disabled).strip() not in {"1", "True"}
 
 

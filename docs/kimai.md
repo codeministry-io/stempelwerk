@@ -350,6 +350,22 @@ The client reads the list of customers in one request, with `visible=3`, `orderB
 for one of the same name. An answer with a paging header is refused as a part of the list, and one row that cannot
 be read (no positive id, no name, a `visible` that is no boolean, an id twice) refuses the whole list.
 
+### Showing and hiding
+
+| What | Source at 2.74.0 | Line checked | How verified |
+| --- | --- | --- | --- |
+| `visible` is a yes/no field of the form of a customer, a project and an activity alike | [EntityFormTrait.php:60-63](https://github.com/kimai/kimai/blob/2.74.0/src/Form/EntityFormTrait.php#L60-L63) | yes | read in the source |
+| hiding a customer asks for nothing about its projects: the form of a customer and the validator of a customer do not read the projects | [CustomerEditForm.php:49-66](https://github.com/kimai/kimai/blob/2.74.0/src/Form/CustomerEditForm.php#L49-L66), [CustomerValidator.php](https://github.com/kimai/kimai/blob/2.74.0/src/Validator/Constraints/CustomerValidator.php) | yes | read in the source; not verified against a running Kimai |
+| a project is listed, as visible or as hidden, only while its customer is visible, unless `visible=3` asks for both | [ProjectRepository.php:244-257](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/ProjectRepository.php#L244-L257) | yes | read in the source |
+| a new project is not taken under a hidden customer; a project that has a hidden customer already keeps it through a change | [ProjectEditForm.php:41-48](https://github.com/kimai/kimai/blob/2.74.0/src/Form/ProjectEditForm.php#L41-L48), [CustomerRepository.php:147-156](https://github.com/kimai/kimai/blob/2.74.0/src/Repository/CustomerRepository.php#L147-L156) | yes | read in the source |
+
+Kimai shows a record while it is in use in ERPNext, and the sync hides it with the same `PATCH` that carries its
+name once it is not: a disabled customer or activity type, and a project that is not active, completed or
+cancelled ([app.md](app.md#mapped-records-and-the-master-data-sync) names the fields). Taking the record into use
+again shows it again. The sync hides a customer without touching its projects; Kimai stops listing them by itself.
+A record that is out of use before Kimai ever held it is not created there
+(`stempelwerk/tests/test_sync_visibility.py`).
+
 ### What the app sends for a project
 
 | What | Source at 2.74.0 | Line checked | How verified |

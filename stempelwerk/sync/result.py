@@ -21,10 +21,9 @@ type Translate = Callable[[str], str]
 # What became of a note in a run.
 CREATED = "created"
 ADOPTED = "adopted"
-# A record with a mapping that a run changed in Kimai.
+# A record with a mapping that a run changed in Kimai: hidden when the change took it out of sight there, updated
+# for every other change, showing it again among them.
 UPDATED = "updated"
-# Not written by any run yet: hiding a record of Kimai is built later. Its counter exists already, so the log
-# keeps its fields.
 HIDDEN = "hidden"
 SKIPPED = "skipped"
 LEFT = "left"
