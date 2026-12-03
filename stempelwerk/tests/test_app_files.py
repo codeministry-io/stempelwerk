@@ -857,3 +857,33 @@ def test_the_menu_leads_to_nothing_of_the_removed_flow():
 		assert [text for text in texts_of(read_json(path)) if named(text)] == [], path.name
 	pages = MODULE_FOLDER / "page"
 	assert [path.name for path in pages.iterdir() if path.is_dir() and REMOVED_PATH.search(path.name)] == []
+
+
+# The documentation site
+
+
+DOCS = APP.parent / "docs"
+DOCS_LOGO = DOCS / "stempelwerk-logo.svg"
+
+
+def test_the_documentation_site_serves_the_logo_of_the_app_unchanged():
+	# Pages serves the folder docs/ alone, so the site needs a copy of its own; a copy that drifts would show
+	# another logo there than in the desk and in the readme.
+	assert DOCS_LOGO.read_bytes() == LOGO.read_bytes()
+
+
+def test_the_start_page_of_the_documentation_is_headed_by_the_logo_like_the_readme():
+	heading = '# <img src="stempelwerk-logo.svg" alt="Stempelwerk" height="32">'
+	assert (DOCS / "index.md").read_text(encoding="utf-8").splitlines()[0] == heading
+	readme = (APP.parent / "README.md").read_text(encoding="utf-8").splitlines()[0]
+	assert readme == heading.replace('src="', 'src="stempelwerk/public/images/')
+
+
+def test_every_other_page_of_the_documentation_is_headed_by_the_logo_as_the_link_to_the_start_page():
+	layout = (DOCS / "_layouts" / "default.html").read_text(encoding="utf-8")
+	assert '{% unless page.url == "/" %}' in layout
+	assert (
+		'<img src="{{ "/stempelwerk-logo.svg" | relative_url }}" alt="{{ site.title }}" height="32">'
+		in layout
+	)
+	assert "{{ site.title }}</a>" not in layout
