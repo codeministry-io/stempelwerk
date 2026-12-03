@@ -271,6 +271,103 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.assertEqual((later.created, later.stopped), (5, None))
 		self.assertEqual(self.notes(), [])
 
+	def save(self, record: str, **values) -> None:
+		"""Change fields of a customer and save it, as a person does in the desk."""
+		doc = frappe.get_doc("Customer", record)
+		doc.update(values)
+		doc.save(ignore_permissions=True)
+
+	def sent_customers(self, *words: str) -> dict[str, int]:
+		"""Customers a run sent to Kimai while the token held every permission, each with its Kimai id. The
+		requests of that run are forgotten."""
+		records = [self.make("Customer", f"Invented Customer {word} Kimai Holds Ltd") for word in words]
+		self.assertEqual(run.run_locked().created, len(records))
+		frappe.db.delete(LOG)
+		self.kimai.requests.clear()
+		return {
+			record: frappe.db.get_value(MAPPING, {"kind": "Customer", "target": record}, "kimai_id")
+			for record in records
+		}
+
+	def changes(self) -> int:
+		return sum(request.method == "PATCH" for request in self.kimai.requests)
+
+	def test_three_refused_creates_leave_the_changes_and_the_hides_of_the_kind_to_be_sent(self):
+		"""The token lacks `create_customer` alone. The customers Kimai holds stand behind the new ones in the
+		order of the run, and what changed about them needs another permission, which the token has."""
+		held = self.sent_customers("X Disabled", "Y Deleted", "Z Renamed")
+		disabled, deleted, renamed = held
+		new = sorted(
+			self.make("Customer", f"Invented Customer A{number} Without Permission") for number in range(4)
+		)
+		self.save(disabled, disabled=1)
+		frappe.delete_doc("Customer", deleted, ignore_permissions=True)
+		self.save(renamed, customer_name="Invented Customer With A New Name Ltd")
+		self.kimai.revoke("create_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual((self.creates("Customer"), self.changes()), (3, 3))
+		self.assertEqual(
+			[(one.record, one.result, one.code) for one in result.outcomes],
+			[(name, "failed", "permission_missing") for name in new[:3]]
+			+ [
+				(new[3], "skipped", "permission_missing"),
+				(disabled, "hidden", None),
+				(renamed, "updated", None),
+				(deleted, "hidden", None),
+			],
+		)
+		self.assertFalse(self.kimai.customers[held[disabled]].visible)
+		self.assertFalse(self.kimai.customers[held[deleted]].visible)
+		self.assertEqual(self.kimai.customers[held[renamed]].name, "Invented Customer With A New Name Ltd")
+		self.assertEqual(
+			self.states(),
+			[(name, "Pending", "permission_missing") for name in new[:3]] + [(new[3], "Pending", None)],
+		)
+
+	def test_a_call_that_is_left_is_passed_over_without_a_request_and_the_count_of_another_goes_on(self):
+		"""The token lacks `create_customer` and `edit_customer`. After the third refused create the new customers
+		between the changed ones ask Kimai nothing, which says nothing about the other permission: the changes are
+		refused three notes in a row all the same, and the fourth and the hide of a deleted record are left."""
+		held = self.sent_customers("B Renamed", "D Renamed", "F Renamed", "G Renamed", "H Deleted")
+		*renamed, deleted = held
+		new = sorted(
+			self.make("Customer", f"Invented Customer A{number} Without Permission") for number in range(3)
+		)
+		between = [self.make("Customer", f"Invented Customer {letter} Without Permission") for letter in "CE"]
+		for number, record in enumerate(renamed):
+			self.save(record, customer_name=f"Invented Customer With Another Name {number} Ltd")
+		frappe.delete_doc("Customer", deleted, ignore_permissions=True)
+		self.kimai.revoke("create_customer")
+		self.kimai.revoke("edit_customer")
+
+		result = run.run_locked()
+
+		self.assertEqual((self.creates("Customer"), self.changes()), (3, 3))
+		self.assertEqual(
+			[(one.record, one.result, one.code) for one in result.outcomes],
+			[(name, "failed", "permission_missing") for name in new]
+			+ [
+				(renamed[0], "failed", "permission_missing"),
+				(between[0], "skipped", "permission_missing"),
+				(renamed[1], "failed", "permission_missing"),
+				(between[1], "skipped", "permission_missing"),
+				(renamed[2], "failed", "permission_missing"),
+				(renamed[3], "skipped", "permission_missing"),
+				(deleted, "skipped", "permission_missing"),
+			],
+		)
+		self.assertEqual(result.stopped, None)
+		self.assertEqual(len(self.notes()), 10)
+
+		self.kimai.grant("create_customer")
+		self.kimai.grant("edit_customer")
+		later = run.run_locked()
+
+		self.assertEqual((later.created, later.updated, later.hidden, later.stopped), (5, 4, 1, None))
+		self.assertEqual(self.notes(), [])
+
 	def test_two_refusals_in_a_row_leave_no_record_out(self):
 		for number in range(2):
 			self.make("Customer", f"Invented Customer Refused Twice {number}")
