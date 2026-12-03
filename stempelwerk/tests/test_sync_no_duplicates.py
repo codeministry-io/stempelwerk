@@ -1,0 +1,335 @@
+"""A record of ERPNext never becomes two records of Kimai: not when it is saved twice, not when the run comes
+twice, not when two runs meet, and not when a run stops between the create in Kimai and the mapping on the site.
+
+Each case is asked of a customer, a project and an activity type, and what is counted are the records the fake Kimai
+holds and the creating requests it received. Two runs at once are shown three ways: with the lock held by another,
+with a second run that starts in the same thread while the first one waits for the answer of Kimai, and with a
+second run in a thread of its own at that very moment. No test waits for a clock.
+
+A record saved again while a run works on it keeps its note: the run read the values before that save, so the save
+is a change Kimai has not seen. All data is invented."""
+
+import threading
+from unittest.mock import patch
+
+import frappe
+from frappe.utils.background_jobs import JobTimeoutException
+
+from stempelwerk.kimai import site
+from stempelwerk.mapping import site as mapping_site
+from stempelwerk.sync import run
+from stempelwerk.tests import site_data
+from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
+from stempelwerk.tests.test_sync_switch import ALL, KINDS, NOTE, SWITCHES, SyncSwitchCase
+
+MAPPING = "Kimai Mapping"
+LOG = "Kimai Sync Log"
+ERROR_LOG = "Error Log"
+# The route of each kind in Kimai and the name of the fake's records of it.
+ROUTES = {"Customer": "/api/customers", "Project": "/api/projects", "Activity": "/api/activities"}
+STORES = {"Customer": "customers", "Project": "projects", "Activity": "activities"}
+DOCTYPES = {kind: doctype for doctype, kind in KINDS.items()}
+# A field of each DocType and the value a person gives it in the desk while a run is at work.
+CHANGES = {
+	"Customer": ("customer_name", "Invented Customer Changed Meanwhile Ltd"),
+	"Project": ("project_name", "Invented Project Changed Meanwhile"),
+	"Activity": ("costing_rate", 12),
+}
+ONE_OF_EACH = {"Customer": 1, "Project": 1, "Activity": 1}
+
+
+class NoDuplicatesCase(SyncSwitchCase):
+	"""Every kind switched on, a token that may create all three, and no trace of an earlier run."""
+
+	def setUp(self):
+		super().setUp()
+		self.kimai.permissions |= SYNC_PERMISSIONS
+		frappe.db.delete(MAPPING, {"kind": ["in", list(ROUTES)]})
+		frappe.db.delete(LOG)
+		frappe.db.delete(ERROR_LOG)
+		self.switch(**dict.fromkeys(SWITCHES.values(), ALL))
+		self.addCleanup(frappe.cache.delete_value, run.LOCK)
+
+	def one_of_each(self, label: str) -> dict[str, str]:
+		"""A customer, a project of that customer and an activity type, each saved as a person saves it in the
+		desk: the kind and the name of each."""
+		customer = site_data.customer(f"Invented {label} Customer Ltd")
+		return {
+			"Customer": customer,
+			"Project": site_data.project(f"Invented {label} Project", customer),
+			"Activity": site_data.activity_type(f"Invented {label} Consulting"),
+		}
+
+	def held_in_kimai(self) -> dict[str, int]:
+		"""How many records of each kind the fake Kimai holds."""
+		return {kind: len(getattr(self.kimai, store)) for kind, store in STORES.items()}
+
+	def creates(self) -> dict[str, int]:
+		"""How many creating requests of each kind reached the fake Kimai."""
+		counts = self.kimai.counts()
+		return {kind: counts[("POST", route)] for kind, route in ROUTES.items()}
+
+	def mapped(self) -> dict[str, list[str]]:
+		"""The records of ERPNext the mappings of each kind name."""
+		return {
+			kind: frappe.get_all(MAPPING, filters={"kind": kind}, pluck="target", order_by="target asc")
+			for kind in ROUTES
+		}
+
+	def noted(self) -> list[tuple[str, str]]:
+		return [(note["kind"], note["record"]) for note in self.notes()]
+
+	def during_the_create(self, action) -> None:
+		"""Call `action(kind)` once per kind at the moment the first create of that kind has reached Kimai and is
+		not answered yet: the run that sent it is in the middle of its work on that record."""
+		answer = self.kimai.transport()
+		kinds = {route: kind for kind, route in ROUTES.items()}
+		seen: set[str] = set()
+
+		def transport(request):
+			route = "/api/" + request.url.split("/api/", 1)[1].split("?", 1)[0]
+			if request.method == "POST" and route in kinds and route not in seen:
+				seen.add(route)
+				action(kinds[route])
+			return answer(request)
+
+		hook = patch.object(site, "transport", transport)
+		hook.start()
+		self.addCleanup(hook.stop)
+
+
+class SavedTwiceTest(NoDuplicatesCase):
+	def test_a_record_saved_several_times_before_the_run_has_one_note_and_is_created_once(self):
+		records = self.one_of_each("Saved Thrice")
+		for kind, record in records.items():
+			self.touch(DOCTYPES[kind], record)
+			self.touch(DOCTYPES[kind], record)
+		self.assertEqual(self.noted(), sorted(records.items()))
+
+		run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+		self.assertEqual(self.notes(), [])
+
+	def test_a_record_saved_again_after_the_run_is_not_created_a_second_time(self):
+		records = self.one_of_each("Saved After The Run")
+		run.run_locked()
+
+		for _ in range(2):
+			for kind, record in records.items():
+				self.touch(DOCTYPES[kind], record)
+			run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+
+
+class RunTwiceTest(NoDuplicatesCase):
+	def test_a_second_and_a_third_run_create_nothing(self):
+		records = self.one_of_each("Run Thrice")
+
+		for _ in range(3):
+			run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+
+	def test_a_run_after_the_note_came_back_by_hand_creates_nothing(self):
+		"""A note for a record that is mapped already, as a save after the run leaves it, or two workers that
+		both read the note before either was done."""
+		records = self.one_of_each("Noted Again")
+		run.run_locked()
+		for kind, record in records.items():
+			frappe.get_doc({"doctype": NOTE, "kind": kind, "record": record}).insert(
+				ignore_permissions=True, ignore_if_duplicate=True
+			)
+
+		run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+
+
+class TwoRunsAtOnceTest(NoDuplicatesCase):
+	def test_a_run_that_finds_the_lock_held_sends_nothing_and_the_next_one_creates_each_record_once(self):
+		records = self.one_of_each("Behind A Held Lock")
+		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		self.assertTrue(lock.acquire())
+		self.addCleanup(lambda: lock.locked() and lock.release())
+
+		self.assertIsNone(run.run_locked())
+		run.job()
+
+		self.assertEqual(self.kimai.requests, [])
+		self.assertEqual(self.noted(), sorted(records.items()))
+
+		lock.release()
+		run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+
+	def test_a_second_run_that_starts_while_the_first_one_creates_a_record_does_nothing(self):
+		self.one_of_each("Of Two Runs At Once")
+		second: list = []
+		self.during_the_create(lambda kind: second.append(run.run_locked()))
+
+		first = run.run_locked()
+
+		self.assertEqual(second, [None, None, None])
+		self.assertEqual(first.created, 3)
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+
+	def test_a_second_run_in_a_thread_of_its_own_does_nothing_while_the_first_one_creates_a_record(self):
+		"""A worker of its own: another thread with its own connection to the database and to the cache, started
+		and awaited at the moment the first run waits for Kimai. It finds the lock held; without the lock it would
+		answer a result of its own, an empty one, as it cannot see what this test has not committed."""
+		self.one_of_each("Of Two Workers")
+		site_name = frappe.local.site
+		answers: list = []
+
+		def worker() -> None:
+			frappe.init(site_name)
+			frappe.connect()
+			try:
+				answers.append(run.run_locked())
+			except Exception as error:
+				answers.append(error)
+			finally:
+				frappe.destroy()
+
+		def second_worker(kind: str) -> None:
+			thread = threading.Thread(target=worker)
+			thread.start()
+			thread.join(timeout=60)
+			self.assertFalse(thread.is_alive())
+
+		self.during_the_create(second_worker)
+
+		first = run.run_locked()
+
+		self.assertEqual(answers, [None, None, None])
+		self.assertEqual(first.created, 3)
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+
+
+class StoppedBetweenCreateAndMappingTest(NoDuplicatesCase):
+	def stopping(self, kind: str, error: Exception):
+		"""The mapping code as it is, but for the records of one kind, where it raises: Kimai holds the record by
+		then, and the site does not get to write its mapping."""
+		real = mapping_site.write_synced
+
+		def write(written_kind, kimai_id, kimai_name, target):
+			if written_kind == kind:
+				raise error
+			return real(written_kind, kimai_id, kimai_name, target)
+
+		return patch.object(mapping_site, "write_synced", side_effect=write)
+
+	def test_the_next_run_takes_the_record_over_instead_of_creating_a_second_one(self):
+		for kind in ROUTES:
+			with self.subTest(kind=kind):
+				record = self.one_of_each(f"Stopped At The {kind}")[kind]
+				with self.stopping(kind, RuntimeError("invented crash")):
+					run.run_locked()
+				before = len(getattr(self.kimai, STORES[kind]))
+				creates = self.creates()[kind]
+				self.assertNotIn(record, self.mapped()[kind])
+				self.assertIn((kind, record), self.noted())
+
+				result = run.run_locked()
+
+				self.assertEqual(len(getattr(self.kimai, STORES[kind])), before)
+				self.assertEqual(self.creates()[kind], creates)
+				self.assertIn(record, self.mapped()[kind])
+				self.assertIn(
+					(kind, record, "adopted"), [(one.kind, one.record, one.result) for one in result.outcomes]
+				)
+				self.assertEqual(self.notes(), [])
+
+	def test_a_job_the_queue_stopped_there_leaves_no_second_record_either(self):
+		for kind in ROUTES:
+			with self.subTest(kind=kind):
+				record = self.one_of_each(f"Timed Out At The {kind}")[kind]
+				timeout = JobTimeoutException("Task exceeded maximum timeout value (300 seconds)")
+				with self.stopping(kind, timeout), self.assertRaises(JobTimeoutException):
+					run.job()
+				before = len(getattr(self.kimai, STORES[kind]))
+				creates = self.creates()[kind]
+				self.assertNotIn(record, self.mapped()[kind])
+
+				run.job()
+
+				self.assertEqual(len(getattr(self.kimai, STORES[kind])), before)
+				self.assertEqual(self.creates()[kind], creates)
+				self.assertIn(record, self.mapped()[kind])
+				self.assertEqual(self.notes(), [])
+
+	def test_after_all_of_it_each_record_of_erpnext_is_one_record_of_kimai(self):
+		records = self.one_of_each("Stopped Everywhere")
+		for kind in ROUTES:
+			with self.stopping(kind, RuntimeError("invented crash")):
+				run.run_locked()
+		run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+
+
+class SavedDuringTheRunTest(NoDuplicatesCase):
+	def change(self, kind: str, record: str) -> None:
+		"""Change the record and save it, as a person does in the desk while the run is at work."""
+		doc = frappe.get_doc(DOCTYPES[kind], record)
+		doc.set(*CHANGES[kind])
+		doc.save(ignore_permissions=True)
+
+	def test_a_record_saved_while_the_run_sends_it_keeps_its_note(self):
+		"""The run read the note and the values of the record before the save. Kimai holds the record as it was;
+		the note of the save is what tells a later run that there is something newer."""
+		records = self.one_of_each("Saved During The Run")
+		self.during_the_create(lambda kind: self.change(kind, records[kind]))
+
+		result = run.run_locked()
+
+		self.assertEqual(result.created, 3)
+		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
+		self.assertEqual(
+			[(note["kind"], note["record"], note["state"]) for note in self.notes()],
+			[(kind, record, "Pending") for kind, record in sorted(records.items())],
+		)
+
+		run.run_locked()
+
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+		self.assertEqual(self.creates(), ONE_OF_EACH)
+
+	def test_a_record_saved_before_the_run_took_its_note_leaves_none_behind(self):
+		records = self.one_of_each("Saved Before The Run")
+		for kind, record in records.items():
+			self.change(kind, record)
+
+		run.run_locked()
+
+		self.assertEqual(self.notes(), [])
+		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
+
+	def test_every_save_of_a_noted_record_is_counted_on_its_note(self):
+		"""What the run holds against the note before it takes it away: a number that every save raises."""
+		records = self.one_of_each("Counted")
+		first = {(note.kind, note.record): note.changes for note in frappe.get_all(NOTE, fields=["*"])}
+
+		for kind, record in records.items():
+			self.touch(DOCTYPES[kind], record)
+
+		second = {(note.kind, note.record): note.changes for note in frappe.get_all(NOTE, fields=["*"])}
+		self.assertEqual(set(first), set(records.items()))
+		for key, count in first.items():
+			self.assertEqual(second[key], count + 1)
