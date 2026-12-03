@@ -1,7 +1,7 @@
 # Development
 
 How the code is laid out and how each check runs. The steps of a contribution, the commit rules and the guard rails
-are in [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md) and are not repeated here.
+are in [CONTRIBUTING.md](https://github.com/codeministry-io/stempelwerk/blob/main/CONTRIBUTING.md) and [AGENTS.md](https://github.com/codeministry-io/stempelwerk/blob/main/AGENTS.md) and are not repeated here.
 
 ## Layers
 
@@ -104,7 +104,7 @@ artifact.
 ### Tests with a bench
 
 Every other `test_*.py` under `stempelwerk/tests/` needs a site with Frappe 16 and ERPNext 16. The steps are in
-[CONTRIBUTING.md](../CONTRIBUTING.md#local-checks); use a site made for testing, because the tests create and delete
+[CONTRIBUTING.md](https://github.com/codeministry-io/stempelwerk/blob/main/CONTRIBUTING.md#local-checks); use a site made for testing, because the tests create and delete
 records.
 
 ### CI
@@ -135,7 +135,7 @@ uses this one fake. Its assumptions are collected in [kimai.md](kimai.md); none 
 
 ## Test first
 
-The rule is in [CONTRIBUTING.md](../CONTRIBUTING.md) and the repository's `CLAUDE.md`: first a commit with the
+The rule is in [CONTRIBUTING.md](https://github.com/codeministry-io/stempelwerk/blob/main/CONTRIBUTING.md) and the repository's `CLAUDE.md`: first a commit with the
 failing test, then the commit that makes it pass, and no test is weakened, skipped or deleted to get green. Each
 `stempelwerk/tests/test_<topic>.py` stands beside the module it tests, and the history of the repository shows each
 test commit before its implementation commit.
@@ -171,6 +171,9 @@ write no Sales Invoice and that no hook or field of the app concerns one, and `s
 checks without a bench that no file of the app names the removed parts.
 
 ## The diagrams
+
+GitHub Pages serves the folder `docs/` as the documentation site, with `docs/index.md` as its start page and
+`docs/_config.yml` as its settings; every page and diagram added there is linked from the start page.
 
 `docs/architecture.html`, `docs/entry-lifecycle.html` and `docs/import-sequence.html` are generated from the
 `.archify.json` files beside them with the diagram tool archify, and each `.svg` is exported

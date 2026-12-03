@@ -85,9 +85,10 @@ flowchart LR
 ### The parts
 
 The parts of the app, the way of an hour through them and the way of master data to Kimai. The
-[interactive version](https://codeministry-io.github.io/stempelwerk/architecture.html) names the source of each part.
+[documentation site](https://codeministry-io.github.io/stempelwerk/) shows this and the other diagrams in their interactive versions, which
+name the source of each part, together with every page of the documentation.
 
-[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/architecture.html)
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/)
 
 ## Requirements
 
@@ -182,6 +183,9 @@ Contributions follow [CONTRIBUTING.md](CONTRIBUTING.md): local checks, tests fir
 Security reports go the way [SECURITY.md](SECURITY.md) describes.
 
 ## Documentation
+
+Everything below is also served as one site, with the diagrams in their interactive versions:
+**[codeministry-io.github.io/stempelwerk](https://codeministry-io.github.io/stempelwerk/)**.
 
 - [docs/app.md](docs/app.md): installing, every setting with the switches for Kimai, the token, the schedule,
   the export mark, deleting a Timesheet, the fetch log, mappings, roles, the fields on Timesheet and on Customer,
