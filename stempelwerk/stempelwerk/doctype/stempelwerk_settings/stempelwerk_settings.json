@@ -20,10 +20,13 @@
   "require_employee_mapping",
   "section_master_data_sync",
   "sync_customers",
+  "sync_create",
   "column_break_sync_projects",
   "sync_projects",
+  "sync_update",
   "column_break_sync_activity_types",
   "sync_activity_types",
+  "sync_hide",
   "section_kimai_actions",
   "mark_after_import",
   "column_break_kimai_actions",
@@ -124,6 +127,13 @@
    "description": "Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked."
   },
   {
+   "fieldname": "sync_create",
+   "fieldtype": "Check",
+   "label": "Create in Kimai",
+   "default": "1",
+   "description": "Creates a record in Kimai for a record of ERPNext that Kimai does not hold yet. Switched off, nothing is created in Kimai; a record Kimai holds already under the same name is still taken over."
+  },
+  {
    "fieldname": "column_break_sync_projects",
    "fieldtype": "Column Break"
   },
@@ -136,6 +146,13 @@
    "description": "Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked."
   },
   {
+   "fieldname": "sync_update",
+   "fieldtype": "Check",
+   "label": "Change in Kimai",
+   "default": "1",
+   "description": "Sends a changed name, and the changed customer of a project, to the record in Kimai. Switched off, Kimai keeps the name and the customer it has."
+  },
+  {
    "fieldname": "column_break_sync_activity_types",
    "fieldtype": "Column Break"
   },
@@ -146,6 +163,13 @@
    "options": "Off\nReleased only\nAll",
    "default": "Off",
    "description": "Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked."
+  },
+  {
+   "fieldname": "sync_hide",
+   "fieldtype": "Check",
+   "label": "Hide and show in Kimai",
+   "default": "1",
+   "description": "Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai."
   },
   {
    "fieldname": "section_kimai_actions",

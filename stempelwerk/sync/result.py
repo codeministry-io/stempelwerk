@@ -225,6 +225,21 @@ def record_text(code: object, _: Translate) -> str:
 				"Several customers of Kimai are mapped to the customer of the project, so it is open under which "
 				"of them the project belongs. Create the project in Kimai and map it by hand."
 			)
+		case "create_switched_off":
+			return _(
+				"Kimai does not hold this record yet, and Create in Kimai is switched off in the Stempelwerk "
+				"Settings. The record is created once the switch is on."
+			)
+		case "update_switched_off":
+			return _(
+				"The name, or the customer of the project, is not what Kimai holds, and Change in Kimai is "
+				"switched off in the Stempelwerk Settings. The change is sent once the switch is on."
+			)
+		case "hide_switched_off":
+			return _(
+				"The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the "
+				"Stempelwerk Settings. That is done once the switch is on."
+			)
 		case "kimai_record_gone":
 			return _(
 				"The record of Kimai this record is mapped to no longer exists there. Nothing was created in its "

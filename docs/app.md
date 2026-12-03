@@ -84,6 +84,26 @@ The transport to Kimai accepts only `https://`, except for `localhost` and `127.
 (`stempelwerk/kimai/client.py`). The settings form does not check this; the first request does and answers that the
 address must start with `https://`.
 
+### The actions of the master data sync
+
+The section "Master data sync" holds one mode per kind (Customers, Projects, Activity types: Off, Released only,
+All) and three switches for what the sync may do in Kimai. The kinds ship Off and the three actions ship ticked, so
+switching a kind on is all it takes to sync it in full; settings saved before the switches existed get them ticked
+on the next migrate (`ensure_switches` in `stempelwerk/install.py`), and a switch nobody ever saved is read as on
+(`sync_action` in `stempelwerk/kimai/site.py`).
+
+| Switch | The calls it stands for | Switched off |
+|---|---|---|
+| Create in Kimai (`sync_create`) | `POST` of a customer, a project or an activity | No record is created. Taking over a record Kimai holds already under the same name sends nothing, is no create and still happens. |
+| Change in Kimai (`sync_update`) | `PATCH` that names the name of a record and, for a project, its customer | Kimai keeps the name and the customer it has. |
+| Hide and show in Kimai (`sync_hide`) | `PATCH` that names `visible`, whether it hides a record or shows it again, the hiding of a deleted record among it | Nothing is hidden or shown. |
+
+An action that is off sends no call of its kind. A change that would carry both a name and a visibility sends
+only the part whose action is on (`parts` in `stempelwerk/sync/rules.py`). What an action keeps from Kimai stays
+noted as Refused with the code `create_switched_off`, `update_switched_off` or `hide_switched_off`: the sync log
+names it once, and the first run after the switch is on sends it (`stempelwerk/tests/test_sync_actions.py`). Reading
+the lists of Kimai is none of the three and goes on.
+
 ### The token
 
 The API token lives in a Password field, which Frappe stores encrypted; the form shows it masked, and saving again

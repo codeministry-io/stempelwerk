@@ -13,6 +13,7 @@ overwritten.
 A value that cannot be read with certainty raises `SyncRuleError` with a stable code and no value of the record in
 its text: the record is then not sent, only reported."""
 
+import dataclasses
 import hashlib
 import json
 from collections.abc import Callable, Collection, Iterable, Mapping
@@ -51,6 +52,14 @@ NAME_FORBIDDEN_CHARACTER = "name_forbidden_character"
 VISIBLE_UNREADABLE = "visible_unreadable"
 CUSTOMER_MISSING = "customer_missing"
 CUSTOMER_UNEXPECTED = "customer_unexpected"
+
+# Why a part of a record stays away from Kimai: the action it needs is switched off in the settings
+# (stempelwerk.settings_rules.SYNC_ACTIONS). A create is a POST; taking over a record Kimai holds already sends
+# nothing and is no create. An update is a PATCH that names the name of a record and, for a project, its customer.
+# A hide is a PATCH that names `visible`, whether it hides the record or shows it again.
+CREATE_SWITCHED_OFF = "create_switched_off"
+UPDATE_SWITCHED_OFF = "update_switched_off"
+HIDE_SWITCHED_OFF = "hide_switched_off"
 
 # What takes a project of ERPNext out of use and so hides it in Kimai: the status Completed or Cancelled (the field
 # `status` with the options Open, On hold, Completed and Cancelled, erpnext/projects/doctype/project/project.json:
@@ -193,6 +202,36 @@ def fingerprint(sent: Payload) -> str:
 		{"kind": sent.kind.value, **sent.values()}, sort_keys=True, separators=(",", ":"), ensure_ascii=False
 	)
 	return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class Parts:
+	"""Which parts of a change of a mapped record go to Kimai: `name`, the name and for a project its customer,
+	and `visible`. `off` is the code of the action that is switched off and keeps a part that changed from Kimai,
+	or None when every part that changed goes."""
+
+	name: bool
+	visible: bool
+	off: str | None = None
+
+
+def parts(sent: Payload, *, known: str | None, hidden: bool, update: bool, hide: bool) -> Parts:
+	"""Which parts of what Kimai should hold (`sent`) differ from what it holds, and which of them the switches of
+	the actions let through (`update`, `hide`).
+
+	What Kimai holds is known by the fingerprint the mapping keeps (`known`) and by whether Kimai hid the record
+	(`hidden`): the name and the customer changed when the fingerprint of the wanted values with the visibility
+	Kimai has is another one, and the visibility changed when it is not the one Kimai has. A mapping without a
+	fingerprint, one made by hand, says nothing about Kimai, so both parts count as changed. A change of both
+	sends only the part whose action is on; the other one is named by `off`, the update first."""
+	name_changed = not known or fingerprint(dataclasses.replace(sent, visible=not hidden)) != known
+	visible_changed = not known or sent.visible == hidden
+	off = None
+	if name_changed and not update:
+		off = UPDATE_SWITCHED_OFF
+	elif visible_changed and not hide:
+		off = HIDE_SWITCHED_OFF
+	return Parts(name=name_changed and update, visible=visible_changed and hide, off=off)
 
 
 def refusal_fingerprint(kind: object, code: str, facts: Mapping[str, object]) -> str:

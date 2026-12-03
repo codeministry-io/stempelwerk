@@ -131,7 +131,7 @@ def ensure_switches():
 	}
 	if not stored:
 		return
-	for fieldname in settings_rules.SWITCHES:
+	for fieldname in (*settings_rules.SWITCHES, *settings_rules.SYNC_ACTIONS):
 		if fieldname not in stored:
 			frappe.db.set_single_value(SETTINGS, fieldname, 1, update_modified=False)
 

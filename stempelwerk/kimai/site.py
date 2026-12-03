@@ -64,6 +64,17 @@ def syncs(doctype: str, released: object = None) -> bool:
 	return settings_rules.sync_notes(_stored(settings_rules.SYNC_SWITCHES[doctype]), released)
 
 
+def sync_action(fieldname: str) -> bool:
+	"""Whether an action of the master data sync is on, as last saved: creating, changing, or hiding and showing
+	in Kimai (settings_rules.SYNC_ACTIONS). Read like a switch of the section "Actions in Kimai": an action nobody
+	ever saved has no row and is on, as it ships (settings_rules.switch_on)."""
+	from stempelwerk import settings_rules
+
+	if fieldname not in settings_rules.SYNC_ACTIONS:
+		raise ValueError(f"not an action of the master data sync: {fieldname!r}")
+	return settings_rules.switch_on(_stored(fieldname))
+
+
 def _stored(fieldname: str) -> str | None:
 	"""The value of a field of the settings as it stands in the table of the single documents, or None when the
 	settings hold none: no default of the field is put in its place, which Frappe's own readers would do."""

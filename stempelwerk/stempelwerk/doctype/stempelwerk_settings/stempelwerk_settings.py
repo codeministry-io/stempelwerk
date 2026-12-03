@@ -29,8 +29,11 @@ class StempelwerkSettings(Document):
 		require_employee_mapping: DF.Check
 		start_date: DF.Date | None
 		sync_activity_types: DF.Literal["Off", "Released only", "All"]
+		sync_create: DF.Check
 		sync_customers: DF.Literal["Off", "Released only", "All"]
+		sync_hide: DF.Check
 		sync_projects: DF.Literal["Off", "Released only", "All"]
+		sync_update: DF.Check
 	# end: auto-generated types
 
 	def validate(self):

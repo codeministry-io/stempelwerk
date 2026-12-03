@@ -288,6 +288,17 @@ SYNC_SWITCHES: Mapping[str, str] = MappingProxyType(
 )
 
 
+# The switches of the actions of the master data sync, in the same section: whether it creates records in Kimai,
+# changes the name of a record and the customer of a project there, and hides and shows records there. The names
+# are those of the fields of the settings. Each ships ticked and is read like a switch of the section "Actions in
+# Kimai" (switch_on): the kinds ship switched off, so switching a kind on is all it takes to sync it in full, and
+# an action is off only once someone saved it unticked.
+SYNC_CREATE = "sync_create"
+SYNC_UPDATE = "sync_update"
+SYNC_HIDE = "sync_hide"
+SYNC_ACTIONS = (SYNC_CREATE, SYNC_UPDATE, SYNC_HIDE)
+
+
 def _is_sync_mode(stored: object) -> bool:
 	# A tuple, not the enum's own lookup: a value written past the form may be a list, which cannot be hashed, and
 	# True and 1 are no words of the set.

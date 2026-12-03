@@ -9,6 +9,14 @@ to send a record come before those that ask to hide one, so a record made anew u
 takes the record of Kimai over before its hiding is looked at, and a record of Kimai that a mapping names again
 is not hidden.
 
+What a run may do in Kimai is switched per action in the settings (settings_rules.SYNC_ACTIONS, asked through
+site.sync_action): a create is a POST, an update is a PATCH that names the name of a record and for a project its
+customer, a hide is a PATCH that names `visible`, in either direction. An action that is off sends no call of its
+kind. Taking over a record Kimai holds already sends nothing and goes on with create off. A change of a mapped
+record that would carry both a name and a visibility sends only the part whose action is on (rules.parts,
+`_change`). What an action that is off keeps from Kimai stays noted as refused with the code of the action, so it
+is reported once and sent by the first run after the switch is on.
+
 A record with a mapping is changed, never created: the name, whether Kimai shows it and, for a project, its
 customer go as one PATCH to the record of Kimai its mapping names. Kimai shows a record while it is in use in
 ERPNext (rules.visible): a disabled customer or activity type and an inactive, completed or cancelled project are
@@ -95,6 +103,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
+from stempelwerk import settings_rules
 from stempelwerk.kimai import fetch, site
 from stempelwerk.kimai.client import MASK, ErrorCode, KimaiError
 from stempelwerk.mapping import site as mapping_site
@@ -159,9 +168,27 @@ USE_FIELDS = {"Customer": ("disabled",), "Project": ("status", "is_active"), "Ac
 
 # The calls of the client that list, create, change and show or hide the records of a kind in Kimai.
 CLIENT_CALLS = {
-	rules.Kind.CUSTOMER: ("customers", "create_customer", "update_customer", "set_customer_visible"),
-	rules.Kind.PROJECT: ("projects", "create_project", "update_project", "set_project_visible"),
-	rules.Kind.ACTIVITY: ("activities", "create_activity", "update_activity", "set_activity_visible"),
+	rules.Kind.CUSTOMER: (
+		"customers",
+		"create_customer",
+		"update_customer",
+		"set_customer_visible",
+		"rename_customer",
+	),
+	rules.Kind.PROJECT: (
+		"projects",
+		"create_project",
+		"update_project",
+		"set_project_visible",
+		"rename_project",
+	),
+	rules.Kind.ACTIVITY: (
+		"activities",
+		"create_activity",
+		"update_activity",
+		"set_activity_visible",
+		"rename_activity",
+	),
 }
 
 # Why a note was skipped, left or failed, beyond the codes of the client, of the rules and of the result
@@ -654,8 +681,19 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 	):
 		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
 
+	parts = rules.parts(
+		payload,
+		known=before.sent_fingerprint,
+		hidden=bool(before.hidden_in_kimai),
+		update=site.sync_action(settings_rules.SYNC_UPDATE),
+		hide=site.sync_action(settings_rules.SYNC_HIDE),
+	)
+	if not (parts.name or parts.visible):
+		# Nothing of what changed may go; the note waits, refused, until the switch or the record changes.
+		return _refuse(kind, record, note, parts.off, {})
+
 	try:
-		changed = getattr(_client(state), CLIENT_CALLS[kind][2])(kimai_id, **payload.values())
+		changed = _change(state, kind, kimai_id, payload, parts)
 	except KimaiError as error:
 		code = error.code.value
 		text = site.describe(error)
@@ -669,11 +707,29 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 	except _NotConfigured:
 		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
 	mapping_site.note_sent(kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible)
-	_forget_note(note)
 	# Hidden is the change that took the record out of sight; every other one, showing it again among them, is an
 	# update.
-	hidden = not changed.visible and not before.hidden_in_kimai
-	return Outcome(kind, record, HIDDEN if hidden else UPDATED)
+	hidden = parts.visible and not changed.visible and not before.hidden_in_kimai
+	done = Outcome(kind, record, HIDDEN if hidden else UPDATED)
+	if parts.off:
+		# The other part stays away from Kimai: what was sent is counted, and the note stays for the rest.
+		state.along.append(done)
+		return _refuse(kind, record, note, parts.off, {})
+	_forget_note(note)
+	return done
+
+
+def _change(state: _State, kind: str, kimai_id: int, payload, parts):
+	"""Send the parts of a change that may go, with the call of the client that names them and nothing else: the
+	whole record, `visible` alone, or the name and for a project its customer alone."""
+	client, calls = _client(state), CLIENT_CALLS[kind]
+	if parts.name and parts.visible:
+		return getattr(client, calls[2])(kimai_id, **payload.values())
+	if parts.visible:
+		return getattr(client, calls[3])(kimai_id, payload.visible)
+	values = payload.values()
+	del values["visible"]
+	return getattr(client, calls[4])(kimai_id, **values)
 
 
 def _hide(state: _State, note) -> Outcome:
@@ -695,6 +751,8 @@ def _hide(state: _State, note) -> Outcome:
 	if frappe.db.exists(mapping_site.DOCTYPE, {"kind": kind, "kimai_id": kimai_id}):
 		_forget_note(note)
 		return Outcome(kind, record, SKIPPED, MAPPED_AGAIN)
+	if not site.sync_action(settings_rules.SYNC_HIDE):
+		return _refuse(kind, record, note, rules.HIDE_SWITCHED_OFF, {})
 	refused = rules.refusal_fingerprint(kind, RECORD_REFUSED, {"kimai_id": kimai_id})
 	if (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, RECORD_REFUSED, refused):
 		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
@@ -856,6 +914,9 @@ def _send(state: _State, note, kind: str, record: str, name: object, customer: i
 			# About the values that would be sent: the same ones meet the same namesakes, or none any more.
 			return _refuse(kind, record, note, AMBIGUOUS_NAME, {}, fingerprint=fingerprint)
 		if found.kimai_id is None:
+			if not site.sync_action(settings_rules.SYNC_CREATE):
+				# Taking a record over above sends nothing and is no create; this would be one.
+				return _refuse(kind, record, note, rules.CREATE_SWITCHED_OFF, {})
 			created = getattr(_client(state), CLIENT_CALLS[kind][1])(**payload.values())
 			records.append(created)
 			held, result = created, CREATED

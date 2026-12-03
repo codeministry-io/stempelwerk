@@ -989,6 +989,41 @@ class KimaiClient:
 		)
 		return self._record(response, parse, record_id)
 
+	def rename_customer(self, customer_id: int, name: str) -> KimaiCustomerRecord:
+		"""Gives the customer `customer_id` of Kimai this name, changes nothing else of it and answers it as Kimai
+		stored it: the `PATCH /api/customers/{id}` of `update_customer` naming the name alone, so Kimai shows or
+		hides the customer as before (src/API/CustomerController.php:179 at 2.74.0)."""
+		response = self._rename("customers", customer_id, name, Call.UPDATE_CUSTOMER)
+		return self._record(response, parse_customer_record, customer_id)
+
+	def rename_project(self, project_id: int, name: str, customer: int) -> KimaiProjectRecord:
+		"""Gives the project `project_id` of Kimai this name and this customer, changes nothing else of it and
+		answers it as Kimai stored it: the `PATCH /api/projects/{id}` of `update_project` without `visible`
+		(src/API/ProjectController.php:245 at 2.74.0). The answer must be this project under this customer."""
+		_check_record_id(customer, "customer")
+		response = self._rename("projects", project_id, name, Call.UPDATE_PROJECT, customer)
+		return self._project(response, customer, project_id)
+
+	def rename_activity(self, activity_id: int, name: str) -> KimaiActivityRecord:
+		"""Gives the activity `activity_id` of Kimai this name, changes nothing else of it and answers it as Kimai
+		stored it: the `PATCH /api/activities/{id}` of `update_activity` naming the name alone
+		(src/API/ActivityController.php:194 at 2.74.0)."""
+		response = self._rename("activities", activity_id, name, Call.UPDATE_ACTIVITY)
+		return self._record(response, parse_activity_record, activity_id)
+
+	def _rename(
+		self, path: str, record_id: int, name: str, call: Call, customer: int | None = None
+	) -> Response:
+		"""One PATCH that names the name, and for a project its customer, and never `visible`. A name that is no
+		text or blank is refused before any request, as for a create."""
+		_check_record_id(record_id, "record")
+		if not isinstance(name, str) or not name.strip():
+			raise ValueError("name must be a text that is not blank")
+		sent: dict = {"name": name}
+		if customer is not None:
+			sent["customer"] = customer
+		return self._send("PATCH", f"{path}/{record_id}", json.dumps(sent).encode(), call=call)
+
 	def projects(self) -> tuple[KimaiProjectRecord, ...]:
 		"""Every project of Kimai the API user sees, the hidden ones and those of a hidden customer included, in
 		the order of their ids.
