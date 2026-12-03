@@ -1,4 +1,5 @@
-"""The methods the page calls, one per method of stempelwerk.api_contract.METHODS.
+"""The methods the page calls, and the three the form of the Stempelwerk Settings calls for the master data sync,
+one per method of stempelwerk.api_contract.METHODS.
 
 Each one names the single HTTP verb it accepts (a read GET, anything that changes something POST, so a link or an
 image tag can never change data), starts with check_access, reads its arguments only through the contract, and then
@@ -17,6 +18,8 @@ from frappe import _
 
 from stempelwerk import api_contract, operations
 from stempelwerk.api_contract import Code, Field
+from stempelwerk.kimai import site as kimai_site
+from stempelwerk.kimai.client import KimaiError
 
 # The roles of the page, as the contract names them. The app creates no role of its own (stempelwerk.install); the
 # page is meant for the accounting and the project roles of ERPNext. The System Manager is not among them on
@@ -36,6 +39,11 @@ NEEDS: MappingProxyType[str, tuple[str, str] | None] = MappingProxyType(
 		"map": ("Kimai Mapping", "create"),
 	}
 )
+# The kind of call of the master data sync, which no role of the page may make: it asks for the role
+# api_contract.SYNC_ROLE and for nothing else. An Accounts Manager may write the Stempelwerk Settings and so choose
+# what goes to Kimai; reconciling and starting the sync write to Kimai and name records whatever the caller may
+# read, which is the administrator's matter like the sync log.
+SYNC = "sync"
 
 # The texts are literal calls of _ inside functions rather than entries of tables at module level: a function looks
 # each text up when it is asked, in the language of the current request and site, whereas module state outlives both
@@ -71,6 +79,8 @@ def _label(field: Field) -> str:
 			return _("State")
 		case Field.PAGE:
 			return _("Page")
+		case Field.PLAN:
+			return _("Plan")
 	raise LookupError(f"no label for the field {field!r}")
 
 
@@ -96,12 +106,27 @@ def _template(code: Code) -> str:
 			return _("{0} must not end before it starts.")
 		case Code.PERIOD_TOO_LONG:
 			return _("{0} must not cover more than 366 days.")
+		case Code.NOT_A_PLAN:
+			return _("{0} must be the checksum the reconciliation answered. Open the reconciliation again.")
 	raise LookupError(f"no message for the code {code!r}")
 
 
 def check_access(need: str) -> None:
 	"""Refuse the current user unless they hold a role of the page and the right NEEDS names for this kind of call.
-	A guest holds neither. The error response carries the code of the refusal, as refusal_codes delivers one."""
+	A guest holds neither. The error response carries the code of the refusal, as refusal_codes delivers one.
+
+	A call of the master data sync (SYNC) asks for the System Manager instead, and a role of the page does not
+	open it."""
+	if need == SYNC:
+		if api_contract.SYNC_ROLE not in frappe.get_roles():
+			frappe.local.response.update({"refusal": api_contract.Refusal.NOT_PERMITTED.value})
+			frappe.throw(
+				_(
+					"Only a System Manager may reconcile the master data with Kimai or start the master data sync."
+				),
+				frappe.PermissionError,
+			)
+		return
 	right = NEEDS[need]
 	if not set(PAGE_ROLES) & set(frappe.get_roles()):
 		frappe.local.response.update({"refusal": api_contract.Refusal.NOT_PERMITTED.value})
@@ -149,6 +174,20 @@ def refusal_codes():
 	except Exception as error:
 		frappe.local.response.update(api_contract.refusal_of(error))
 		raise
+
+
+@contextmanager
+def kimai_errors():
+	"""Turn a failed call to Kimai into a translated refusal with the sentence of its reason, which holds no
+	token (stempelwerk.kimai.site.describe). The refusal is raised after the handler, so the error of the client
+	does not travel with it into a log."""
+	reason = None
+	try:
+		yield
+	except KimaiError as error:
+		reason = kimai_site.describe(error)
+	if reason is not None:
+		frappe.throw(reason, title=_("No connection to Kimai"))
 
 
 @frappe.whitelist(methods=["POST"])
@@ -207,3 +246,29 @@ def setup_status() -> dict:
 	"""Whether the import is set up, as codes the page translates."""
 	check_access("page")
 	return operations.setup_status()
+
+
+@frappe.whitelist(methods=["POST"])
+def sync_plan() -> dict:
+	"""What a reconciliation of the master data with Kimai would do now; it writes nothing. A POST although it
+	only reads: it asks Kimai with the stored token, which no link may start."""
+	check_access(SYNC)
+	with kimai_errors():
+		return operations.sync_plan()
+
+
+@frappe.whitelist(methods=["POST"])
+def sync_confirm(plan: str | None = None) -> dict:
+	"""Carry out the plan that `plan` names, unless it is no longer the plan of this moment."""
+	check_access(SYNC)
+	with contract():
+		named = api_contract.read_plan(plan)
+	with kimai_errors():
+		return operations.sync_confirm(named)
+
+
+@frappe.whitelist(methods=["POST"])
+def sync_now() -> dict:
+	"""Queue a run of the master data sync."""
+	check_access(SYNC)
+	return operations.sync_now()

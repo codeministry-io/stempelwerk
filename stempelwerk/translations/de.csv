@@ -455,3 +455,30 @@ No record of ERPNext that takes part has this name. The record of Kimai is left 
 "Several records of ERPNext have this name, so it is open which of them the record of Kimai belongs to. Map them by hand or rename them.","Mehrere Datensätze in ERPNext haben diesen Namen; es ist offen, zu welchem von ihnen der Datensatz in Kimai gehört. Ordnen Sie sie von Hand zu oder benennen Sie sie um."
 "The customer of the project is left open itself or takes no part, so the project is left open as well.","Der Kunde des Projekts bleibt selbst offen oder nimmt nicht teil, deshalb bleibt auch das Projekt offen."
 The reconciliation used up the time of its request and stopped. Start it again for the records it did not get to.,"Der Erstabgleich hat die Zeit seiner Anfrage aufgebraucht und angehalten. Starten Sie ihn erneut für die Datensätze, die er nicht mehr erreicht hat."
+A run of the master data sync is queued or running already.,Ein Lauf des Stammdaten-Syncs ist schon eingereiht oder läuft.
+"A run of the master data sync is under way, so nothing was written. Try again in a moment.","Ein Lauf des Stammdaten-Syncs ist im Gange, deshalb wurde nichts geschrieben. Versuchen Sie es gleich noch einmal."
+Confirm and write,Bestätigen und schreiben
+Create in Kimai ({0}),In Kimai anlegen ({0})
+In ERPNext: {0},Datensatz in ERPNext: {0}
+In Kimai: {0},Datensatz in Kimai: {0}
+Left open ({0}),Offen gelassen ({0})
+Map to the record Kimai holds ({0}),Dem Datensatz in Kimai zuordnen ({0})
+Mapped: {0}. Created in Kimai: {1}. Failed: {2}.,Zugeordnet: {0}. In Kimai angelegt: {1}. Fehlgeschlagen: {2}.
+Nothing would be written: no record to map and none to create.,Es würde nichts geschrieben: kein Datensatz zuzuordnen und keiner anzulegen.
+Only a System Manager may reconcile the master data with Kimai or start the master data sync.,Nur ein System Manager darf die Stammdaten mit Kimai abgleichen oder den Stammdaten-Sync starten.
+Plan,Plan
+Read again,Neu lesen
+Reading the records of ERPNext and of Kimai …,Die Datensätze von ERPNext und Kimai werden gelesen …
+Reconcile with Kimai,Mit Kimai abgleichen
+Switched off in the section Master data sync; takes no part.,Im Abschnitt Stammdaten-Sync ausgeschaltet; nimmt nicht teil.
+Sync now,Jetzt syncen
+The Kimai Sync Log holds the record of this reconciliation.,Das Kimai-Sync-Protokoll enthält den Datensatz dieses Abgleichs.
+The master data sync uses the saved settings. Save your changes and go on?,Der Stammdaten-Sync nutzt die gespeicherten Einstellungen. Änderungen speichern und fortfahren?
+The master data sync was queued. The Kimai Sync Log shows what it did.,"Der Stammdaten-Sync wurde eingereiht. Das Kimai-Sync-Protokoll zeigt, was er getan hat."
+The plan could not be read. The message says why.,Der Plan konnte nicht gelesen werden. Die Meldung nennt den Grund.
+"The records of ERPNext or of Kimai, or the settings, changed since this plan was shown, so nothing was written. Look at the plan as it is now and confirm again.","Die Datensätze von ERPNext oder Kimai oder die Einstellungen haben sich geändert, seit dieser Plan gezeigt wurde; deshalb wurde nichts geschrieben. Sehen Sie sich den Plan an, wie er jetzt ist, und bestätigen Sie erneut."
+Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschrieben …
+{0} (Kimai ID {1}),{0} (Kimai-ID {1})
+"{0} (Kimai ID {1}, hidden in Kimai)","{0} (Kimai-ID {1}, in Kimai ausgeblendet)"
+{0} must be the checksum the reconciliation answered. Open the reconciliation again.,"{0} muss die Prüfsumme sein, die der Abgleich geantwortet hat. Öffnen Sie den Abgleich erneut."
+… and {0} more,… und {0} weitere

@@ -1,12 +1,23 @@
 // The connection check asks Kimai with the saved settings (check_connection in stempelwerk_settings.py).
 const CHECK_CONNECTION =
 	"stempelwerk.stempelwerk.doctype.stempelwerk_settings.stempelwerk_settings.check_connection";
+// The methods of the master data sync (stempelwerk/api.py), which the server gives the System Manager alone.
+const SYNC_PLAN = "stempelwerk.api.sync_plan";
+const SYNC_CONFIRM = "stempelwerk.api.sync_confirm";
+const SYNC_NOW = "stempelwerk.api.sync_now";
+// The lists of a kind in a plan, in the order the dialog shows them (SYNC_PARTS in stempelwerk/api_contract.py).
+const PARTS = ["map", "create", "open"];
 
 frappe.ui.form.on("Stempelwerk Settings", {
 	refresh(frm) {
 		// The server refuses everyone who may not edit the settings; the button is hidden from them as well.
 		if (!frm.perm[0]?.write) return;
 		frm.add_custom_button(__("Check Connection"), () => check_connection(frm));
+		// The server refuses these two to everyone else, so they are not offered to them.
+		if (!frappe.user.has_role("System Manager")) return;
+		const group = __("Master data sync");
+		frm.add_custom_button(__("Reconcile with Kimai"), () => saved_first(frm, () => reconcile()), group);
+		frm.add_custom_button(__("Sync now"), () => saved_first(frm, () => sync_now()), group);
 	},
 });
 
@@ -39,4 +50,187 @@ function ask_kimai() {
 			});
 		},
 	});
+}
+
+function saved_first(frm, then) {
+	// The sync reads the settings as they are saved: the modes, the switches and the token.
+	if (frm.is_dirty() || frm.is_new()) {
+		frappe.confirm(__("The master data sync uses the saved settings. Save your changes and go on?"), () =>
+			frm.save().then(then)
+		);
+		return;
+	}
+	then();
+}
+
+function sync_now() {
+	frappe.call({
+		method: SYNC_NOW,
+		callback: (r) => {
+			if (!r.message) return;
+			frappe.show_alert({
+				message: r.message.queued
+					? __("The master data sync was queued. The Kimai Sync Log shows what it did.")
+					: __("A run of the master data sync is queued or running already."),
+				indicator: r.message.queued ? "green" : "blue",
+			});
+		},
+	});
+}
+
+// The dialog of the reconciliation: it shows the plan the server made, per kind what would be mapped, created in
+// Kimai and left open, and writes only when the plan on the screen is confirmed. Every name of a record comes from
+// ERPNext or from Kimai and is written as text, never as markup: the dialog is built from elements and their
+// textContent alone.
+function reconcile() {
+	const dialog = new frappe.ui.Dialog({
+		title: __("Reconcile with Kimai"),
+		size: "large",
+		fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		primary_action_label: __("Confirm and write"),
+		primary_action: () => confirm_plan(dialog),
+		secondary_action_label: __("Read again"),
+		secondary_action: () => load_plan(dialog),
+	});
+	dialog.shown_plan = null;
+	dialog.show();
+	load_plan(dialog);
+}
+
+function body_of(dialog) {
+	return dialog.fields_dict.body.wrapper;
+}
+
+function element(tag, text, class_name) {
+	const node = document.createElement(tag);
+	if (text !== undefined && text !== null) node.textContent = text;
+	if (class_name) node.className = class_name;
+	return node;
+}
+
+function can_confirm(dialog, enabled) {
+	dialog.get_primary_btn().prop("disabled", !enabled);
+}
+
+function load_plan(dialog, notice) {
+	const body = body_of(dialog);
+	dialog.shown_plan = null;
+	can_confirm(dialog, false);
+	body.replaceChildren();
+	if (notice) body.appendChild(notice);
+	const waiting = element("p", __("Reading the records of ERPNext and of Kimai …"), "text-muted");
+	body.appendChild(waiting);
+	frappe.call({
+		method: SYNC_PLAN,
+		callback: (r) => {
+			waiting.remove();
+			if (!r.message) return;
+			dialog.shown_plan = r.message.plan;
+			body.appendChild(plan_of(r.message));
+			// Nothing to map and nothing to create: there is nothing to confirm.
+			can_confirm(dialog, r.message.writes > 0);
+		},
+		error: () => {
+			waiting.textContent = __("The plan could not be read. The message says why.");
+		},
+	});
+}
+
+function plan_of(plan) {
+	const box = element("div");
+	if (plan.writes === 0) {
+		box.appendChild(element("p", __("Nothing would be written: no record to map and none to create.")));
+	}
+	for (const kind of plan.kinds) {
+		box.appendChild(element("h5", kind_label(kind.kind)));
+		if (!kind.takes_part) {
+			box.appendChild(
+				element("p", __("Switched off in the section Master data sync; takes no part."), "text-muted")
+			);
+			continue;
+		}
+		for (const part of PARTS) {
+			box.appendChild(element("div", part_label(part, kind[`${part}_total`]), "bold"));
+			box.appendChild(list_of(kind[part].map((row) => row_text(part, row)), kind[`${part}_total`]));
+		}
+	}
+	return box;
+}
+
+function list_of(lines, total) {
+	const list = element("ul");
+	for (const line of lines) list.appendChild(element("li", line));
+	if (total > lines.length) {
+		list.appendChild(element("li", __("… and {0} more", [total - lines.length]), "text-muted"));
+	}
+	return list;
+}
+
+function kind_label(kind) {
+	if (kind === "Customer") return __("Customers");
+	if (kind === "Project") return __("Projects");
+	return __("Activity types");
+}
+
+function part_label(part, total) {
+	if (part === "map") return __("Map to the record Kimai holds ({0})", [total]);
+	if (part === "create") return __("Create in Kimai ({0})", [total]);
+	return __("Left open ({0})", [total]);
+}
+
+function row_text(part, row) {
+	const kimai = row.hidden
+		? __("{0} (Kimai ID {1}, hidden in Kimai)", [row.kimai_name, row.kimai_id])
+		: __("{0} (Kimai ID {1})", [row.kimai_name, row.kimai_id]);
+	if (part === "map") return __("{0} ↔ {1}", [named(row), kimai]);
+	if (part === "create") return named(row);
+	const subject = row.kimai_id ? __("In Kimai: {0}", [kimai]) : __("In ERPNext: {0}", [named(row)]);
+	return __("{0}. {1}", [subject, row.text || ""]);
+}
+
+function named(row) {
+	// The name a person reads, and the name of the document when it is another one.
+	if (!row.name || row.name === row.record) return row.record;
+	return __("{0} ({1})", [row.name, row.record]);
+}
+
+function confirm_plan(dialog) {
+	if (!dialog.shown_plan) return;
+	can_confirm(dialog, false);
+	frappe.call({
+		method: SYNC_CONFIRM,
+		args: { plan: dialog.shown_plan },
+		freeze: true,
+		freeze_message: __("Writing to Kimai and to the mappings …"),
+		callback: (r) => {
+			if (!r.message) return;
+			// Whatever the answer, the plan on the screen is used up: the plan as it is now is read again, below
+			// what the confirmation did or why it did nothing.
+			load_plan(dialog, outcome_of(r.message));
+		},
+		error: () => load_plan(dialog),
+	});
+}
+
+function outcome_of(done) {
+	const box = element("div", null, "alert alert-warning");
+	if (done.status === "stale" || done.status === "busy") {
+		box.appendChild(element("p", done.message));
+		return box;
+	}
+	if (!done.failed && !done.stopped) box.className = "alert alert-success";
+	box.appendChild(
+		element("p", __("Mapped: {0}. Created in Kimai: {1}. Failed: {2}.", [done.mapped, done.created, done.failed]))
+	);
+	if (done.message) box.appendChild(element("p", done.message));
+	if (done.failures_total) {
+		box.appendChild(
+			list_of(
+				done.failures.map((failure) => __("{0}: {1}", [failure.record, failure.text || failure.code || ""])),
+				done.failures_total
+			)
+		);
+	}
+	box.appendChild(element("p", __("The Kimai Sync Log holds the record of this reconciliation."), "text-muted"));
+	return box;
 }

@@ -412,6 +412,33 @@ any time, as a record that has its row is no longer part of it.
 | Who takes part | What the run would send: a kind that is Off takes no part and its Kimai list is not read; with "Released only" the released records and the customer of a released project; never a record out of use or one that has its row. A record that takes no part is not listed, and a Kimai record only such a record names is `foreign`. |
 | Carrying out | Under the lock of the sync, customers before projects, each record by the steps of the run (`_send` in `stempelwerk/sync/run.py`), with one record in the Kimai Sync Log: mapped, created and failed with the reason. It ends like a run at a refused token or at three missing permissions in a row. It runs inside a request and stops after a share of the time a request may take (`http_timeout` of the site, 120 seconds unless set: `bench/config/supervisor.py:47` and `bench/config/templates/nginx.conf:99` at bench 5.31.1); what is left is part of the next plan. |
 
+The form of the Stempelwerk Settings offers the reconciliation to a System Manager under "Master data sync", beside
+"Sync now" (`stempelwerk_settings.js`, a plain form script with a `frappe.ui.Dialog`). "Reconcile with Kimai" asks
+the server for the plan and shows it per kind in three lists, each with its count: the records to map, the ones to
+create in Kimai and the ones left open with the reason. Nothing is written until "Confirm and write" is pressed; the
+button is off while the plan would write nothing. The dialog writes every name with `textContent`, so a name of
+Kimai or of ERPNext is never read as markup.
+
+| Method of `stempelwerk.api` | Verb | Argument | Answer |
+|---|---|---|---|
+| `sync_plan` | POST | none | `plan`, the checksum that names the plan (SHA-256 over every row of it, `Plan.digest` in `reconcile_rules.py`); `writes`, how many records it would map or create; `kinds`, per kind `takes_part` and the lists `map`, `create` and `open`, each cut at 100 rows with `<list>_total` and `<list>_more`. It writes nothing, on the site or in Kimai. It is a POST although it only reads: it sends the stored token to Kimai, as "Check Connection" does, and no link may start that. |
+| `sync_confirm` | POST | `plan`, the checksum of the plan on the screen | `status`: `done`, `stale` or `busy`; `mapped`, `created`, `failed`; `stopped` and `message` when it ended early; `failures`, the failed records with code and sentence, cut at 100. The plan is made anew under the lock of the sync and carried out only when its checksum is the one named; otherwise the answer is `stale` and nothing is written. `busy` means a run held the lock. |
+| `sync_now` | POST | none | `queued`, `job`: queues the run a save queues, unless one is queued or running already. |
+
+The three methods are for the System Manager alone (`SYNC_ROLE` in `stempelwerk/api_contract.py`, `check_access` in
+`stempelwerk/api.py`); a role of the import overview does not open them, and neither does the right to write the
+settings, which the Accounts Manager has. `stempelwerk.operations` offers the same three as plain functions for
+code of the site. A confirmation runs inside its request, not as a queued job: it stops when 70 % of the time a
+request may take is used up and says so (`stopped` is `time_budget`), and the next plan holds what is left, so a
+site with thousands of records is reconciled in several confirmations instead of one request that times out. The
+sentences of a failure are those of the sync log, with a text of Kimai escaped for HTML; the dialog writes them as
+plain text. No answer holds the API token: the client masks it in every text of Kimai, and a name that contains it
+is answered as `***`.
+
+The dialog was not exercised in a browser by the tests: they cover the three methods on a site, and of the script
+that it calls only these methods, sends the checksum of the plan it showed and builds nothing from markup
+(`stempelwerk/tests/test_reconcile_plan.py`).
+
 ## Roles
 
 The app gives rights to ERPNext's roles only (the `permissions` of each DocType file under
@@ -423,7 +450,8 @@ The app gives rights to ERPNext's roles only (the `permissions` of each DocType 
 | Kimai Mapping | all | all | read, create |
 | Kimai Fetch Log | read, delete, report, export | read, delete, report, export | read, report |
 
-"Check Connection" on the settings form is open to whoever may write the settings.
+"Check Connection" on the settings form is open to whoever may write the settings. "Reconcile with Kimai" and "Sync
+now" on the same form are for the System Manager alone, although the Accounts Manager may write the settings.
 
 The import overview is open to the Accounts Manager, the Accounts User, the Projects Manager and the Projects User;
 the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_contract.py`). Every call of the page

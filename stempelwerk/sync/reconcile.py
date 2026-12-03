@@ -34,10 +34,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from stempelwerk import settings_rules
+from stempelwerk.api_contract import SyncConfirmed, SyncFailure, SyncKind, SyncPlan, SyncRow
 from stempelwerk.kimai import site
+from stempelwerk.kimai.client import MASK
 from stempelwerk.sync import fields, reconcile_rules, rules, run
 from stempelwerk.sync.reconcile_rules import Held, Plan, Record, Row, Side
-from stempelwerk.sync.result import ADOPTED, CREATED, TIME_BUDGET, Outcome, Result
+from stempelwerk.sync.result import ADOPTED, CREATED, FAILED, TIME_BUDGET, Outcome, Result
 
 # How long a request may take when the site says nothing else: the timeout bench gives the web workers and the
 # proxy before them (`http_timeout`, 120 seconds in bench/config/supervisor.py:47 and
@@ -70,19 +72,111 @@ def plan() -> Plan:
 	return _read().plan
 
 
+def shown() -> SyncPlan:
+	"""The plan as the form of the settings shows it (stempelwerk.api_contract.SyncPlan): the checksum that names
+	it and per kind its three lists, each row left open with the sentence of its reason. A name that holds the API
+	token is not answered, on either side: the mask of the client stands in its place."""
+	from frappe import _
+
+	found = plan()
+	token = run.configured_token()
+
+	def clean(text: object) -> object:
+		return MASK if token and isinstance(text, str) and token in text else text
+
+	def row(one: Row) -> SyncRow:
+		return SyncRow(
+			record=clean(one.record),
+			name=clean(one.name),
+			kimai_id=one.kimai_id,
+			kimai_name=clean(one.kimai_name),
+			hidden=one.hidden,
+			reason=one.reason,
+			text=reconcile_rules.reason_text(one.reason, _) if one.reason else None,
+		)
+
+	return SyncPlan(
+		plan=found.digest,
+		kinds=tuple(
+			SyncKind(
+				kind=one.kind.value,
+				takes_part=one.takes_part,
+				map=tuple(row(each) for each in one.map),
+				create=tuple(row(each) for each in one.create),
+				open=tuple(row(each) for each in one.open),
+			)
+			for one in found.kinds
+		),
+	)
+
+
 def carry_out() -> Result | None:
 	"""Read both sides, make the plan and carry it out, under the lock of the sync; answer what became of each
 	record, or None when a run or another reconciliation holds the lock, in which case nothing was read or
 	written. One record of the Kimai Sync Log is written when something was mapped, created or failed, as for a
 	run."""
+	return _locked(None)[1]
+
+
+def confirm(named: str) -> SyncConfirmed:
+	"""Carry out the plan a person looked at and confirmed, named by its checksum (Plan.digest), and answer what
+	became of it (stempelwerk.api_contract.SyncConfirmed).
+
+	The plan is made anew under the lock, from both sides as they are now, and carried out only when its checksum
+	is the one named: then what is written is what was shown. When a record, a mapping or a setting changed in
+	between, the plans differ, nothing is written, and the person is asked to look again. While a run holds the
+	lock nothing is read or written either. A text that holds the API token is withheld as in the sync log."""
+	from frappe import _
+
+	status, result = _locked(named)
+	if status == "busy":
+		return SyncConfirmed(
+			status,
+			message=_(
+				"A run of the master data sync is under way, so nothing was written. Try again in a moment."
+			),
+		)
+	if status == "stale":
+		return SyncConfirmed(
+			status,
+			message=_(
+				"The records of ERPNext or of Kimai, or the settings, changed since this plan was shown, so "
+				"nothing was written. Look at the plan as it is now and confirm again."
+			),
+		)
+	result = result.withholding(
+		run.configured_token(), _("Withheld, because the text contained the API token.")
+	)
+	return SyncConfirmed(
+		status,
+		mapped=result.mapped,
+		created=result.created,
+		failed=result.failed,
+		stopped=result.stopped,
+		message=result.error_message,
+		failures=tuple(
+			SyncFailure(one.kind, one.record, one.code, one.text)
+			for one in result.outcomes
+			if one.result == FAILED
+		),
+	)
+
+
+def _locked(named: str | None) -> tuple[str, Result | None]:
+	"""Under the lock of the sync: read both sides and carry the plan out, unless a checksum is named and the plan
+	has another one. Answers how it went, as a state of api_contract.SYNC_STATES, and the result when the plan was
+	carried out."""
 	import frappe
 
 	lock = frappe.cache.lock(run.lock_key(), timeout=run.LOCK_SECONDS, blocking=False)
 	if not lock.acquire():
-		return None
+		return "busy", None
 	try:
 		until = rules.deadline(run.clock(), request_seconds())
-		return _carry_out(_read(), until)
+		read = _read()
+		if named is not None and read.plan.digest != named:
+			return "stale", None
+		return "done", _carry_out(read, until)
 	finally:
 		run._release(lock)
 

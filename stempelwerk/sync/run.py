@@ -112,6 +112,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from stempelwerk import settings_rules
+from stempelwerk.api_contract import SyncQueued
 from stempelwerk.kimai import fetch, site
 from stempelwerk.kimai.client import MASK, ErrorCode, KimaiError
 from stempelwerk.mapping import site as mapping_site
@@ -305,6 +306,20 @@ def _enqueue() -> None:
 		raise
 	except Exception:
 		_log_error()
+
+
+def enqueue() -> SyncQueued:
+	"""Queue one run now, for a person who asks for it in the form of the settings, unless one is queued or
+	running already, and answer whether it was queued and the id of its job. The run is the one a save queues:
+	it works off what is noted and does nothing while nothing is."""
+	import frappe
+	from frappe.utils.background_jobs import is_job_enqueued
+
+	if is_job_enqueued(JOB_ID):
+		return SyncQueued(queued=False, job=JOB_ID)
+	# deduplicate repeats the check inside enqueue and answers None when the job arrived in between.
+	queued = frappe.enqueue(JOB_METHOD, queue="short", job_id=JOB_ID, deduplicate=True)
+	return SyncQueued(queued=queued is not None, job=JOB_ID)
 
 
 def job() -> None:

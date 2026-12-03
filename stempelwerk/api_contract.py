@@ -70,6 +70,18 @@ _DAY = r"[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}"
 _DAYS = re.compile(rf"({_DAY})\.\.({_DAY})")
 _PAGE = re.compile(r"[1-9][0-9]{0,4}")
 
+# The methods of the master data sync, which the form of the Stempelwerk Settings calls and the page does not: the
+# plan of the reconciliation, its confirmation and "Sync now". They are for the one role that administers the site
+# and for no role of the page: the sync writes customers, projects and activities to Kimai and names records of
+# ERPNext whatever the caller may read of those, like the sync log and the notes it works off.
+SYNC_ROLE = "System Manager"
+SYNC_METHODS = ("sync_plan", "sync_confirm", "sync_now")
+# The most rows one list of a plan, and the list of what failed in a confirmation, names in an answer; the rest is
+# counted. A site may hold thousands of records, and the answer stays small enough for a dialog.
+MAX_SYNC_ROWS = 100
+# The checksum that names a plan: 64 characters of lower-case hex (stempelwerk.sync.reconcile_rules.Plan.digest).
+_PLAN = re.compile(r"[0-9a-f]{64}")
+
 
 class Field(StrEnum):
 	"""The fields the page sends. Each value is the parameter name of the whitelisted methods."""
@@ -81,6 +93,7 @@ class Field(StrEnum):
 	CUSTOMER = "customer"
 	STATE = "state"
 	PAGE = "page"
+	PLAN = "plan"
 
 
 class Code(StrEnum):
@@ -96,6 +109,7 @@ class Code(StrEnum):
 	PERIOD_REVERSED = "period_reversed"
 	PERIOD_TOO_LONG = "period_too_long"
 	NOT_A_PAGE = "not_a_page"
+	NOT_A_PLAN = "not_a_plan"
 
 
 class Refusal(StrEnum):
@@ -109,6 +123,7 @@ class Refusal(StrEnum):
 	BAD_CUSTOMER = "bad_customer"
 	BAD_STATE = "bad_state"
 	BAD_PAGE = "bad_page"
+	BAD_PLAN = "bad_plan"
 	NOT_PERMITTED = "not_permitted"
 
 
@@ -271,6 +286,15 @@ def read_entries(
 	return EntriesRequest(days, named, chosen, number)
 
 
+def read_plan(value: object) -> str:
+	"""The plan a confirmation names: the checksum sync_plan answered as `plan`, 64 characters of lower-case hex.
+	It is compared with the checksum of the plan as it is at the confirmation and says nothing else."""
+	text = _text(Field.PLAN, value)
+	if not _PLAN.fullmatch(text):
+		raise ContractError(Code.NOT_A_PLAN, Field.PLAN)
+	return text
+
+
 # --- the answers ------------------------------------------------------------------------------------------------
 
 # The realtime event the server publishes to named users (frappe.publish_realtime with user=): it goes to every
@@ -395,6 +419,44 @@ METHODS: tuple[Method, ...] = (
 		(),
 		("enabled", "complete", "ready", "problems", "can_open_settings"),
 		"Whether the import is set up: SetupStatus, each problem a SetupProblem code; never any part of the token.",
+	),
+	Method(
+		"sync_plan",
+		# It changes nothing, but it asks Kimai with the stored token, as the connection check of the settings
+		# does: a link or an image tag must not be able to start that, so it is no GET.
+		"POST",
+		(),
+		("plan", "writes", "kinds"),
+		"What a reconciliation of the master data would do now, as SyncPlan, for SYNC_ROLE alone: the checksum that "
+		"names the plan, how many records it would map or create, and per kind the records to map, to create in "
+		"Kimai and left open, each list with SYNC_ROW_KEYS and at most MAX_SYNC_ROWS rows. It writes nothing.",
+	),
+	Method(
+		"sync_confirm",
+		"POST",
+		(Field.PLAN.value,),
+		(
+			"status",
+			"mapped",
+			"created",
+			"failed",
+			"stopped",
+			"message",
+			"failures",
+			"failures_total",
+			"failures_more",
+		),
+		"Carries the plan out that the argument names, as SyncConfirmed, for SYNC_ROLE alone: `status` is one of "
+		"SYNC_STATES, `stale` when the plan is no longer what a reconciliation would do and `busy` while a run of "
+		"the sync is under way, and with either nothing was written. It runs inside the request and stops after a "
+		"share of the time a request may take; `stopped` then names why, and the next plan holds the rest.",
+	),
+	Method(
+		"sync_now",
+		"POST",
+		(),
+		("queued", "job"),
+		"Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone.",
 	),
 )
 
@@ -524,6 +586,150 @@ class MapResult:
 			"affected_total": total,
 			"affected_more": total > MAX_AFFECTED,
 		}
+
+
+# --- the answers of the master data sync ------------------------------------------------------------------------
+
+# How a confirmation ended: `done` when the plan was carried out, as far as it got; `stale` when the plan it named
+# is not the plan of this moment; `busy` when a run held the lock of the sync. With the last two nothing was
+# written.
+SYNC_STATES = ("done", "stale", "busy")
+# The lists of a kind in a plan, and the keys of a kind, of a row and of a failed record.
+SYNC_PARTS = ("map", "create", "open")
+SYNC_KIND_KEYS = (
+	"kind",
+	"takes_part",
+	*(f"{part}{suffix}" for part in SYNC_PARTS for suffix in ("", "_total", "_more")),
+)
+SYNC_ROW_KEYS = ("record", "name", "kimai_id", "kimai_name", "hidden", "reason", "text")
+SYNC_FAILURE_KEYS = ("kind", "record", "code", "text")
+# The kinds of master data, in the order a plan lists them and carries them out; the values of MappingKind
+# without the user, which the app never writes to Kimai.
+SYNC_KINDS = tuple(kind.value for kind in MappingKind if kind is not MappingKind.USER)
+
+
+@dataclass(frozen=True, slots=True)
+class SyncRow:
+	"""One record of a plan. `record` is the name of the document in ERPNext and `name` the name a person reads;
+	`kimai_id` and `kimai_name` are the record of Kimai, and `hidden` says that Kimai hides it. A record to map
+	names both sides, one to create the side of ERPNext, and one left open the side it is of, with the stable code
+	of the `reason` and its sentence as `text`. Every name is data: the sentence holds none, and whoever shows a
+	row writes its names as text, never as markup."""
+
+	record: str | None = None
+	name: object = None
+	kimai_id: int | None = None
+	kimai_name: str | None = None
+	hidden: bool = False
+	reason: str | None = None
+	text: str | None = None
+
+	def as_json(self) -> dict:
+		return {
+			"record": self.record,
+			"name": None if self.name is None else str(self.name),
+			"kimai_id": self.kimai_id,
+			"kimai_name": self.kimai_name,
+			"hidden": bool(self.hidden),
+			"reason": self.reason,
+			"text": self.text,
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class SyncKind:
+	"""One kind of a plan: whether it takes part, which it does not while its mode is Off, and its three lists.
+	Each list is answered with at most MAX_SYNC_ROWS rows, `<list>_total` counts them all and `<list>_more` says
+	that rows were left out."""
+
+	kind: str
+	takes_part: bool
+	map: tuple[SyncRow, ...] = ()
+	create: tuple[SyncRow, ...] = ()
+	open: tuple[SyncRow, ...] = ()
+
+	def as_json(self) -> dict:
+		if self.kind not in SYNC_KINDS:
+			raise ValueError(f"no kind of master data: {self.kind!r}")
+		answer: dict = {"kind": self.kind, "takes_part": bool(self.takes_part)}
+		for part in SYNC_PARTS:
+			rows = getattr(self, part)
+			answer[part] = [row.as_json() for row in rows[:MAX_SYNC_ROWS]]
+			answer[f"{part}_total"] = len(rows)
+			answer[f"{part}_more"] = len(rows) > MAX_SYNC_ROWS
+		return answer
+
+
+@dataclass(frozen=True, slots=True)
+class SyncPlan:
+	"""The answer of sync_plan: `plan`, the checksum a confirmation names; `writes`, how many records carrying it
+	out would map or create, of all rows and not only of those listed; and the kinds in the order of SYNC_KINDS."""
+
+	plan: str
+	kinds: tuple[SyncKind, ...]
+
+	def as_json(self) -> dict:
+		return {
+			"plan": self.plan,
+			"writes": sum(len(kind.map) + len(kind.create) for kind in self.kinds),
+			"kinds": [kind.as_json() for kind in self.kinds],
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class SyncFailure:
+	"""A record a confirmation could not map or create: its kind, the name of its document in ERPNext, the stable
+	code of the reason and its sentence."""
+
+	kind: str
+	record: str
+	code: str | None
+	text: str | None
+
+	def as_json(self) -> dict:
+		return {"kind": self.kind, "record": self.record, "code": self.code, "text": self.text}
+
+
+@dataclass(frozen=True, slots=True)
+class SyncConfirmed:
+	"""The answer of sync_confirm: `status`, one of SYNC_STATES; how many records were mapped, created and failed;
+	`stopped`, the code of what ended it early, or None; `message`, the sentence of that, or of why nothing was
+	written; and the records that failed, at most MAX_SYNC_ROWS of them, with `failures_total` and
+	`failures_more` as for the lists of a plan."""
+
+	status: str
+	mapped: int = 0
+	created: int = 0
+	failed: int = 0
+	stopped: str | None = None
+	message: str | None = None
+	failures: tuple[SyncFailure, ...] = ()
+
+	def as_json(self) -> dict:
+		if self.status not in SYNC_STATES:
+			raise ValueError(f"no state of a confirmation: {self.status!r}")
+		return {
+			"status": self.status,
+			"mapped": int(self.mapped),
+			"created": int(self.created),
+			"failed": int(self.failed),
+			"stopped": self.stopped,
+			"message": self.message,
+			"failures": [failure.as_json() for failure in self.failures[:MAX_SYNC_ROWS]],
+			"failures_total": len(self.failures),
+			"failures_more": len(self.failures) > MAX_SYNC_ROWS,
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class SyncQueued:
+	"""The answer of sync_now: whether a run was queued now, and the id of the job that runs it."""
+
+	queued: bool
+	job: str | None
+
+	def as_json(self) -> dict:
+		return {"queued": bool(self.queued), "job": self.job}
 
 
 class SetupProblem(StrEnum):
@@ -813,6 +1019,10 @@ def describe() -> dict:
 		"no_customer": NO_CUSTOMER,
 		"period_forms": list(PERIOD_FORMS),
 		"fetch_event": FETCH_EVENT,
+		"sync_role": SYNC_ROLE,
+		"sync_methods": list(SYNC_METHODS),
+		"max_sync_rows": MAX_SYNC_ROWS,
+		"sync_states": list(SYNC_STATES),
 		"refusal_keys": list(REFUSAL_KEYS),
 		"state_filters": [state.value for state in StateFilter],
 		"entry_states": [state.value for state in EntryState],
@@ -838,6 +1048,9 @@ def describe() -> dict:
 			"mark_counts": list(MARK_COUNT_KEYS),
 			"line_counts": list(LINE_COUNT_KEYS),
 			"error": list(ERROR_KEYS),
+			"sync_kind": list(SYNC_KIND_KEYS),
+			"sync_row": list(SYNC_ROW_KEYS),
+			"sync_failure": list(SYNC_FAILURE_KEYS),
 		},
 		"methods": [
 			{

@@ -24,6 +24,8 @@ from stempelwerk.kimai import fetch
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.overview import site as overview_site
+from stempelwerk.sync import reconcile
+from stempelwerk.sync import run as sync_run
 
 
 def fetch_now() -> dict:
@@ -57,3 +59,20 @@ def map(request: MappingRequest) -> dict:
 def setup_status() -> dict:
 	"""Whether the import is set up on this site, each gap a stable code."""
 	return kimai_site.setup_status().as_json()
+
+
+def sync_plan() -> dict:
+	"""What a reconciliation of the master data with Kimai would do now: per kind the records to map, to create
+	and left open. It asks Kimai for its lists and writes nothing."""
+	return reconcile.shown().as_json()
+
+
+def sync_confirm(plan: str) -> dict:
+	"""Carry out the plan of the reconciliation that the checksum names, for the checksum the contract read
+	(stempelwerk.api_contract.read_plan); nothing is written when the plan of this moment is another one."""
+	return reconcile.confirm(plan).as_json()
+
+
+def sync_now() -> dict:
+	"""Queue a run of the master data sync unless one is queued or running already."""
+	return sync_run.enqueue().as_json()

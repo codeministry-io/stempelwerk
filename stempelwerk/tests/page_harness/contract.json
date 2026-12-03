@@ -16,6 +16,18 @@
 		"YYYY-MM-DD..YYYY-MM-DD"
 	],
 	"fetch_event": "stempelwerk_fetch",
+	"sync_role": "System Manager",
+	"sync_methods": [
+		"sync_plan",
+		"sync_confirm",
+		"sync_now"
+	],
+	"max_sync_rows": 100,
+	"sync_states": [
+		"done",
+		"stale",
+		"busy"
+	],
 	"refusal_keys": [
 		"refusal",
 		"refused"
@@ -68,7 +80,8 @@
 		"not_a_period",
 		"period_reversed",
 		"period_too_long",
-		"not_a_page"
+		"not_a_page",
+		"not_a_plan"
 	],
 	"refusals": [
 		"bad_kind",
@@ -78,6 +91,7 @@
 		"bad_customer",
 		"bad_state",
 		"bad_page",
+		"bad_plan",
 		"not_permitted"
 	],
 	"keys": {
@@ -182,6 +196,34 @@
 		"error": [
 			"code",
 			"message"
+		],
+		"sync_kind": [
+			"kind",
+			"takes_part",
+			"map",
+			"map_total",
+			"map_more",
+			"create",
+			"create_total",
+			"create_more",
+			"open",
+			"open_total",
+			"open_more"
+		],
+		"sync_row": [
+			"record",
+			"name",
+			"kimai_id",
+			"kimai_name",
+			"hidden",
+			"reason",
+			"text"
+		],
+		"sync_failure": [
+			"kind",
+			"record",
+			"code",
+			"text"
 		]
 	},
 	"methods": [
@@ -285,6 +327,49 @@
 			],
 			"realtime": null,
 			"doc": "Whether the import is set up: SetupStatus, each problem a SetupProblem code; never any part of the token."
+		},
+		{
+			"name": "sync_plan",
+			"verb": "POST",
+			"arguments": [],
+			"answer": [
+				"plan",
+				"writes",
+				"kinds"
+			],
+			"realtime": null,
+			"doc": "What a reconciliation of the master data would do now, as SyncPlan, for SYNC_ROLE alone: the checksum that names the plan, how many records it would map or create, and per kind the records to map, to create in Kimai and left open, each list with SYNC_ROW_KEYS and at most MAX_SYNC_ROWS rows. It writes nothing."
+		},
+		{
+			"name": "sync_confirm",
+			"verb": "POST",
+			"arguments": [
+				"plan"
+			],
+			"answer": [
+				"status",
+				"mapped",
+				"created",
+				"failed",
+				"stopped",
+				"message",
+				"failures",
+				"failures_total",
+				"failures_more"
+			],
+			"realtime": null,
+			"doc": "Carries the plan out that the argument names, as SyncConfirmed, for SYNC_ROLE alone: `status` is one of SYNC_STATES, `stale` when the plan is no longer what a reconciliation would do and `busy` while a run of the sync is under way, and with either nothing was written. It runs inside the request and stops after a share of the time a request may take; `stopped` then names why, and the next plan holds the rest."
+		},
+		{
+			"name": "sync_now",
+			"verb": "POST",
+			"arguments": [],
+			"answer": [
+				"queued",
+				"job"
+			],
+			"realtime": null,
+			"doc": "Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone."
 		}
 	]
 }
