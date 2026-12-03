@@ -174,7 +174,10 @@ Taking over before creating is what keeps a record from being created twice. Kim
 record only when its name is free, and it cannot be rolled back with the site's database: a run that stops between
 the create in Kimai and the mapping on the site leaves a record in Kimai that nothing points at, and the next run
 finds it by its name (`stempelwerk/tests/test_sync_no_duplicates.py`). A record that is taken over while Kimai
-hides it stays hidden until its next save in ERPNext; the mapping row says so in "Hidden in Kimai".
+hides it is shown at once, with a `PATCH` of `visible`: its record of ERPNext is in use, or it would not be sent.
+While "Hide and show in Kimai" is off, or when that change fails, the record stays hidden, the row says so in
+"Hidden in Kimai", and its note stays, so the next run treats it as any record that has its mapping
+(`_show` in `run.py`, `stempelwerk/tests/test_sync_hidden_customer.py`).
 
 The mapping is written by the mapping's own code, so the draft Timesheets that waited for it are resolved the
 moment it exists ([app.md](app.md#mappings)).
@@ -188,6 +191,16 @@ in the same step, and its outcome stands in the log before the project's. A proj
 ([the table of codes](#every-code-and-what-to-do)) (`_customer_in_kimai` in `run.py`,
 `stempelwerk/tests/test_sync_project.py`).
 
+**A customer that Kimai hides** takes no new project and no project that moves to it
+([kimai.md](kimai.md#showing-and-hiding)). So before a project is sent, the run looks at "Hidden in Kimai" of its
+customer's row. A customer that should be shown, because it is in use and, in the mode "Released only", released
+or needed by a project, is shown first, and that change stands in the log before the project as Updated
+(`_show_customer` in `run.py`). It is not shown while customers are Off, while "Hide and show in Kimai" is off, or
+when its own change failed in the same run. A project that would then be created under the hidden customer is
+refused before Kimai is asked, as `customer_hidden`; a project Kimai holds under that customer already is still
+taken over. No such project needs a save to get going: every run asks again, and the first one after the customer
+is shown sends it (`stempelwerk/tests/test_sync_hidden_customer.py`).
+
 ## A record that has its mapping
 
 A Customer, Project or Activity Type that has a row in the Kimai Mapping table is changed in Kimai, never created:
@@ -199,7 +212,7 @@ its name, whether Kimai shows it and, for a project, its customer go to the Kima
 | A save that changes none of the three | Sends nothing. The row keeps a checksum of what Kimai answered last ("Sent Fingerprint"), and the run compares what Kimai should hold with it. |
 | A changed name | Goes as a `PATCH`; "Kimai Name" of the row follows the name Kimai answers. |
 | Renaming the document | `rename_doc` writes the new name into the Target of every row, since Target is a Dynamic Link (`rename_dynamic_links`, `frappe/model/rename_doc.py:651-670`, called in line 178, at v16.61.0), so the row stays. A rename is no save and runs no `on_update`; the app follows it with `after_rename` (line 198), takes away the note of the old name and notes the record under the new one. Kimai gets a change only when the name a person reads changed with it. |
-| A project that moves to another customer | Moves in Kimai to the Kimai customer of the new one with the same `PATCH`; its time entries stay on the project and so follow it. A new customer that is not in Kimai yet is sent first. Kimai takes the move only to a customer it shows; a move under a hidden one is answered with 400 and reported as `record_refused`. |
+| A project that moves to another customer | Moves in Kimai to the Kimai customer of the new one with the same `PATCH`; its time entries stay on the project and so follow it. A new customer that is not in Kimai yet is sent first, and one in use that Kimai hides is shown first. Kimai takes the move only to a customer it shows; a move under a hidden one is answered with 400 and reported as `record_refused`, and sent again once the row of that customer says something else, that Kimai shows it for instance. |
 | A row made by hand | Has no checksum, so the first save of its record brings the Kimai record to the name and the visibility of ERPNext. |
 | The Kimai record is gone | A change Kimai answers with 404, while its list can be read and does not hold the record, is refused as `kimai_record_gone`. Nothing is created in its place, and the row stays until a person removes or changes it. |
 | Several rows point at the record | None of the Kimai records is changed; the record is refused as `mapped_ambiguous`. A record merged into another one by a rename hands its rows to that one and ends up here. |
@@ -414,8 +427,11 @@ What keeps a record from Kimai is one of two things, and the note says which (`_
 One refusal is narrower than the others. A record Kimai itself refused with 400 (`record_refused`) is held against
 the checksum of the values that would be sent, before anything is sent: the same values are not sent a second
 time. Such a record is sent again only after its name, its visibility or, for a project, its customer changed in
-ERPNext, also when the cause lay in Kimai and was put right there ([Known limits](#known-limits)). A reconciliation
-sends a record whatever its note says, since a person asked for it.
+ERPNext, also when the cause lay in Kimai and was put right there ([Known limits](#known-limits)). For a project
+the checksum also holds what the row of its customer says Kimai holds of the customer, its "Sent Fingerprint" and
+"Hidden in Kimai": Kimai refuses a project for its customer as well, so a refused project is sent again when the
+customer was renamed, hidden or shown through the sync (`_refused_by_kimai` in `run.py`). A reconciliation sends a
+record whatever its note says, since a person asked for it.
 
 ## Every code and what to do
 
@@ -435,10 +451,11 @@ Kimai, `stempelwerk/kimai/messages.py`; each has a German row.
 | `ambiguous_name` | Kimai holds several records of this name that no row names. | Map the right one by hand, or rename the others in Kimai. |
 | `mapped_ambiguous` | Several Kimai records are mapped to this record, so no change was sent to any. | Leave it, if the rows are meant; the record is then no longer kept up to date in Kimai. Otherwise remove the rows that are wrong and save the record. |
 | `kimai_record_gone` | The Kimai record of the row no longer exists. Nothing was created in its place. | Remove the row, or change it to the record that stands for it now. |
-| `record_refused` | Kimai answered the record with 400; the sentence gives Kimai's reasons. | Change the record in ERPNext; it is sent again once it has changed. |
+| `record_refused` | Kimai answered the record with 400; the sentence gives Kimai's reasons. | Change the record in ERPNext; it is sent again once it has changed, a project also once the row of its customer has. |
 | `project_without_customer` | The project has no customer, and Kimai has no project without one. | Set the customer of the project. |
 | `customer_switched_off` | The customer of the project is not in Kimai, and customers are Off. | Switch customers on, or map the customer by hand. |
 | `customer_disabled` | The customer of the project is disabled and not in Kimai. | Enable the customer, or map it by hand. |
+| `customer_hidden` | Kimai hides the customer of the project, by what its row says, and takes no new project under it. | Nothing, when the customer's own entry in the log says why it is not shown and that is put right: the project follows by itself. Otherwise take the customer into use, release it, or switch "Hide and show in Kimai" on. |
 | `customer_not_synced` | The customer of the project could not be sent, is not released, or is left open by the reconciliation. | See the customer's own entry in the log or the plan; release or map the customer. |
 | `customer_ambiguous` | Several Kimai customers are mapped to the customer of the project. | Create the project in Kimai and map it by hand. |
 | `create_switched_off` | Kimai lacks the record, and "Create in Kimai" is off. | Switch it on, or create the record in Kimai and map it. |
@@ -490,12 +507,12 @@ A code of the rules without a sentence of its own gets the general one, "This re
   sync takes the Kimai record for unknown and sends the name and the visibility of ERPNext, which renames the
   Kimai record if it was named differently and shows it if it was hidden. In the mode "Released only" this holds
   for a released record only.
-- **A record Kimai refused for a cause that lies in Kimai is sent again only after a change in ERPNext.** A project
-  refused because its Kimai customer was hidden by hand there is an example: showing the customer in Kimai changes
-  nothing the app can see, so the project waits until it is saved with another name, visibility or customer, or
-  until a reconciliation sends it.
-- **A record taken over while Kimai hides it stays hidden** until its next save in ERPNext, by the run and by the
-  reconciliation alike.
+- **A record Kimai refused for a cause that lies in Kimai is sent again only after a change the app can see.** A
+  project refused because its Kimai customer was hidden by hand there is an example: showing the customer in Kimai
+  changes nothing on the site, so the project waits until it is saved with another name, visibility or customer,
+  until a change of its customer went to Kimai through the sync, or until a reconciliation sends it.
+- **A record the reconciliation maps while Kimai hides it stays hidden** until its next save in ERPNext. The run
+  shows such a record at once.
 - **Several Kimai records mapped to one record of ERPNext are not kept up to date.** The mapping table allows it
   for the import; the sync then changes none of them (`mapped_ambiguous`), sends no project under such a customer
   (`customer_ambiguous`), and the note stays among "Still open".

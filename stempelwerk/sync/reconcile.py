@@ -306,7 +306,7 @@ def _one(state, note, *, row: Row) -> Outcome:
 			return run._pending(kind, record, None, run.CUSTOMER_NOT_SYNCED)
 		customer = mapped[0]
 	noted = run._note_of(kind, record)
-	sent = run._send(state, None, kind, record, row.name, customer)
+	sent = run._send(state, None, kind, record, row.name, customer, show=False)
 	if noted and sent.result in (CREATED, ADOPTED):
 		run._forget_note(noted)
 	return sent

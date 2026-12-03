@@ -216,6 +216,11 @@ def record_text(code: object, _: Translate) -> str:
 			)
 		case "customer_disabled":
 			return _("The customer of the project is disabled and not in Kimai, so the project is not sent.")
+		case "customer_hidden":
+			return _(
+				"Kimai hides the customer of the project and takes no new project under a hidden customer. The "
+				"project is sent once Kimai shows the customer again."
+			)
 		case "customer_not_synced":
 			return _(
 				"The customer of the project could not be sent to Kimai, so the project was not sent either."
