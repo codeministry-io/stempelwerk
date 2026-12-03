@@ -148,9 +148,9 @@ JOB_METHOD = "stempelwerk.sync.run.job"
 JOB_ID = "stempelwerk_sync"
 # The name of the lock, made a key of the site by Frappe's cache.
 LOCK = "stempelwerk_sync_lock"
-# How long the lock outlives a worker that died while holding it: longer than the timeout Frappe gives a job on the
-# short and default queues (300 seconds), so a living run never loses it.
-LOCK_SECONDS = 15 * 60
+# The queues a job of the sync runs in: `short` for the run a save or "Sync now" queues, `default` for the cron
+# entry (`scheduled`), and the timeout Frappe gives a job of either unless the site names another.
+JOB_QUEUES = ("short", "default")
 # How many records one scheduled run notes at most because Kimai shows them and should not, or the other way round
 # (`note_drift`); the rest is found by the next one.
 DRIFT_NOTES = 100
@@ -442,6 +442,19 @@ def _wanted(kind: str, record: str, values) -> bool:
 	return visible
 
 
+def lock_seconds() -> int:
+	"""How long the lock of a run outlives a worker that died while holding it: longer, by a margin, than the
+	longest timeout of the queues a job of the sync runs in, read as Frappe reads them (get_queues_timeout,
+	frappe/utils/background_jobs.py:54-73 at v16.61.0), and 15 minutes at least (rules.lock_seconds). A site may
+	raise the timeout of a queue; with a fixed lifetime the lock of a run that still works could expire there, and
+	a second run beside it could create a record twice. The time of a run is a share of the shorter timeout
+	(`run`), so the lock always outlives it."""
+	from frappe.utils.background_jobs import get_queues_timeout
+
+	timeouts = get_queues_timeout()
+	return rules.lock_seconds(timeouts.get(queue) or fetch.DEFAULT_JOB_TIMEOUT for queue in JOB_QUEUES)
+
+
 def lock_key() -> bytes:
 	"""The site's key of the lock in Frappe's cache."""
 	import frappe
@@ -465,7 +478,7 @@ def run_locked() -> Result | None:
 	the first error does not travel with it."""
 	import frappe
 
-	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
+	lock = frappe.cache.lock(lock_key(), timeout=lock_seconds(), blocking=False)
 	if not lock.acquire():
 		return None
 	started = datetime.now(UTC)

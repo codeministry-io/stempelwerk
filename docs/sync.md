@@ -107,8 +107,10 @@ sources are in [kimai.md](kimai.md#what-the-master-data-sync-needs).
    nothing and writes no record. "Sync now" on the form of the settings queues the same run at once.
 4. **One run at a time.** A run takes a lock of its own in the cache of the site (`stempelwerk_sync_lock`) without
    waiting and frees it on every path; a job that finds the lock taken ends at once, since the run that holds it
-   also takes the notes that arrive while it works. The lock expires after 15 minutes for a worker that died
-   holding it. It is not the lock of the fetch: a fetch and a sync may run at the same time.
+   also takes the notes that arrive while it works. For a worker that died holding it the lock expires after
+   15 minutes, or, on a site that gives the queues `short` or `default` a longer timeout, two minutes after the
+   longer of the two (`lock_seconds` in `rules.py` and `run.py`,
+   `stempelwerk/tests/test_sync_lock_time.py`): a run that still works never loses it. It is not the lock of the fetch: a fetch and a sync may run at the same time.
 5. **The run works the notes off** in a fixed order: customers, then projects, then activity types, since a project
    of Kimai needs its customer; inside a kind the notes that send a record before the ones that hide one, by the
    name of the record (`in_order` in `rules.py`, `_notes` in `run.py`). Each note is worked in a savepoint and

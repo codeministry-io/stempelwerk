@@ -98,6 +98,12 @@ PERMISSION_REFUSALS = 3
 RUN_SHARE = 0.7
 
 
+# How long the lock of the sync lives when its holder dies: never shorter than LOCK_FLOOR, and LOCK_MARGIN longer
+# than the longest time the work under it may take, so that a living run never loses it (`lock_seconds`).
+LOCK_FLOOR = 15 * 60
+LOCK_MARGIN = 2 * 60
+
+
 class SyncRuleError(ValueError):
 	"""A record, or a note of one, that the rules cannot turn into something to send. `code` is one of the codes
 	above; the text names the code alone, never a value of the record."""
@@ -317,6 +323,15 @@ def ends_run(code: object, refusals: int = 0) -> bool:
 	the count of `refusals_in_a_row` after the note). One missing permission does not end it: Kimai decides it per
 	call and per record."""
 	return (isinstance(code, str) and code in RUN_ENDING_CODES) or refusals >= PERMISSION_REFUSALS
+
+
+def lock_seconds(timeouts: Iterable[float]) -> int:
+	"""The lifetime of the lock of the sync in whole seconds, given the timeouts of what may hold it: those of the
+	queues a job of the sync runs in, or the time a request may take. The queue stops a job at its timeout, so a
+	lock that lives LOCK_MARGIN longer than the longest of them is never lost by a run that still works, however
+	high a site sets its timeouts; LOCK_FLOOR is the least it lives."""
+	longest = max(timeouts, default=0)
+	return max(LOCK_FLOOR, -int(-longest // 1) + LOCK_MARGIN)
 
 
 def deadline(begun: float, job_timeout: float) -> float:

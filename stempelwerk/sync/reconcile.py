@@ -168,11 +168,13 @@ def _locked(named: str | None) -> tuple[str, Result | None]:
 	carried out."""
 	import frappe
 
-	lock = frappe.cache.lock(run.lock_key(), timeout=run.LOCK_SECONDS, blocking=False)
+	# The lock outlives the request, however long the site lets one take (rules.lock_seconds).
+	seconds = request_seconds()
+	lock = frappe.cache.lock(run.lock_key(), timeout=rules.lock_seconds([seconds]), blocking=False)
 	if not lock.acquire():
 		return "busy", None
 	try:
-		until = rules.deadline(run.clock(), request_seconds())
+		until = rules.deadline(run.clock(), seconds)
 		read = _read()
 		if named is not None and read.plan.digest != named:
 			return "stale", None
