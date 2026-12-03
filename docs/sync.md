@@ -506,7 +506,8 @@ no log lists (`_work` in `run.py`, `stempelwerk/tests/test_sync_dead_notes.py`):
   its next save or with a reconciliation.
 - The note a run wrote for a customer nobody released that went ahead of a released project and was refused. It
   stays while a project that goes to Kimai still belongs to the customer, since it keeps that refusal from being
-  reported by every run, and goes once no such project is left.
+  reported by every run, and goes once no such project is left, or once a person mapped the customer by hand, as
+  no project sends it ahead from then on (`stempelwerk/tests/test_sync_only_released.py`).
 
 So the notes that remain are the ones something can still happen to, and a site without any takes no lock in the
 scheduled run.

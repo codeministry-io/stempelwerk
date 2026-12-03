@@ -823,10 +823,11 @@ def _work(state: _State, note) -> Outcome:
 		if not released_only:
 			# The kind is switched off: the note waits for the switch, as no save notes the record until then.
 			return outcome(SKIPPED, SWITCHED_OFF)
-		if note.state == REFUSED and note.kind == rules.Kind.CUSTOMER and _needed(note.record):
+		if not mapped and note.state == REFUSED and note.kind == rules.Kind.CUSTOMER and _needed(note.record):
 			# The note a run wrote for a customer nobody released that went ahead of a project and was refused
 			# (`_refuse`): it keeps that refusal from being reported by every run while a project needs the
-			# customer.
+			# customer. Once the customer has a mapping, one a person made by hand, no project sends it ahead
+			# any more, and the note goes like every other one that has nothing to send.
 			return outcome(SKIPPED, REFUSED_UNCHANGED)
 		# Noted while it was released, and not released any more before a run sent it, or a customer no project
 		# needs any longer: there is nothing to send, and no run could ever work the note off. The save that
