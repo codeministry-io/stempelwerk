@@ -112,9 +112,10 @@ class SyncFieldTest(SyncModeCase):
 				)
 
 	def test_the_removal_of_the_app_finds_the_fields_on_the_site(self):
-		"""Removing the app deletes every field of the registry it still finds (install.remove_fields, proven in
-		test_install.py and by the check after `bench uninstall-app`). The fields are not taken away and made anew
-		here: making a custom field changes the table, which commits whatever the test wrote before."""
+		"""Removing the app deletes every field of the registry it still finds (install.remove_fields). That the
+		three fields are taken away and made anew is shown in test_sync_fields_site.py, with the commit Frappe makes
+		after it looked at a table held back; here, where the test wrote settings and records before, they are only
+		looked for."""
 		remaining = install.remaining()
 
 		for doctype in SWITCHES:
