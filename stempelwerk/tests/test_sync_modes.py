@@ -5,8 +5,6 @@ For customers every mode is run against the fake Kimai, as their run exists. The
 is not built yet, so for those two kinds the note is what a mode decides here: a record without a note is never sent,
 and their test against Kimai comes with their run. All data is invented."""
 
-from unittest.mock import patch
-
 import frappe
 
 from stempelwerk import install, settings_rules
@@ -32,7 +30,6 @@ MODES = (OFF, RELEASED_ONLY, ALL)
 class SyncModeCase(SyncSwitchCase):
 	def setUp(self):
 		super().setUp()
-		install.ensure_fields()
 		self.kimai.permissions |= SYNC_PERMISSIONS
 		frappe.db.delete(MAPPING, {"kind": ["in", list(KINDS.values())]})
 		self.addCleanup(frappe.cache.delete_value, run.LOCK)
@@ -114,20 +111,15 @@ class SyncFieldTest(SyncModeCase):
 					install.MODULE,
 				)
 
-	def test_removing_the_app_takes_the_fields_away_and_a_migrate_brings_them_back(self):
-		"""With the registry narrowed to these fields, so that the fields of Timesheet, which hold the Kimai ids,
-		are left alone; the removal and the migrate work the registry whatever it holds."""
-		with patch.object(install, "CUSTOM_FIELDS", dict(fields.FIELDS)):
-			install.remove_fields()
-
-			for doctype in SWITCHES:
-				self.assertIsNone(frappe.get_meta(doctype).get_field(FIELD))
-				self.assertFalse(frappe.db.exists("Custom Field", {"dt": doctype, "fieldname": FIELD}))
-
-			install.ensure_fields()
+	def test_the_removal_of_the_app_finds_the_fields_on_the_site(self):
+		"""Removing the app deletes every field of the registry it still finds (install.remove_fields, proven in
+		test_install.py and by the check after `bench uninstall-app`). The fields are not taken away and made anew
+		here: making a custom field changes the table, which commits whatever the test wrote before."""
+		remaining = install.remaining()
 
 		for doctype in SWITCHES:
-			self.assertIsNotNone(frappe.get_meta(doctype).get_field(FIELD))
+			with self.subTest(doctype=doctype):
+				self.assertIn(f"{doctype}-{FIELD}", remaining)
 
 
 class SyncModeSettingsTest(SyncModeCase):
