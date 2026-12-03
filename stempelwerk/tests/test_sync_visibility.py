@@ -2,8 +2,9 @@
 hidden in Kimai, and taking them into use again shows them again.
 
 Kimai is read at the flag `visible` of the fake. Hiding a customer does not ask for its projects to be hidden
-first; Kimai itself stops listing the projects of a hidden customer and takes no new project under it. A record
-that is out of use before Kimai ever held it is not created there. All data is invented."""
+first; Kimai itself stops listing the projects of a hidden customer and takes no new project under it, so a
+customer in use that Kimai still hides is shown before a new project goes under it. A record that is out of use
+before Kimai ever held it is not created there. All data is invented."""
 
 import frappe
 
@@ -131,7 +132,7 @@ class HiddenCustomerTest(SyncedCase):
 		self.assertEqual((held.name, held.visible), ("Invented Renamed Under Hidden", False))
 		self.assertEqual(self.outcomes(result), [("Project", records["Project"], "hidden", None)])
 
-	def test_a_new_project_under_a_customer_kimai_hides_is_refused_by_kimai_and_not_created(self):
+	def test_a_customer_in_use_that_kimai_still_hides_is_shown_before_a_new_project_goes_under_it(self):
 		records = self.synced("Hidden Customer New Project")
 		self.set("Customer", records["Customer"], disabled=1)
 		run.run()
@@ -143,8 +144,12 @@ class HiddenCustomerTest(SyncedCase):
 		new = site_data.project("Invented Project Under A Hidden Customer", records["Customer"])
 		result = run.run()
 
-		self.assertEqual(self.outcomes(result), [("Project", new, "failed", "record_refused")])
-		self.assertEqual(len(self.kimai.projects), 1)
+		self.assertEqual(
+			self.outcomes(result),
+			[("Customer", records["Customer"], "updated", None), ("Project", new, "created", None)],
+		)
+		self.assertTrue(self.held("Customer", records["Customer"]).visible)
+		self.assertEqual(len(self.kimai.projects), 2)
 
 	def visible_projects(self) -> list:
 		"""The projects Kimai lists by default, the visible ones of visible customers."""

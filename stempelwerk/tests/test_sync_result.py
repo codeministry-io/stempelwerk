@@ -242,6 +242,7 @@ RECORD_CODES = (
 	"project_without_customer",
 	"customer_switched_off",
 	"customer_disabled",
+	"customer_hidden",
 	"customer_not_synced",
 	"customer_ambiguous",
 	"kimai_record_gone",
