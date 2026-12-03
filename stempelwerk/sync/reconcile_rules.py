@@ -20,10 +20,10 @@ open with a reason and is neither mapped nor created:
 Who takes part is decided as the run decides it. A kind whose mode is Off takes no part at all. Of a kind that goes
 as "Released only" the released records take part and no other, except the customer of a project that takes part:
 Kimai has no project without its customer. Such a customer is mapped or created only when the plan maps or creates
-a project of it; while all of them are left open, the customer takes no part either. A record that has its mapping is done and not looked at. A record out of
-use in ERPNext is neither mapped nor created (a Kimai Mapping refuses a target out of use, and the run creates no
-record only to hide it). A record that takes no part is not listed, and a record of Kimai that only such a record
-names is foreign.
+a project of it; while all of them are left open, the customer takes no part either. A record that has its mapping
+is done and not looked at. A record out of use in ERPNext is neither mapped nor created (a Kimai Mapping refuses a
+target out of use, and the run creates no record only to hide it). A record that takes no part is not listed, and a
+record of Kimai that only such a record names is foreign.
 
 A project is compared only with the projects of the customer of Kimai that its own customer is mapped to, or will be
 mapped to by this plan; under a customer the plan creates there is no project yet, so the project is created too.

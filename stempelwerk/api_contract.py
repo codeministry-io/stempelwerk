@@ -618,9 +618,10 @@ class SyncRow:
 	"""One record of a plan. `record` is the name of the document in ERPNext and `name` the name a person reads;
 	`kimai_id` and `kimai_name` are the record of Kimai, and `hidden` says that Kimai hides it. `kimai_customer`
 	is the id of the customer of Kimai a project is mapped or created under, None while the plan creates that
-	customer and for every row that is no project to map or create. A record to map names both sides, one to create the side of ERPNext, and one left open the side it is of, with the stable code
-	of the `reason` and its sentence as `text`. Every name is data: the sentence holds none, and whoever shows a
-	row writes its names as text, never as markup."""
+	customer and for every row that is no project to map or create. A record to map names both sides, one to
+	create the side of ERPNext, and one left open the side it is of, with the stable code of the `reason` and its
+	sentence as `text`. Every name is data: the sentence holds none, and whoever shows a row writes its names as
+	text, never as markup."""
 
 	record: str | None = None
 	name: object = None
