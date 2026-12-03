@@ -427,6 +427,14 @@ site, 120 seconds unless set: `bench/config/supervisor.py:47` and `bench/config/
 5.31.1); `stopped` is then `time_budget`, and the next plan holds what is left. A record the reconciliation maps loses the note a save left for
 it.
 
+**A save during a reconciliation.** The job such a save queues finds the lock held and ends, as it does beside a
+run, which takes the note along; the reconciliation works off no note. So a reconciliation that held the lock,
+also one that answered `stale` or ended early, queues one run for after the commit of its request when a note is
+there by then (`catch_up` in `run.py`, `_locked` in `reconcile.py`), and the record does not wait for the next
+scheduled run. A request that ends in an error, a Kimai that cannot be read for instance, is rolled back, and what
+it registered for its commit goes with it (`frappe/database/database.py:1256` at v16.61.0); the scheduled run takes
+such a note.
+
 **Who may call it.** The three methods are for the System Manager alone (`SYNC_ROLE` in
 `stempelwerk/api_contract.py`, `check_access` in `stempelwerk/api.py`). A role of the import overview does not open
 them, and neither does the right to write the settings, which the Accounts Manager has: the form shows the two

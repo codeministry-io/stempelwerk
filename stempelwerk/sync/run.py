@@ -332,6 +332,24 @@ def _enqueue() -> None:
 		_log_error()
 
 
+def catch_up() -> None:
+	"""Queue one run for after the commit of the transaction at hand when a note is there by then, called by the
+	reconciliation once it freed the lock (stempelwerk.sync.reconcile).
+
+	While the reconciliation holds the lock, the job a save queued finds the lock held and ends (`run_locked`),
+	in the belief that a run holds it, which takes the note. The reconciliation works off no note, so without
+	this the record would wait for the scheduled run. The notes are counted after the commit and not before: a
+	note saved while the reconciliation worked may lie behind what its transaction can see."""
+	import frappe
+
+	frappe.db.after_commit.add(_enqueue_noted)
+
+
+def _enqueue_noted() -> None:
+	if _open():
+		_enqueue()
+
+
 def enqueue() -> SyncQueued:
 	"""Queue one run now, for a person who asks for it in the form of the settings, unless one is queued or
 	running already, and answer whether it was queued and the id of its job. The run is the one a save queues:

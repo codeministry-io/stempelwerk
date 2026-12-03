@@ -174,7 +174,8 @@ def confirm(named: str) -> SyncConfirmed:
 def _locked(named: str | None) -> tuple[str, Result | None]:
 	"""Under the lock of the sync: read both sides and carry the plan out, unless a checksum is named and the plan
 	has another one. Answers how it went, as a state of api_contract.SYNC_STATES, and the result when the plan was
-	carried out."""
+	carried out. Once the lock is free again, a run is queued for the notes that are there after the commit of
+	the request (run.catch_up)."""
 	import frappe
 
 	# The lock outlives the request, however long the site lets one take (rules.lock_seconds).
@@ -190,6 +191,8 @@ def _locked(named: str | None) -> tuple[str, Result | None]:
 		return "done", _carry_out(read, until)
 	finally:
 		run._release(lock)
+		# A record saved meanwhile queued a job that found this lock held and ended; its note waits.
+		run.catch_up()
 
 
 def _read() -> _Read:
