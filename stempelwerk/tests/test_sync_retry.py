@@ -645,7 +645,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		self.assertEqual((self.creates("Customer"), self.creates("Project")), (2, 1))
 		self.assertEqual(self.notes(), [])
 
-	def test_a_refused_record_that_meets_an_outage_is_pending_and_reported_again(self):
+	def test_a_refused_record_that_meets_an_outage_stays_refused_and_is_not_reported_again(self):
 		self.kimai.add_customer("Invented Customer With A Namesake And An Outage Ltd")
 		self.kimai.add_customer("Invented Customer With A Namesake And An Outage Ltd")
 		record = self.make("Customer", "Invented Customer With A Namesake And An Outage Ltd")
@@ -655,11 +655,12 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		self.kimai.fail_next(ErrorCode.TIMEOUT)
 		outage = run.run_locked()
 
+		# The outage is reported; the note keeps the refusal it holds.
 		self.assertEqual(self.failed(outage), [("Customer", record, "timeout")])
-		self.assertEqual(self.states(), [("Customer", record, "Pending", "timeout")])
+		self.assertEqual(self.states(), [("Customer", record, "Refused", "ambiguous_name")])
 
 		back = run.run_locked()
 
-		self.assertEqual(self.failed(back), [("Customer", record, "ambiguous_name")])
+		self.assertEqual(self.failed(back), [])
 		self.assertEqual(self.states(), [("Customer", record, "Refused", "ambiguous_name")])
-		self.assertEqual(len(self.logs()), 3)
+		self.assertEqual(len(self.logs()), 2)
