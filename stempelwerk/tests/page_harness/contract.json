@@ -215,6 +215,7 @@
 			"name",
 			"kimai_id",
 			"kimai_name",
+			"kimai_customer",
 			"hidden",
 			"reason",
 			"text"

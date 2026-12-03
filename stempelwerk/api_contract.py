@@ -601,7 +601,7 @@ SYNC_KIND_KEYS = (
 	"takes_part",
 	*(f"{part}{suffix}" for part in SYNC_PARTS for suffix in ("", "_total", "_more")),
 )
-SYNC_ROW_KEYS = ("record", "name", "kimai_id", "kimai_name", "hidden", "reason", "text")
+SYNC_ROW_KEYS = ("record", "name", "kimai_id", "kimai_name", "kimai_customer", "hidden", "reason", "text")
 SYNC_FAILURE_KEYS = ("kind", "record", "code", "text")
 # The kinds of master data, in the order a plan lists them and carries them out; the values of MappingKind
 # without the user, which the app never writes to Kimai.
@@ -611,8 +611,9 @@ SYNC_KINDS = tuple(kind.value for kind in MappingKind if kind is not MappingKind
 @dataclass(frozen=True, slots=True)
 class SyncRow:
 	"""One record of a plan. `record` is the name of the document in ERPNext and `name` the name a person reads;
-	`kimai_id` and `kimai_name` are the record of Kimai, and `hidden` says that Kimai hides it. A record to map
-	names both sides, one to create the side of ERPNext, and one left open the side it is of, with the stable code
+	`kimai_id` and `kimai_name` are the record of Kimai, and `hidden` says that Kimai hides it. `kimai_customer`
+	is the id of the customer of Kimai a project is mapped or created under, None while the plan creates that
+	customer and for every row that is no project to map or create. A record to map names both sides, one to create the side of ERPNext, and one left open the side it is of, with the stable code
 	of the `reason` and its sentence as `text`. Every name is data: the sentence holds none, and whoever shows a
 	row writes its names as text, never as markup."""
 
@@ -623,6 +624,7 @@ class SyncRow:
 	hidden: bool = False
 	reason: str | None = None
 	text: str | None = None
+	kimai_customer: int | None = None
 
 	def as_json(self) -> dict:
 		return {
@@ -630,6 +632,7 @@ class SyncRow:
 			"name": None if self.name is None else str(self.name),
 			"kimai_id": self.kimai_id,
 			"kimai_name": self.kimai_name,
+			"kimai_customer": self.kimai_customer,
 			"hidden": bool(self.hidden),
 			"reason": self.reason,
 			"text": self.text,

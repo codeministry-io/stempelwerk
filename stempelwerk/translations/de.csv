@@ -481,5 +481,7 @@ The plan could not be read. The message says why.,Der Plan konnte nicht gelesen 
 Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschrieben …
 {0} (Kimai ID {1}),{0} (Kimai-ID {1})
 "{0} (Kimai ID {1}, hidden in Kimai)","{0} (Kimai-ID {1}, in Kimai ausgeblendet)"
+"{0}, under the customer this plan creates","{0}, unter dem Kunden, den dieser Plan anlegt"
+"{0}, under the customer with Kimai ID {1}","{0}, unter dem Kunden mit der Kimai-ID {1}"
 {0} must be the checksum the reconciliation answered. Open the reconciliation again.,"{0} muss die Prüfsumme sein, die der Abgleich geantwortet hat. Öffnen Sie den Abgleich erneut."
 … and {0} more,… und {0} weitere

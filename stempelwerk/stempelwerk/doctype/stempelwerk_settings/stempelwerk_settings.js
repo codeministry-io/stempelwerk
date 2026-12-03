@@ -151,7 +151,7 @@ function plan_of(plan) {
 		}
 		for (const part of PARTS) {
 			box.appendChild(element("div", part_label(part, kind[`${part}_total`]), "bold"));
-			box.appendChild(list_of(kind[part].map((row) => row_text(part, row)), kind[`${part}_total`]));
+			box.appendChild(list_of(kind[part].map((row) => row_text(kind.kind, part, row)), kind[`${part}_total`]));
 		}
 	}
 	return box;
@@ -178,14 +178,24 @@ function part_label(part, total) {
 	return __("Left open ({0})", [total]);
 }
 
-function row_text(part, row) {
+function row_text(kind, part, row) {
 	const kimai = row.hidden
 		? __("{0} (Kimai ID {1}, hidden in Kimai)", [row.kimai_name, row.kimai_id])
 		: __("{0} (Kimai ID {1})", [row.kimai_name, row.kimai_id]);
-	if (part === "map") return __("{0} ↔ {1}", [named(row), kimai]);
-	if (part === "create") return named(row);
+	if (part === "map") return under(kind, row, __("{0} ↔ {1}", [named(row), kimai]));
+	if (part === "create") return under(kind, row, named(row));
 	const subject = row.kimai_id ? __("In Kimai: {0}", [kimai]) : __("In ERPNext: {0}", [named(row)]);
 	return __("{0}. {1}", [subject, row.text || ""]);
+}
+
+function under(kind, row, text) {
+	// A project is mapped or created under one customer of Kimai, which the plan names: the server carries the
+	// plan out only while the project would still go under that one.
+	if (kind !== "Project") return text;
+	if (row.kimai_customer === null || row.kimai_customer === undefined) {
+		return __("{0}, under the customer this plan creates", [text]);
+	}
+	return __("{0}, under the customer with Kimai ID {1}", [text, row.kimai_customer]);
 }
 
 function named(row) {

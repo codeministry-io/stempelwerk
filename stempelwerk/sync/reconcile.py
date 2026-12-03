@@ -90,6 +90,7 @@ def shown() -> SyncPlan:
 			name=clean(one.name),
 			kimai_id=one.kimai_id,
 			kimai_name=clean(one.kimai_name),
+			kimai_customer=one.kimai_customer,
 			hidden=one.hidden,
 			reason=one.reason,
 			text=reconcile_rules.reason_text(one.reason, _) if one.reason else None,
@@ -297,7 +298,8 @@ def _carry_out(read: _Read, until: float) -> Result:
 def _one(state, note, *, row: Row) -> Outcome:
 	"""One record of the plan, by the steps of the run for a record without a mapping. A project goes under the
 	customer of Kimai its customer is mapped to by now, which the plan carried out before it; without that one
-	mapping it is not sent.
+	mapping it is not sent, and neither when the mapping names another customer of Kimai than the plan showed for
+	the project, which only a mapping made by hand at this very moment brings about.
 
 	The record is sent whatever its note says: a person asked for it, so a refusal the run would not repeat is
 	tried again. Once the record is mapped its note has nothing left to say and is taken away, unless the record
@@ -306,7 +308,7 @@ def _one(state, note, *, row: Row) -> Outcome:
 	customer = None
 	if kind == rules.Kind.PROJECT:
 		mapped = run._kimai_ids_of(rules.Kind.CUSTOMER, row.customer)
-		if len(mapped) != 1:
+		if len(mapped) != 1 or row.kimai_customer not in (None, mapped[0]):
 			return run._pending(kind, record, None, run.CUSTOMER_NOT_SYNCED)
 		customer = mapped[0]
 	noted = run._note_of(kind, record)

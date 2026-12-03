@@ -106,7 +106,10 @@ class Side:
 class Row:
 	"""One record of a plan. A record to map names both sides, one to create the record of ERPNext alone, and one
 	left open the side it is of with the reason: `record` and `name` for ERPNext, `kimai_id` and `kimai_name` for
-	Kimai. `hidden` says that Kimai hides the record, `customer` names the customer of a project in ERPNext."""
+	Kimai. `hidden` says that Kimai hides the record, `customer` names the customer of a project in ERPNext.
+	`kimai_customer` is the id of the customer of Kimai a project is mapped or created under: the one a mapping
+	gives its customer, or the one this plan maps its customer to; it is None while the plan creates that customer,
+	which has no id yet, and for every other row."""
 
 	record: str | None = None
 	name: object = None
@@ -115,6 +118,7 @@ class Row:
 	hidden: bool = False
 	customer: str | None = None
 	reason: str | None = None
+	kimai_customer: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,8 +158,9 @@ class Plan:
 	@property
 	def digest(self) -> str:
 		"""A checksum of the whole plan, every row of every list: the same for the same plan, another one as soon
-		as a record is mapped, created or left open differently. The confirmation names it, so that what is carried
-		out is what was shown. 64 characters of lower-case hex."""
+		as a record is mapped, created or left open differently, or a project would go under another customer of
+		Kimai. The confirmation names it, so that what is carried out is what was shown. 64 characters of
+		lower-case hex."""
 		canonical = json.dumps(
 			[
 				[one.kind.value, one.takes_part]
@@ -298,6 +303,8 @@ def _matched(
 		there = found.get(key, [])
 		reason = _undecided(claimants, there, side.mapped, create)
 		record = claimants[0]
+		# The scope of a project is the customer of Kimai it goes under, unless the plan creates that customer.
+		under = key[0] if isinstance(key[0], int) else None
 		if reason:
 			opened.extend(_open(claimant, reason) for claimant in claimants)
 		elif there:
@@ -310,10 +317,13 @@ def _matched(
 					kimai_name=there[0].name,
 					hidden=not there[0].visible,
 					customer=record.customer,
+					kimai_customer=under,
 				)
 			)
 		else:
-			created.append(Row(record=record.record, name=key[1], customer=record.customer))
+			created.append(
+				Row(record=record.record, name=key[1], customer=record.customer, kimai_customer=under)
+			)
 	theirs = []
 	for key, there in found.items():
 		for held in there:

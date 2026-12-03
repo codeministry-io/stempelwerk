@@ -392,14 +392,17 @@ nothing. The dialog writes every name with `textContent`, so a name of Kimai or 
 
 | Method of `stempelwerk.api` | Verb | Argument | Answer |
 |---|---|---|---|
-| `sync_plan` | POST | none | `plan`, the checksum that names the plan (SHA-256 over every row of it, `Plan.digest` in `reconcile_rules.py`); `writes`, how many records it would map or create; `kinds`, per kind `takes_part` and the lists `map`, `create` and `open`, each cut at 100 rows with `<list>_total` and `<list>_more`. It writes nothing, on the site or in Kimai. It is a POST although it only reads: it sends the stored token to Kimai, as "Check Connection" does, and no link may start that. |
+| `sync_plan` | POST | none | `plan`, the checksum that names the plan (SHA-256 over every row of it, `Plan.digest` in `reconcile_rules.py`); `writes`, how many records it would map or create; `kinds`, per kind `takes_part` and the lists `map`, `create` and `open`, each cut at 100 rows with `<list>_total` and `<list>_more`. A project to map or to create names the Kimai customer it goes under as `kimai_customer`, which is empty while the plan creates that customer; the dialog shows it. It writes nothing, on the site or in Kimai. It is a POST although it only reads: it sends the stored token to Kimai, as "Check Connection" does, and no link may start that. |
 | `sync_confirm` | POST | `plan`, the checksum of the plan on the screen | `status`: `done`, `stale` or `busy`; `mapped`, `created`, `failed`; `stopped` and `message` when it ended early; `failures`, the failed records with code and sentence, cut at 100. |
 | `sync_now` | POST | none | `queued`, `job`: queues the run a save queues, unless one is queued or running already. |
 
 **The checksum refuses a plan that is out of date.** A confirmation makes the plan anew under the lock of the sync,
 from both sides as they are at that moment, and carries it out only when its checksum is the one named. When a
 record, a mapping or a setting changed since the plan was shown, the checksums differ, the answer is `stale`,
-nothing is written, and the dialog shows the plan as it is now. `busy` means a run held the lock; nothing was read
+nothing is written, and the dialog shows the plan as it is now. The row of a project holds the Kimai customer it
+goes under, so a customer that was mapped to another Kimai record meanwhile makes the plan stale as well, also
+while customers are Off and their list is not compared; and a project is not sent when the row of its customer
+names another Kimai customer at the moment it is carried out (`customer_not_synced`). `busy` means a run held the lock; nothing was read
 or written (`confirm` and `_locked` in `reconcile.py`, `stempelwerk/tests/test_reconcile_plan.py`).
 
 **Carrying out.** Customers before projects, inside a kind the records to map before the ones to create, each
