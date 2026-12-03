@@ -139,13 +139,17 @@ fail the same way:
 A missing permission does not end a run: Kimai decides it per call and per record
 ([kimai.md](kimai.md#permissions-of-the-tokens-user)). The run counts the refusals per call, creating a customer
 or changing a project for instance. Once Kimai refused the same call for three notes in a row
-(`PERMISSION_REFUSALS`), the token lacks the permission as a whole, and the run leaves the rest of the notes of
-that kind as they are, without a request, and goes on with the other kinds, whose permissions may exist. The three
-refused records stand in the log with the permission to grant; the ones left are counted under "Still open" and
-tried by the next run. A project whose customer would have to be created waits as `customer_not_synced` once
-customers are left. A note that asked Kimai nothing, because it is refused as before, unchanged or of a kind that
-is switched off, neither counts nor starts the count again; any other answer of Kimai does start it again
-(`refusals_in_a_row` and `refused_too_often` in `rules.py`, `run` in `run.py`). A reconciliation, which a person
+(`PERMISSION_REFUSALS`), the token lacks the permission as a whole, and the run sends that call no more: a note
+that would need it is left as it is, without a request. Every other call goes on, those of the same kind among
+them, whose permissions may exist: with a token that may not create customers, a customer Kimai holds is still
+renamed, hidden and shown, and one of Kimai with the name of a new customer is still taken over, which needs no
+create. Creating a record asks for one permission of Kimai per kind and every change of one, its name or whether
+Kimai shows it, for another. The three refused records stand in the log with the permission to grant; the ones
+left are counted under "Still open" and tried by the next run. A project whose customer would have to be created
+waits as `customer_not_synced` once the create of customers is left. A note that asked Kimai nothing, because it
+is refused as before, unchanged, of a kind that is switched off or passed over for a call that is left, neither
+counts nor starts the count again; any other answer of Kimai does start it again (`refusals_in_a_row` and
+`refused_too_often` in `rules.py`, `run` and `_left` in `run.py`). A reconciliation, which a person
 waits for, still ends at the third refusal of a call in a row. A single failed record never ends a run either; it
 keeps its note, and the run goes on with the next one. The timeout of the queue is the one exception a run lets pass, and it
 still writes its log record and frees the lock first (`run_locked` in `run.py`,

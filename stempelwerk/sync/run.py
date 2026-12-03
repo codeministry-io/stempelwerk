@@ -94,9 +94,9 @@ A failure of a record never raises out of a run. The record keeps its note, the 
 code and the sentence of the reason, without the token (the client cuts it out of every text), and the run goes on
 with the next note. It ends early when the next note would fail the same way: the list of Kimai cannot be read, a
 token Kimai refuses, a Kimai that does not answer (rules.ends_run), or the time of its job is used up
-(rules.deadline). A call that Kimai refused for a missing permission three notes in a row does not end the run: the
-rest of the notes of that kind is left for the next run, and the other kinds, whose permissions may exist, are
-still sent (rules.refusals_in_a_row, `_State.left`). The sentence of a missing permission names
+(rules.deadline). A call that Kimai refused for a missing permission three notes in a row does not end the run: that
+call is sent no more in this run, and a note that would need it is left for the next one, while every other call,
+of the same kind as well, whose permission may exist, is still sent (rules.refusals_in_a_row, `_left`). The sentence of a missing permission names
 the permission of the refused call (stempelwerk.kimai.messages.permission_text), on the record and on the run.
 Only what no rule foresaw goes to the Error Log, as a traceback with the API token cut out of it (`_log_error`). The
 one exception a run lets pass is the timeout of the queue (stempelwerk.kimai.site.queue_timeout): swallowed, it
@@ -126,7 +126,7 @@ from datetime import UTC, datetime
 from stempelwerk import settings_rules
 from stempelwerk.api_contract import SyncQueued
 from stempelwerk.kimai import fetch, site
-from stempelwerk.kimai.client import MASK, ErrorCode, KimaiError
+from stempelwerk.kimai.client import MASK, Call, ErrorCode, KimaiError
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.sync import fields, rules
 from stempelwerk.sync import hooks as sync_hooks
@@ -216,6 +216,14 @@ CLIENT_CALLS = {
 	),
 }
 
+# The call Kimai names a missing permission by (KimaiError.call) for the create of a record of each kind and for
+# every change of one: the whole record, its name or `visible` alone all ask for the same permission of Kimai.
+PERMISSION_CALLS = {
+	rules.Kind.CUSTOMER: (Call.CREATE_CUSTOMER, Call.UPDATE_CUSTOMER),
+	rules.Kind.PROJECT: (Call.CREATE_PROJECT, Call.UPDATE_PROJECT),
+	rules.Kind.ACTIVITY: (Call.CREATE_ACTIVITY, Call.UPDATE_ACTIVITY),
+}
+
 # Why a note was skipped, left or failed, beyond the codes of the client, of the rules and of the result
 # (stempelwerk.sync.result).
 SWITCHED_OFF = "switched_off"
@@ -263,8 +271,8 @@ class _State:
 	along: list = field(default_factory=list)
 	failed_customers: set = field(default_factory=set)
 	# How many notes in a row Kimai refused each call for a missing permission (rules.refusals_in_a_row), by the
-	# kind and the call; the calls it refused for the note at hand (`_describe`); and the kinds a run leaves alone
-	# for the rest of its time, because one of their calls was refused too often.
+	# kind and the call; the calls it refused for the note at hand (`_describe`); and the calls, by the kind as
+	# well, that a run sends no more for the rest of its time, because Kimai refused them too often (`_left`).
 	refusals: dict = field(default_factory=dict)
 	denied: list = field(default_factory=list)
 	left: set = field(default_factory=set)
@@ -674,11 +682,6 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 				state.stopped_text = sync_result.run_text(TIME_BUDGET, _)
 				break
 			state.taken.add(note.name)
-			if note.kind in state.left:
-				# Kimai refused a call of this kind three notes in a row: the token lacks the permission, and
-				# asking once more per note would bring the same answer. The note stays as it is for the next run.
-				outcomes.append(Outcome(note.kind, note.record, SKIPPED, rules.PERMISSION_MISSING))
-				continue
 			outcome = _work_guarded(state, note)
 			# A customer sent ahead of its project stands before the project, as it was sent.
 			done = [*state.along, outcome]
@@ -687,10 +690,16 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 			state.failed_customers.update(
 				one.record for one in done if one.kind == rules.Kind.CUSTOMER and one.result == FAILED
 			)
-			state.refusals = rules.refusals_in_a_row(state.refusals, state.denied, (one.code for one in done))
+			# A note passed over for a call that is left asked Kimai nothing and says nothing about any permission:
+			# the counts of the other calls stay as they are.
+			if not all(_passed_over(one) for one in done):
+				state.refusals = rules.refusals_in_a_row(
+					state.refusals, state.denied, (one.code for one in done)
+				)
 			state.denied.clear()
-			# The kind of a call refused too often is left for the rest of the run; the other kinds go on.
-			state.left.update(kind for kind, _call in rules.refused_too_often(state.refusals))
+			# A call refused too often is left for the rest of the run; every other call goes on, those of the
+			# same kind among them, whose permissions may exist.
+			state.left.update(rules.refused_too_often(state.refusals))
 			if state.stopped is not None:
 				break
 	return Result(
@@ -700,6 +709,23 @@ def run(outcomes: list[Outcome] | None = None) -> Result:
 		started=started,
 		finished=datetime.now(UTC),
 	)
+
+
+def _left(state: _State, kind: str, *, create: bool = False) -> bool:
+	"""Whether the run sends no more creates, or no more changes, of a kind: Kimai refused that call three notes in
+	a row, so the token lacks the permission, and asking once more per note would bring the same answer. Asked
+	where the call would be made, so a note that needs another call of the kind is still worked."""
+	return (str(kind), PERMISSION_CALLS[kind][0 if create else 1]) in state.left
+
+
+def _left_out(kind: str, record: str) -> Outcome:
+	"""What becomes of a note whose call is left (`_left`): nothing is sent, and the note stays as it is for the
+	next run."""
+	return Outcome(kind, record, SKIPPED, rules.PERMISSION_MISSING)
+
+
+def _passed_over(outcome: Outcome) -> bool:
+	return outcome.result == SKIPPED and outcome.code == rules.PERMISSION_MISSING
 
 
 def _notes() -> list:
@@ -865,8 +891,9 @@ def _visibility_first(state: _State, note, kimai_id: int, visible: bool) -> Outc
 	Kimai" is on. The change is counted before the refusal (`_State.along`).
 
 	Answers None when the refusal may follow, and otherwise what ends the work on the note: an outage, which leaves
-	the note pending so that the next run tries again, or a refusal of this very change by Kimai, which is
-	reported once and held against the note like any other."""
+	the note pending so that the next run tries again, a change the run sends no more (`_left`), which leaves the
+	note as it is, or a refusal of this very change by Kimai, which is reported once and held against the note like
+	any other."""
 	from frappe import _
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
@@ -884,6 +911,8 @@ def _visibility_first(state: _State, note, kimai_id: int, visible: bool) -> Outc
 		(KIMAI_RECORD_GONE, gone),
 	):
 		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
+	if _left(state, kind):
+		return _left_out(kind, record)
 	try:
 		changed = getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, visible)
 	except KimaiError as error:
@@ -975,6 +1004,8 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 	if not (parts.name or parts.visible):
 		# Nothing of what changed may go; the note waits, refused, until the switch or the record changes.
 		return _refuse(kind, record, note, parts.off, {})
+	if _left(state, kind):
+		return _left_out(kind, record)
 
 	try:
 		changed = _change(state, kind, kimai_id, payload, parts)
@@ -1036,6 +1067,8 @@ def _hide(state: _State, note) -> Outcome:
 	refused = rules.refusal_fingerprint(kind, RECORD_REFUSED, {"kimai_id": kimai_id})
 	if (note.state, note.error_code, note.sent_fingerprint) == (REFUSED, RECORD_REFUSED, refused):
 		return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
+	if _left(state, kind):
+		return _left_out(kind, record)
 	try:
 		getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, False)
 	except KimaiError as error:
@@ -1144,10 +1177,6 @@ def _customer_in_kimai(state: _State, customer: str, *, along: bool = True) -> i
 		return _Unsent(CUSTOMER_NOT_SYNCED, True, {"customer": customer, "code": NOT_RELEASED})
 	if customer in state.failed_customers:
 		return _customer_unsent(customer)
-	if rules.Kind.CUSTOMER in state.left:
-		# Kimai refused the token a call for customers three notes in a row; this run asks for no further one,
-		# and the project waits for its customer like one whose customer failed at an outage.
-		return _Unsent(CUSTOMER_NOT_SYNCED)
 	# The note before the values, as the run reads them of every record (`_forget_note`).
 	note = _note_of(rules.Kind.CUSTOMER, customer)
 	values = frappe.db.get_value(doctype, customer, [NAME_FIELDS[doctype], "disabled"], as_dict=True)
@@ -1156,7 +1185,10 @@ def _customer_in_kimai(state: _State, customer: str, *, along: bool = True) -> i
 	if not rules.visible(rules.Kind.CUSTOMER, disabled=values.disabled):
 		return _Unsent(CUSTOMER_DISABLED, True, {"customer": customer})
 	sent = _send(state, note, rules.Kind.CUSTOMER, customer, values[NAME_FIELDS[doctype]])
-	if sent.code != REFUSED_UNCHANGED:
+	# A customer the run said nothing new about is not listed with the project: one refused as before, and one
+	# whose create Kimai refused the token three notes in a row, which this run asks for no more (`_left`). The
+	# project then waits for its customer like one whose customer failed at an outage.
+	if sent.result != SKIPPED:
 		state.along.append(sent)
 	if sent.result in (CREATED, ADOPTED):
 		return _kimai_ids_of(rules.Kind.CUSTOMER, customer)[0]
@@ -1197,9 +1229,9 @@ def _show_customer(state: _State, customer: str, kimai_id: int) -> None:
 def _show(state: _State, kind: str, kimai_id: int) -> bool:
 	"""Show a record of Kimai that the mapping says Kimai hides, with a PATCH that names `visible` alone, and keep
 	on the mapping what Kimai answered; whether Kimai shows the record now. Nothing is sent while "Hide and show in
-	Kimai" is off. A failure says nothing here and leaves the record hidden and the mapping as it was: the note of
+	Kimai" is off, or once the run sends no more changes of the kind (`_left`). A failure says nothing here and leaves the record hidden and the mapping as it was: the note of
 	the record, or the comparison of the scheduled run, brings it up again and reports it."""
-	if not site.sync_action(settings_rules.SYNC_HIDE):
+	if not site.sync_action(settings_rules.SYNC_HIDE) or _left(state, kind):
 		return False
 	try:
 		changed = getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, True)
@@ -1302,6 +1334,8 @@ def _send(
 				# Kimai takes no new project under a customer it hides. The run asks here again and creates the
 				# project once the mapping of the customer says that Kimai shows it.
 				return refuse(CUSTOMER_HIDDEN, {"customer": customer})
+			if _left(state, kind, create=True):
+				return _left_out(kind, record)
 			created = getattr(_client(state), CLIENT_CALLS[kind][1])(**payload.values())
 			records.append(created)
 			held, result = created, CREATED
