@@ -7,6 +7,20 @@ notes.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-13
+
+No change to the app: the code, the DocTypes, the fields and the scheduled jobs are those of 0.2.0, so a site that
+runs 0.2.0 needs no `bench migrate` for this version. 0.2.1 is the first version with an annotated tag, which a
+build that installs the app with `bench get-app` from a tag can pin and check; the tag `v0.2.0` stays as it is.
+
+### Changed
+
+- The start page of the documentation site at https://codeministry-io.github.io/stempelwerk/ now shows all three
+  diagrams, each linking to its interactive version, beside the list of pages. Every other page is headed by the
+  logo of the app as the link back to the start page, and both readmes link the site.
+- The guard rail in `AGENTS.md` on what the app changes in Kimai names the master data sync beside the export mark,
+  each behind its switches, and the tests that hold it.
+
 ## [0.2.0] - 2026-12-03
 
 Stempelwerk no longer creates invoices. It imports time entries from Kimai as Timesheets, marks them as exported in
@@ -169,6 +183,7 @@ source at 2.74.0; it has never run against a real Kimai or a productive ERPNext,
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.2.0...main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.2.1...main
+[0.2.1]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.2.1
 [0.2.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.2.0
 [0.1.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.1.0
