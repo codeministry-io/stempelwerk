@@ -15,9 +15,9 @@ build that installs the app with `bench get-app` from a tag can pin and check; t
 
 ### Changed
 
-- The documentation is served as one site at https://codeministry-io.github.io/stempelwerk/: its start page shows
-  the three diagrams in their interactive versions, every page is headed by the logo of the app as the link back to
-  the start page, and both readmes link the site.
+- The documentation site at https://codeministry-io.github.io/stempelwerk/ has a start page of its own: it lists
+  every page of the documentation and shows the three diagrams, each linking to its interactive version. Every other
+  page is headed by the logo of the app as the link back to the start page, and both readmes link the site.
 - The guard rail in `AGENTS.md` on what the app changes in Kimai names the master data sync beside the export mark,
   each behind its switches, and the tests that hold it.
 
