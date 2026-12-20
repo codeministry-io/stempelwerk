@@ -1,7 +1,8 @@
 <template>
 	<div class="stempelwerk-import__fetch" :data-state="line.state">
-		<p :id="line_id" class="stempelwerk-import__fetch-status" :title="layout === 'desktop' ? undefined : line.text">
-			<span :class="[layout === 'desktop' ? 'indicator-pill' : 'indicator', line.indicator, 'stempelwerk-import__fetch-text']">{{ layout === "mobile" ? line.headline : line.text }}</span>
+		<p :id="line_id" class="stempelwerk-import__fetch-status" :title="line.text">
+			<span v-if="layout === 'desktop'" :class="['indicator-pill', line.indicator, 'stempelwerk-import__fetch-text']"><span class="stempelwerk-import__fetch-words">{{ line.text }}</span></span>
+			<span v-else :class="['indicator', line.indicator, 'stempelwerk-import__fetch-text']">{{ layout === "mobile" ? line.headline : line.text }}</span>
 			<span v-if="layout === 'mobile' && line.counts.length" class="stempelwerk-import__fetch-counts">{{ line.counts.join(" · ") }}</span>
 		</p>
 		<a v-if="line.details" class="stempelwerk-import__fetch-link" :href="line.details">{{ __("Details") }}</a>
@@ -149,6 +150,25 @@ onBeforeUnmount(() => clearInterval(timer));
 .stempelwerk-import--tablet .stempelwerk-import__fetch-status,
 .stempelwerk-import--desktop .stempelwerk-import__fetch-status {
 	text-align: right;
+}
+
+/* From 1200 pixels the pill is one line as wide as its words; where the toolbar has less room they end in an ellipsis,
+   the dot stays, and the title says them whole. */
+.stempelwerk-import--desktop .stempelwerk-import__fetch-status {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.stempelwerk-import--desktop .stempelwerk-import__fetch-text {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.stempelwerk-import__fetch-words {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* Below 1200 pixels the status is running text of at most two lines. The desk's .indicator is a flex box
