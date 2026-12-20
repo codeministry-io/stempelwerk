@@ -3,7 +3,8 @@
 // frappe.dom.set_style, the day of the site, the page object with its title, its brand mark and its menu, and the
 // desk's routing of links. It
 // knows only what the page uses; anything else of `frappe` is undefined and fails loudly. The address chooses:
-//   ?scenario=<a name of SCENARIOS in fixtures.js>     (default: ready)
+//   ?scenario=<a name of SCENARIOS in fixtures.js or of DASHBOARD_SCENARIOS in dashboard_fixtures.js, which shows
+//             the dashboard>                            (default: ready)
 //   ?theme=light | dark                                 (default: light)
 //   ?lang=en | de                                       (default: en)
 //   ?delay=<milliseconds an answer takes>               (default: 120)
@@ -12,8 +13,10 @@
 // The stand-in server keeps state: a mapping changes the entries it answers afterwards, and a fetch ends after a
 // moment with the realtime event and one entry more. There is no Link control here, so the mapping form shows its
 // plain field. window.__harness tells a driver what happens: { mounted, pending, calls, page, query }.
-import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS } from "./fixtures.js";
+import { DASHBOARD_SCENARIOS, figure_of } from "./dashboard_fixtures.js";
+import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS as IMPORT_SCENARIOS } from "./fixtures.js";
 
+const SCENARIOS = { ...IMPORT_SCENARIOS, ...DASHBOARD_SCENARIOS };
 const params = new URLSearchParams(window.location.search);
 const query = {
 	scenario: SCENARIOS[params.get("scenario")] ? params.get("scenario") : "ready",
@@ -22,6 +25,8 @@ const query = {
 	delay: params.has("delay") ? Number(params.get("delay")) || 0 : 120,
 };
 const scenario = SCENARIOS[query.scenario];
+// The page the scenario belongs to: the name of its bundle and its class, and the end of its route.
+const page_name = scenario.page || "import";
 document.documentElement.dataset.theme = query.theme;
 document.documentElement.lang = query.lang;
 
@@ -132,7 +137,7 @@ function fetch_now() {
 }
 
 const ANSWERS = {
-	overview: (args) => ({ ...scenario.overview, customer: args.customer || null }),
+	overview: (args) => ({ ...(scenario.overviews ? scenario.overviews[figure_of(args.period)] : scenario.overview), customer: args.customer || null }),
 	entries: entries_of,
 	setup_status: () => scenario.setup,
 	fetch_status: () => fetch_state,
@@ -153,7 +158,8 @@ function call(options) {
 	if (scenario.hang) return undefined;
 	harness.pending += 1;
 	setTimeout(() => {
-		const failure = scenario.fail && scenario.fail[name];
+		// The dashboard asks for three overviews, so a scenario of it names the failing one by its period.
+		const failure = scenario.fail && scenario.fail[scenario.overviews && name === "overview" ? figure_of(options.args.period) : name];
 		if (failure) options.error(refused(failure));
 		else options.callback({ message: ANSWERS[name](options.args || {}) });
 		harness.pending -= 1;
@@ -178,8 +184,12 @@ window.frappe = {
 		off: (event) => delete listeners[event],
 	},
 	call,
-	// The rights of the session: every scenario may read the fetch log unless it says otherwise.
-	model: { can_read: (doctype) => doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false },
+	// The rights of the session: every scenario may read the fetch log unless it says otherwise, and on the dashboard
+	// the mappings and create Timesheets as well.
+	model: {
+		can_read: (doctype) => (doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false) || (page_name === "dashboard" && doctype === "Kimai Mapping" && scenario.can_read_mapping !== false),
+		can_create: (doctype) => doctype === "Timesheet" && scenario.can_create !== false,
+	},
 };
 window.get_number_format = () => window.frappe.boot.sysdefaults.number_format;
 window.get_number_format_info = () => (query.lang === "de" ? { decimal_str: ",", group_sep: "." } : { decimal_str: ".", group_sep: "," });
@@ -229,6 +239,16 @@ const page = {
 		}
 		crumbs.replaceChildren(item);
 	},
+	// The primary action stands at the end of the page head (frappe/public/js/frappe/ui/page.js:369-379 at v16.61.0).
+	set_primary_action(label, click) {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.id = "harness-primary";
+		button.className = "btn btn-primary btn-sm primary-action";
+		button.textContent = label;
+		button.addEventListener("click", click);
+		document.querySelector(".harness-menu").after(button);
+	},
 	add_menu_item(label, click) {
 		const item = document.createElement("li");
 		const button = document.createElement("button");
@@ -249,7 +269,9 @@ const page = {
 // way back shows the page again and tells it so, as the desk does with the page's on_page_show.
 const container = document.getElementById("page-stempelwerk-import");
 const elsewhere = document.getElementById("harness-document");
-const home = "/app/stempelwerk-import";
+const home = `/app/stempelwerk-${page_name}`;
+container.id = `page-stempelwerk-${page_name}`;
+document.body.dataset.route = `stempelwerk-${page_name}`;
 
 // The desk's router copies the query parameters of the address into frappe.route_options every time it reads a
 // route (frappe/public/js/frappe/router.js:800-817 at v16.61.0, set_route_options_from_url, called by parse,
@@ -287,10 +309,10 @@ window.history.replaceState(null, "", `${home}${route.size ? `?${route}` : ""}`)
 
 // The bundle is a classic script, as the desk loads it; the page is made once it has run.
 const bundle = document.createElement("script");
-bundle.src = "/dist/import.js";
+bundle.src = `/dist/${page_name}.js`;
 bundle.onload = () => {
 	route_options_from_url();
-	harness.page = new window.stempelwerk.import.Page({ wrapper: document.getElementById("harness-main"), page });
+	harness.page = new window.stempelwerk[page_name].Page({ wrapper: document.getElementById("harness-main"), page });
 	// The desk shows the page once it is made, and the page script names the brand mark then (on_page_show).
 	page.set_title(page.title, "stempelwerk-lg");
 	harness.mounted = true;

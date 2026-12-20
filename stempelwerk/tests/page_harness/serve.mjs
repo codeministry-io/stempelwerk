@@ -19,9 +19,10 @@ const APP_FILES = {
 	"translations/de.csv": TRANSLATIONS,
 	"assets/stempelwerk/icons/module-icons.svg": path.resolve(HERE, "../../public/icons/module-icons.svg"),
 	"page/stempelwerk_import.css": path.resolve(HERE, "../../stempelwerk/page/stempelwerk_import/stempelwerk_import.css"),
+	"page/stempelwerk_dashboard.css": path.resolve(HERE, "../../stempelwerk/page/stempelwerk_dashboard/stempelwerk_dashboard.css"),
 };
 // What of this folder a browser may read: the page of the harness, its scripts and the bundle.
-const OWN = /^(index\.html|stand_in\.css|desk\.js|fixtures\.js|dist\/[\w.-]+)$/;
+const OWN = /^(index\.html|stand_in\.css|desk\.js|fixtures\.js|dashboard_fixtures\.js|dist\/[\w.-]+)$/;
 
 function file_for(name) {
 	if (name === "" || name.startsWith("app/")) return path.join(HERE, "index.html");

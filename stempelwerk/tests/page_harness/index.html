@@ -4,7 +4,7 @@
      the desk's own classes (frappe/public/js/frappe/ui/page.html at v16.61.0), the title as the last crumb of the
      trail in its title area. The stylesheet is the desk's own when fetch_desk_css.mjs has cached it, else the plain
      stand-in (stand_in.css); serve.mjs decides. The style of the page itself is the file beside the page script.
-     ?scenario= chooses the data, ?theme=light|dark the desk's theme, ?lang=de the German texts, ?delay= the
+     ?scenario= chooses the data and with it the page, the import overview or the dashboard (desk.js names the element), ?theme=light|dark the desk's theme, ?lang=de the German texts, ?delay= the
      milliseconds an answer takes. Served by serve.mjs and shoot.mjs. -->
 <html lang="en" data-theme="light">
 	<head>
@@ -14,6 +14,7 @@
 		<link rel="icon" href="data:," />
 		<link rel="stylesheet" href="/assets/frappe/dist/css/desk.bundle.css" />
 		<link rel="stylesheet" href="/page/stempelwerk_import.css" />
+		<link rel="stylesheet" href="/page/stempelwerk_dashboard.css" />
 		<style>
 			/* The menu of the stand-in page head and the stand-in for a document of the desk: tooling of the harness. */
 			.harness-menu { position: relative; }

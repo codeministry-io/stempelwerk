@@ -12,6 +12,8 @@
 //                             the light theme, and the keyboard walk.
 //   --only=ready,empty        some scenarios only.
 //
+// The dashboard is run by dashboard_shoot.mjs after the import overview, in the same browser and modes.
+//
 // Every mode fails on a console error, an uncaught exception, a failed request, horizontal overflow at 390 pixels,
 // a touch target under 44 pixels at 390 and 820, a flaw of the look that can be measured (look_checks), or a step
 // of the keyboard walk that does not land where it should, with a focus ring that stands out from its ground,
@@ -22,6 +24,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { build_page } from "./build.mjs";
+import { DASHBOARD_NAMES, shoot_dashboard } from "./dashboard_shoot.mjs";
 import { SCENARIOS } from "./fixtures.js";
 import { DESK_CSS, serve } from "./serve.mjs";
 
@@ -371,7 +374,8 @@ function keyboard_log(walks) {
 }
 
 const failures = [];
-const scenarios = ONLY.length ? ONLY : Object.keys(SCENARIOS);
+const of_dashboard = ONLY.length ? ONLY.filter((name) => DASHBOARD_NAMES.includes(name)) : DASHBOARD_NAMES;
+const scenarios = ONLY.length ? ONLY.filter((name) => !DASHBOARD_NAMES.includes(name)) : Object.keys(SCENARIOS);
 const shot_files = [];
 
 async function main() {
@@ -423,6 +427,9 @@ async function main() {
 		}
 		await writeFile(path.join(SHOTS, "keyboard.md"), keyboard_log(walks));
 	}
+	const dashboard = await shoot_dashboard({ browser, server, open, settle, widths: WIDTHS, themes: THEMES, names: of_dashboard, check: CHECK, shots: SHOTS, suffix: styled ? "" : ".stand-in" });
+	failures.push(...dashboard.failures);
+	shot_files.push(...dashboard.files);
 	await browser.close();
 	server.stop(true);
 }
@@ -434,7 +441,7 @@ try {
 	failures.push(`harness: stopped early: ${String(error && error.message ? error.message : error).split("\n")[0]}`);
 }
 const look = styled ? "desk stylesheet of Frappe v16.61.0" : "plain stand-in stylesheet, not the desk's";
-const report = [`${CHECK ? "check" : "shots"}: ${scenarios.length} scenarios × ${WIDTHS.length} widths × ${THEMES.length} themes, ${look}; ${shot_files.length} screenshots`, ...failures];
+const report = [`${CHECK ? "check" : "shots"}: ${scenarios.length + of_dashboard.length} scenarios × ${WIDTHS.length} widths × ${THEMES.length} themes, ${look}; ${shot_files.length} screenshots`, ...failures];
 await mkdir(SHOTS, { recursive: true });
 await writeFile(path.join(SHOTS, "report.txt"), `${report.join("\n")}\n`);
 console.log(report.join("\n"));
