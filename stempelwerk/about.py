@@ -76,6 +76,7 @@ def render(_: Translate, version: str | None = VERSION, language: str | None = "
 	items = "".join(_item(label, address, new_tab) for label, address in links(_, language))
 	return (
 		'<section class="stempelwerk-about" aria-labelledby="stempelwerk-about-title" style="max-width: 720px; '
+		"margin: 0 0 var(--margin-md); "
 		"padding: var(--padding-lg); border: 1px solid var(--border-color); "
 		'border-radius: var(--border-radius-lg); background: var(--card-bg); color: var(--text-color);">'
 		'<h2 id="stempelwerk-about-title" style="display: flex; align-items: center; gap: 8px; margin: 0 0 8px; '
