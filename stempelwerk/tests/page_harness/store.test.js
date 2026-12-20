@@ -562,6 +562,40 @@ describe("fetching", () => {
 		expect(sent(api, "fetch_now")).toHaveLength(1);
 	});
 
+	test("an answer asked for before the click does not end the fetch", async () => {
+		const { api, store, state, start } = make();
+		await start();
+		const held = deferred();
+		api.answers.fetch_status = () => held.promise;
+		const back = store.resume("");
+		expect(await store.fetch_now()).toBe(true);
+		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
+		await back;
+		expect(state.fetching).toBe(true);
+	});
+
+	test("the result of an earlier fetch that arrives before the answer to the click does not end it", async () => {
+		const held = deferred();
+		const { store, state, start } = make({ fetch_now: () => held.promise });
+		await start();
+		const asked = store.fetch_now();
+		await store.on_fetch({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false });
+		held.resolve(ok({ queued: true, job: "job-2" }));
+		expect(await asked).toBe(true);
+		expect(state.fetching).toBe(true);
+	});
+
+	test("an answer to the click that arrives once the page is gone starts nothing", async () => {
+		const held = deferred();
+		const { store, state, start } = make({ fetch_now: () => held.promise });
+		await start();
+		const asked = store.fetch_now();
+		store.stop();
+		held.resolve(ok({ queued: true, job: "job-2" }));
+		await asked;
+		expect(state.fetching).toBe(false);
+	});
+
 	test("a fetch the server refuses says why and is over", async () => {
 		const { store, state, start } = make({ fetch_now: () => failed("Switched off.") });
 		await start();

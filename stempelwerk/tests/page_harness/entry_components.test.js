@@ -18,7 +18,7 @@ function one(entry, layout, export_mark = true) {
 describe("EntryRow", () => {
 	test.each(LAYOUTS.map((layout) => [layout]))("at the %p width it links to its Timesheet", async (layout) => {
 		const html = await one(PENDING, layout);
-		expect(html).toContain('href="/app/timesheet/TS-2026-00047"');
+		expect(html).toContain('href="/desk/timesheet/TS-2026-00047"');
 		expect(html).toContain('data-key="TS-2026-00047"');
 		expect(html).toContain('data-state="mapped"');
 	});

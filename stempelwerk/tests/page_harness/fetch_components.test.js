@@ -19,7 +19,7 @@ describe("FetchStatus", () => {
 		expect(text).toContain("3 unmapped");
 		expect(text).toContain("2 marks pending");
 		expect(text).toContain("Details");
-		expect(html).toContain('href="/app/kimai-fetch-log/FETCH-2026-00012"');
+		expect(html).toContain('href="/desk/kimai-fetch-log/FETCH-2026-00012"');
 		expect(count_of(html, "<button")).toBe(1);
 		expect(text).toContain("Fetch now");
 		expect(html).toContain("orange");

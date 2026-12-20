@@ -30,7 +30,7 @@ const page_name = scenario.page || "import";
 document.documentElement.dataset.theme = query.theme;
 document.documentElement.lang = query.lang;
 
-const harness = { mounted: false, pending: 0, calls: [], page: null, query };
+const harness = { mounted: false, pending: 0, calls: [], dialogs: [], page: null, query };
 window.__harness = harness;
 
 // --- the texts ---------------------------------------------------------------------------------------------------
@@ -168,6 +168,9 @@ function call(options) {
 	setTimeout(() => {
 		// The dashboard asks for three overviews, so a scenario of it names the failing one by its period.
 		const failure = scenario.fail && scenario.fail[scenario.overviews && name === "overview" ? figure_of(options.args.period) : name];
+		// The desk opens a dialog with the server's message before the error callback, unless the call is silent
+		// (frappe.request.cleanup in frappe/public/js/frappe/request.js at v16.61.0).
+		if (failure && failure.message && !options.silent) harness.dialogs.push(failure.message);
 		if (failure) options.error(refused(failure));
 		else options.callback({ message: ANSWERS[name](options.args || {}) });
 		harness.pending -= 1;
@@ -312,12 +315,13 @@ const page = {
 	},
 };
 
-// The desk routes a click on a link into it without loading anew and keeps the page it leaves alive
-// (frappe/public/js/frappe/router.js at v16.61.0). Here the page is hidden, a stand-in names the document, and the
+// The desk routes a click on a link into it without loading anew and keeps the page it leaves alive. It does so for
+// paths under /desk/ alone (is_app_route in frappe/public/js/frappe/router.js at v16.61.0); one under /app/ is a
+// redirect of the server, which loads the whole desk again, and leaves this page here too. Here the page is hidden, a stand-in names the document, and the
 // way back shows the page again and tells it so, as the desk does with the page's on_page_show.
 const container = document.getElementById("page-stempelwerk-import");
 const elsewhere = document.getElementById("harness-document");
-const home = `/app/stempelwerk-${page_name}`;
+const home = `/desk/stempelwerk-${page_name}`;
 container.id = `page-stempelwerk-${page_name}`;
 document.body.dataset.route = `stempelwerk-${page_name}`;
 
@@ -340,7 +344,7 @@ function show_route() {
 
 document.body.addEventListener("click", (event) => {
 	const link = event.target.closest("a[href]");
-	if (!link || !link.getAttribute("href").startsWith("/app/") || event.defaultPrevented) return;
+	if (!link || !link.getAttribute("href").startsWith("/desk/") || event.defaultPrevented) return;
 	event.preventDefault();
 	window.history.pushState(null, "", link.getAttribute("href"));
 	show_route();

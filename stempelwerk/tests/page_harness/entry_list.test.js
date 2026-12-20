@@ -67,11 +67,11 @@ describe("a row", () => {
 	test("links to its Timesheet in the desk and names its Kimai entry", () => {
 		expect(row(UNMAPPED)).toMatchObject({
 			timesheet: "TS-2026-00048",
-			href: "/app/timesheet/TS-2026-00048",
+			href: "/desk/timesheet/TS-2026-00048",
 			open_label: "Open Timesheet TS-2026-00048",
 			kimai: "Kimai 4711",
 		});
-		expect(timesheet_href("TS/2026 #1?")).toBe("/app/timesheet/TS%2F2026%20%231%3F");
+		expect(timesheet_href("TS/2026 #1?")).toBe("/desk/timesheet/TS%2F2026%20%231%3F");
 	});
 
 	test("a mapped entry is quiet and green and cannot be mapped", () => {
@@ -221,15 +221,23 @@ describe("the head of the list", () => {
 
 describe("the foot of the list", () => {
 	test("says how many of the entries are shown and the server's hours of all of them", () => {
-		expect(list_footer(OVERVIEW, { ...LIST, total: 1048 }, ROUTE, GERMAN)).toEqual({
+		const overview = { ...OVERVIEW, totals: { ...OVERVIEW.totals, all: { entries: 1048, hours: 41.5 } } };
+		expect(list_footer(overview, { ...LIST, total: 1048 }, ROUTE, GERMAN)).toEqual({
 			shown: "4 of 1.048 entries shown",
-			total: { label: "Total of all entries · 48", hours: "41,50 h", clock: "41:30" },
+			total: { label: "Total of all entries · 1.048", hours: "41,50 h", clock: "41:30" },
 		});
 	});
 
 	test("the total is that of the state the list is filtered by, never a sum of the rows shown", () => {
 		const route = { ...ROUTE, state: "unmapped" };
-		expect(list_footer(OVERVIEW, LIST, route, GERMAN).total).toEqual({ label: "Total of all entries · 3", hours: "2,25 h", clock: "2:15" });
+		expect(list_footer(OVERVIEW, { ...LIST, total: 3 }, route, GERMAN).total).toEqual({ label: "Total of all entries · 3", hours: "2,25 h", clock: "2:15" });
+	});
+
+	// The list of another customer stands while the totals of the one before are all there is: they are not its own.
+	test("totals that count another number of entries are not those of the list, in the foot and in the head", () => {
+		const other = { ...LIST, total: OVERVIEW.totals.all.entries + 1 };
+		expect(list_footer(OVERVIEW, other, ROUTE, GERMAN).total).toBeNull();
+		expect(list_summary(OVERVIEW, other, ROUTE, GERMAN)).not.toContain(" h");
 	});
 
 	test("without the totals no total, and no foot without an entry", () => {
@@ -297,22 +305,23 @@ describe("the grid", () => {
 	// it: "Do 30.12." in the date, "Nicht zugeordnet" with its dot, the heads, the name of a Timesheet and the button.
 	test("the head and every row share their widths, wide enough for what stands in them", () => {
 		expect(grid_template(columns("desktop", true))).toBe(
-			"72px minmax(88px, 112px) minmax(120px, 144px) minmax(140px, 1fr) minmax(100px, 120px) minmax(48px, 56px) minmax(136px, 144px) minmax(112px, 144px) 124px 80px"
+			"72px minmax(88px, 112px) minmax(120px, 144px) minmax(130px, 1fr) minmax(100px, 120px) minmax(48px, 56px) minmax(136px, 144px) minmax(112px, 144px) 124px 80px"
 		);
 		expect(grid_template(columns("desktop", false))).toBe(
-			"72px minmax(88px, 112px) minmax(120px, 144px) minmax(140px, 1fr) minmax(100px, 120px) minmax(48px, 56px) minmax(136px, 144px) 124px 80px"
+			"72px minmax(88px, 112px) minmax(120px, 144px) minmax(130px, 1fr) minmax(100px, 120px) minmax(48px, 56px) minmax(136px, 144px) 124px 80px"
 		);
 		expect(grid_template(columns("tablet", true))).toBe("72px minmax(0, 1fr) 56px 160px 44px");
 	});
 
 	// A page element of 1200 pixels, the narrowest with ten columns, holds them whole: what is left after the margin
-	// of the page (2 × 20), the edge of the card (2 × 1), its scroll bar in the desk's width (6), the padding of a row
+	// of the page (2 × 20), the edge of the card (2 × 1), a scroll bar of a system that
+	// always shows them (up to 15, thin as the desk asks for it), the padding of a row
 	// (2 × 12) and the gap of 12 pixels between two columns.
 	test("the least widths fit a page element of 1200 pixels with the gaps, the padding and the scroll bar", () => {
 		for (const mark of [true, false]) {
 			const shown = columns("desktop", mark);
 			const least = shown.map((column) => Number(/(\d+)px/.exec(column.width)[1])).reduce((sum, width) => sum + width, 0);
-			expect(least + (shown.length - 1) * 12).toBeLessThanOrEqual(1200 - 40 - 2 - 6 - 24);
+			expect(least + (shown.length - 1) * 12).toBeLessThanOrEqual(1200 - 40 - 2 - 15 - 24);
 		}
 	});
 });

@@ -260,7 +260,7 @@ function walk_steps(width) {
 		{
 			text: "Enter opens the Timesheet of the entry",
 			run: (page) => press(page, "Enter", 250),
-			expect: (now) => now.url === `/app/timesheet/${FIRST}`,
+			expect: (now) => now.url === `/desk/timesheet/${FIRST}`,
 			leaves: true,
 		},
 		{

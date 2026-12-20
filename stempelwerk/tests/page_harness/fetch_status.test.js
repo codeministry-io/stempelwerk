@@ -212,9 +212,9 @@ describe("before any fetch", () => {
 
 describe("the way to the log", () => {
 	test("leads to the run, or to the list for a run without a name", () => {
-		expect(details_href({ name: "FETCH 1/2" })).toBe("/app/kimai-fetch-log/FETCH%201%2F2");
-		expect(details_href({})).toBe("/app/kimai-fetch-log");
-		expect(details_href(null)).toBe("/app/kimai-fetch-log");
+		expect(details_href({ name: "FETCH 1/2" })).toBe("/desk/kimai-fetch-log/FETCH%201%2F2");
+		expect(details_href({})).toBe("/desk/kimai-fetch-log");
+		expect(details_href(null)).toBe("/desk/kimai-fetch-log");
 	});
 });
 

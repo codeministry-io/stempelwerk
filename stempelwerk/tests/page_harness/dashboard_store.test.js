@@ -255,6 +255,56 @@ describe("Fetch now", () => {
 		expect([state.fetching, state.fetch_error, state.announcement]).toEqual([false, "Not now.", "Not now."]);
 	});
 
+	test("an answer asked for before the click does not end the fetch", async () => {
+		const { store, state, given, ticks } = setup_store();
+		await store.start();
+		let release;
+		given.fetch_status = () => new Promise((done) => (release = () => done(FETCH_STATUS)));
+		const back = store.resume();
+		expect(await store.fetch_now()).toBe(true);
+		release();
+		await back;
+		expect([state.fetching, ticks.at(-1).live]).toEqual([true, true]);
+	});
+
+	test("a reading of the fetch before, still on its way, does not end the one asked for after it", async () => {
+		const { store, state, given, ticks } = setup_store();
+		await store.start();
+		await store.fetch_now();
+		let release;
+		given.fetch_status = () => new Promise((done) => (release = () => done(FETCH_STATUS)));
+		const tick = ticks[0].run();
+		await store.on_fetch(FETCH_STATUS);
+		await store.fetch_now();
+		release();
+		await tick;
+		expect([state.fetching, ticks.at(-1).live]).toEqual([true, true]);
+	});
+
+	test("the result of an earlier fetch that arrives before the answer to the click does not end it", async () => {
+		const { store, state, given, ticks } = setup_store();
+		await store.start();
+		let release;
+		given.fetch_now = () => new Promise((done) => (release = () => done({ queued: true, job: "job-2" })));
+		const asked = store.fetch_now();
+		await store.on_fetch(FETCH_STATUS);
+		release();
+		expect(await asked).toBe(true);
+		expect([state.fetching, ticks.at(-1).live]).toEqual([true, true]);
+	});
+
+	test("an answer to the click that arrives once the page is gone starts nothing", async () => {
+		const { store, state, given, ticks } = setup_store();
+		await store.start();
+		let release;
+		given.fetch_now = () => new Promise((done) => (release = () => done({ queued: true, job: "job-2" })));
+		const asked = store.fetch_now();
+		store.stop();
+		release();
+		await asked;
+		expect([state.fetching, ticks.filter((tick) => tick.live)]).toEqual([false, []]);
+	});
+
 	test("is not sent for a user who may not create Timesheets", async () => {
 		const { store, calls } = setup_store({}, { can_create: () => false });
 		await store.start();

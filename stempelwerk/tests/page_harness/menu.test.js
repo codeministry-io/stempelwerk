@@ -14,7 +14,7 @@ describe("the items of the page in the menu of the desk's page head", () => {
 	test("the shortcuts, the mappings, the fetch log and the settings, in this order, for whoever may open all of them", () => {
 		expect(menu_items({ can_read_mappings: true, can_read_fetch_log: true, setup: MAY })).toEqual([
 			{ key: "shortcuts", label: "Keyboard shortcuts", href: null },
-			{ key: "mappings", label: "Mappings", href: "/app/kimai-mapping" },
+			{ key: "mappings", label: "Mappings", href: "/desk/kimai-mapping" },
 			{ key: "fetch_log", label: "Fetch log", href: FETCH_LOG_ROUTE },
 			{ key: "settings", label: "Stempelwerk Settings", href: SETTINGS_ROUTE },
 		]);

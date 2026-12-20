@@ -90,9 +90,9 @@ describe("the three periods", () => {
 
 describe("the links into the import overview", () => {
 	test("carry the period and the state, in the order the overview writes them", () => {
-		expect(import_href({ period: PERIODS.month })).toBe("/app/stempelwerk-import?period=2026-12");
-		expect(import_href({ period: PERIODS.year, state: "unmapped" })).toBe("/app/stempelwerk-import?period=2025-12-03..2026-12-02&state=unmapped");
-		expect(import_href({ state: "unmapped" })).toBe("/app/stempelwerk-import?state=unmapped");
+		expect(import_href({ period: PERIODS.month })).toBe("/desk/stempelwerk-import?period=2026-12");
+		expect(import_href({ period: PERIODS.year, state: "unmapped" })).toBe("/desk/stempelwerk-import?period=2025-12-03..2026-12-02&state=unmapped");
+		expect(import_href({ state: "unmapped" })).toBe("/desk/stempelwerk-import?state=unmapped");
 		expect(import_href()).toBe(IMPORT_ROUTE);
 	});
 });
@@ -144,7 +144,7 @@ describe("the four tiles", () => {
 			label: "Outdated",
 			value: "1",
 			sub: "Submitted Timesheets that no longer match Kimai",
-			href: "/app/stempelwerk-import?period=2025-12-03..2026-12-02&state=stale",
+			href: "/desk/stempelwerk-import?period=2025-12-03..2026-12-02&state=stale",
 		});
 	});
 
@@ -313,7 +313,7 @@ describe("the first steps", () => {
 		expect(connect.problems.length).toBe(SETUP_MISSING.problems.length);
 		expect(connect.problems[1]).toBe("The address of the Kimai server is missing.");
 		expect(fetch).toMatchObject({ key: "fetch", number: 2, state: "waiting", fetch: { enabled: false, busy: false } });
-		expect(map).toMatchObject({ key: "map", number: 3, state: "waiting", href: "/app/stempelwerk-import?state=unmapped" });
+		expect(map).toMatchObject({ key: "map", number: 3, state: "waiting", href: "/desk/stempelwerk-import?state=unmapped" });
 	});
 
 	test("without the right to the settings the first step says whom to ask", () => {

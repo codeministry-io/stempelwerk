@@ -85,6 +85,7 @@ function content(name) {
 	const found = [];
 	if (tiles.length !== wanted[0] || steps !== wanted[1]) found.push(`${tiles.length} tiles and ${steps} steps instead of ${wanted.join(" and ")}`);
 	if (notices !== (name === "dashboard_partial" ? 1 : 0)) found.push(`${notices} notices`);
+	if (window.__harness.dialogs.length) found.push("the desk opened a dialog beside the notice");
 	for (const tile of tiles.filter((each) => each.dataset.status !== "ready")) {
 		if (/\d/.test(tile.textContent)) found.push(`the tile ${tile.dataset.tile} shows a number it does not have`);
 	}
@@ -167,7 +168,7 @@ export async function shoot_dashboard({ browser, server, open, settle, widths, t
 			for (const [index, target] of targets.entries()) {
 				await page.locator(`${ROOT} a.stempelwerk-dashboard__tile`).nth(index).click();
 				const now = await address(page);
-				if (now !== `/app/stempelwerk-import${target}`) fail(`tile ${index + 1} leads to ${now}`);
+				if (now !== `/desk/stempelwerk-import${target}`) fail(`tile ${index + 1} leads to ${now}`);
 				await page.goBack();
 				await settle(page);
 			}
@@ -198,7 +199,7 @@ export async function shoot_dashboard({ browser, server, open, settle, widths, t
 				walked.push(now.name);
 				if (!now.ring) fail(`no focus ring on ${now.name}`);
 			}
-			const wanted = ["/app/kimai-fetch-log", "fetch", "hours", "entries", "unmapped", "mark_pending"];
+			const wanted = ["/desk/kimai-fetch-log", "fetch", "hours", "entries", "unmapped", "mark_pending"];
 			if (walked.join() !== wanted.join()) fail(`the Tab key goes ${walked.join(", ")}`);
 		});
 	}

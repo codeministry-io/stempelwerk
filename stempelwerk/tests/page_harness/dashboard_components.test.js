@@ -44,11 +44,11 @@ describe("the dashboard", () => {
 	test("shows the status and four tiles, each a link with its name, in one column of headings", async () => {
 		const html = await page("dashboard_ready");
 		expect(count_of(html, `<a class="${TILE}`)).toBe(4);
-		expect(links(html).filter((href) => href.startsWith("/app/stempelwerk-import"))).toEqual([
-			"/app/stempelwerk-import?period=2026-12",
-			"/app/stempelwerk-import?period=2026-12",
-			"/app/stempelwerk-import?period=2025-12-03..2026-12-02&state=unmapped",
-			"/app/stempelwerk-import?period=2025-12-03..2026-12-02&state=mark_pending",
+		expect(links(html).filter((href) => href.startsWith("/desk/stempelwerk-import"))).toEqual([
+			"/desk/stempelwerk-import?period=2026-12",
+			"/desk/stempelwerk-import?period=2026-12",
+			"/desk/stempelwerk-import?period=2025-12-03..2026-12-02&state=unmapped",
+			"/desk/stempelwerk-import?period=2025-12-03..2026-12-02&state=mark_pending",
 		]);
 		expect(html).toContain('aria-label="Unmapped: 7 entries. 12.50 h · last 12 months. Opens the import overview."');
 		const text = text_of(html);
@@ -62,7 +62,7 @@ describe("the dashboard", () => {
 
 	test("with the export mark off the fourth tile is the outdated entries", async () => {
 		const html = await page("dashboard_no_mark");
-		expect(links(html).at(-1)).toBe("/app/stempelwerk-import?period=2025-12-03..2026-12-02&state=stale");
+		expect(links(html).at(-1)).toBe("/desk/stempelwerk-import?period=2025-12-03..2026-12-02&state=stale");
 		expect(text_of(html)).toContain("Outdated 1 Submitted Timesheets that no longer match Kimai");
 		expect(text_of(html)).not.toContain("Mark pending");
 	});
@@ -92,7 +92,7 @@ describe("the first steps", () => {
 		expect(text_of(html)).toContain("The address of the Kimai server is missing.");
 		expect(html).toMatch(/<a[^>]*btn-primary[^>]*href="\/app\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
 		expect(html).toMatch(/<button[^>]*disabled[^>]*>\s*Fetch now\s*<\/button>/);
-		expect(links(html)).toEqual(["/app/stempelwerk-settings", "/app/stempelwerk-import?state=unmapped"]);
+		expect(links(html)).toEqual(["/desk/stempelwerk-settings", "/desk/stempelwerk-import?state=unmapped"]);
 	});
 
 	test("the first is done once the import is set up, and the fetch is the next one", async () => {
@@ -100,7 +100,7 @@ describe("the first steps", () => {
 		expect(count_of(html, 'aria-current="step"')).toBe(1);
 		expect(text_of(html)).toContain("Set up the connection to Kimai Done");
 		expect(html).toMatch(/<button(?![^>]*disabled)[^>]*btn-primary[^>]*>\s*Fetch now\s*<\/button>/);
-		expect(html).not.toContain("/app/stempelwerk-settings");
+		expect(html).not.toContain("/desk/stempelwerk-settings");
 	});
 
 	test("a fetch that did not start says why in its step", async () => {
@@ -110,7 +110,7 @@ describe("the first steps", () => {
 	test("without the right to the settings or to new Timesheets there is a sentence instead of a button", async () => {
 		const setup = { ...DASHBOARD_SCENARIOS.dashboard_first_steps.setup, can_open_settings: false };
 		const html = await page("dashboard_first_steps", { setup, can_create: false });
-		expect(links(html)).toEqual(["/app/stempelwerk-import?state=unmapped"]);
+		expect(links(html)).toEqual(["/desk/stempelwerk-import?state=unmapped"]);
 		expect(html).not.toContain("<button");
 		expect(text_of(html)).toContain("Ask an administrator to complete the Stempelwerk Settings.");
 		expect(text_of(html)).toContain("You may not create Timesheets");
@@ -123,7 +123,7 @@ describe("what a user may not do or see", () => {
 		const told = { ...failed, last_run: { ...failed.last_run, error: { code: "unreachable", message: "Kimai did not answer." } } };
 		for (const fetch of [failed, told]) {
 			const html = await page("dashboard_limited", { fetch });
-			expect(links(html).filter((href) => !href.startsWith("/app/stempelwerk-import?"))).toEqual([]);
+			expect(links(html).filter((href) => !href.startsWith("/desk/stempelwerk-import?"))).toEqual([]);
 			expect(html).not.toContain("<button");
 			expect(text_of(html)).toContain("The last fetch failed.");
 			expect(html).not.toContain("Kimai did not answer");
@@ -137,7 +137,7 @@ describe("what a user may not do or see", () => {
 		expect(html).toMatch(/<a[^>]*href="\/app\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
 		expect(html).not.toContain("<button");
 		const asked = await page("dashboard_off", { setup: { ...DASHBOARD_SCENARIOS.dashboard_off.setup, can_open_settings: false } });
-		expect(asked).not.toContain("/app/stempelwerk-settings");
+		expect(asked).not.toContain("/desk/stempelwerk-settings");
 		expect(text_of(asked)).toContain("Ask an administrator to complete the Stempelwerk Settings.");
 	});
 });
