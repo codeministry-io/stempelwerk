@@ -210,6 +210,12 @@ def test_the_block_draws_the_mark_of_the_sprite_and_loads_and_runs_nothing():
 	assert "src=" not in html and "url(" not in html and not re.search(r"\son\w+=", html)
 
 
+def test_the_block_keeps_its_distance_to_the_line_below_the_tab():
+	# The desk gives an HTML field no margin, so the border of the card would lie on the border of its section.
+	section = about.render(same).split(">", 1)[0]
+	assert "margin: 0 0 var(--margin-md);" in section
+
+
 def test_every_text_of_the_block_is_translated_and_none_is_taken_for_markup():
 	asked = []
 
