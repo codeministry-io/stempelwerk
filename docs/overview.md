@@ -185,8 +185,12 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
 
 ### Toolbar and fetch
 
-- **Period.** The month shown by its name, with a step to the period before and after. The button opens the last
-  twelve months and a custom range of two days, at most 366 days.
+- **Period.** The month shown by its name, with a step to the period before and after. The button opens
+  a quick choice (this month, the previous month, this quarter of the calendar, this year up to today), the months
+  of a year under its heading with a step to the year before and after, and a custom range of two days, at most 366
+  days, in the date fields of the desk. The months have their short names in the language of the user; those after
+  the running month of the site cannot be chosen. The arrow keys move between the months, Page Up and Page Down
+  between the years, Enter chooses, Escape closes.
 - **Customer.** All customers, the entries without a customer with their count, or one customer of the period with
   its entries, its hours and how many of them are unmapped, with a search field: a sheet from the bottom below 768
   pixels, a popover from there. While a customer or a state is set, "Reset filters" lifts both.

@@ -259,7 +259,6 @@ Next period,Nächster Zeitraum
 {0} to {1},{0} bis {1}
 Loading the period…,Zeitraum wird geladen …
 Choose a period,Zeitraum wählen
-Months,Monate
 Custom range,Eigener Zeitraum
 From,Von
 To,Bis
@@ -488,3 +487,10 @@ Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschr
 … and {0} more,… und {0} weitere
 … and {0} more with a later plan,… und {0} weitere mit einem späteren Plan
 "This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."
+This month,Dieser Monat
+This quarter,Dieses Quartal
+This year,Dieses Jahr
+Quick choice,Schnellwahl
+Previous year,Vorheriges Jahr
+Next year,Nächstes Jahr
+"{0}, current month","{0}, aktueller Monat"
