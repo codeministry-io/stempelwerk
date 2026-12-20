@@ -88,7 +88,7 @@ describe("States", () => {
 	test("an empty period is a card with a heading, a sentence and its two actions", async () => {
 		const html = await states({ status: "empty", overview: OVERVIEW_EMPTY });
 		expect(html).toContain('data-state="empty"');
-		expect(html).toMatch(/<h2[^>]*tabindex="-1"[^>]*>No entries in 2026-12<\/h2>/);
+		expect(html).toMatch(/<h2[^>]*tabindex="-1"[^>]*>No entries in December 2026<\/h2>/);
 		expect(html).toMatch(/<button[^>]*btn-primary[^>]*>Fetch now<\/button>/);
 		expect(html).toMatch(/<button[^>]*btn-default[^>]*>Previous month<\/button>/);
 		expect(count_of(html, "btn-primary")).toBe(1);
@@ -166,7 +166,7 @@ describe("Import, the shell", () => {
 		const html = await page("desktop");
 		expect(html).toContain('aria-label="Previous month"');
 		expect(html).toContain('aria-label="Next month"');
-		expect(html).toMatch(/aria-haspopup="dialog"[^>]*>2026-12<\/button>/);
+		expect(html).toMatch(/aria-haspopup="dialog"[^>]*>December 2026<\/button>/);
 	});
 
 	test.each(["mobile", "tablet", "desktop"].map((name) => [name]))(
