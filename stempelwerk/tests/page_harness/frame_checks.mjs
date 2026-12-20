@@ -67,6 +67,15 @@ export function frame_checks(width) {
 	for (const head of root.querySelectorAll('[role="columnheader"]')) {
 		if (width >= 1200 && head.scrollWidth > head.clientWidth) found.push(`the head ${said(head)} needs ${head.scrollWidth} px and has ${head.clientWidth}`);
 	}
+	// No button is narrower than its text, and the two parts of the chip of a chosen customer stand edge to edge.
+	for (const button of root.querySelectorAll("button.btn")) {
+		if (button.scrollWidth > button.clientWidth + 1 && !button.matches(".stempelwerk-import__filter-trigger")) found.push(`the button is narrower than its text: ${said(button)}`);
+	}
+	const remover = root.querySelector(".stempelwerk-import__filter-clear");
+	if (remover) {
+		const [name, remove] = [getComputedStyle(remover.previousElementSibling), getComputedStyle(remover)];
+		if ([name.borderTopRightRadius, name.borderBottomRightRadius, remove.borderTopLeftRadius, remove.borderBottomLeftRadius].some((radius) => radius !== "0px")) found.push("the two parts of the customer chip do not join");
+	}
 	if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
 		found.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${document.documentElement.clientWidth}`);
 	}
