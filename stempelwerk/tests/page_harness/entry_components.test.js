@@ -160,6 +160,31 @@ describe("EntryList", () => {
 		expect(text_of(await list("tablet", { list: { ...LIST, more: false, remaining: 0 } }))).not.toContain("Load more");
 	});
 
+	test.each(LAYOUTS.map((layout) => [layout]))("at the %p width the foot says what is shown and the hours of all entries", async (layout) => {
+		const text = text_of(await list(layout));
+		expect(text).toContain(`Total of all entries · 48 ${layout === "mobile" ? "41.50 h" : "41:30"} 4 of 148 entries shown Load more (48 left)`);
+		const all = text_of(await list(layout, { list: { ...LIST, total: 4, more: false, remaining: 0 } }));
+		expect(all).toMatch(/4 of 4 entries shown$/);
+	});
+
+	test("the total stands in the columns of the grid, its hours under the duration", async () => {
+		const html = await list("desktop");
+		expect(html).toMatch(/<section[^>]*--stempelwerk-import-columns/);
+		expect(html).toContain("--stempelwerk-import-total:5");
+		expect(await list("tablet")).toContain("--stempelwerk-import-total:2");
+	});
+
+	test("the head says in which order the entries stand", async () => {
+		for (const layout of LAYOUTS) expect(text_of(await list(layout))).toContain("148 entries · 41.50 h latest first");
+	});
+
+	test("there is no way to the first unmapped entry while none of them is among the rows shown", async () => {
+		const mapped = { ...LIST, entries: LIST.entries.filter((entry) => entry.state === "mapped") };
+		const text = text_of(await list("desktop", { list: mapped }));
+		expect(text).not.toContain("Go to the first");
+		expect(text).toContain("Show only these");
+	});
+
 	test("unmapped entries are pointed out above the list, with a way to show only them", async () => {
 		const mobile = text_of(await list("mobile"));
 		expect(mobile).toContain("3 entries are not mapped: Customer missing, Project missing, Activity missing, Person missing Show");

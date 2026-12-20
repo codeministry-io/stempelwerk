@@ -406,8 +406,19 @@ describe("more entries", () => {
 		expect(state.list).toMatchObject({ page: 2, total: 250, remaining: 50, more: true });
 		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-11", "TS-2", "TS-12"]);
 		expect(state.list.days.map((day) => day.date)).toEqual(["2026-12-02", "2026-12-01"]);
-		expect(state.announcement).toBe("2 more entries loaded.");
+		expect(state.announcement).toBe("2 more entries loaded. 4 of 250 shown.");
 		expect(state.loading_more).toBe(false);
+		// The button that asked for them has moved below them: the focus goes on to the first new row.
+		expect(state.focus_request).toEqual({ key: "TS-2" });
+	});
+
+	test("a page without an entry asks for no focus", async () => {
+		const { store, state, start } = make({
+			entries: ({ page: number }) => ok(page(number, number === 1 ? [entry(1, "2026-12-02")] : [], { total: 250, days: [] })),
+		});
+		await start();
+		expect(await store.load_more()).toBe(true);
+		expect(state.focus_request).toBeNull();
 	});
 
 	test("days are merged in the order they come, the later total standing", () => {

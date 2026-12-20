@@ -5,6 +5,7 @@ import {
 	empty_list,
 	entry_row,
 	grid_template,
+	list_footer,
 	list_summary,
 	more_label,
 	part_view,
@@ -212,8 +213,29 @@ describe("the head of the list", () => {
 		expect(list_summary(OVERVIEW, null, ROUTE, GERMAN)).toBe("");
 	});
 
-	test("more entries are offered with the number left", () => {
-		expect(more_label(LIST)).toBe("Load more (48 left)");
+	test("more entries are offered with the number left, in the numbers of the site", () => {
+		expect(more_label(LIST, GERMAN)).toBe("Load more (48 left)");
+		expect(more_label({ ...LIST, remaining: 1480 }, GERMAN)).toBe("Load more (1.480 left)");
+	});
+});
+
+describe("the foot of the list", () => {
+	test("says how many of the entries are shown and the server's hours of all of them", () => {
+		expect(list_footer(OVERVIEW, { ...LIST, total: 1048 }, ROUTE, GERMAN)).toEqual({
+			shown: "4 of 1.048 entries shown",
+			total: { label: "Total of all entries · 48", hours: "41,50 h", clock: "41:30" },
+		});
+	});
+
+	test("the total is that of the state the list is filtered by, never a sum of the rows shown", () => {
+		const route = { ...ROUTE, state: "unmapped" };
+		expect(list_footer(OVERVIEW, LIST, route, GERMAN).total).toEqual({ label: "Total of all entries · 3", hours: "2,25 h", clock: "2:15" });
+	});
+
+	test("without the totals no total, and no foot without an entry", () => {
+		expect(list_footer(null, LIST, ROUTE, GERMAN)).toEqual({ shown: "4 of 148 entries shown", total: null });
+		expect(list_footer(OVERVIEW, null, ROUTE, GERMAN)).toBeNull();
+		expect(list_footer(OVERVIEW, { ...LIST, entries: [] }, ROUTE, GERMAN)).toBeNull();
 	});
 });
 
