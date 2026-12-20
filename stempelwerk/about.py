@@ -3,11 +3,10 @@ Stempelwerk" the settings form shows in its last tab. No Frappe import, so it is
 the controller of the settings hands in `frappe._` and the language of the user, the tests an identity.
 
 Each text is written out in its own `_()` call, so the translation guard of the tests and Frappe's own extraction both
-see it. Every value that enters the markup is escaped, the translations too, which a site may change. The block loads
-nothing: its links are followed by a person, in a tab that cannot reach back to the desk."""
+see it. The block is texts and addresses, never markup: the form script builds the elements and writes every text as
+text, the translations too, which a site may change (show_about in stempelwerk_settings.js)."""
 
 from collections.abc import Callable
-from html import escape
 
 from stempelwerk import __version__
 
@@ -58,40 +57,25 @@ def links(_: Translate, language: str | None = "en") -> tuple[tuple[str, str], .
 	)
 
 
-def render(_: Translate, version: str | None = VERSION, language: str | None = "en") -> str:
-	"""The block as markup in the language of `_`, with the colours and the spacing of the desk."""
-	sentences = (
-		_(
-			"Stempelwerk is free software under the GNU Affero General Public License v3.0 or later "
-			"(AGPL-3.0-or-later). Copyright the Stempelwerk contributors."
-		),
-		_(
-			"No warranty. Stempelwerk creates Timesheets from the time entries of Kimai and submits none of them. "
-			"Whoever submits a Timesheet checks it first."
-		),
-		_("Kimai, Frappe and ERPNext are projects of their own; Stempelwerk is not affiliated with them."),
-	)
-	new_tab = _("(opens in a new tab)")
-	paragraphs = "".join(f'<p style="margin: 0 0 8px;">{escape(sentence)}</p>' for sentence in sentences)
-	items = "".join(_item(label, address, new_tab) for label, address in links(_, language))
-	return (
-		'<section class="stempelwerk-about" aria-labelledby="stempelwerk-about-title" style="max-width: 720px; '
-		"margin: 0 0 var(--margin-md); "
-		"padding: var(--padding-lg); border: 1px solid var(--border-color); "
-		'border-radius: var(--border-radius-lg); background: var(--card-bg); color: var(--text-color);">'
-		'<h2 id="stempelwerk-about-title" style="display: flex; align-items: center; gap: 8px; margin: 0 0 8px; '
-		'font-size: var(--text-lg); font-weight: 600;">'
-		f'<svg width="20" height="20" aria-hidden="true" style="flex: none;"><use href="{MARK}"></use></svg>'
-		f"<span>{escape(title(version, _))}</span></h2>"
-		f"{paragraphs}"
-		'<ul style="display: flex; flex-wrap: wrap; gap: 6px 18px; margin: var(--margin-md) 0 0; '
-		'padding: var(--padding-md) 0 0; border-top: 1px solid var(--border-color); list-style: none;">'
-		f"{items}</ul></section>"
-	)
-
-
-def _item(label: str, address: str, new_tab: str) -> str:
-	return (
-		f'<li><a href="{escape(address)}" target="_blank" rel="noopener noreferrer" style="font-weight: 600;">{escape(label)}'
-		f'<span aria-hidden="true"> ↗</span><span class="sr-only"> {escape(new_tab)}</span></a></li>'
-	)
+def block(_: Translate, version: str | None = VERSION, language: str | None = "en") -> dict:
+	"""What the tab shows, in the language of `_`: the mark, the title, three sentences, the links and what is said
+	about each of them."""
+	return {
+		"mark": MARK,
+		"title": title(version, _),
+		"sentences": [
+			_(
+				"Stempelwerk is free software under the GNU Affero General Public License v3.0 or later "
+				"(AGPL-3.0-or-later). Copyright the Stempelwerk contributors."
+			),
+			_(
+				"No warranty. Stempelwerk creates Timesheets from the time entries of Kimai and submits none of them. "
+				"Whoever submits a Timesheet checks it first."
+			),
+			_(
+				"Kimai, Frappe and ERPNext are projects of their own; Stempelwerk is not affiliated with them."
+			),
+		],
+		"links": [{"label": label, "address": address} for label, address in links(_, language)],
+		"new_tab": _("(opens in a new tab)"),
+	}

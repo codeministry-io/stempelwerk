@@ -164,7 +164,9 @@ def test_every_link_into_the_repository_names_a_file_and_a_heading_that_exist(la
 
 def test_every_address_is_one_of_the_project_over_https():
 	for address in links_of().values():
-		assert address.startswith(("https://github.com/codeministry-io/", "https://codeministry-io.github.io/"))
+		assert address.startswith(
+			("https://github.com/codeministry-io/", "https://codeministry-io.github.io/")
+		)
 
 
 def test_the_block_names_the_mark_of_the_sprite():

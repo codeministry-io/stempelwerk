@@ -118,8 +118,8 @@ described in [sync.md](sync.md#the-settings).
 The last tab shows the installed version, the licence, that the app comes without warranty, that Kimai, Frappe and
 ERPNext are projects of their own, and five links: source code, documentation, reporting a problem, disclaimer and
 licence. The disclaimer opens in German for a user whose desk is German. The links open in a new tab; the block
-itself loads nothing from another site. It is no setting: the server builds it when the form opens (`render` in
-`stempelwerk/about.py`, `onload` in `stempelwerk_settings.py`) and stores nothing of it. Whoever may read the
+itself loads nothing from another site. It is no setting: the server sends its texts and addresses when the form opens
+(`block` in `stempelwerk/about.py`, `onload` in `stempelwerk_settings.py`) and stores nothing of them. Whoever may read the
 settings sees it.
 
 ### The token

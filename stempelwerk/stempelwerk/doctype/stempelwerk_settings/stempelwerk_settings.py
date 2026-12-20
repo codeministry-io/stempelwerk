@@ -38,9 +38,9 @@ class StempelwerkSettings(Document):
 	# end: auto-generated types
 
 	def onload(self):
-		# What the tab "About Stempelwerk" shows. It goes with the document to the form, which writes it into the HTML
-		# field; nothing of it is stored.
-		self.set_onload("about", about.render(_, language=frappe.local.lang))
+		# What the tab "About Stempelwerk" shows. It goes with the document to the form, whose script builds it in the
+		# HTML field; nothing of it is stored.
+		self.set_onload("about", about.block(_, language=frappe.local.lang))
 
 	def validate(self):
 		# Frappe runs this before its own mandatory check, so a bookkeeper reads these messages, not the generic one.
