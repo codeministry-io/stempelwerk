@@ -17,7 +17,7 @@ new page, the sidebar and the tabs of the settings, the build the second bundle.
 
 ### Added
 
-- The page "Dashboard" (`/app/stempelwerk-dashboard`): the state of the import with "Fetch now", and four tiles, the
+- The page "Dashboard" (`/desk/stempelwerk-dashboard`): the state of the import with "Fetch now", and four tiles, the
   hours and the entries of the running month, the unmapped entries and the entries whose export mark is pending, or
   the outdated Timesheets while the mark is switched off. Each tile opens the import overview on what it counts.
   While nothing was ever fetched, three first steps take their place. It is open to the roles of the import overview
@@ -45,6 +45,12 @@ new page, the sidebar and the tabs of the settings, the build the second bundle.
 
 - The import overview says when the last fetch ran in words again, such as "12 minutes ago". On Frappe 16.61.0 it
   showed the bare time of the server with its fractions of a second.
+- The links of the pages to a Timesheet, the fetch log, the mappings and the settings open within the desk again. On
+  Frappe 16 they loaded the whole desk anew.
+- What the import overview could not read is said on the page alone. The desk opened a dialog with the same message,
+  also while another page was open.
+- "Fetch now" no longer loses sight of the fetch it asked for when an answer from before it arrives late.
+- The hours of all entries are shown only beside the list they belong to, not beside that of the next customer.
 
 ## [0.2.1] - 2026-12-13
 

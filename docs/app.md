@@ -180,7 +180,7 @@ same sentence the client refuses it with (`client.is_secure_address`, used by th
 
 ## The dashboard
 
-The page "Dashboard" (`/app/stempelwerk-dashboard`) says whether the import runs, how much there is and what is open.
+The page "Dashboard" (`/desk/stempelwerk-dashboard`) says whether the import runs, how much there is and what is open.
 It asks the methods the import overview asks (`setup_status`, `fetch_status`, `overview`, and `fetch_now` for "Fetch
 now") and shows no money. Every number is the server's and follows what the user may read.
 
@@ -190,10 +190,11 @@ now") and shows no money. Every number is the server's and follows what the user
   customers, the unmapped entries and the entries whose mark is pending, the last two over the last 12 months. While
   the [export mark](#the-export-mark) is switched off, the fourth counts the outdated Timesheets instead. Each tile is
   a link into the import overview with the period and the state its number counts.
-- **The first steps.** While no fetch has ever run, three steps take the place of the status and the tiles: the
+- **The first steps.** While the fetch log holds no run, three steps take the place of the status and the tiles: the
   connection to Kimai with what the settings still lack, the first fetch, and the mapping.
 - **What cannot be loaded** is said once at the top with "Try again". The other blocks stay, and the tile of a number
-  that could not be read says "Not available", never 0.
+  that could not be read says "Not available", never 0. For a lost connection or an error of the server itself the desk
+  may add a dialog of its own.
 
 "Fetch now" is offered to a user who may create Timesheets. The fetch log and the mappings are offered to a user who may
 read them, the settings to one who may open them. A user who may not read the fetch log learns that a fetch failed,

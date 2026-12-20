@@ -148,6 +148,9 @@ export function create_api(frappe) {
 					method: PATH + name,
 					args: arguments_for(name, values),
 					type: method.verb,
+					// The page says itself what it could not read. The desk's dialog with the same message would come on
+					// top, and over whatever page is open when a hidden one reads again after a fetch.
+					silent: reading,
 					callback: (response) => settle({ ok: true, value: response.message === undefined ? null : response.message }),
 					error: failed,
 					always: (data) => {

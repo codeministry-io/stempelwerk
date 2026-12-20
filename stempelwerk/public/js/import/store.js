@@ -155,6 +155,9 @@ export function create_store({
 	let poll = null;
 	let polling = false;
 	let poll_failures = 0;
+	// Counts the fetches asked for here. An answer about the state of the fetch that was asked for before the latest of
+	// them knows nothing of it and is let go.
+	let fetches = 0;
 	// The reading of a fetch under way gave up (check_fetch): how that fetch ended is not known yet, and its result,
 	// the new totals and entries, is still to be taken. Any state of the fetch that is taken ends it (take_fetch).
 	let lost_fetch = false;
@@ -305,9 +308,10 @@ export function create_store({
 	async function check_fetch() {
 		if (polling || !state.fetching) return;
 		polling = true;
+		const before = fetches;
 		const answer = await api.fetch_status();
 		polling = false;
-		if (!state.fetching || answer.stale) return;
+		if (!state.fetching || answer.stale || fetches !== before) return;
 		if (!answer.ok) {
 			poll_failures += 1;
 			if (poll_failures < FETCH_POLL_FAILURES) return;
@@ -327,8 +331,9 @@ export function create_store({
 	// over by now is taken as check_fetch would have taken it, so the totals and the list follow the run the line
 	// then names. Without it the caller reads those itself, or nothing was followed.
 	async function load_fetch({ result = false } = {}) {
+		const before = fetches;
 		const answer = await api.fetch_status();
-		if (answer.stale) return;
+		if (answer.stale || fetches !== before) return;
 		if (!answer.ok) {
 			state.fetch_read_error = answer.error.message;
 			return;
@@ -453,11 +458,14 @@ export function create_store({
 		// its state is read again at a fixed pace in case the event never comes (follow_fetch).
 		async fetch_now() {
 			if (state.fetching) return false;
+			const mine = (fetches += 1);
 			state.fetching = true;
 			// Takes the place of what was said about the fetch before.
 			announce(__("Fetching from Kimai…"));
 			const answer = await api.fetch_now();
 			if (answer.ok) {
+				// The result of an earlier fetch may have arrived meanwhile; this one is still to come.
+				if (fetches === mine) state.fetching = true;
 				follow_fetch();
 				return true;
 			}
@@ -478,6 +486,7 @@ export function create_store({
 
 		// The page goes: nothing of the store keeps running.
 		stop() {
+			fetches += 1;
 			state.fetching = false;
 			follow_fetch();
 		},

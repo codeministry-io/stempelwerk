@@ -251,10 +251,11 @@ defineExpose({ show, close });
 
 .stempelwerk-import--mobile .stempelwerk-import__filter--active > .stempelwerk-import__filter-trigger {
 	max-width: 240px;
+	border-radius: 22px 0 0 22px;
 }
 
-.stempelwerk-import--mobile .stempelwerk-import__filter-clear {
-	border-radius: 22px;
+.stempelwerk-import--mobile .stempelwerk-import__filter--active > .stempelwerk-import__filter-clear {
+	border-radius: 0 22px 22px 0;
 }
 
 .stempelwerk-import__filter-popover,

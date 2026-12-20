@@ -49,8 +49,10 @@ Tätigkeitsarten aus ERPNext in Kimai aktuell, damit die dort gebuchte Zeit zuge
 - **Nichts wird geraten, nichts geht verloren.** Ein Eintrag, dem eine Zuordnung fehlt, wird trotzdem importiert:
   als „nicht zugeordnet“, mit dem fehlenden Teil als Grund, bis die Zuordnung da ist. Ein Eintrag, der sich nicht
   sicher lesen lässt, wird nicht importiert, sondern gezählt und im Abrufprotokoll genannt.
+- **Das Dashboard** ist die erste Seite der App: ob der Import läuft, wie viel da ist und was offen ist. Solange noch
+  nichts abgerufen wurde, führt es durch die ersten Schritte.
 - **Die Importübersicht** zeigt für einen Zeitraum und auf Wunsch einen Kunden die importierten Einträge, gezählt je
-  Stand (zugeordnet, nicht zugeordnet, Markierung gesetzt, Markierung offen) und als Liste, und lässt fehlende Zuordnungen an
+  Stand (zugeordnet, nicht zugeordnet, Markierung gesetzt, Markierung offen, veraltet) und als Liste, und lässt fehlende Zuordnungen an
   Ort und Stelle nachtragen.
 - **Das API-Token bleibt geheim.** Es liegt verschlüsselt in einem Passwortfeld, geht nur im Authorization-Header an
   Kimai und erscheint in keinem Protokoll und keiner Meldung.

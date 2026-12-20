@@ -14,7 +14,7 @@
 import { step_labels } from "./period_picker.js";
 
 // The settings in the desk, the one place where whatever is missing is filled in.
-export const SETTINGS_ROUTE = "/app/stempelwerk-settings";
+export const SETTINGS_ROUTE = "/desk/stempelwerk-settings";
 
 // The problems setup_status names (stempelwerk.api_contract.SetupProblem), in the order the server lists them:
 // only what the fetch needs.

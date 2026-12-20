@@ -103,7 +103,7 @@ describe("States", () => {
 		const html = await states({ status: "empty", overview: OVERVIEW_EMPTY, setup: SETUP_MISSING });
 		expect(html).toContain('data-state="not_set_up"');
 		expect(count_of(html, "<li")).toBe(5);
-		expect(html).toMatch(/<a[^>]*href="\/app\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
+		expect(html).toMatch(/<a[^>]*href="\/desk\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
 	});
 
 	test("an error is an alert with the server's sentence and a retry", async () => {

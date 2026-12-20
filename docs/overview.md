@@ -158,8 +158,8 @@ Accounts Manager ([app.md](app.md#roles)).
 
 ## What the page shows
 
-The page is the desk page `stempelwerk-import`, reached at `/app/stempelwerk-import`, from the workspace
-"Stempelwerk" and from its sidebar. Its head carries the brand mark before the title "Import overview". It is one
+The page is the desk page `stempelwerk-import`, reached at `/desk/stempelwerk-import`, from the
+sidebar of the app and from the [dashboard](app.md#the-dashboard). Its head carries the brand mark before the title "Import overview". It is one
 working list in every width, in one column: no customer column, no second level and no tabs. The width of the
 page's own element decides between three arrangements: below 768 pixels, from 768 and from 1200.
 

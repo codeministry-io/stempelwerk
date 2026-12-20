@@ -9,6 +9,8 @@ import { count_of, fake_store, render, text_of } from "./render.js";
 const LAYOUTS = ["mobile", "tablet", "desktop"];
 const ROUTE = { period: { month: "2026-12" }, customer: null, state: "all" };
 const [UNMAPPED, PENDING, STALE] = ENTRIES;
+// The totals of the list: they count the entries it counts.
+const TOTALS = { ...OVERVIEW, totals: { ...OVERVIEW.totals, all: { ...OVERVIEW.totals.all, entries: LIST.total } } };
 
 function one(entry, layout, export_mark = true) {
 	const row = entry_row(entry, { export_mark, locale: "de" });
@@ -120,7 +122,7 @@ describe("EntryRow", () => {
 });
 
 function list(layout, state = {}, slots = undefined) {
-	const store = fake_store({ overview: OVERVIEW, list: LIST, ...state });
+	const store = fake_store({ overview: TOTALS, list: LIST, ...state });
 	return render(EntryList, { store, props: { layout }, slots });
 }
 
@@ -162,7 +164,7 @@ describe("EntryList", () => {
 
 	test.each(LAYOUTS.map((layout) => [layout]))("at the %p width the foot says what is shown and the hours of all entries", async (layout) => {
 		const text = text_of(await list(layout));
-		expect(text).toContain(`Total of all entries · 48 ${layout === "mobile" ? "41.50 h" : "41:30"} 4 of 148 entries shown Load more (48 left)`);
+		expect(text).toContain(`Total of all entries · 148 ${layout === "mobile" ? "41.50 h" : "41:30"} 4 of 148 entries shown Load more (48 left)`);
 		const all = text_of(await list(layout, { list: { ...LIST, total: 4, more: false, remaining: 0 } }));
 		expect(all).toMatch(/4 of 4 entries shown$/);
 	});

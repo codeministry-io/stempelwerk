@@ -18,11 +18,11 @@ const MISSING = {
 };
 const KINDS = Object.keys(MISSING);
 
-// The form of a Timesheet in the desk: "/app/<doctype in lower case with dashes>/<name>", the path the desk's
+// The form of a Timesheet in the desk: "/desk/<doctype in lower case with dashes>/<name>", the path the desk's
 // router makes for a document (frappe.router.slug and make_url in frappe/public/js/frappe/router.js at v16.61.0).
 // A click on such a link inside the desk is routed without loading the page anew.
 export function timesheet_href(name) {
-	return `/app/timesheet/${encodeURIComponent(name)}`;
+	return `/desk/timesheet/${encodeURIComponent(name)}`;
 }
 
 // One part of an entry (customer, project, activity, user) as the row shows it: the ERPNext document it is mapped
@@ -106,8 +106,8 @@ export function day_groups(list, { export_mark, locale, numbers }) {
 
 // The columns of the grid from 768 pixels; below it the list has none. With the export mark switched off its column
 // is left out. From 1200 pixels the least widths, the gaps and the padding of a row (EntryRow.vue) fit a page
-// element of 1200 pixels, so the list never scrolls sideways; with more room the columns grow to their full width
-// first ("beim nächsten Abruf" is whole in 144), and the project takes the rest.
+// element of 1200 pixels beside a scroll bar of up to 15, so the list never scrolls sideways; with more room the
+// columns grow to their full width first ("beim nächsten Abruf" is whole in 144), and the project takes the rest.
 export function columns(layout, export_mark) {
 	if (layout === "tablet") {
 		return [
@@ -123,7 +123,7 @@ export function columns(layout, export_mark) {
 		{ key: "date", label: __("Date"), width: "72px", numeric: false },
 		{ key: "user", label: __("Person"), width: "minmax(88px, 112px)", numeric: false },
 		{ key: "customer", label: __("Customer"), width: "minmax(120px, 144px)", numeric: false },
-		{ key: "project", label: __("Project"), width: "minmax(140px, 1fr)", numeric: false },
+		{ key: "project", label: __("Project"), width: "minmax(130px, 1fr)", numeric: false },
 		{ key: "activity", label: __("Activity"), width: "minmax(100px, 120px)", numeric: false },
 		{ key: "duration", label: __("Duration"), width: "minmax(48px, 56px)", numeric: true },
 		{ key: "mapping", label: __("Mapping"), width: "minmax(136px, 144px)", numeric: false },
@@ -139,12 +139,20 @@ export function grid_template(shown) {
 	return shown.map((column) => column.width).join(" ");
 }
 
+// The server's total for the state the list is filtered by, or null while the totals at hand count another number of
+// entries than the list: they are then those of the period or the customer before, whose overview stays until the new
+// one is read.
+function total_of(overview, list, route) {
+	const total = overview && overview.totals ? overview.totals[route.state] : null;
+	return total && total.entries === list.total ? total : null;
+}
+
 // The head of the list: how many entries the view holds, their hours, and the state and the customer it is
 // filtered by. The count is that of the list; the hours are the server's total for the state, which follows the
 // period and the customer as the list does.
 export function list_summary(overview, list, route, numbers) {
 	if (!list) return "";
-	const total = overview && overview.totals ? overview.totals[route.state] : null;
+	const total = total_of(overview, list, route);
 	const listed = ((overview && overview.customers) || []).find((customer) => customer.customer === route.customer);
 	const customer = route.customer === NO_CUSTOMER ? __("Without customer") : listed ? listed.label : route.customer;
 	return [
@@ -165,7 +173,7 @@ export function more_label(list, numbers) {
 // included. Like those of the head they are the server's total for the state; nothing is summed here.
 export function list_footer(overview, list, route, numbers) {
 	if (!list || !list.entries.length) return null;
-	const total = overview && overview.totals ? overview.totals[route.state] : null;
+	const total = total_of(overview, list, route);
 	return {
 		shown: __("{0} of {1} entries shown", [count_text(list.entries.length, numbers), count_text(list.total, numbers)]),
 		total: total

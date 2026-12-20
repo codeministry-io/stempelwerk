@@ -7,7 +7,7 @@ import { FETCH_LOG_ROUTE } from "../import/fetch_status.js";
 import { SETTINGS_ROUTE } from "../import/states.js";
 
 // The list of the DocType Kimai Mapping in the desk.
-export const MAPPING_ROUTE = "/app/kimai-mapping";
+export const MAPPING_ROUTE = "/desk/kimai-mapping";
 
 // An item is { key, label, href }: `href` is the path in the desk it leads to, null for the reload.
 export function dashboard_menu_items({ can_read_mapping, can_read_fetch_log, setup }) {

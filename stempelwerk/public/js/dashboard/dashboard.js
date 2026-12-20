@@ -10,7 +10,7 @@ import { default_period, serialise, shift_period, site_today } from "../import/r
 import { SETTINGS_ROUTE, problem_text } from "../import/states.js";
 
 // The import overview in the desk, where every tile leads.
-export const IMPORT_ROUTE = "/app/stempelwerk-import";
+export const IMPORT_ROUTE = "/desk/stempelwerk-import";
 // The three overviews the figures come from, each for a period of its own.
 export const FIGURES = ["month", "previous", "year"];
 // How many days before today the twelve months begin: 365 days with today, within the 366 the contract takes.
@@ -53,7 +53,7 @@ export function import_href({ period = null, state = "all" } = {}) {
 // --- the faces of the page -----------------------------------------------------------------------------------------
 
 // Loading until the state of the fetch and of the settings have answered; the first steps while no fetch has ever
-// run, so no tile shows a zero that means "not yet"; the figures from then on. A state of the fetch that cannot be
+// run; the figures from the first run on, one that failed included, which the status then says above them. A state of the fetch that cannot be
 // read is no site without a fetch: the figures stay.
 export function dashboard_view(state) {
 	if (!state.known) return "loading";

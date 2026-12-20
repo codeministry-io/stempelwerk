@@ -194,16 +194,17 @@ describe("columns", () => {
 
 describe("the head of the list", () => {
 	test("says how many entries and hours the view holds", () => {
-		expect(list_summary(OVERVIEW, LIST, ROUTE, GERMAN)).toBe("148 entries · 41,50 h");
+		expect(list_summary(OVERVIEW, { ...LIST, total: 48 }, ROUTE, GERMAN)).toBe("48 entries · 41,50 h");
 	});
 
 	test("names the state and the customer it is filtered by", () => {
 		const route = { ...ROUTE, state: "unmapped", customer: "CUST-0001" };
 		expect(list_summary(OVERVIEW, { ...LIST, total: 3 }, route, GERMAN)).toBe("3 entries · 2,25 h · Unmapped · Muster GmbH");
-		expect(list_summary(OVERVIEW, { ...LIST, total: 3 }, { ...ROUTE, customer: NO_CUSTOMER }, GERMAN)).toBe(
-			"3 entries · 41,50 h · Without customer"
+		expect(list_summary(OVERVIEW, { ...LIST, total: 48 }, { ...ROUTE, customer: NO_CUSTOMER }, GERMAN)).toBe(
+			"48 entries · 41,50 h · Without customer"
 		);
-		expect(list_summary(OVERVIEW, { ...LIST, total: 1 }, { ...ROUTE, customer: "CUST-0009" }, GERMAN)).toBe(
+		const single = { ...OVERVIEW, totals: { ...OVERVIEW.totals, all: { entries: 1, hours: 41.5 } } };
+		expect(list_summary(single, { ...LIST, total: 1 }, { ...ROUTE, customer: "CUST-0009" }, GERMAN)).toBe(
 			"1 entry · 41,50 h · CUST-0009"
 		);
 	});

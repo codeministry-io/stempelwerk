@@ -299,9 +299,14 @@ function part_class(part) {
 	font-size: var(--text-sm);
 }
 
-/* The button lies above the link that covers the row. */
+.stempelwerk-import__entry-state > .indicator-pill {
+	margin-left: 6px;
+}
+
+/* The button lies above the link that covers the row, and is never narrower than its text. */
 .stempelwerk-import__entry-map {
 	position: relative;
+	flex: none;
 	z-index: 1;
 }
 

@@ -90,7 +90,7 @@ describe("the first steps", () => {
 		expect(html).toMatch(/<h2[^>]*>Get started with Stempelwerk<\/h2>/);
 		expect(count_of(html, 'class="stempelwerk-dashboard__step ')).toBe(3);
 		expect(text_of(html)).toContain("The address of the Kimai server is missing.");
-		expect(html).toMatch(/<a[^>]*btn-primary[^>]*href="\/app\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
+		expect(html).toMatch(/<a[^>]*btn-primary[^>]*href="\/desk\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
 		expect(html).toMatch(/<button[^>]*disabled[^>]*>\s*Fetch now\s*<\/button>/);
 		expect(links(html)).toEqual(["/desk/stempelwerk-settings", "/desk/stempelwerk-import?state=unmapped"]);
 	});
@@ -134,7 +134,7 @@ describe("what a user may not do or see", () => {
 	test("switched off, the way to the settings takes the place of the fetch", async () => {
 		const html = await page("dashboard_off");
 		expect(text_of(html)).toContain("Fetching from Kimai is switched off.");
-		expect(html).toMatch(/<a[^>]*href="\/app\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
+		expect(html).toMatch(/<a[^>]*href="\/desk\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
 		expect(html).not.toContain("<button");
 		const asked = await page("dashboard_off", { setup: { ...DASHBOARD_SCENARIOS.dashboard_off.setup, can_open_settings: false } });
 		expect(asked).not.toContain("/desk/stempelwerk-settings");

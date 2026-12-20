@@ -23,7 +23,7 @@
 				<button v-if="has_unmapped" type="button" class="btn btn-default btn-xs" @click="focus_first_unmapped">{{ __("Go to the first") }}</button>
 				<button type="button" class="btn btn-default btn-xs" @click="store.set_state('unmapped')">{{ __("Show only these") }}</button>
 			</template>
-			<button v-else type="button" class="btn btn-default btn-sm" @click="store.set_state('unmapped')">{{ __("Show") }}</button>
+			<button v-else type="button" class="btn btn-default btn-sm stempelwerk-import__notice-show" @click="store.set_state('unmapped')">{{ __("Show") }}</button>
 		</div>
 		<p v-if="note" class="stempelwerk-import__list-note">{{ note }}</p>
 		<p v-if="state.list_error" class="stempelwerk-import__list-error" role="alert">{{ state.list_error }}</p>
@@ -411,5 +411,10 @@ function focus_first_unmapped() {
 	to {
 		opacity: 1;
 	}
+}
+
+/* The text beside it wraps, the button does not shrink. */
+.stempelwerk-import__notice-show {
+	flex: none;
 }
 </style>

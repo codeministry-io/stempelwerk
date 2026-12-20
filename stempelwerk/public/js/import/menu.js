@@ -9,7 +9,7 @@ import { FETCH_LOG_ROUTE } from "./fetch_status.js";
 import { SETTINGS_ROUTE } from "./states.js";
 
 // The list of the mappings in the desk, the path its router makes for the DocType Kimai Mapping.
-export const MAPPING_ROUTE = "/app/kimai-mapping";
+export const MAPPING_ROUTE = "/desk/kimai-mapping";
 
 // An item is { key, label, href }: `href` is the path in the desk it leads to, null for the shortcuts, which the
 // page shows itself.

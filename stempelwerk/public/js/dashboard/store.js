@@ -78,6 +78,9 @@ export function create_store({
 	let poll = null;
 	let polling = false;
 	let poll_failures = 0;
+	// Counts the fetches asked for here. An answer about the state of the fetch that was asked for before the latest of
+	// them knows nothing of it and is let go.
+	let fetches = 0;
 	// Counts what was said, so the timer of an earlier sentence clears nothing a later one put there.
 	let said = 0;
 
@@ -114,8 +117,9 @@ export function create_store({
 	}
 
 	async function load_fetch() {
+		const before = fetches;
 		const answer = await apis.state.fetch_status();
-		if (answer.stale) return;
+		if (answer.stale || fetches !== before) return;
 		if (answer.ok) take_fetch(answer.value);
 		else state.fetch_read_error = answer.error.message;
 	}
@@ -176,9 +180,10 @@ export function create_store({
 	async function check_fetch() {
 		if (polling || !state.fetching) return;
 		polling = true;
+		const before = fetches;
 		const answer = await apis.state.fetch_status();
 		polling = false;
-		if (!state.fetching || answer.stale) return;
+		if (!state.fetching || answer.stale || fetches !== before) return;
 		if (!answer.ok) {
 			poll_failures += 1;
 			if (poll_failures < FETCH_POLL_FAILURES) return;
@@ -211,11 +216,14 @@ export function create_store({
 		// as running, and its state is read again at a fixed pace in case the event never comes.
 		async fetch_now() {
 			if (state.fetching || !state.can_create) return false;
+			const mine = (fetches += 1);
 			state.fetching = true;
 			state.fetch_error = null;
 			announce(__("Fetching from Kimai…"));
 			const answer = await apis.state.fetch_now();
 			if (answer.ok) {
+				// The result of an earlier fetch may have arrived meanwhile; this one is still to come.
+				if (fetches === mine) state.fetching = true;
 				follow_fetch();
 				return true;
 			}
@@ -230,6 +238,7 @@ export function create_store({
 
 		// The page goes: nothing of the store keeps running.
 		stop() {
+			fetches += 1;
 			state.fetching = false;
 			follow_fetch();
 		},
