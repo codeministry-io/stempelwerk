@@ -1,8 +1,9 @@
 // The items of the page in the menu of the desk's page head, the one place that names them: the shortcuts, the
 // mappings, the log of the fetches and the settings. An item a user cannot open is not offered: the mappings and the
 // fetch log only with the right to read the DocTypes Kimai Mapping and Kimai Fetch Log, as the desk knows it (the
-// store's `can_read_mappings` and `can_read_fetch_log`), the settings only when the setup status of the server says so (`can_open_settings`), and so not before it has answered. Import.vue adds
-// each item once, as it comes into this list.
+// store's `can_read_mappings` and `can_read_fetch_log`), the settings only when the setup status of the server says
+// so (`can_open_settings`), and so not before it has answered. Import.vue adds each item once, as it comes into this
+// list.
 
 import { FETCH_LOG_ROUTE } from "./fetch_status.js";
 import { SETTINGS_ROUTE } from "./states.js";

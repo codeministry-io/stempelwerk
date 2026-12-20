@@ -195,6 +195,18 @@ export const MAP_RESULT = {
 	affected_more: false,
 };
 
+// So many entries that the list has a second page: those above again and again, a day earlier with each round, all
+// but the first round mapped.
+export function many_entries(count) {
+	return Array.from({ length: count }, (_, index) => {
+		const round = Math.floor(index / ENTRIES.length);
+		const entry = structuredClone(round ? ENTRIES[1] : ENTRIES[index]);
+		if (!round) return entry;
+		const day = new Date(Date.UTC(2026, 11, 1 - Math.floor(round / 2))).toISOString().slice(0, 10);
+		return { ...entry, timesheet: `TS-2026-${String(10000 - index).padStart(5, "0")}`, kimai_id: 4000 - index, date: day };
+	});
+}
+
 const NEVER_FETCHED = { ...FETCH_STATUS, last_run: null };
 const NOT_PERMITTED = { type: "PermissionError", message: "Not permitted.", refusal: "not_permitted" };
 
@@ -204,7 +216,8 @@ function scenario(text, overrides = {}) {
 
 // The scenarios of the browser run (shoot.mjs) and of the stand-in desk (desk.js, ?scenario=): what the stand-in
 // server answers, the route the page opens at, the methods that fail ({ type, message, refusal }), whether no
-// call ever answers, and what the run opens over the page before it looks (`action`).
+// call ever answers, what the run opens over the page before it looks (`action`), whether the desk brings its Date
+// control (`date_control`) and whether the month is longer than a page of the list (`long`).
 export const SCENARIOS = {
 	ready: scenario("a month with mapped and unmapped entries, the last fetch with pending marks"),
 	no_mark: scenario("the same month with the export mark switched off", {
@@ -213,6 +226,7 @@ export const SCENARIOS = {
 	}),
 	unmapped: scenario("filtered to the unmapped entries", { route: "state=unmapped" }),
 	mark_pending: scenario("filtered to the entries whose mark is pending", { route: "state=mark_pending" }),
+	stale: scenario("filtered to the outdated entries", { route: "state=stale" }),
 	customer: scenario("filtered to one customer", { route: "customer=CUST-0001" }),
 	empty: scenario("a month without entries, before the first fetch", { overview: OVERVIEW_EMPTY, entries: false, fetch: NEVER_FETCHED }),
 	not_set_up: scenario("the fetch is not set up", { overview: OVERVIEW_EMPTY, entries: false, setup: SETUP_MISSING, fetch: NEVER_FETCHED }),
@@ -231,5 +245,11 @@ export const SCENARIOS = {
 	mapping: scenario("the mapping form of an unmapped entry", { action: "map" }),
 	mapping_refused: scenario("a mapping refused for a user who may not create one", { action: "map_refused", fail: { map: NOT_PERMITTED } }),
 	filter: scenario("the customer filter", { action: "filter" }),
+	period: scenario("the period picker with the date fields of the browser", { action: "period" }),
+	period_desk: scenario("the period picker with the date fields of the desk", { action: "period", date_control: true }),
+	long: scenario("a month with more entries than a page of the list", {
+		overview: { ...OVERVIEW, totals: { ...OVERVIEW.totals, all: total(148, 287.25) } },
+		long: true,
+	}),
 	shortcuts: scenario("the shortcut help", { action: "shortcuts" }),
 };

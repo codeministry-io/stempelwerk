@@ -18,8 +18,9 @@
 <script setup>
 // From 768 to 1199 pixels: one column in full width, the entries visible at once. From the top: the toolbar with
 // the period, the customer filter and, while a filter is set, the button that lifts them, then the fetch and the
-// shortcut help at the right, in a second row where the first has no room for them; the totals per state in one row; the states of the page; the list as a
-// grid. Nothing sticks, and every control is a 44 pixel target (Import.vue).
+// shortcut help at the right, in a second row where the first has no room for them; the totals per state, three
+// in a row; the states of the page; the list as a grid. Nothing sticks, and every control is a 44 pixel target
+// (Import.vue).
 import { computed, inject } from "vue";
 import { has_filters } from "../route.js";
 import { STORE_KEY } from "../store.js";
@@ -41,7 +42,7 @@ const filtered = computed(() => has_filters(store.state.route));
 	min-width: 0;
 }
 
-/* The fetch takes the room between the filters and the help, from 240 pixels. */
+/* The fetch takes the room between the filters and the help, from 240 pixels (460 below 1200 pixels, see below). */
 .stempelwerk-import__toolbar-fetch {
 	display: flex;
 	flex: 1 1 240px;

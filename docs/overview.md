@@ -168,10 +168,10 @@ page's own element decides between three arrangements: below 768 pixels, from 76
 The period, the customer and the state are the query string of the page's address, in this order:
 `?period=2026-12&customer=CUST-0001&state=unmapped`. `period` is a month or a range of days as the contract
 takes it, `customer` the name of a Customer or `<none>` for the entries without one, `state` one of `mapped`,
-`unmapped`, `mark_set`, `mark_pending` and `stale`; all customers and all states are left out. An address without a period
-gets the running month of the site written into it. A value the page does not know falls back to its default, so
-a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed
-on, the browser's back and forward move between views, and the page stores nothing per user. The desk keeps the
+`unmapped`, `mark_set`, `mark_pending` and `stale`; all customers and all states are left out. An address without a
+period gets the running month of the site written into it. A value the page does not know falls back to its default,
+so a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed on,
+the browser's back and forward move between views, and the page stores nothing per user. The desk keeps the
 page alive while a person works elsewhere in it; shown again at another address it loads that view, and shown
 again at the same address it reads the totals, every page of the list shown and the fetch status again, the rows
 staying in place until the new ones are there and the focus returning to the entry that held it.
@@ -193,7 +193,8 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
   between the years, Enter chooses, Escape closes.
 - **Customer.** All customers, the entries without a customer with their count, or one customer of the period with
   its entries, its hours and how many of them are unmapped, with a search field: a sheet from the bottom below 768
-  pixels, a popover from there. A chosen customer is a chip with a button that removes it. While a customer or a state is set, "Reset filters" lifts both.
+  pixels, a popover from there. A chosen customer is a chip with a button that removes it. While a customer or a
+  state is set, "Reset filters" lifts both.
 - **Fetch status.** When the last fetch ended, what it read, how many entries are unmapped or were not saved and how
   many marks are pending, in at most two lines below 1200 pixels and as a pill from there. Its dot is green only
   when nothing is open, orange for what is open, red for a failed run, which shows its error and "Retry", blue while
@@ -216,9 +217,9 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
 
 One tile per state with the number of entries and the hours: All, Mapped, Unmapped, Mark set, Mark pending and
 Outdated, the submitted Timesheets that no longer match Kimai. Each tile is a filter of the list, one at a time, and
-pressing the pressed tile again lifts it. Below 768 pixels two states stand in a row and there is no tile "All". The totals follow the period and the customer, never the
-state, and are always computed by the server. With the export mark switched off, the tiles, the column and the
-texts of the mark are not shown.
+pressing the pressed tile again lifts it. Below 768 pixels two states stand in a row and there is no tile "All". The
+totals follow the period and the customer, never the state, and are always computed by the server. With the export
+mark switched off, the tiles, the column and the texts of the mark are not shown.
 
 ### The list
 
@@ -282,10 +283,10 @@ one polite live region, which goes empty again ten seconds later or as soon as t
 ### The menu of the page
 
 The menu in the head of the page holds "Keyboard shortcuts", "Mappings", the list of the Kimai Mappings, for a user
-who may read them, "Fetch log" for a user who may read the Kimai Fetch Log, and "Stempelwerk Settings" for a user who may open them (`can_open_settings` of `setup_status`). With the
-permissions the app ships, the fetch log is readable for the Accounts Manager and the Accounts User and the
-settings for the Accounts Manager ([app.md](app.md#roles)); a user who holds only a Projects role sees the
-shortcuts alone.
+who may read them, "Fetch log" for a user who may read the Kimai Fetch Log, and "Stempelwerk Settings" for a user
+who may open them (`can_open_settings` of `setup_status`). With the permissions the app ships, the mappings and the
+fetch log are readable for the Accounts Manager and the Accounts User and the settings for the Accounts Manager
+([app.md](app.md#roles)); a user who holds only a Projects role sees the shortcuts alone.
 
 Texts of the page are English in the source with a German row in `stempelwerk/translations/de.csv`.
 

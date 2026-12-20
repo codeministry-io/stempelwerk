@@ -57,7 +57,9 @@ export function frame_checks(width) {
 		while (words.nextNode()) {
 			const range = document.createRange();
 			range.selectNodeContents(words.currentNode);
-			if (words.currentNode.textContent.trim()) lines = Math.max(lines, range.getClientRects().length);
+			// A text cut by an ellipsis has two boxes on its one line, so the heights they stand at are counted.
+			const tops = new Set([...range.getClientRects()].map((box) => Math.round(box.top)));
+			if (words.currentNode.textContent.trim()) lines = Math.max(lines, tops.size);
 		}
 		if (lines > 1) found.push(`the fetch status breaks in its pill: ${said(status)}`);
 	}

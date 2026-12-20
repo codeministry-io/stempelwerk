@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import contract from "./contract.json";
-import { SCENARIOS } from "./fixtures.js";
+import { SCENARIOS, many_entries } from "./fixtures.js";
 import manifest from "./package.json";
 import { faces_of, files_for } from "./fetch_desk_css.mjs";
 import { serve } from "./serve.mjs";
@@ -11,7 +11,7 @@ const APP = path.resolve(import.meta.dir, "../..");
 const read = (file) => Bun.file(file).text();
 
 const answer = Object.fromEntries(contract.methods.map((method) => [method.name, method.answer]));
-const ACTIONS = ["map", "map_refused", "filter", "shortcuts"];
+const ACTIONS = ["map", "map_refused", "filter", "period", "shortcuts"];
 
 describe("the scenarios of the browser run", () => {
 	test("cover the states of the page, the filters, the fetch and what opens over the page", () => {
@@ -20,6 +20,7 @@ describe("the scenarios of the browser run", () => {
 			"no_mark",
 			"unmapped",
 			"mark_pending",
+			"stale",
 			"customer",
 			"empty",
 			"not_set_up",
@@ -31,6 +32,9 @@ describe("the scenarios of the browser run", () => {
 			"mapping",
 			"mapping_refused",
 			"filter",
+			"period",
+			"period_desk",
+			"long",
 			"shortcuts",
 		]);
 	});
@@ -77,10 +81,20 @@ describe("the scenarios of the browser run", () => {
 	});
 });
 
+describe("the long month", () => {
+	test("holds more entries than a page, each with a name of its own, latest day first", () => {
+		const { entries, overview } = { entries: many_entries(148), overview: SCENARIOS.long.overview };
+		expect(entries).toHaveLength(overview.totals.all.entries);
+		expect(new Set(entries.map((entry) => entry.timesheet)).size).toBe(148);
+		expect(entries.map((entry) => entry.date)).toEqual(entries.map((entry) => entry.date).toSorted().toReversed());
+		expect(Object.keys(entries[147])).toEqual(Object.keys(many_entries(1)[0]));
+	});
+});
+
 describe("the tools of the browser run", () => {
 	test("the browser is driven by a pinned playwright-core, and the scripts of the run are there", () => {
 		expect(manifest.devDependencies["playwright-core"]).toMatch(/^\d+\.\d+\.\d+$/);
-		for (const file of ["shoot.mjs", "fetch_desk_css.mjs", "serve.mjs", "desk.js", "index.html", "stand_in.css"]) {
+		for (const file of ["shoot.mjs", "fetch_desk_css.mjs", "frame_checks.mjs", "period_checks.mjs", "serve.mjs", "desk.js", "index.html", "stand_in.css"]) {
 			expect(existsSync(path.join(import.meta.dir, file))).toBe(true);
 		}
 	});
