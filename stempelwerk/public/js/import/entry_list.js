@@ -5,7 +5,7 @@
 // Every value comes from the answers of `entries` and `overview` (stempelwerk/api_contract.py, Entry, Day and
 // Overview). The order is the server's, latest day and start first; the page sorts nothing and adds nothing up.
 
-import { clock, day_text, entries_text, hours_text } from "./format.js";
+import { clock, count_text, day_text, entries_text, hours_text } from "./format.js";
 import { NO_CUSTOMER, has_filters } from "./route.js";
 import { tile_label } from "./state_totals.js";
 
@@ -157,8 +157,25 @@ export function list_summary(overview, list, route, numbers) {
 		.join(" · ");
 }
 
-export function more_label(list) {
-	return __("Load more ({0} left)", [list.remaining]);
+export function more_label(list, numbers) {
+	return __("Load more ({0} left)", [count_text(list.remaining, numbers)]);
+}
+
+// The foot of the list: how many of its entries are shown, and the hours of all of them, those not loaded yet
+// included. Like those of the head they are the server's total for the state; nothing is summed here.
+export function list_footer(overview, list, route, numbers) {
+	if (!list || !list.entries.length) return null;
+	const total = overview && overview.totals ? overview.totals[route.state] : null;
+	return {
+		shown: __("{0} of {1} entries shown", [count_text(list.entries.length, numbers), count_text(list.total, numbers)]),
+		total: total
+			? {
+					label: __("Total of all entries · {0}", [count_text(total.entries, numbers)]),
+					hours: hours_text(total.hours, numbers),
+					clock: clock(total.hours),
+				}
+			: null,
+	};
 }
 
 // The notice above the list while entries of the period and the customer are unmapped: how many, and what they

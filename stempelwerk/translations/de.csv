@@ -199,7 +199,6 @@ Release the mark when a Timesheet is deleted,"Exportmarkierung zurücknehmen, we
 Import overview,Importübersicht
 The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
 You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
-{0} more entries loaded.,{0} weitere Einträge geladen.
 The fetch has finished. The overview was updated.,Der Abruf ist abgeschlossen. Die Übersicht wurde aktualisiert.
 1 entry,1 Eintrag
 {0} entries,{0} Einträge
@@ -495,3 +494,7 @@ Next year,Nächstes Jahr
 "{0}, current month","{0}, aktueller Monat"
 Mappings,Zuordnungen
 Remove filter {0},Filter {0} entfernen
+Total of all entries · {0},Summe aller Einträge · {0}
+{0} of {1} entries shown,{0} von {1} Einträgen angezeigt
+{0} more entries loaded. {1} of {2} shown.,{0} weitere Einträge geladen. {1} von {2} angezeigt.
+latest first,neueste zuerst

@@ -442,7 +442,9 @@ export function create_store({
 			}
 			state.list_error = null;
 			state.list = as_list(answer.value, list);
-			announce(__("{0} more entries loaded.", [answer.value.entries.length]));
+			const added = answer.value.entries;
+			announce(__("{0} more entries loaded. {1} of {2} shown.", [added.length, state.list.entries.length, state.list.total]));
+			if (added.length) request_focus(added[0].timesheet);
 			return true;
 		},
 

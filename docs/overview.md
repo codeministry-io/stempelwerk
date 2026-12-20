@@ -223,7 +223,10 @@ texts of the mark are not shown.
 ### The list
 
 The entries of the period, the customer and the state, latest day and start first, a hundred at a time with "Load
-more" and the number that remain. Its head says what is shown: entries, hours and the filters set. While entries
+more" and the number that remain; the focus then moves to the first of the new entries. Its head says what is shown:
+entries, hours and the filters set. Its foot says how many of the entries are shown and the hours of all of them,
+those not loaded yet included, as the server counts them; from 1200 pixels it stays in view while the rows scroll.
+While entries
 are unmapped, a notice above the list names how many and which parts are missing, with a way to them. There is no
 selection and no amount: the page shows hours only. A part without a mapping shows its Kimai name, set apart; a
 submitted Timesheet that no longer matches Kimai carries the gray pill "Outdated"; an unmapped entry has an orange
@@ -278,8 +281,8 @@ one polite live region, which goes empty again ten seconds later or as soon as t
 
 ### The menu of the page
 
-The menu in the head of the page holds "Keyboard shortcuts", "Fetch log" for a user who may read the Kimai Fetch
-Log, and "Stempelwerk Settings" for a user who may open them (`can_open_settings` of `setup_status`). With the
+The menu in the head of the page holds "Keyboard shortcuts", "Mappings", the list of the Kimai Mappings, for a user
+who may read them, "Fetch log" for a user who may read the Kimai Fetch Log, and "Stempelwerk Settings" for a user who may open them (`can_open_settings` of `setup_status`). With the
 permissions the app ships, the fetch log is readable for the Accounts Manager and the Accounts User and the
 settings for the Accounts Manager ([app.md](app.md#roles)); a user who holds only a Projects role sees the
 shortcuts alone.
