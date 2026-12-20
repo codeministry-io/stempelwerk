@@ -488,3 +488,32 @@ Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschr
 … and {0} more,… und {0} weitere
 … and {0} more with a later plan,… und {0} weitere mit einem späteren Plan
 "This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."
+Open import overview,Importübersicht öffnen
+Mappings,Zuordnungen
+Reload,Neu laden
+Status of the import,Status des Imports
+Figures of the import,Kennzahlen des Imports
+Hours in {0},Stunden im {0}
+Entries in {0},Einträge im {0}
+Previous month: {0},Vormonat: {0}
+1 customer,1 Kunde
+{0} customers,{0} Kunden
+Last 12 months,Letzte 12 Monate
+{0} · last 12 months,{0} · letzte 12 Monate
+Everything is mapped,Alles zugeordnet
+Retried with the next fetch,Wird beim nächsten Abruf nachgeholt
+Submitted Timesheets that no longer match Kimai,"Gebuchte Zeiterfassungen, die nicht mehr zu Kimai passen"
+Opens the import overview.,Öffnet die Importübersicht.
+Not available,Nicht verfügbar
+Some figures could not be loaded.,Einige Zahlen konnten nicht geladen werden.
+The state of the import could not be loaded.,Der Stand des Imports konnte nicht geladen werden.
+The dashboard was updated.,Das Dashboard wurde aktualisiert.
+Get started with Stempelwerk,Erste Schritte mit Stempelwerk
+Nothing has been imported from Kimai yet. Three steps lead to the first Timesheets.,Noch ist nichts aus Kimai importiert. Drei Schritte führen zu den ersten Zeiterfassungen.
+Done,Erledigt
+Set up the connection to Kimai,Verbindung zu Kimai einrichten
+Start the first fetch,Ersten Abruf starten
+Gets the finished time entries from the start date on and stores them as Timesheets.,Holt die abgeschlossenen Zeiteinträge ab dem Startdatum und legt sie als Zeiterfassungen an.
+Map the entries,Einträge zuordnen
+"Tie the customers, projects, activities and people of Kimai to their counterparts in ERPNext once.","Ordnen Sie Kunden, Projekte, Tätigkeiten und Personen aus Kimai einmal ihren Gegenstücken in ERPNext zu."
+The dashboard cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.,"Das Dashboard kann noch nicht angezeigt werden, weil seine Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
