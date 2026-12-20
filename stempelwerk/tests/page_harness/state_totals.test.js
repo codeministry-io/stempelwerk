@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { state_tiles, tile_label } from "../../public/js/import/state_totals.js";
+import { state_tiles, tile_columns, tile_label } from "../../public/js/import/state_totals.js";
 import { STATES } from "../../public/js/import/route.js";
 import contract from "./contract.json";
 import { OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK } from "./fixtures.js";
@@ -97,6 +97,13 @@ describe("the filter", () => {
 	test("the totals do not follow the state: the same numbers under every filter", () => {
 		const counts = (state) => tiles(OVERVIEW, { ...ROUTE, state }).map((tile) => tile.count);
 		expect(counts("unmapped")).toEqual(counts("all"));
+	});
+});
+
+describe("the rows", () => {
+	test("two tiles a row below 768 pixels, three from there once there are more than four, one row from 1200", () => {
+		expect(["mobile", "tablet", "desktop"].map((layout) => tile_columns(layout, 6))).toEqual([2, 3, 6]);
+		expect(["mobile", "tablet", "desktop"].map((layout) => tile_columns(layout, 4))).toEqual([2, 4, 4]);
 	});
 });
 

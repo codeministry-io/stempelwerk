@@ -35,6 +35,13 @@ describe("StateTotals", () => {
 		expect(count_of(html, "<button")).toBe(layout === "mobile" ? 3 : 4);
 	});
 
+	test("the tiles stand in as many columns as their width has room for", async () => {
+		expect(await totals("mobile")).toContain("--stempelwerk-import-tiles:2");
+		expect(await totals("tablet")).toContain("--stempelwerk-import-tiles:3");
+		expect(await totals("tablet", { overview: OVERVIEW_WITHOUT_MARK })).toContain("--stempelwerk-import-tiles:4");
+		expect(await totals("desktop")).toContain("--stempelwerk-import-tiles:6");
+	});
+
 	test("the state of the route is the pressed tile", async () => {
 		const html = await totals("tablet", { route: { period: { month: "2026-12" }, customer: null, state: "mark_pending" } });
 		expect(html).toMatch(/<button[^>]*data-state="mark_pending"[^>]*aria-pressed="true"/);
