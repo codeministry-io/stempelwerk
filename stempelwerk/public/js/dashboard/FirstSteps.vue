@@ -132,9 +132,12 @@ const steps = computed(() => first_steps(store.state));
 	gap: 6px;
 }
 
-/* The actions of the three steps stand on one line, whatever is above them. */
-.stempelwerk-dashboard__step-action {
+/* The actions of the three steps stand on one line, whatever is above them, and a long one breaks within its card:
+   two classes outweigh the desk's fixed height and single line of a small button. */
+.stempelwerk-dashboard .stempelwerk-dashboard__step-action {
 	align-self: flex-start;
+	max-width: 100%;
+	height: auto;
 	margin-top: auto;
 	white-space: normal;
 }
