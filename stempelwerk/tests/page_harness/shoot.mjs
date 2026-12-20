@@ -149,6 +149,15 @@ async function open(browser, server, { scenario, width, theme, check }) {
 	return { context, page, errors };
 }
 
+// Widens the window until the page's own element, which decides the arrangement, has the width asked for: where the
+// scroll bar of the window takes room, as on Linux, the element is narrower than the window.
+async function fit_element(page, width) {
+	const missing = await page.evaluate((wanted) => wanted - document.querySelector(".stempelwerk-import").getBoundingClientRect().width, width);
+	if (missing <= 0) return;
+	await page.setViewportSize({ width: width + Math.ceil(missing), height: 900 });
+	await settle(page);
+}
+
 const ROWS = ".stempelwerk-import [data-key]";
 const PERIOD_BUTTON = '.stempelwerk-import [aria-controls="stempelwerk-import-period-panel"]';
 
@@ -483,6 +492,7 @@ async function main() {
 				const { context, page, errors } = await open(browser, server, { scenario, width, theme, check: CHECK });
 				const label = `${scenario}-${width}-${theme}`;
 				try {
+					if (width === EDGE) await fit_element(page, EDGE);
 					if (SCENARIOS[scenario].action) await act(page, SCENARIOS[scenario].action, width);
 				} catch (error) {
 					failures.push(`${label}: the action ${SCENARIOS[scenario].action} failed: ${error.message.split("\n")[0]}`);
