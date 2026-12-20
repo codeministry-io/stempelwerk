@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { DEFAULT_NUMBERS, clock, count_text, day_text, desk_locale, desk_numbers, hours_text, time_text } from "../../public/js/import/format.js";
+import { DEFAULT_NUMBERS, clock, count_text, day_text, desk_locale, desk_numbers, hours_text, relative_time, time_text } from "../../public/js/import/format.js";
 
 const GERMAN = { decimal: ",", group: "." };
 
@@ -93,5 +93,28 @@ describe("days and times", () => {
 		expect(time_text(new Date(2026, 11, 2, 17, 5))).toBe("17:05");
 		expect(time_text(null)).toBe("");
 		expect(time_text(new Date(Number.NaN))).toBe("");
+	});
+});
+
+describe("a time of the server in words", () => {
+	const TIME = "2026-12-02 08:00:00.123456";
+
+	test("is what the desk says, which holds prettyDate under frappe.datetime and nowhere else", () => {
+		const asked = [];
+		const frappe = { datetime: { prettyDate: (time) => asked.push(time) && "12 minutes ago" } };
+		expect(relative_time(TIME, { frappe })).toBe("12 minutes ago");
+		expect(asked).toEqual([TIME]);
+	});
+
+	test.each([
+		["outside the desk", {}],
+		["without the function", { frappe: { datetime: {} } }],
+		["when the desk has no words for it, as for a time ahead of its clock", { frappe: { datetime: { prettyDate: () => "" } } }],
+	])("is written to the minute %s", (_case, globals) => {
+		expect(relative_time(TIME, globals)).toBe("2026-12-02 08:00");
+	});
+
+	test("is nothing for no time", () => {
+		expect(relative_time(null, {})).toBe("");
 	});
 });

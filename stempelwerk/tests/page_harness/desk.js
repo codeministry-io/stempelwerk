@@ -199,7 +199,8 @@ window.moment = (month) => ({
 	format: () => new Intl.DateTimeFormat(query.lang, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`)),
 });
 // The desk says a time in words; the site's clock stands at 08:12 and the last run of the fixtures ended at 08:00.
-window.prettyDate = () => (query.lang === "de" ? "vor 12 Minuten" : "12 minutes ago");
+// Like the desk of v16.61.0, the stand-in offers it under frappe.datetime only and not as a global.
+window.frappe.datetime.prettyDate = () => (query.lang === "de" ? "vor 12 Minuten" : "12 minutes ago");
 
 // The menu of the page head: page.add_menu_item puts an item into it.
 const menu = document.getElementById("harness-menu");
