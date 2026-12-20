@@ -596,6 +596,29 @@ describe("fetching", () => {
 		expect(state.fetching).toBe(false);
 	});
 
+	test("a click the server refuses leaves the last run that an answer on its way names", async () => {
+		const held = deferred();
+		const { store, state, start } = make({ fetch_status: () => held.promise, fetch_now: () => failed("Switched off.") });
+		const started = start();
+		expect(await store.fetch_now()).toBe(false);
+		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
+		await started;
+		expect([state.fetch.name, state.fetch_mark, state.fetching, state.fetch_error]).toEqual(["FETCH-1", true, false, "Switched off."]);
+	});
+
+	test("an answer asked for before the click does not replace the run an event named since", async () => {
+		const held = deferred();
+		const { api, store, state, start } = make();
+		await start();
+		api.answers.fetch_status = () => held.promise;
+		const back = store.resume("");
+		await store.fetch_now();
+		await store.on_fetch({ last_run: { name: "FETCH-2", status: "success" }, running: false, queued: false });
+		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
+		await back;
+		expect(state.fetch.name).toBe("FETCH-2");
+	});
+
 	test("a fetch the server refuses says why and is over", async () => {
 		const { store, state, start } = make({ fetch_now: () => failed("Switched off.") });
 		await start();

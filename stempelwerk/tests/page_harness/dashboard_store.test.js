@@ -267,6 +267,33 @@ describe("Fetch now", () => {
 		expect([state.fetching, ticks.at(-1).live]).toEqual([true, true]);
 	});
 
+	test("a click the server refuses leaves the first run that an answer on its way names, and its figures", async () => {
+		const { store, state, calls, given } = setup_store({ fetch_status: NEVER, fetch_now: { fail: { message: "Not now." } } });
+		await store.start();
+		expect([state.fetch, calls.includes("month")]).toEqual([null, false]);
+		let release;
+		given.fetch_status = () => new Promise((done) => (release = () => done(FETCH_STATUS)));
+		const back = store.resume();
+		expect(await store.fetch_now()).toBe(false);
+		release();
+		await back;
+		expect([state.fetch.name, state.fetching, state.fetch_error]).toEqual([LAST_RUN.name, false, "Not now."]);
+		expect(state.figures.month.value).toBeTruthy();
+	});
+
+	test("an answer asked for before the click does not replace the run an event named since", async () => {
+		const { store, state, given } = setup_store();
+		await store.start();
+		let release;
+		given.fetch_status = () => new Promise((done) => (release = () => done(FETCH_STATUS)));
+		const back = store.resume();
+		await store.fetch_now();
+		await store.on_fetch({ ...FETCH_STATUS, last_run: { ...LAST_RUN, name: "FETCH-2026-00099" } });
+		release();
+		await back;
+		expect(state.fetch.name).toBe("FETCH-2026-00099");
+	});
+
 	test("a reading of the fetch before, still on its way, does not end the one asked for after it", async () => {
 		const { store, state, given, ticks } = setup_store();
 		await store.start();
