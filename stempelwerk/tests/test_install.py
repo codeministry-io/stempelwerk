@@ -173,6 +173,23 @@ class InstallTest(IntegrationTestCase):
 		self.assertIn("#page-stempelwerk-import", page.style)
 		self.assertIn("--stempelwerk-brand", page.style)
 
+	def test_the_dashboard_is_on_the_site_for_the_roles_of_the_contract_with_its_script_and_its_style(self):
+		from stempelwerk import api_contract
+
+		page = frappe.get_doc("Page", install.DASHBOARD_PAGE)
+		self.assertEqual((page.title, page.module, page.standard), ("Dashboard", install.MODULE, "Yes"))
+		self.assertEqual([row.role for row in page.roles], list(api_contract.PAGE_ROLES))
+		page.load_assets()
+		self.assertIn('frappe.pages["stempelwerk-dashboard"].on_page_load', page.script)
+		self.assertIn('.require("dashboard.bundle.js")', page.script)
+		self.assertIn("#page-stempelwerk-dashboard", page.style)
+		for roles, permitted in (
+			*(([role], True) for role in api_contract.PAGE_ROLES),
+			(["Employee"], False),
+		):
+			with self.subTest(roles=roles), mock.patch.object(frappe, "get_roles", return_value=roles):
+				self.assertEqual(page.is_permitted(), permitted)
+
 	def test_a_user_opens_the_page_with_a_role_of_the_contract_and_not_without(self):
 		"""The desk asks Page.is_permitted before it sends the page (frappe/desk/desk_page.py at v16.61.0)."""
 		from stempelwerk import api_contract
@@ -381,7 +398,10 @@ class InstallTest(IntegrationTestCase):
 			sorted(doctype.name for doctype in module if doctype.issingle), sorted(install.SINGLES)
 		)
 		self.assertEqual(frappe.db.get_value("Workspace", install.WORKSPACE, "module"), install.MODULE)
-		self.assertEqual(frappe.db.get_value("Page", install.PAGE, "module"), install.MODULE)
+		self.assertEqual(
+			sorted(frappe.get_all("Page", filters={"module": install.MODULE}, pluck="name")),
+			sorted((install.PAGE, install.DASHBOARD_PAGE)),
+		)
 		for doctype, fieldname in install.TRACES:
 			with self.subTest(doctype=doctype):
 				self.assertTrue(frappe.db.has_column(doctype, fieldname))
@@ -443,9 +463,10 @@ class InstallTest(IntegrationTestCase):
 		update_user_settings(install.MAPPING, {"invented": 1})
 		update_user_settings(install.FETCH_LOG, {"invented": 1})
 		update_user_settings(install.PAGE, {"invented": 1})
+		update_user_settings(install.DASHBOARD_PAGE, {"invented": 1})
 		sync_user_settings()
 		saved = ci.found_user_settings()
-		for key in (install.MAPPING, install.FETCH_LOG, install.PAGE):
+		for key in (install.MAPPING, install.FETCH_LOG, install.PAGE, install.DASHBOARD_PAGE):
 			with self.subTest(key=key):
 				self.assertIn(f"table {key}::Administrator", saved)
 				self.assertIn(f"cache {key}::Administrator", saved)

@@ -111,6 +111,7 @@ def _expected_module_records() -> list[str]:
 		f"Workspace {install.WORKSPACE}",
 		f"Sidebar {install.SIDEBAR}",
 		f"Page {install.PAGE}",
+		f"Page {install.DASHBOARD_PAGE}",
 		*(f"Custom Field {name}" for name in _registered_names()),
 	]
 
@@ -342,7 +343,9 @@ KINDS = (
 	Kind(
 		"user settings",
 		found_user_settings,
-		lambda: [f"table {install.MAPPING}::Administrator", f"table {install.PAGE}::Administrator"],
+		lambda: [
+			f"table {key}::Administrator" for key in (install.MAPPING, install.PAGE, install.DASHBOARD_PAGE)
+		],
 		used=True,
 	),
 	Kind(
@@ -468,6 +471,7 @@ def make_examples():
 	# What the list of a DocType and a page save for their user, written from the cache to the table as Frappe does.
 	update_user_settings(install.MAPPING, {"invented": 1})
 	update_user_settings(install.PAGE, {"invented": 1})
+	update_user_settings(install.DASHBOARD_PAGE, {"invented": 1})
 	sync_user_settings()
 
 	# The removal runs in another process, so the examples must be in the database before it starts.

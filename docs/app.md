@@ -178,6 +178,31 @@ Saving the settings refuses an address with plain `http://` to anything but `loc
 same sentence the client refuses it with (`client.is_secure_address`, used by the transport and by
 `settings_rules.check`). A stored address of that kind still opens the form, so it can be corrected.
 
+## The dashboard
+
+The page "Dashboard" (`/app/stempelwerk-dashboard`) says whether the import runs, how much there is and what is open.
+It asks the methods the import overview asks (`setup_status`, `fetch_status`, `overview`, and `fetch_now` for "Fetch
+now") and shows no money. Every number is the server's and follows what the user may read.
+
+- **Status of the import.** When the last fetch ran and what it counted, in the sentences of the import overview, or
+  that fetching is switched off or incomplete, with the way to the settings in the place of "Fetch now".
+- **Four tiles.** The hours of the running month with those of the month before, its entries with the number of
+  customers, the unmapped entries and the entries whose mark is pending, the last two over the last 12 months. While
+  the [export mark](#the-export-mark) is switched off, the fourth counts the outdated Timesheets instead. Each tile is
+  a link into the import overview with the period and the state its number counts.
+- **The first steps.** While no fetch has ever run, three steps take the place of the status and the tiles: the
+  connection to Kimai with what the settings still lack, the first fetch, and the mapping.
+- **What cannot be loaded** is said once at the top with "Try again". The other blocks stay, and the tile of a number
+  that could not be read says "Not available", never 0.
+
+"Fetch now" is offered to a user who may create Timesheets. The fetch log and the mappings are offered to a user who may
+read them, the settings to one who may open them. A user who may not read the fetch log learns that a fetch failed,
+not why.
+
+The page is a bundle of its own (`stempelwerk/public/js/dashboard/`, entry `dashboard.bundle.js`), so `bench build`
+makes two. It reads the state of the fetch again every five seconds while a fetch is under way, in case the realtime
+event with its result never arrives.
+
 ## The schedule
 
 Two scheduler entries run every 15 minutes (`scheduler_events` in `stempelwerk/hooks.py`), one for the fetch and
@@ -415,8 +440,9 @@ that person holds on Kimai Mapping (`write_synced` in `stempelwerk/mapping/site.
 "Check Connection" on the settings form is open to whoever may write the settings. "Reconcile with Kimai" and "Sync
 now" on the same form are for the System Manager alone, although the Accounts Manager may write the settings.
 
-The import overview is open to the Accounts Manager, the Accounts User, the Projects Manager and the Projects User;
-the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_contract.py`). Every call of the page
+The dashboard and the import overview are open to the Accounts Manager, the Accounts User, the Projects Manager and
+the Projects User;
+the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_contract.py`). Every call of the pages
 also needs a right on the DocType the work lands in, as the site grants it: reading needs read on Timesheet,
 "Fetch now" needs create on Timesheet, and mapping needs create on Kimai Mapping. Which of the four roles can read,
 fetch and map with the permissions ERPNext ships, and how User Permissions narrow what a user sees, is described in
@@ -487,7 +513,7 @@ bench --site <site> uninstall-app stempelwerk
 
 What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings,
 the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet, Customer, Project and
-Activity Type and what Customize Form keeps about them, the workspace, sidebar and dock entry, the copies Frappe
+Activity Type and what Customize Form keeps about them, the two pages, the workspace, sidebar and dock entry, the copies Frappe
 keeps of deleted records of the app, versions, comments and shares on them, the counters of the fetch log's naming
 series, the users' saved settings of the app's views, and the two scheduled jobs (`after_uninstall` in
 `stempelwerk/install.py`). The sync log and the notes are named by hashes and leave no counter behind.

@@ -1,6 +1,7 @@
-# The harness of the import overview
+# The harness of the two pages
 
-Checks the page "Import overview" (`stempelwerk/public/js/import/`) without a bench. It is development tooling: the
+Checks the pages "Import overview" (`stempelwerk/public/js/import/`) and "Dashboard"
+(`stempelwerk/public/js/dashboard/`) without a bench. It is development tooling: the
 app does not import it, Frappe does not build it, and the translation guard does not read it.
 
 | File | What it is |
@@ -10,10 +11,12 @@ app does not import it, Frappe does not build it, and the translation guard does
 | `*components.test.js`, `render.js` | each component rendered to HTML with Vue's server renderer and a stand-in store, in the states that matter, with assertions on roles, labels and texts; clicks, keys, focus and the desk's own controls are checked in a browser |
 | `settings_form.js`, `settings_form.test.js` | not the page: the form script of the Stempelwerk Settings (`stempelwerk_settings.js`) run on a stand-in for `frappe`, `document` and the dialog of the desk, and the tests of what its dialog of the reconciliation shows of a plan, asks the server and does with an answer that comes late, and of what it writes into the tab about the app. No browser is involved |
 | `fixtures.js` | invented example answers in the shapes of `contract.json`, for the tests and the stand-in desk |
+| `dashboard*.test.js`, `dashboard_fixtures.js` | the same for the dashboard: its decisions (`dashboard.js`), its store, its menu, its components drawn from the real store, and its example answers and scenarios |
 | `setup.js`, `bunfig.toml` | the stand-in for the desk's `__`, the loader that compiles the `.vue` files with Vue's own compiler, and the test settings: 100 % of lines and functions of the page's modules (the components themselves are rendered, not counted) |
-| `build.mjs`, `component_styles.js` | the build check: compiles every component reachable from `Import.vue` and bundles `import.bundle.js` into `dist/import.js` the way Frappe's build does, then checks that the bundle hands the desk every component's styles and defines `window.stempelwerk.import.Page` with `show()` |
+| `build.mjs`, `component_styles.js` | the build check: compiles every component reachable from `Import.vue` and bundles `import.bundle.js` into `dist/import.js`, and `dashboard.bundle.js` into `dist/dashboard.js`, the way Frappe's build does, then checks that the bundle hands the desk every component's styles and defines `window.stempelwerk.import.Page` with `show()` |
 | `index.html`, `desk.js`, `serve.mjs`, `stand_in.css` | the page in a real browser without a bench: the compiled bundle on a stand-in desk (`frappe.call` answering from the scenarios of `fixtures.js` and keeping what a mapping and a fetch change, `frappe.realtime`, `frappe.model.can_read`, `moment` for the name of a month, `__` with the app's own German rows, the page object with its title, its brand mark and its menu, the desk's routing of links) inside the frame of a desk page, whose head is drawn with the app's own icon sprite and the style beside the page script. `?scenario=` one of `SCENARIOS`, `?theme=light\|dark`, `?lang=en\|de`, `?delay=`. The stylesheet is the desk's own once `fetch_desk_css.mjs` has cached it, else the plain `stand_in.css` |
 | `shoot.mjs`, `fetch_desk_css.mjs` | the browser run: every scenario at 390, 820 and 1440 pixels in the light and the dark theme as screenshots under `shots/`, and the keyboard walk at each width in both themes as `shots/keyboard.md`; `fetch_desk_css.mjs` reads the desk's real stylesheet and every face of its font the stylesheet names out of the official image, pinned by digest, into `.cache/` (needs docker; neither folder is committed) |
+| `dashboard_shoot.mjs` | the part of the browser run for the dashboard, called by `shoot.mjs`: every scenario at the three widths in both themes, a window of 1280 x 800 in which the filled page must not scroll, the address behind each tile, the first fetch and the Tab key |
 | `package.json`, `bun.lock` | playwright-core, which drives the Chromium of the machine and downloads none, and esbuild and Vue, pinned to the versions Frappe v16.61.0 builds with (its `yarn.lock`: esbuild 0.14.54, Vue 3.5.43); updated by hand when Frappe's change |
 
 ## Running it
