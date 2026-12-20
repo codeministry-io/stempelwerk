@@ -80,6 +80,14 @@ und Felder an. Bis in den Einstellungen eine Art eingeschaltet wird, geht nichts
 
 Änderungen stehen im [CHANGELOG.md](CHANGELOG.md).
 
+## Haftungsausschluss
+
+Stempelwerk wird in der Hoffnung weitergegeben, dass es nützlich ist, aber ohne jede Gewährleistung, auch ohne die
+stillschweigende Gewährleistung der Marktgängigkeit oder der Eignung für einen bestimmten Zweck. Es legt
+Zeiterfassungen aus Daten an, die ein anderes System liefert; sie zu prüfen, bevor sie gebucht und abgerechnet
+werden, bleibt Aufgabe dessen, der das tut. Kimai, Frappe und ERPNext sind eigenständige Projekte; Stempelwerk gehört
+zu keinem von ihnen.
+
 ## Lizenz
 
 Stempelwerk ist freie Software unter der [GNU Affero General Public License v3.0 oder später](LICENSE) und kommt

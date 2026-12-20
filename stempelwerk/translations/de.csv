@@ -490,3 +490,15 @@ Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschr
 "This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."
 Dashboard,Dashboard
 Settings,Einstellungen
+Connection,Verbindung
+About Stempelwerk,Über Stempelwerk
+Stempelwerk (version unknown),Stempelwerk (Version unbekannt)
+Stempelwerk is free software under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). Copyright the Stempelwerk contributors.,Stempelwerk ist freie Software unter der GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later). Copyright: die Mitwirkenden von Stempelwerk.
+No warranty. Stempelwerk creates Timesheets from the time entries of Kimai and submits none of them. Whoever submits a Timesheet checks it first.,"Ohne Gewähr. Stempelwerk legt aus Zeiteinträgen von Kimai Zeiterfassungen an und bucht nichts. Wer eine Zeiterfassung bucht, prüft sie vorher."
+"Kimai, Frappe and ERPNext are projects of their own; Stempelwerk is not affiliated with them.","Kimai, Frappe und ERPNext sind eigenständige Projekte; Stempelwerk gehört zu keinem von ihnen."
+Source Code,Quelltext
+Documentation,Dokumentation
+Report a Problem,Fehler melden
+Disclaimer,Haftungsausschluss
+Licence,Lizenz
+(opens in a new tab),(öffnet in neuem Tab)
