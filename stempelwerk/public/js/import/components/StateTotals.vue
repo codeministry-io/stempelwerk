@@ -35,7 +35,7 @@
 
 <script setup>
 // The totals of entries and hours per state, each tile also the filter of the list for its state. The same
-// component in every width: four tiles in two rows below 768 pixels, five in one row from there, and none of the
+// component in every width: five tiles in three rows below 768 pixels, six in one row from there, and none of the
 // export mark while the mark is switched off. What a tile shows is decided in state_totals.js; the numbers are the
 // server's and follow the period and the customer, never the state.
 import { computed, inject } from "vue";
@@ -134,10 +134,14 @@ const tiles = computed(() => {
 	font-weight: 400;
 }
 
-/* Below 768 pixels: two tiles a row, the mapping above the export mark. */
+/* Below 768 pixels: two tiles a row, the mapping above the export mark, and the last of an odd number takes a row. */
 .stempelwerk-import--mobile .stempelwerk-import__totals {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.stempelwerk-import--mobile .stempelwerk-import__tile:last-child:nth-child(odd) {
+	grid-column: 1 / -1;
 }
 
 /* From 768 pixels the groups (all, mapping, export mark) stand 16 pixels apart instead of 8. */

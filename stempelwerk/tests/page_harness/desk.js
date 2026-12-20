@@ -70,6 +70,7 @@ const STATES = {
 	unmapped: (entry) => entry.state === "unmapped",
 	mark_set: (entry) => entry.mark === "set",
 	mark_pending: (entry) => entry.mark === "pending",
+	stale: (entry) => entry.stale !== null,
 };
 const KINDS = ["Customer", "Project", "Activity", "User"];
 

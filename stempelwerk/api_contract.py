@@ -189,14 +189,15 @@ def read_mapping(kind: object, kimai_id: object, target: object) -> MappingReque
 
 class StateFilter(StrEnum):
 	"""The states the list is filtered by, one at a time; each is also a key of the totals. `mapped` and `unmapped`
-	are the mapping state of an entry, `mark_set` and `mark_pending` its Mark. The values are stable: the page keeps
-	them in its address."""
+	are the mapping state of an entry, `mark_set` and `mark_pending` its Mark, `stale` an entry with a StaleReason.
+	The values are stable: the page keeps them in its address."""
 
 	ALL = "all"
 	MAPPED = "mapped"
 	UNMAPPED = "unmapped"
 	MARK_SET = "mark_set"
 	MARK_PENDING = "mark_pending"
+	STALE = "stale"
 
 
 @dataclass(frozen=True, slots=True)

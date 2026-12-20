@@ -36,7 +36,7 @@ still read with the rights of the session user.
   An entry belongs to the day its Timesheet starts (`start_date` of the Timesheet).
 - **`customer`** is the name of an ERPNext Customer, or `<none>` for the entries without one, or left out for all
   (`NO_CUSTOMER`). A customer without entries in the period counts nothing and is not refused.
-- **`state`** is one of `all`, `mapped`, `unmapped`, `mark_set`, `mark_pending`, left out for `all`
+- **`state`** is one of `all`, `mapped`, `unmapped`, `mark_set`, `mark_pending`, `stale`, left out for `all`
   (`StateFilter`). One state at a time, combined with the customer.
 - **`page`** counts from 1, left out for 1, at most 10 000. A page holds 100 entries, the latest day and start
   first; a page after the last is answered empty, with the count.
@@ -168,7 +168,7 @@ page's own element decides between three arrangements: below 768 pixels, from 76
 The period, the customer and the state are the query string of the page's address, in this order:
 `?period=2026-12&customer=CUST-0001&state=unmapped`. `period` is a month or a range of days as the contract
 takes it, `customer` the name of a Customer or `<none>` for the entries without one, `state` one of `mapped`,
-`unmapped`, `mark_set` and `mark_pending`; all customers and all states are left out. An address without a period
+`unmapped`, `mark_set`, `mark_pending` and `stale`; all customers and all states are left out. An address without a period
 gets the running month of the site written into it. A value the page does not know falls back to its default, so
 a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed
 on, the browser's back and forward move between views, and the page stores nothing per user. The desk keeps the
@@ -210,9 +210,9 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
 
 ### State totals
 
-One tile per state with the number of entries and the hours: All, Mapped, Unmapped, Mark set, Mark pending. Each
-tile is a filter of the list, one at a time, and pressing the pressed tile again lifts it. Below 768 pixels the
-four states stand two by two and there is no tile "All". The totals follow the period and the customer, never the
+One tile per state with the number of entries and the hours: All, Mapped, Unmapped, Mark set, Mark pending and
+Outdated, the submitted Timesheets that no longer match Kimai. Each tile is a filter of the list, one at a time, and
+pressing the pressed tile again lifts it. Below 768 pixels two states stand in a row and there is no tile "All". The totals follow the period and the customer, never the
 state, and are always computed by the server. With the export mark switched off, the tiles, the column and the
 texts of the mark are not shown.
 
