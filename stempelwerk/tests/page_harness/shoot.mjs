@@ -15,7 +15,9 @@
 // Every mode fails on a console error, an uncaught exception, a failed request, horizontal overflow at 390 pixels,
 // a touch target under 44 pixels at 390 and 820, a flaw of the look that can be measured (look_checks), or a step
 // of the keyboard walk that does not land where it should, with a focus ring that stands out from its ground,
-// uncovered. Exits 1 when any check fails, after writing shots/report.txt.
+// uncovered. The page keeps its distance to the body of the desk's page, and from 1200 pixels its list does not scroll
+// sideways (frame_checks.mjs): at 1200 pixels, the narrowest width of the widest arrangement, the scenarios that show
+// the list are looked at as well. Exits 1 when any check fails, after writing shots/report.txt.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -23,6 +25,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { build_page } from "./build.mjs";
 import { SCENARIOS } from "./fixtures.js";
+import { EDGE, EDGE_SCENARIOS, frame_checks } from "./frame_checks.mjs";
 import { DESK_CSS, serve } from "./serve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -381,7 +384,7 @@ async function main() {
 	const server = serve();
 	const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/opt/homebrew/bin/chromium", headless: true });
 	for (const scenario of scenarios) {
-		for (const width of WIDTHS) {
+		for (const width of EDGE_SCENARIOS.includes(scenario) ? [...WIDTHS, EDGE] : WIDTHS) {
 			for (const theme of THEMES) {
 				const { context, page, errors } = await open(browser, server, { scenario, width, theme, check: CHECK });
 				const label = `${scenario}-${width}-${theme}`;
@@ -396,6 +399,7 @@ async function main() {
 					shot_files.push(file);
 				}
 				for (const value of await look_checks(page)) failures.push(`${label}: look: ${value}`);
+				for (const value of await page.evaluate(frame_checks, width)) failures.push(`${label}: frame: ${value}`);
 				// What the stand-in router copied from the address into frappe.route_options, as the desk's does, the page
 				// has taken out again: left there, the next list of the desk would filter by it.
 				const left = await page.evaluate(() => Object.keys(window.frappe.route_options || {}).filter((key) => ["period", "customer", "state"].includes(key)));

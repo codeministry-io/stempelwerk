@@ -41,11 +41,20 @@
 						</div>
 					</div>
 				</div>
+				<!-- As the desk makes it for a page of one column: page.html and, below its content, what Page.setup_layout adds
+				     (frappe/public/js/frappe/ui/page.js:115-125 at v16.61.0). It has no row and no column, so nothing here
+				     gives the page a margin. -->
 				<div class="container page-body">
+					<div class="page-toolbar hide"><div class="container"></div></div>
 					<div class="page-wrapper">
 						<div class="page-content">
-							<div class="row layout-main">
-								<div class="col layout-main-section-wrapper"><div class="layout-main-section" id="harness-main"></div></div>
+							<div class="workflow-button-area btn-group pull-right hide"></div>
+							<div class="clearfix"></div>
+							<div class="layout-main">
+								<div class="layout-main-section-wrapper">
+									<div class="layout-main-section" id="harness-main"></div>
+									<div class="layout-footer hide"></div>
+								</div>
 							</div>
 						</div>
 					</div>
