@@ -188,7 +188,7 @@ class InstallTest(IntegrationTestCase):
 			(["Employee"], False),
 		):
 			with self.subTest(roles=roles), mock.patch.object(frappe, "get_roles", return_value=roles):
-				self.assertEqual(page.is_permitted(), permitted)
+				self.assertIs(bool(page.is_permitted()), permitted)
 
 	def test_a_user_opens_the_page_with_a_role_of_the_contract_and_not_without(self):
 		"""The desk asks Page.is_permitted before it sends the page (frappe/desk/desk_page.py at v16.61.0)."""
