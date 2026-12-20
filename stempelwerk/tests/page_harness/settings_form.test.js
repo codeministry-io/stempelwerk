@@ -262,27 +262,69 @@ test("a confirmation reads the plan again below what it did", () => {
 	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, false]);
 });
 
-test("the tab about the app shows what the server sent with the document, again after a save", () => {
-	const { about, buttons, refresh } = desk({ onload: { about: "<section>Stempelwerk 1</section>" } });
+// What the server sends for the tab "About Stempelwerk" (block in stempelwerk/about.py).
+const about_of = (version) => ({
+	about: {
+		mark: "#icon-stempelwerk-lg",
+		title: `Stempelwerk ${version}`,
+		sentences: ["Free software.", "No <b>warranty</b>."],
+		links: [
+			{ label: "Source Code", address: "https://example.com/source" },
+			{ label: "Licence", address: "https://example.com/licence" },
+		],
+		new_tab: "(opens in a new tab)",
+	},
+});
 
-	expect(about).toEqual(["<section>Stempelwerk 1</section>"]);
+test("the tab about the app shows what the server sent with the document, again after a save", () => {
+	const { about, buttons, refresh } = desk({ onload: about_of("1") });
+
+	expect(about.lines).toEqual(["Stempelwerk 1", "Free software.", "No <b>warranty</b>.", "Source Code", " ↗", " (opens in a new tab)", "Licence", " ↗", " (opens in a new tab)"]);
 	expect(Object.keys(buttons)).toEqual(["Check Connection", "Reconcile with Kimai", "Sync now"]);
 
-	refresh({ about: "<section>Stempelwerk 2</section>" });
-	expect(about.at(-1)).toBe("<section>Stempelwerk 2</section>");
+	refresh(about_of("2"));
+	expect(about.children).toHaveLength(1);
+	expect(about.lines[0]).toBe("Stempelwerk 2");
+});
+
+test("the block about the app is named by its title, draws the mark and keeps its distance to the line below", () => {
+	const { about } = desk({ onload: about_of("1") });
+	const [section] = about.children;
+
+	expect([section.tag, section.attributes["aria-labelledby"], section.all("h2")[0].attributes.id]).toEqual(["section", "stempelwerk-about-title", "stempelwerk-about-title"]);
+	expect(section.all("use")[0].attributes).toEqual({ href: "#icon-stempelwerk-lg" });
+	expect(section.all("svg")[0].attributes["aria-hidden"]).toBe("true");
+	// The desk gives an HTML field no margin, so the border of the card would lie on the border of its section.
+	expect(section.attributes.style).toContain("margin: 0 0 var(--margin-md);");
+});
+
+test("a link about the app opens a tab that cannot reach back nor learn the address, and says so to eye and ear", () => {
+	const links = desk({ onload: about_of("1") }).about.all("a");
+
+	expect(links.map((link) => [link.attributes.href, link.attributes.target, link.attributes.rel])).toEqual([
+		["https://example.com/source", "_blank", "noopener noreferrer"],
+		["https://example.com/licence", "_blank", "noopener noreferrer"],
+	]);
+	for (const link of links) {
+		const [label, drawn, spoken] = link.children;
+		expect(label.textContent).toBeTruthy();
+		// The space keeps the sign off the label, and the words a screen reader says apart from it.
+		expect([drawn.textContent, drawn.attributes["aria-hidden"]]).toEqual([" ↗", "true"]);
+		expect([spoken.textContent, spoken.className]).toEqual([" (opens in a new tab)", "sr-only"]);
+	}
 });
 
 test("a user who may only read the settings sees the tab about the app, and no button", () => {
-	const { about, buttons } = desk({ write: 0, onload: { about: "<section>Stempelwerk</section>" } });
+	const { about, buttons } = desk({ write: 0, onload: about_of("1") });
 
-	expect(about).toEqual(["<section>Stempelwerk</section>"]);
+	expect(about.lines[0]).toBe("Stempelwerk 1");
 	expect(buttons).toEqual({});
 });
 
 test("a document that came without the block leaves what the tab shows", () => {
-	const { about, refresh } = desk({ onload: { about: "<section>Stempelwerk</section>" } });
+	const { about, refresh } = desk({ onload: about_of("1") });
 
 	refresh();
 	refresh({});
-	expect(about).toEqual(["<section>Stempelwerk</section>"]);
+	expect(about.lines[0]).toBe("Stempelwerk 1");
 });

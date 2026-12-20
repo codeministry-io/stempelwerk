@@ -4,7 +4,6 @@ version, the licence, the three sentences and five links, each to a place that e
 
 import re
 import tomllib
-from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -61,49 +60,9 @@ def test_lines_without_a_version_say_so_instead_of_showing_a_bare_title(version)
 	assert about.lines(version)[0] == "Stempelwerk (version unknown)"
 
 
-# The block "About Stempelwerk" of the settings form
+# What the settings form shows in its tab "About Stempelwerk", as the texts and the links it is sent
 
 FILES = f"{about.REPOSITORY}/blob/main/"
-
-
-class Block(HTMLParser):
-	"""What a person gets of the block: its texts in their order, and each link with its text, its attributes and
-	what a screen reader says after it."""
-
-	def __init__(self, html: str):
-		super().__init__()
-		self.tags: list[str] = []
-		self.texts: list[str] = []
-		self.links: list[dict] = []
-		self.icons: list[str] = []
-		self.open: list[tuple[str, dict]] = []
-		self.feed(html)
-		self.close()
-		assert self.open == [], "every element is closed"
-
-	def handle_starttag(self, tag, attrs):
-		values = dict(attrs)
-		self.tags.append(tag)
-		self.open.append((tag, values))
-		if tag == "a":
-			self.links.append({**values, "text": "", "spoken": "", "drawn": ""})
-		if tag == "use":
-			self.icons.append(values["href"])
-
-	def handle_endtag(self, tag):
-		assert self.open.pop()[0] == tag
-
-	def handle_data(self, data):
-		if "a" not in [tag for tag, _values in self.open]:
-			self.texts.append(data)
-			return
-		_tag, values = self.open[-1]
-		part = "text"
-		if values.get("aria-hidden") == "true":
-			part = "drawn"
-		elif values.get("class") == "sr-only":
-			part = "spoken"
-		self.links[-1][part] += data
 
 
 def same(text: str) -> str:
@@ -116,19 +75,34 @@ def anchors(readme: str) -> set[str]:
 	return {re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-") for heading in headings}
 
 
+def links_of(**options) -> dict[str, str]:
+	"""The links of the block as label and address."""
+	return {link["label"]: link["address"] for link in about.block(same, **options)["links"]}
+
+
 def test_the_block_names_the_installed_version_the_licence_the_warranty_and_the_other_projects():
-	assert Block(about.render(same)).texts == [
-		f"Stempelwerk {__version__}",
+	block = about.block(same)
+	assert block["title"] == f"Stempelwerk {__version__}"
+	assert block["sentences"] == [
 		"Stempelwerk is free software under the GNU Affero General Public License v3.0 or later "
 		"(AGPL-3.0-or-later). Copyright the Stempelwerk contributors.",
 		"No warranty. Stempelwerk creates Timesheets from the time entries of Kimai and submits none of them. "
 		"Whoever submits a Timesheet checks it first.",
 		"Kimai, Frappe and ERPNext are projects of their own; Stempelwerk is not affiliated with them.",
 	]
+	assert block["new_tab"] == "(opens in a new tab)"
+
+
+def test_the_block_is_texts_and_addresses_and_nothing_else():
+	# The form writes each of them as text (show_about in stempelwerk_settings.js), so nothing here is markup.
+	block = about.block(same)
+	assert list(block) == ["mark", "title", "sentences", "links", "new_tab"]
+	assert all(list(link) == ["label", "address"] for link in block["links"])
+	assert "<" not in str(block)
 
 
 def test_the_licence_and_the_authors_of_the_block_are_those_of_the_package():
-	licence = Block(about.render(same)).texts[1]
+	licence = about.block(same)["sentences"][0]
 	assert f"({project()['license']})" in licence
 	(author,) = project()["authors"]
 	assert author == {"name": "Stempelwerk contributors"}
@@ -137,12 +111,11 @@ def test_the_licence_and_the_authors_of_the_block_are_those_of_the_package():
 
 @pytest.mark.parametrize("version", [None, "", "   "])
 def test_the_block_says_so_when_the_version_cannot_be_read(version):
-	assert Block(about.render(same, version=version)).texts[0] == "Stempelwerk (version unknown)"
+	assert about.block(same, version=version)["title"] == "Stempelwerk (version unknown)"
 
 
 def test_the_block_has_exactly_five_links():
-	links = [(link["text"], link["href"]) for link in Block(about.render(same)).links]
-	assert links == [
+	assert list(links_of().items()) == [
 		("Source Code", "https://github.com/codeministry-io/stempelwerk"),
 		("Documentation", "https://codeministry-io.github.io/stempelwerk/"),
 		("Report a Problem", "https://github.com/codeministry-io/stempelwerk/issues"),
@@ -152,7 +125,7 @@ def test_the_block_has_exactly_five_links():
 
 
 def test_the_links_are_those_of_the_package_and_of_the_readme():
-	links = {link["text"]: link["href"] for link in Block(about.render(same)).links}
+	links = links_of()
 	urls = project()["urls"]
 	assert links["Source Code"] == urls["Homepage"]
 	assert links["Report a Problem"] == urls["Bug Reports"]
@@ -173,20 +146,15 @@ def test_the_links_are_those_of_the_package_and_of_the_readme():
 	],
 )
 def test_the_disclaimer_is_the_one_in_the_language_of_the_reader(language, target):
-	(disclaimer,) = [
-		link["href"]
-		for link in Block(about.render(same, language=language)).links
-		if link["text"] == "Disclaimer"
-	]
-	assert disclaimer == FILES + target
+	assert links_of(language=language)["Disclaimer"] == FILES + target
 
 
 @pytest.mark.parametrize("language", ["en", "de"])
 def test_every_link_into_the_repository_names_a_file_and_a_heading_that_exist(language):
 	targets = [
-		link["href"].removeprefix(FILES).partition("#")
-		for link in Block(about.render(same, language=language)).links
-		if link["href"].startswith(FILES)
+		address.removeprefix(FILES).partition("#")
+		for address in links_of(language=language).values()
+		if address.startswith(FILES)
 	]
 	assert len(targets) == 2
 	for path, _hash, anchor in targets:
@@ -194,49 +162,36 @@ def test_every_link_into_the_repository_names_a_file_and_a_heading_that_exist(la
 		assert not anchor or anchor in anchors(path), (path, anchor)
 
 
-def test_a_link_opens_a_new_tab_that_cannot_reach_back_and_says_so_to_the_eye_and_to_a_screen_reader():
-	for link in Block(about.render(same)).links:
-		assert (link["target"], link["rel"]) == ("_blank", "noopener noreferrer"), link["text"]
-		# The space keeps the sign off the label, and the words a screen reader says apart from it.
-		assert (link["drawn"], link["spoken"]) == (" ↗", " (opens in a new tab)"), link["text"]
+def test_every_address_is_one_of_the_project_over_https():
+	for address in links_of().values():
+		assert address.startswith(("https://github.com/codeministry-io/", "https://codeministry-io.github.io/"))
 
 
-def test_the_block_draws_the_mark_of_the_sprite_and_loads_and_runs_nothing():
-	html = about.render(same)
-	block = Block(html)
-	assert block.icons == ["#icon-stempelwerk-lg"]
-	assert f'id="{block.icons[0].removeprefix("#")}"' in SPRITE.read_text(encoding="utf-8")
-	assert not {"script", "img", "iframe", "link", "style", "form", "input"} & set(block.tags)
-	assert "src=" not in html and "url(" not in html and not re.search(r"\son\w+=", html)
+def test_the_block_names_the_mark_of_the_sprite():
+	mark = about.block(same)["mark"]
+	assert mark == "#icon-stempelwerk-lg"
+	assert f'id="{mark.removeprefix("#")}"' in SPRITE.read_text(encoding="utf-8")
 
 
-def test_the_block_keeps_its_distance_to_the_line_below_the_tab():
-	# The desk gives an HTML field no margin, so the border of the card would lie on the border of its section.
-	section = about.render(same).split(">", 1)[0]
-	assert "margin: 0 0 var(--margin-md);" in section
-
-
-def test_every_text_of_the_block_is_translated_and_none_is_taken_for_markup():
+def test_every_text_of_the_block_is_translated_and_handed_on_as_it_is():
 	asked = []
 
 	def marked(text: str) -> str:
 		asked.append(text)
 		return f"<b>{text}</b> & more"
 
-	html = about.render(marked, version="<i>1</i>")
-	block = Block(html)
+	block = about.block(marked, version="<i>1</i>")
 
-	assert "b" not in block.tags and "i" not in block.tags
-	assert block.texts[0] == "Stempelwerk <i>1</i>"
-	assert block.texts[1:] == [f"<b>{text}</b> & more" for text in asked if text.endswith(".")]
-	assert [link["text"] for link in block.links] == [
+	assert block["title"] == "Stempelwerk <i>1</i>"
+	assert block["sentences"] == [f"<b>{text}</b> & more" for text in asked if text.endswith(".")]
+	assert [link["label"] for link in block["links"]] == [
 		f"<b>{text}</b> & more"
 		for text in ("Source Code", "Documentation", "Report a Problem", "Disclaimer", "Licence")
 	]
-	assert {link["spoken"] for link in block.links} == {" <b>(opens in a new tab)</b> & more"}
+	assert block["new_tab"] == "<b>(opens in a new tab)</b> & more"
 
 
 def test_the_block_names_no_channel_and_no_provider():
-	html = about.render(same).lower()
+	said = str(about.block(same)).lower()
 	for word in ("community", "matrix", "discord", "support", "gmbh", "sponsor", "mailto:", "?ref="):
-		assert word not in html, word
+		assert word not in said, word

@@ -77,7 +77,7 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 
 	# --- the tabs of the form and what the app says about itself ------------------------------------------------
 
-	def about(self, language: str = "en") -> str:
+	def about(self, language: str = "en") -> dict:
 		"""The block as the desk gets it: Frappe runs onload when the form opens and again after a save
 		(run_onload in frappe/desk/form/load.py at v16.61.0)."""
 		frappe.local.lang = language
@@ -96,15 +96,15 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 
 	def test_the_document_brings_the_block_about_the_app_in_the_language_of_the_user(self):
 		english = self.about()
-		self.assertIn(f"Stempelwerk {__version__}", english)
-		self.assertIn("No warranty.", english)
-		self.assertIn("/blob/main/README.md#disclaimer", english)
+		self.assertEqual(english["title"], f"Stempelwerk {__version__}")
+		self.assertIn("No warranty.", english["sentences"][1])
+		self.assertIn("/blob/main/README.md#disclaimer", english["links"][3]["address"])
 
 		german = self.about("de")
-		self.assertIn(f"Stempelwerk {__version__}", german)
-		self.assertIn("Ohne Gewähr.", german)
-		self.assertIn("/blob/main/README.de.md#haftungsausschluss", german)
-		self.assertEqual((english.count("<a "), german.count("<a ")), (5, 5))
+		self.assertEqual(german["title"], f"Stempelwerk {__version__}")
+		self.assertIn("Ohne Gewähr.", german["sentences"][1])
+		self.assertIn("/blob/main/README.de.md#haftungsausschluss", german["links"][3]["address"])
+		self.assertEqual((len(english["links"]), len(german["links"])), (5, 5))
 
 	def test_a_save_stores_neither_the_block_nor_a_tab(self):
 		doc = self.settings()
