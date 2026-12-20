@@ -197,7 +197,8 @@ def test_every_link_into_the_repository_names_a_file_and_a_heading_that_exist(la
 def test_a_link_opens_a_new_tab_that_cannot_reach_back_and_says_so_to_the_eye_and_to_a_screen_reader():
 	for link in Block(about.render(same)).links:
 		assert (link["target"], link["rel"]) == ("_blank", "noopener"), link["text"]
-		assert (link["drawn"], link["spoken"]) == ("↗", "(opens in a new tab)"), link["text"]
+		# The space keeps the sign off the label, and the words a screen reader says apart from it.
+		assert (link["drawn"], link["spoken"]) == (" ↗", " (opens in a new tab)"), link["text"]
 
 
 def test_the_block_draws_the_mark_of_the_sprite_and_loads_and_runs_nothing():
@@ -226,7 +227,7 @@ def test_every_text_of_the_block_is_translated_and_none_is_taken_for_markup():
 		f"<b>{text}</b> & more"
 		for text in ("Source Code", "Documentation", "Report a Problem", "Disclaimer", "Licence")
 	]
-	assert {link["spoken"] for link in block.links} == {"<b>(opens in a new tab)</b> & more"}
+	assert {link["spoken"] for link in block.links} == {" <b>(opens in a new tab)</b> & more"}
 
 
 def test_the_block_names_no_channel_and_no_provider():
