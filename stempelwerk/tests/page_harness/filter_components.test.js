@@ -15,16 +15,16 @@ describe("StateTotals", () => {
 		const html = await totals("desktop");
 		expect(html).toContain('role="group"');
 		expect(html).toContain('aria-label="Entries by state"');
-		expect(count_of(html, "<button")).toBe(5);
+		expect(count_of(html, "<button")).toBe(6);
 		expect(count_of(html, 'aria-pressed="true"')).toBe(1);
-		expect(count_of(html, 'aria-pressed="false"')).toBe(4);
+		expect(count_of(html, 'aria-pressed="false"')).toBe(5);
 		expect(html).toMatch(/data-state="all"[^>]*aria-pressed="true"|aria-pressed="true"[^>]*data-state="all"/);
 	});
 
-	test("below 768 pixels four tiles, from there five with the one for all", async () => {
-		expect(count_of(await totals("mobile"), "<button")).toBe(4);
+	test("below 768 pixels five tiles, from there six with the one for all", async () => {
+		expect(count_of(await totals("mobile"), "<button")).toBe(5);
 		expect(await totals("mobile")).not.toContain('data-state="all"');
-		expect(count_of(await totals("tablet"), "<button")).toBe(5);
+		expect(count_of(await totals("tablet"), "<button")).toBe(6);
 	});
 
 	test.each(LAYOUTS.map((layout) => [layout]))("at the %p width no tile of the mark while the export mark is off", async (layout) => {
@@ -32,7 +32,7 @@ describe("StateTotals", () => {
 		expect(html).not.toContain("mark_set");
 		expect(html).not.toContain("mark_pending");
 		expect(text_of(html)).not.toContain("Mark");
-		expect(count_of(html, "<button")).toBe(layout === "mobile" ? 2 : 3);
+		expect(count_of(html, "<button")).toBe(layout === "mobile" ? 3 : 4);
 	});
 
 	test("the state of the route is the pressed tile", async () => {
@@ -54,15 +54,15 @@ describe("StateTotals", () => {
 
 	test("an empty period keeps every tile with muted zeros", async () => {
 		const html = await totals("desktop", { overview: OVERVIEW_EMPTY, status: "empty" });
-		expect(count_of(html, "<button")).toBe(5);
-		expect(count_of(html, "stempelwerk-import__tile--quiet")).toBe(5);
+		expect(count_of(html, "<button")).toBe(6);
+		expect(count_of(html, "stempelwerk-import__tile--quiet")).toBe(6);
 		expect(html).not.toContain("stempelwerk-import__tile--strong");
 	});
 
 	test("before the answer the tiles stand without numbers", async () => {
 		const html = await totals("mobile", { overview: null, status: "loading" });
-		expect(count_of(html, "<button")).toBe(4);
-		expect(text_of(html)).toBe("Mapped Unmapped Mark set Mark pending");
+		expect(count_of(html, "<button")).toBe(5);
+		expect(text_of(html)).toBe("Mapped Unmapped Mark set Mark pending Outdated");
 	});
 });
 

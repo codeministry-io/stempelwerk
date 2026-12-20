@@ -195,7 +195,7 @@ describe("Import, the shell", () => {
 	test("while loading the page is busy and its regions stand in their final shape", async () => {
 		const html = await page("mobile", { status: "loading", loading: true, overview: null, list: null, list_loading: true });
 		expect(html).toMatch(/class="stempelwerk-import[^"]*"[^>]*aria-busy="true"/);
-		expect(count_of(html, "stempelwerk-import__tile-label")).toBe(4);
+		expect(count_of(html, "stempelwerk-import__tile-label")).toBe(5);
 		expect(count_of(html, "stempelwerk-import__skeleton-row")).toBe(6);
 	});
 

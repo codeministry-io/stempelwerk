@@ -12,13 +12,14 @@ function tiles(overview = OVERVIEW, route = ROUTE, all_tile = true) {
 }
 
 describe("the tiles", () => {
-	test("from 768 pixels five tiles: all, the mapping, the export mark", () => {
+	test("from 768 pixels six tiles: all, the mapping, the export mark, the outdated entries", () => {
 		expect(tiles().map((tile) => [tile.key, tile.group, tile.label])).toEqual([
 			["all", "all", "All"],
 			["mapped", "mapping", "Mapped"],
 			["unmapped", "mapping", "Unmapped"],
 			["mark_set", "mark", "Mark set"],
 			["mark_pending", "mark", "Mark pending"],
+			["stale", "stale", "Outdated"],
 		]);
 	});
 
@@ -28,13 +29,13 @@ describe("the tiles", () => {
 		expect(keys.filter((key) => !contract.keys.totals.includes(key))).toEqual([]);
 	});
 
-	test("below 768 pixels four tiles, without the one for all", () => {
-		expect(tiles(OVERVIEW, ROUTE, false).map((tile) => tile.key)).toEqual(["mapped", "unmapped", "mark_set", "mark_pending"]);
+	test("below 768 pixels five tiles, without the one for all", () => {
+		expect(tiles(OVERVIEW, ROUTE, false).map((tile) => tile.key)).toEqual(["mapped", "unmapped", "mark_set", "mark_pending", "stale"]);
 	});
 
 	test("with the export mark switched off the tiles of the mark are gone in every width", () => {
-		expect(tiles(OVERVIEW_WITHOUT_MARK).map((tile) => tile.key)).toEqual(["all", "mapped", "unmapped"]);
-		expect(tiles(OVERVIEW_WITHOUT_MARK, ROUTE, false).map((tile) => tile.key)).toEqual(["mapped", "unmapped"]);
+		expect(tiles(OVERVIEW_WITHOUT_MARK).map((tile) => tile.key)).toEqual(["all", "mapped", "unmapped", "stale"]);
+		expect(tiles(OVERVIEW_WITHOUT_MARK, ROUTE, false).map((tile) => tile.key)).toEqual(["mapped", "unmapped", "stale"]);
 	});
 
 	test("each tile shows the server's own total of entries and hours", () => {
@@ -44,6 +45,7 @@ describe("the tiles", () => {
 			["3", "3 entries", "2,25 h"],
 			["46", "46 entries", "40,00 h"],
 			["2", "2 entries", "1,50 h"],
+			["1", "1 entry", "1,75 h"],
 		]);
 	});
 
@@ -52,8 +54,8 @@ describe("the tiles", () => {
 	});
 
 	test("the first tile of each group but the first is set apart", () => {
-		expect(tiles().map((tile) => tile.starts_group)).toEqual([false, true, false, true, false]);
-		expect(tiles(OVERVIEW, ROUTE, false).map((tile) => tile.starts_group)).toEqual([false, false, true, false]);
+		expect(tiles().map((tile) => tile.starts_group)).toEqual([false, true, false, true, false, true]);
+		expect(tiles(OVERVIEW, ROUTE, false).map((tile) => tile.starts_group)).toEqual([false, false, true, false, true]);
 	});
 });
 
@@ -65,28 +67,31 @@ describe("colours and weight", () => {
 			["unmapped", "orange", true],
 			["mark_set", "gray", false],
 			["mark_pending", "orange", true],
+			["stale", "gray", true],
 		]);
 	});
 
 	test("a deviation that counts nothing is as quiet as the rest, and zeros are muted", () => {
 		const empty = tiles(OVERVIEW_EMPTY);
-		expect(empty.map((tile) => tile.strong)).toEqual([false, false, false, false, false]);
-		expect(empty.map((tile) => tile.quiet)).toEqual([true, true, true, true, true]);
-		expect(empty.map((tile) => tile.count)).toEqual(["0", "0", "0", "0", "0"]);
-		expect(tiles().map((tile) => tile.quiet)).toEqual([false, false, false, false, false]);
+		expect(empty.map((tile) => tile.strong)).toEqual([false, false, false, false, false, false]);
+		expect(empty.map((tile) => tile.quiet)).toEqual([true, true, true, true, true, true]);
+		expect(empty.map((tile) => tile.count)).toEqual(["0", "0", "0", "0", "0", "0"]);
+		expect(tiles().map((tile) => tile.quiet)).toEqual([false, false, false, false, false, false]);
 	});
 });
 
 describe("the filter", () => {
 	test("the tile of the state the list is filtered by is pressed, one at a time", () => {
-		expect(tiles().map((tile) => tile.pressed)).toEqual([true, false, false, false, false]);
+		expect(tiles().map((tile) => tile.pressed)).toEqual([true, false, false, false, false, false]);
 		expect(tiles(OVERVIEW, { ...ROUTE, state: "unmapped" }).map((tile) => tile.pressed)).toEqual([
 			false,
 			false,
 			true,
 			false,
 			false,
+			false,
 		]);
+		expect(tiles(OVERVIEW, { ...ROUTE, state: "stale" }).filter((tile) => tile.pressed).map((tile) => tile.key)).toEqual(["stale"]);
 	});
 
 	test("the totals do not follow the state: the same numbers under every filter", () => {
@@ -107,7 +112,7 @@ describe("before the answer", () => {
 
 	test("a total the answer lacks stays empty, never zero", () => {
 		const partial = { ...OVERVIEW, totals: { all: OVERVIEW.totals.all } };
-		expect(tiles(partial).map((tile) => tile.count)).toEqual(["48", "", "", "", ""]);
+		expect(tiles(partial).map((tile) => tile.count)).toEqual(["48", "", "", "", "", ""]);
 	});
 });
 
