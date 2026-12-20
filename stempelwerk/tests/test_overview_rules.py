@@ -119,6 +119,8 @@ def test_the_customers_follow_the_period_alone():
 		("unmapped", (), ((fields.STATE, "!=", "Mapped"), (fields.STATE, "is", "not set"))),
 		("mark_set", ((fields.EXPORTED_AT, "is", "set"),), ()),
 		("mark_pending", ((fields.EXPORTED_AT, "is", "not set"), (fields.EXPORT_PENDING, "=", 1)), ()),
+		# The two reasons stale_of knows, so the list holds exactly what the total of the stale entries counts.
+		("stale", ((fields.STALE, "in", ("Gone from Kimai", "Changed")),), ()),
 	],
 )
 def test_the_entries_follow_the_period_the_customer_and_one_state(state, filters, or_filters):
@@ -131,7 +133,16 @@ def test_every_state_of_the_filter_has_its_condition():
 	for state in StateFilter:
 		rules.entries_where(contract.read_entries("2026-11", None, state.value))
 	with pytest.raises(ValueError):
-		rules.entries_where(contract.EntriesRequest(NOVEMBER, None, "stale", 1))
+		rules.entries_where(contract.EntriesRequest(NOVEMBER, None, "outdated", 1))
+
+
+def test_the_stale_filter_asks_for_every_reason_an_entry_can_carry_and_for_no_other():
+	((_, operator, reasons),) = rules.entries_where(contract.read_entries("2026-11", None, "stale")).filters[
+		len(IMPORTED) + 1 :
+	]
+	assert operator == "in"
+	assert {rules.stale_of(reason) for reason in reasons} == set(StaleReason)
+	assert set(reasons) == {reason.value for reason in fields.Stale}
 
 
 def test_the_filters_are_plain_values_that_nothing_changes_afterwards():
