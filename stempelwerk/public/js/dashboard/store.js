@@ -7,7 +7,9 @@ import { fetch_announcement } from "../import/fetch_status.js";
 import { period_text } from "../import/route.js";
 import { FIGURES, dashboard_periods, load_notice, seen_run } from "./dashboard.js";
 
+// The keys the bundle provides the store and the desk's page object under.
 export const STORE_KEY = "stempelwerk.dashboard.store";
+export const PAGE_KEY = "stempelwerk.dashboard.page";
 
 // The DocTypes whose rights decide what the page offers.
 const FETCH_LOG_DOCTYPE = "Kimai Fetch Log";
