@@ -219,7 +219,7 @@ def test_the_fields_are_the_settings_of_the_feature_in_the_order_of_the_form(doc
 	values = [
 		(field["fieldname"], field["fieldtype"], field.get("options"))
 		for field in doctype["fields"]
-		if field["fieldtype"] not in {"Section Break", "Column Break"}
+		if field["fieldtype"] not in {"Tab Break", "Section Break", "Column Break"}
 	]
 	assert values == [
 		("enabled", "Check", None),
@@ -229,16 +229,40 @@ def test_the_fields_are_the_settings_of_the_feature_in_the_order_of_the_form(doc
 		("start_date", "Date", None),
 		("company", "Link", "Company"),
 		("require_employee_mapping", "Check", None),
+		("mark_after_import", "Check", None),
+		("release_on_delete", "Check", None),
 		("sync_customers", "Select", "Off\nReleased only\nAll"),
 		("sync_create", "Check", None),
 		("sync_projects", "Select", "Off\nReleased only\nAll"),
 		("sync_update", "Check", None),
 		("sync_activity_types", "Select", "Off\nReleased only\nAll"),
 		("sync_hide", "Check", None),
-		("mark_after_import", "Check", None),
-		("release_on_delete", "Check", None),
+		# Shows what the app says about itself; it holds no value and is no setting.
+		("about_html", "HTML", None),
 	]
 	assert doctype["field_order"] == [field["fieldname"] for field in doctype["fields"]]
+
+
+def test_the_form_has_four_tabs_and_each_section_stands_in_its_own(doctype):
+	# Frappe puts a tab "Details" before a form that does not begin with a Tab Break (render in
+	# frappe/public/js/frappe/form/layout.js at v16.61.0).
+	assert doctype["fields"][0]["fieldtype"] == "Tab Break"
+	tabs = []
+	for field in doctype["fields"]:
+		if field["fieldtype"] == "Tab Break":
+			tabs.append((field["fieldname"], field["label"], []))
+		elif field["fieldtype"] in {"Section Break", "HTML"}:
+			tabs[-1][2].append(field["fieldname"])
+	assert tabs == [
+		("tab_connection", "Connection", ["section_connection", "section_fetching"]),
+		(
+			"tab_timesheets",
+			"Timesheets",
+			["section_timesheets", "section_employees", "section_kimai_actions"],
+		),
+		("tab_master_data_sync", "Master data sync", ["section_master_data_sync"]),
+		("tab_about", "About Stempelwerk", ["about_html"]),
+	]
 
 
 def test_the_defaults_are_off_hourly_today_and_mapping_required(doctype):
@@ -249,15 +273,18 @@ def test_the_defaults_are_off_hourly_today_and_mapping_required(doctype):
 	assert fields["require_employee_mapping"]["default"] == "1"
 
 
-def test_the_actions_in_kimai_are_their_own_section_at_the_end_of_the_form_and_ticked_as_shipped(doctype):
+def test_the_actions_in_kimai_are_their_own_section_at_the_end_of_their_tab_and_ticked_as_shipped(doctype):
+	start = doctype["field_order"].index("section_kimai_actions")
 	assert [
-		(field["fieldname"], field["fieldtype"], field.get("label")) for field in doctype["fields"][-4:]
+		(field["fieldname"], field["fieldtype"], field.get("label"))
+		for field in doctype["fields"][start : start + 4]
 	] == [
 		("section_kimai_actions", "Section Break", "Actions in Kimai"),
 		(MARK_AFTER_IMPORT, "Check", "Mark entries as exported after import"),
 		("column_break_kimai_actions", "Column Break", None),
 		(RELEASE_ON_DELETE, "Check", "Release the mark when a Timesheet is deleted"),
 	]
+	assert doctype["fields"][start + 4]["fieldtype"] == "Tab Break"
 	fields = fields_of(doctype)
 	assert SWITCHES == (MARK_AFTER_IMPORT, RELEASE_ON_DELETE)
 	assert [fields[name]["default"] for name in SWITCHES] == ["1", "1"]
@@ -297,7 +324,7 @@ def test_the_master_data_sync_is_a_section_with_one_mode_per_kind_shipped_off(do
 	]
 	fields = fields_of(doctype)
 	assert [fields[name]["default"] for name in SYNC_FIELDS] == ["Off", "Off", "Off"]
-	assert doctype["fields"][start + 9]["fieldtype"] == "Section Break"
+	assert doctype["fields"][start + 9]["fieldtype"] == "Tab Break"
 
 
 def test_the_modes_are_exactly_three_and_each_kind_has_its_field():
@@ -389,12 +416,16 @@ def test_the_form_marks_what_the_rules_require_once_fetching_is_on(doctype):
 	assert fields["fetch_interval"]["reqd"] == 1
 
 
-def test_every_field_tells_the_bookkeeper_what_it_does_and_breaks_carry_no_text_but_a_section_title(doctype):
+def test_every_field_tells_the_bookkeeper_what_it_does_and_breaks_carry_no_text_but_a_title(doctype):
 	for field in doctype["fields"]:
 		if field["fieldtype"] == "Column Break":
 			assert "label" not in field, field["fieldname"]
-		elif field["fieldtype"] == "Section Break":
+		elif field["fieldtype"] in {"Tab Break", "Section Break"}:
 			assert field["label"], field["fieldname"]
+			assert "description" not in field, field["fieldname"]
+		elif field["fieldname"] == "about_html":
+			# Nothing to fill in, so nothing to describe; the server sends what it shows with the document.
+			assert set(field) == {"fieldname", "fieldtype", "label"}
 		else:
 			assert field["label"] and field["description"], field["fieldname"]
 

@@ -47,13 +47,17 @@ class Button {
 	}
 }
 
-/** Load the form script on a new stand-in desk and call its `refresh` as the desk does for a System Manager. */
-export function desk() {
+/**
+ * Load the form script on a new stand-in desk and call its `refresh` as the desk does, for a System Manager unless
+ * `write` says the user may only read. `onload` is what the controller sent with the document (`__onload`).
+ */
+export function desk({ write = 1, onload } = {}) {
 	const calls = [];
 	const dialogs = [];
 	const alerts = [];
 	const buttons = {};
 	const handlers = {};
+	const about = [];
 
 	class Dialog {
 		constructor(options) {
@@ -87,15 +91,26 @@ export function desk() {
 	};
 	const document = { createElement: (tag) => new Node(tag) };
 	new Function("frappe", "document", "__", readFileSync(SCRIPT, "utf8"))(frappe, document, globalThis.__);
-	handlers.refresh({
-		perm: [{ write: 1 }],
+	const frm = {
+		perm: [{ write }],
+		doc: onload === undefined ? {} : { __onload: onload },
+		// The field of the tab "About Stempelwerk"; a control of the desk holds its element as a jQuery object.
+		fields_dict: { about_html: { $wrapper: { html: (markup) => about.push(markup) } } },
 		is_dirty: () => false,
 		is_new: () => false,
 		add_custom_button: (label, action) => {
 			buttons[label] = action;
 		},
-	});
+	};
+	handlers.refresh(frm);
 	return {
+		/** The markup the script wrote into the tab "About Stempelwerk", one entry per time. */
+		about,
+		/** Refresh the form again with what the server sent this time, as the desk does after a save. */
+		refresh(sent) {
+			frm.doc = sent === undefined ? {} : { __onload: sent };
+			handlers.refresh(frm);
+		},
 		calls,
 		dialogs,
 		alerts,

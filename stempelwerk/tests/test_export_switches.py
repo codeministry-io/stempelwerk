@@ -50,9 +50,10 @@ class SwitchCase(MarkCase):
 
 
 class ExportSwitchesFormTest(SwitchCase):
-	def test_the_section_with_both_switches_ends_the_form_and_both_are_ticked_as_shipped(self):
+	def test_the_section_with_both_switches_ends_its_tab_and_both_are_ticked_as_shipped(self):
 		meta = frappe.get_meta(SETTINGS)
-		last = [(field.fieldname, field.fieldtype, field.label) for field in meta.fields[-4:]]
+		start = [field.fieldname for field in meta.fields].index("section_kimai_actions")
+		last = [(field.fieldname, field.fieldtype, field.label) for field in meta.fields[start : start + 4]]
 
 		self.assertEqual(
 			last,
@@ -63,6 +64,7 @@ class ExportSwitchesFormTest(SwitchCase):
 				(RELEASE, "Check", "Release the mark when a Timesheet is deleted"),
 			],
 		)
+		self.assertEqual(meta.fields[start + 4].fieldtype, "Tab Break")
 		self.assertEqual((meta.get_field(MARK).default, meta.get_field(RELEASE).default), ("1", "1"))
 		self.assertEqual(settings_rules.SWITCHES, (MARK, RELEASE))
 
