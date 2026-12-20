@@ -104,10 +104,10 @@ export function day_groups(list, { export_mark, locale, numbers }) {
 	return [...groups.values()];
 }
 
-// The columns of the grid from 768 pixels, with the widths of the design but for two the desk's font needs wider
-// in German: the date from 768 pixels (72, "Mi 02.12." on one line) and the export mark from 1200 (144, "beim
-// nächsten Abruf" whole); below it the list has none. With the
-// export mark switched off its column is left out.
+// The columns of the grid from 768 pixels; below it the list has none. With the export mark switched off its column
+// is left out. From 1200 pixels the least widths, the gaps and the padding of a row (EntryRow.vue) fit a page
+// element of 1200 pixels, so the list never scrolls sideways; with more room the columns grow to their full width
+// first ("beim nächsten Abruf" is whole in 144), and the project takes the rest.
 export function columns(layout, export_mark) {
 	if (layout === "tablet") {
 		return [
@@ -120,16 +120,16 @@ export function columns(layout, export_mark) {
 	}
 	if (layout !== "desktop") return [];
 	const all = [
-		{ key: "date", label: __("Date"), width: "80px", numeric: false },
-		{ key: "user", label: __("Person"), width: "136px", numeric: false },
-		{ key: "customer", label: __("Customer"), width: "168px", numeric: false },
-		{ key: "project", label: __("Project"), width: "minmax(200px, 1fr)", numeric: false },
-		{ key: "activity", label: __("Activity"), width: "136px", numeric: false },
-		{ key: "duration", label: __("Duration"), width: "64px", numeric: true },
-		{ key: "mapping", label: __("Mapping"), width: "160px", numeric: false },
-		{ key: "mark", label: __("Export mark"), width: "144px", numeric: false },
-		{ key: "timesheet", label: __("Timesheet"), width: "128px", numeric: false },
-		{ key: "action", label: __("Action"), width: "88px", numeric: false },
+		{ key: "date", label: __("Date"), width: "72px", numeric: false },
+		{ key: "user", label: __("Person"), width: "minmax(88px, 112px)", numeric: false },
+		{ key: "customer", label: __("Customer"), width: "minmax(120px, 144px)", numeric: false },
+		{ key: "project", label: __("Project"), width: "minmax(140px, 1fr)", numeric: false },
+		{ key: "activity", label: __("Activity"), width: "minmax(100px, 120px)", numeric: false },
+		{ key: "duration", label: __("Duration"), width: "minmax(48px, 56px)", numeric: true },
+		{ key: "mapping", label: __("Mapping"), width: "minmax(136px, 144px)", numeric: false },
+		{ key: "mark", label: __("Export mark"), width: "minmax(112px, 144px)", numeric: false },
+		{ key: "timesheet", label: __("Timesheet"), width: "124px", numeric: false },
+		{ key: "action", label: __("Action"), width: "80px", numeric: false },
 	];
 	return export_mark ? all : all.filter((column) => column.key !== "mark");
 }
