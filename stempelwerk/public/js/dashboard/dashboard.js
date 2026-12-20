@@ -166,7 +166,7 @@ export function load_notice(state) {
 
 // The last run as the user may see it. The server leaves the sentence of a failure out for a user who may not read
 // the log of the fetches (FetchStatus.without_log); the page shows none to that user whatever an answer carries.
-function seen(fetch, can_read_fetch_log) {
+export function seen_run(fetch, can_read_fetch_log) {
 	return fetch && fetch.error && !can_read_fetch_log ? { ...fetch, error: { ...fetch.error, message: null } } : fetch;
 }
 
@@ -185,7 +185,7 @@ export function status_block(state, relative) {
 	const { setup } = state;
 	const line = fetch_line(
 		{
-			fetch: state.fetch_read_error ? undefined : seen(state.fetch, state.can_read_fetch_log),
+			fetch: state.fetch_read_error ? undefined : seen_run(state.fetch, state.can_read_fetch_log),
 			fetching: state.fetching,
 			fetch_error: state.fetch_error,
 			fetch_read_error: null,
