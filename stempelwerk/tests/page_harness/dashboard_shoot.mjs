@@ -14,8 +14,8 @@ const TARGETS = {
 	dashboard_no_mark: ["?period=2026-12", "?period=2026-12", `?period=${YEAR}&state=unmapped`, `?period=${YEAR}&state=stale`],
 };
 
-// What can be measured of the look: nothing wider than the page, the distance from the edge of the page body, the
-// touch targets below 1200 pixels, round dots, no cut text, and a contrast of 4.5:1 of every text on its ground.
+// What can be measured of the look: nothing wider than the page, the distance from the edge of the page body,
+// nothing that reaches out of its card, the touch targets below 1200 pixels, round dots, no cut text, and a contrast of 4.5:1 of every text on its ground.
 function measure({ width }) {
 	const root = document.querySelector(".stempelwerk-dashboard");
 	if (!root) return ["the dashboard is not on the page"];
@@ -38,6 +38,11 @@ function measure({ width }) {
 	for (const element of width < 1200 ? shown.filter((each) => each.matches("a[href], button")) : []) {
 		const { height } = element.getBoundingClientRect();
 		if (height < 43.5) found.push(`touch target ${said(element)} is ${Math.round(height)} pixels high`);
+	}
+	for (const element of shown) {
+		const card = element.parentElement.closest(".stempelwerk-dashboard__card");
+		const [box, frame] = [element.getBoundingClientRect(), card && card.getBoundingClientRect()];
+		if (frame && (box.right > frame.right + 0.5 || box.bottom > frame.bottom + 0.5)) found.push(`${said(element)} reaches out of its card`);
 	}
 	for (const element of root.querySelectorAll(".indicator")) {
 		const dot = getComputedStyle(element, "::before");
