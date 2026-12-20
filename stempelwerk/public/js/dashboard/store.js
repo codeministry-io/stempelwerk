@@ -106,10 +106,15 @@ export function create_store({
 		state.setup_error = answer.ok ? null : answer.error;
 	}
 
-	// Takes the fetch_status answer, which the realtime event carries as well. A key it lacks leaves what is known.
-	function take_fetch(status) {
+	// What an answer says about the last run and the export mark. A key it lacks leaves what is known.
+	function take_facts(status) {
 		if ("last_run" in status) state.fetch = status.last_run || null;
 		if ("export_mark" in status) state.fetch_mark = Boolean(status.export_mark);
+	}
+
+	// Takes the fetch_status answer, which the realtime event carries as well. A key it lacks leaves what is known.
+	function take_fetch(status) {
+		take_facts(status);
 		state.fetching = Boolean(status.running || status.queued);
 		state.fetch_error = null;
 		state.fetch_read_error = null;
@@ -118,8 +123,15 @@ export function create_store({
 
 	async function load_fetch() {
 		const before = fetches;
+		const known = state.fetch;
 		const answer = await apis.state.fetch_status();
-		if (answer.stale || fetches !== before) return;
+		if (answer.stale) return;
+		// Asked for before the latest click: it says nothing about that fetch, but still names the last run, unless an
+		// event has named one since.
+		if (fetches !== before) {
+			if (answer.ok && state.fetch === known) take_facts(answer.value);
+			return;
+		}
 		if (answer.ok) take_fetch(answer.value);
 		else state.fetch_read_error = answer.error.message;
 	}
