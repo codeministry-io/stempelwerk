@@ -68,7 +68,9 @@ onBeforeUnmount(() => stop());
 	z-index: 3;
 	justify-content: space-between;
 	min-height: 52px;
-	padding: 4px 0;
+	/* Over the margin of the page to its edge, so nothing scrolls past beside the toolbar while it sticks. */
+	margin-inline: calc(-1 * var(--padding-md));
+	padding: 4px var(--padding-md);
 	background: var(--fg-color);
 }
 

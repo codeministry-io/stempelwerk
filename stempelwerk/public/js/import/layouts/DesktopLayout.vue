@@ -19,7 +19,7 @@
 <script setup>
 // From 1200 pixels: one working list in full width. From the top: the toolbar with the period and the customer
 // filter at the left and the fetch and the shortcut help at the right; the totals per state; the states of the
-// page; the card of the list, which reaches to 24 pixels above the bottom of the window, is at least 560 pixels
+// page; the card of the list, which reaches to 30 pixels above the bottom of the window, is at least 560 pixels
 // high and scrolls for itself, so the page does not scroll (layout.js, card_height).
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { CARD, card_height } from "../layout.js";
@@ -53,7 +53,7 @@ onBeforeUnmount(() => window.removeEventListener("resize", measure));
 <style>
 .stempelwerk-import__desktop {
 	display: grid;
-	gap: 12px;
+	gap: var(--margin-md);
 	min-width: 0;
 }
 

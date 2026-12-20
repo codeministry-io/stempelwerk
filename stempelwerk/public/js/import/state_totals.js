@@ -32,6 +32,13 @@ export function tile_label(state) {
 	return LABELS[state] ? LABELS[state]() : "";
 }
 
+// How many tiles stand in a row: two below 768 pixels; from there all of them while there are at most four, else
+// three, so the count with its word and the hours have room; all of them from 1200.
+export function tile_columns(layout, count) {
+	if (layout === "mobile") return 2;
+	return layout === "tablet" && count > 4 ? 3 : count;
+}
+
 // The tiles to show. `all_tile` is false below 768 pixels, where a second tap on a tile lifts the filter instead.
 // With the export mark switched off (`export_mark` of the answer) the tiles of the mark are left out in every
 // width. Before the answer the tiles stand with their names and without numbers, so nothing jumps when it comes.

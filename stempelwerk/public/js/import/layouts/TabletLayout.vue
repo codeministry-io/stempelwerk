@@ -37,7 +37,7 @@ const filtered = computed(() => has_filters(store.state.route));
 <style>
 .stempelwerk-import__tablet {
 	display: grid;
-	gap: 12px;
+	gap: var(--margin-md);
 	min-width: 0;
 }
 

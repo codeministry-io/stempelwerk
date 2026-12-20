@@ -52,9 +52,9 @@ export function watch_height(element, on_height, Observer = globalThis.ResizeObs
 	return watch_side("height", element, on_height, Observer);
 }
 
-// From 1200 pixels the card of the list scrolls for itself: it reaches from its top to 24 pixels above the bottom
-// of the window and is at least 560 pixels high. `top` is the distance of the card from the top of the window.
-export const CARD = Object.freeze({ gap: 24, least: 560 });
+// From 1200 pixels the card of the list scrolls for itself: it reaches from its top to 30 pixels above the bottom
+// of the window, the margin of the page below it, and is at least 560 pixels high. `top` is the distance of the card from the top of the window.
+export const CARD = Object.freeze({ gap: 30, least: 560 });
 
 export function card_height(viewport, top) {
 	const measured = Number.isFinite(viewport) && Number.isFinite(top) && viewport > 0 && top >= 0;

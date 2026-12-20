@@ -1,5 +1,11 @@
 <template>
-	<div class="stempelwerk-import__totals" data-region="totals" role="group" :aria-label="__('Entries by state')">
+	<div
+		class="stempelwerk-import__totals"
+		data-region="totals"
+		role="group"
+		:aria-label="__('Entries by state')"
+		:style="{ '--stempelwerk-import-tiles': tile_columns(layout, tiles.length) }"
+	>
 		<button
 			v-for="tile in tiles"
 			:key="tile.key"
@@ -35,13 +41,13 @@
 
 <script setup>
 // The totals of entries and hours per state, each tile also the filter of the list for its state. The same
-// component in every width: five tiles in three rows below 768 pixels, six in one row from there, and none of the
-// export mark while the mark is switched off. What a tile shows is decided in state_totals.js; the numbers are the
+// component in every width: five tiles, two a row, below 768 pixels, six in two rows from there and in one from
+// 1200, and none of the export mark while the mark is switched off. What a tile shows is decided in state_totals.js; the numbers are the
 // server's and follow the period and the customer, never the state.
 import { computed, inject } from "vue";
 import { desk_numbers } from "../format.js";
 import { layout_traits } from "../layout.js";
-import { state_tiles } from "../state_totals.js";
+import { state_tiles, tile_columns } from "../state_totals.js";
 import { STORE_KEY } from "../store.js";
 
 const props = defineProps({ layout: { type: String, default: null } });
@@ -60,14 +66,14 @@ const tiles = computed(() => {
 
 <style>
 .stempelwerk-import__totals {
-	display: flex;
+	display: grid;
+	grid-template-columns: repeat(var(--stempelwerk-import-tiles), minmax(0, 1fr));
 	gap: 8px;
 	min-width: 0;
 }
 
 .stempelwerk-import__tile {
 	display: grid;
-	flex: 1 1 0;
 	align-content: center;
 	gap: 4px;
 	min-width: 0;
@@ -134,26 +140,17 @@ const tiles = computed(() => {
 	font-weight: 400;
 }
 
-/* Below 768 pixels: two tiles a row, the mapping above the export mark, and the last of an odd number takes a row. */
-.stempelwerk-import--mobile .stempelwerk-import__totals {
-	display: grid;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
+/* Below 768 pixels: the mapping above the export mark, and the last of an odd number takes a row. */
 .stempelwerk-import--mobile .stempelwerk-import__tile:last-child:nth-child(odd) {
 	grid-column: 1 / -1;
-}
-
-/* From 768 pixels the groups (all, mapping, export mark) stand 16 pixels apart instead of 8. */
-.stempelwerk-import--tablet .stempelwerk-import__tile--group {
-	margin-left: 8px;
 }
 
 .stempelwerk-import--tablet .stempelwerk-import__tile-value {
 	gap: 4px;
 }
 
-/* From 1200 pixels: 56 pixels high, the count in the larger type, 24 pixels between the groups. */
+/* From 1200 pixels: 56 pixels high, the count in the larger type, 24 pixels between the groups (all, mapping, export
+   mark, outdated). */
 .stempelwerk-import--desktop .stempelwerk-import__tile {
 	gap: 0;
 	height: 56px;
