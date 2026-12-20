@@ -196,7 +196,7 @@ def test_every_link_into_the_repository_names_a_file_and_a_heading_that_exist(la
 
 def test_a_link_opens_a_new_tab_that_cannot_reach_back_and_says_so_to_the_eye_and_to_a_screen_reader():
 	for link in Block(about.render(same)).links:
-		assert (link["target"], link["rel"]) == ("_blank", "noopener"), link["text"]
+		assert (link["target"], link["rel"]) == ("_blank", "noopener noreferrer"), link["text"]
 		# The space keeps the sign off the label, and the words a screen reader says apart from it.
 		assert (link["drawn"], link["spoken"]) == (" ↗", " (opens in a new tab)"), link["text"]
 
