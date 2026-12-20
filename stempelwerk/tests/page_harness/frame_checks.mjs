@@ -48,6 +48,19 @@ export function frame_checks(width) {
 	if (width >= 1200 && list && list.scrollWidth > list.clientWidth) {
 		found.push(`the list scrolls sideways: ${list.scrollWidth} px in ${list.clientWidth}`);
 	}
+	// The status of the fetch beside its action: whole in two lines from 768 pixels, one line in its pill from 1200.
+	const status = root.querySelector(".stempelwerk-import__fetch-status");
+	if (status && width >= 768 && width < 1200 && status.scrollHeight > status.clientHeight + 1) found.push(`the fetch status is cut: ${said(status)}`);
+	if (status && width >= 1200) {
+		const words = document.createTreeWalker(status, NodeFilter.SHOW_TEXT);
+		let lines = 0;
+		while (words.nextNode()) {
+			const range = document.createRange();
+			range.selectNodeContents(words.currentNode);
+			if (words.currentNode.textContent.trim()) lines = Math.max(lines, range.getClientRects().length);
+		}
+		if (lines > 1) found.push(`the fetch status breaks in its pill: ${said(status)}`);
+	}
 	// The heads of the columns are one word each and never cut.
 	for (const head of root.querySelectorAll('[role="columnheader"]')) {
 		if (width >= 1200 && head.scrollWidth > head.clientWidth) found.push(`the head ${said(head)} needs ${head.scrollWidth} px and has ${head.clientWidth}`);
