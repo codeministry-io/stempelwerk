@@ -563,13 +563,16 @@ def test_the_menu_of_the_page_is_filled_in_one_place_the_bundle():
 	menu = (source / "menu.js").read_text(encoding="utf-8")
 	assert re.findall(r'label: __\("([^"]+)"\)', menu) == [
 		"Keyboard shortcuts",
+		"Mappings",
 		"Fetch log",
 		"Stempelwerk Settings",
 	]
-	# Whether the user may read the fetch log is asked of the desk, by the name of the DocType.
+	# Whether the user may read the fetch log and the mappings is asked of the desk, by the names of the DocTypes.
 	bundle = (source / BUNDLE).read_text(encoding="utf-8")
 	assert "frappe.model.can_read(" in bundle
-	assert 'FETCH_LOG_DOCTYPE = "Kimai Fetch Log"' in (source / "store.js").read_text(encoding="utf-8")
+	store = (source / "store.js").read_text(encoding="utf-8")
+	assert 'FETCH_LOG_DOCTYPE = "Kimai Fetch Log"' in store
+	assert 'MAPPING_DOCTYPE = "Kimai Mapping"' in store
 
 
 def test_the_bundle_lets_go_of_the_store_when_the_page_goes():

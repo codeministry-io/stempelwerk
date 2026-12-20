@@ -11,12 +11,18 @@ function keys(state) {
 }
 
 describe("the items of the page in the menu of the desk's page head", () => {
-	test("the shortcuts, the fetch log and the settings, in this order, for whoever may open all of them", () => {
-		expect(menu_items({ can_read_fetch_log: true, setup: MAY })).toEqual([
+	test("the shortcuts, the mappings, the fetch log and the settings, in this order, for whoever may open all of them", () => {
+		expect(menu_items({ can_read_mappings: true, can_read_fetch_log: true, setup: MAY })).toEqual([
 			{ key: "shortcuts", label: "Keyboard shortcuts", href: null },
+			{ key: "mappings", label: "Mappings", href: "/app/kimai-mapping" },
 			{ key: "fetch_log", label: "Fetch log", href: FETCH_LOG_ROUTE },
 			{ key: "settings", label: "Stempelwerk Settings", href: SETTINGS_ROUTE },
 		]);
+	});
+
+	test("no mappings for a user who cannot read them", () => {
+		expect(keys({ can_read_mappings: false, can_read_fetch_log: true, setup: MAY })).toEqual(["shortcuts", "fetch_log", "settings"]);
+		expect(keys({ can_read_mappings: true, setup: null })).toEqual(["shortcuts", "mappings"]);
 	});
 
 	test("no fetch log for a user who cannot read it", () => {
@@ -28,13 +34,13 @@ describe("the items of the page in the menu of the desk's page head", () => {
 		expect(keys({ can_read_fetch_log: true, setup: null })).toEqual(["shortcuts", "fetch_log"]);
 	});
 
-	test("the shortcuts alone for a user who may open neither", () => {
+	test("the shortcuts alone for a user who may open none of the others", () => {
 		expect(keys({ can_read_fetch_log: false, setup: MAY_NOT })).toEqual(["shortcuts"]);
 		expect(keys({ setup: null })).toEqual(["shortcuts"]);
 	});
 
 	test("every item has a key of its own", () => {
-		const all = keys({ can_read_fetch_log: true, setup: MAY });
+		const all = keys({ can_read_mappings: true, can_read_fetch_log: true, setup: MAY });
 		expect(new Set(all).size).toBe(all.length);
 	});
 });

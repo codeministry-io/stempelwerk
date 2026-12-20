@@ -112,14 +112,13 @@ describe("CustomerFilter", () => {
 		expect(text).toContain("Muster GmbH 33 entries · 30.75 h 2 open");
 	});
 
-	test("a chosen customer marks the button and, on the desktop, gets a button of its own to clear it", async () => {
-		const desktop = await filter("desktop", CHOSEN);
-		expect(desktop).toContain("stempelwerk-import__filter-trigger--active");
-		expect(desktop).toContain(">Customer: Muster GmbH<");
-		expect(desktop).toContain('aria-label="Clear the customer filter"');
-		expect(await filter("tablet", CHOSEN)).not.toContain("Clear the customer filter");
-		expect(await filter("mobile", CHOSEN)).not.toContain("Clear the customer filter");
-		expect(await filter("desktop")).not.toContain("Clear the customer filter");
+	test.each(LAYOUTS.map((layout) => [layout]))("at the %p width a chosen customer is a chip with a button to remove it", async (layout) => {
+		const html = await filter(layout, CHOSEN);
+		expect(html).toContain("stempelwerk-import__filter--active");
+		expect(html).toContain(layout === "mobile" ? ">Muster GmbH<" : ">Customer: Muster GmbH<");
+		expect(html).toMatch(/<button[^>]*aria-label="Remove filter Customer"/);
+		expect(await filter(layout)).not.toContain("Remove filter");
+		expect(await filter(layout)).not.toContain("stempelwerk-import__filter--active");
 	});
 
 	test("a name is text, never markup", async () => {
