@@ -10,6 +10,7 @@ const PARTS = ["map", "create", "open"];
 
 frappe.ui.form.on("Stempelwerk Settings", {
 	refresh(frm) {
+		show_about(frm);
 		// The server refuses everyone who may not edit the settings; the button is hidden from them as well.
 		if (!frm.perm[0]?.write) return;
 		frm.add_custom_button(__("Check Connection"), () => check_connection(frm));
@@ -20,6 +21,65 @@ frappe.ui.form.on("Stempelwerk Settings", {
 		frm.add_custom_button(__("Sync now"), () => saved_first(frm, () => sync_now()), group);
 	},
 });
+
+// What the app says about itself, in the last tab: the server sends texts and addresses with the document when it is
+// opened and after a save (block in stempelwerk/about.py), and each text is written as text.
+function show_about(frm) {
+	const about = frm.doc.__onload?.about;
+	if (about) frm.fields_dict.about_html.wrapper.replaceChildren(about_block(about));
+}
+
+function about_block(about) {
+	const block = styled(
+		element("section", null, "stempelwerk-about"),
+		"max-width: 720px; margin: 0 0 var(--margin-md); padding: var(--padding-lg); border: 1px solid var(--border-color); " +
+			"border-radius: var(--border-radius-lg); background: var(--card-bg); color: var(--text-color);"
+	);
+	block.setAttribute("aria-labelledby", "stempelwerk-about-title");
+	const heading = styled(
+		element("h2"),
+		"display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--text-lg); font-weight: 600;"
+	);
+	heading.setAttribute("id", "stempelwerk-about-title");
+	heading.append(about_mark(about.mark), element("span", about.title));
+	const links = styled(
+		element("ul"),
+		"display: flex; flex-wrap: wrap; gap: 6px 18px; margin: var(--margin-md) 0 0; padding: var(--padding-md) 0 0; " +
+			"border-top: 1px solid var(--border-color); list-style: none;"
+	);
+	links.append(...about.links.map((link) => about_link(link, about.new_tab)));
+	const sentences = about.sentences.map((sentence) => styled(element("p", sentence), "margin: 0 0 8px;"));
+	block.append(heading, ...sentences, links);
+	return block;
+}
+
+// The mark of the app out of the sprite the desk holds; it is drawn beside the name and says nothing of its own.
+function about_mark(mark) {
+	const space = "http://www.w3.org/2000/svg";
+	const icon = styled(document.createElementNS(space, "svg"), "flex: none;");
+	for (const [name, value] of [["width", "20"], ["height", "20"], ["aria-hidden", "true"]]) icon.setAttribute(name, value);
+	const use = document.createElementNS(space, "use");
+	use.setAttribute("href", mark);
+	icon.append(use);
+	return icon;
+}
+
+// A link in a new tab, which can neither reach back to the desk nor learn its address.
+function about_link({ label, address }, new_tab) {
+	const link = styled(element("a"), "font-weight: 600;");
+	for (const [name, value] of [["href", address], ["target", "_blank"], ["rel", "noopener noreferrer"]]) link.setAttribute(name, value);
+	const sign = element("span", " ↗");
+	sign.setAttribute("aria-hidden", "true");
+	link.append(element("span", label), sign, element("span", ` ${new_tab}`, "sr-only"));
+	const item = element("li");
+	item.append(link);
+	return item;
+}
+
+function styled(node, style) {
+	node.setAttribute("style", style);
+	return node;
+}
 
 function check_connection(frm) {
 	// The server checks what is saved, so the result would not speak about unsaved changes.

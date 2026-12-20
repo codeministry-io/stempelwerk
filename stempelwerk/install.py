@@ -7,7 +7,7 @@ the removal below takes them once more by name, for a field an administrator mov
 The menu of the app comes from its files (workspace, sidebar, dock); Frappe imports it on install and migrate, and
 the removal below takes away the part of it that Frappe's module cleanup leaves behind.
 
-The app creates no role: its workspace and its page are meant for the accounting and the project roles of ERPNext
+The app creates no role: its workspace and its pages are meant for the accounting and the project roles of ERPNext
 (api_contract.PAGE_ROLES)."""
 
 from collections.abc import Mapping
@@ -44,10 +44,11 @@ SYNC_LOG_DETAIL = "Kimai Sync Log Detail"
 DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, SYNC_ITEM, SYNC_LOG, SYNC_LOG_DETAIL)
 # The DocTypes among them that keep their values in the table Singles instead of a table of their own.
 SINGLES = (SETTINGS,)
-# The workspace of the module and the page "Import overview". Frappe removes both with the module; the name of the
-# page is also the key a user's settings of a page are kept under.
+# The workspace of the module and its two pages, "Import overview" and "Dashboard". Frappe removes them with the
+# module; the name of a page is also the key a user's settings of a page are kept under.
 WORKSPACE = "Stempelwerk"
 PAGE = "stempelwerk-import"
+DASHBOARD_PAGE = "stempelwerk-dashboard"
 # The stock DocTypes whose records name a DocType of the app in a link to DocType, with the field of that link: the
 # copy of a deleted document, the changes of a tracked one, comments and shares on a record, and what Customize Form
 # and Role Permissions Manager keep for a DocType. None of them names the module, so bench uninstall-app leaves them
@@ -235,9 +236,9 @@ def _remove_series(prefix: str) -> None:
 
 def user_settings_keys() -> tuple[str, ...]:
 	"""The keys under which Frappe keeps a user's settings of the app: those of a list or report of each DocType,
-	and those of the page under the page's name. The page saves none today; the key is taken all the same, so that
-	nothing of a later version stays."""
-	return (*DOCTYPES, PAGE)
+	and those of each page under the page's name. The pages save none today; their keys are taken all the same, so
+	that nothing of a later version stays."""
+	return (*DOCTYPES, PAGE, DASHBOARD_PAGE)
 
 
 def remove_user_settings():

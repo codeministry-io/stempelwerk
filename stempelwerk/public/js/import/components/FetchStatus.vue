@@ -1,7 +1,8 @@
 <template>
 	<div class="stempelwerk-import__fetch" :data-state="line.state">
-		<p :id="line_id" class="stempelwerk-import__fetch-status" :title="layout === 'desktop' ? undefined : line.text">
-			<span :class="[layout === 'desktop' ? 'indicator-pill' : 'indicator', line.indicator, 'stempelwerk-import__fetch-text']">{{ layout === "mobile" ? line.headline : line.text }}</span>
+		<p :id="line_id" class="stempelwerk-import__fetch-status" :title="line.text">
+			<span v-if="layout === 'desktop'" :class="['indicator-pill', line.indicator, 'stempelwerk-import__fetch-text']"><span class="stempelwerk-import__fetch-words">{{ line.text }}</span></span>
+			<span v-else :class="['indicator', line.indicator, 'stempelwerk-import__fetch-text']">{{ layout === "mobile" ? line.headline : line.text }}</span>
 			<span v-if="layout === 'mobile' && line.counts.length" class="stempelwerk-import__fetch-counts">{{ line.counts.join(" · ") }}</span>
 		</p>
 		<a v-if="line.details" class="stempelwerk-import__fetch-link" :href="line.details">{{ __("Details") }}</a>
@@ -35,6 +36,7 @@
 // holds no region of its own and shows no toast.
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { fetch_line } from "../fetch_status.js";
+import { relative_time } from "../format.js";
 import { STORE_KEY } from "../store.js";
 
 defineProps({ layout: { type: String, default: null } });
@@ -45,12 +47,6 @@ const line_id = "stempelwerk-import-fetch-line";
 // Ticks once a minute, so "12 minutes ago" moves on while the page stays open.
 const minute = ref(0);
 let timer = null;
-
-// The desk's prettyDate (frappe/public/js/frappe/utils/pretty_date.js at v16.61.0) reads the server's wall-clock
-// time in the site's zone and says it in the user's language; outside the desk the time is shown as it came.
-function relative(time) {
-	return typeof globalThis.prettyDate === "function" ? globalThis.prettyDate(time) : time;
-}
 
 // Whether the counters of the export mark are shown: as the state of the fetch says, before it is read as the
 // overview says, and before either as if it were on.
@@ -70,7 +66,7 @@ const line = computed(() => {
 			export_mark: export_mark.value,
 			can_read_fetch_log: state.can_read_fetch_log,
 		},
-		relative
+		relative_time
 	);
 });
 
@@ -149,6 +145,25 @@ onBeforeUnmount(() => clearInterval(timer));
 .stempelwerk-import--tablet .stempelwerk-import__fetch-status,
 .stempelwerk-import--desktop .stempelwerk-import__fetch-status {
 	text-align: right;
+}
+
+/* From 1200 pixels the pill is one line as wide as its words; where the toolbar has less room they end in an ellipsis,
+   the dot stays, and the title says them whole. */
+.stempelwerk-import--desktop .stempelwerk-import__fetch-status {
+	display: flex;
+	justify-content: flex-end;
+}
+
+.stempelwerk-import--desktop .stempelwerk-import__fetch-text {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.stempelwerk-import__fetch-words {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 /* Below 1200 pixels the status is running text of at most two lines. The desk's .indicator is a flex box

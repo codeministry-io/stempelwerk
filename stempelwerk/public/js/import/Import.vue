@@ -237,6 +237,14 @@ onBeforeUnmount(() => {
 	font-size: var(--text-base);
 	font-variant-numeric: tabular-nums;
 	min-width: 0;
+	/* The desk gives the body of a page no margin (frappe/public/scss/desk/page.scss at v16.61.0), so the page sets
+	   its own, in the desk's measures: 15 pixels above, 20 at the sides and 30 below. */
+	padding: var(--padding-md) var(--padding-lg) var(--padding-xl);
+}
+
+/* Below 768 pixels: 7 pixels above, 15 at the sides and 20 below. */
+.stempelwerk-import--mobile {
+	padding: var(--padding-sm) var(--padding-md) var(--padding-lg);
 }
 
 [data-theme="dark"] .stempelwerk-import {

@@ -111,6 +111,7 @@ def _expected_module_records() -> list[str]:
 		f"Workspace {install.WORKSPACE}",
 		f"Sidebar {install.SIDEBAR}",
 		f"Page {install.PAGE}",
+		f"Page {install.DASHBOARD_PAGE}",
 		*(f"Custom Field {name}" for name in _registered_names()),
 	]
 
@@ -227,6 +228,23 @@ def _series(prefix: str) -> Callable[[], list[str]]:
 	return found
 
 
+def _settings_tabs() -> list[str]:
+	"""The tabs of the settings form, by the name of their field."""
+	return frappe.get_all(
+		"DocField", filters={"parent": install.SETTINGS, "fieldtype": "Tab Break"}, pluck="fieldname"
+	)
+
+
+def _sidebar_items() -> list[str]:
+	"""Where the items of the sidebar of the app lead. They are rows of a child table, so they name no module."""
+	items = frappe.get_all(
+		"Sidebar Item",
+		filters={"parenttype": "Sidebar", "parent": install.SIDEBAR},
+		fields=["link_type", "link_to"],
+	)
+	return [f"{item.link_type} {item.link_to}" for item in items]
+
+
 def _roles() -> list[str]:
 	return frappe.get_all("Role", filters={"name": ["like", f"%{install.APP}%"]}, pluck="name")
 
@@ -290,6 +308,18 @@ KINDS = (
 		exact=True,
 	),
 	Kind("records that name the module", _module_records, _expected_module_records),
+	Kind(
+		"tabs of the settings form",
+		_settings_tabs,
+		lambda: ["tab_connection", "tab_timesheets", "tab_master_data_sync", "tab_about"],
+		exact=True,
+	),
+	Kind(
+		"items of the sidebar",
+		_sidebar_items,
+		lambda: ["Page stempelwerk-dashboard", f"Page {install.PAGE}", f"DocType {install.SETTINGS}"],
+		exact=True,
+	),
 	Kind("registered custom fields", install.remaining, _registered_names, exact=True),
 	Kind("custom fields under the prefix", _prefixed_fields, _registered_names, exact=True),
 	Kind("fields of the app in the meta of stock DocTypes", _meta_fields, _registered_names, exact=True),
@@ -313,7 +343,9 @@ KINDS = (
 	Kind(
 		"user settings",
 		found_user_settings,
-		lambda: [f"table {install.MAPPING}::Administrator", f"table {install.PAGE}::Administrator"],
+		lambda: [
+			f"table {key}::Administrator" for key in (install.MAPPING, install.PAGE, install.DASHBOARD_PAGE)
+		],
 		used=True,
 	),
 	Kind(
@@ -439,6 +471,7 @@ def make_examples():
 	# What the list of a DocType and a page save for their user, written from the cache to the table as Frappe does.
 	update_user_settings(install.MAPPING, {"invented": 1})
 	update_user_settings(install.PAGE, {"invented": 1})
+	update_user_settings(install.DASHBOARD_PAGE, {"invented": 1})
 	sync_user_settings()
 
 	# The removal runs in another process, so the examples must be in the database before it starts.

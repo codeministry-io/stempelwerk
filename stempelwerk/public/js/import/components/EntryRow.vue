@@ -99,20 +99,20 @@
 			<span class="stempelwerk-import__line" :class="part_class(row.user)">{{ row.user.text }}</span>
 		</span>
 		<span role="gridcell" class="stempelwerk-import__cell" :title="row.customer.text">
-			<span class="stempelwerk-import__line">
+			<span class="stempelwerk-import__line" :class="{ 'stempelwerk-import__line--pill': row.customer.from_kimai }">
 				<span :class="part_class(row.customer)">{{ row.customer.text }}</span>
 				<span v-if="row.customer.from_kimai" class="indicator-pill gray stempelwerk-import__pill">Kimai</span>
 			</span>
 		</span>
 		<span role="gridcell" class="stempelwerk-import__cell stempelwerk-import__cell--stacked">
-			<span class="stempelwerk-import__line" :title="row.project.text">
+			<span class="stempelwerk-import__line" :class="{ 'stempelwerk-import__line--pill': row.project.from_kimai }" :title="row.project.text">
 				<span :class="part_class(row.project)">{{ row.project.text }}</span>
 				<span v-if="row.project.from_kimai" class="indicator-pill gray stempelwerk-import__pill">Kimai</span>
 			</span>
 			<span v-if="row.description" class="stempelwerk-import__line stempelwerk-import__muted" :title="row.description">{{ row.description }}</span>
 		</span>
 		<span role="gridcell" class="stempelwerk-import__cell" :title="row.activity.text">
-			<span class="stempelwerk-import__line">
+			<span class="stempelwerk-import__line" :class="{ 'stempelwerk-import__line--pill': row.activity.from_kimai }">
 				<span :class="part_class(row.activity)">{{ row.activity.text }}</span>
 				<span v-if="row.activity.from_kimai" class="indicator-pill gray stempelwerk-import__pill">Kimai</span>
 			</span>
@@ -219,6 +219,22 @@ function part_class(part) {
 	white-space: nowrap;
 }
 
+/* A value with a pill at its end: the value is cut, never the pill. */
+.stempelwerk-import__line--pill {
+	display: flex;
+	align-items: center;
+}
+
+.stempelwerk-import__line--pill > span:first-child {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.stempelwerk-import__line--pill > .stempelwerk-import__pill {
+	flex: none;
+}
+
 /* Below 768 pixels: about 80 pixels for a mapped entry, about 112 for an unmapped one with its button. */
 .stempelwerk-import--mobile .stempelwerk-import__entry {
 	display: grid;
@@ -283,9 +299,14 @@ function part_class(part) {
 	font-size: var(--text-sm);
 }
 
-/* The button lies above the link that covers the row. */
+.stempelwerk-import__entry-state > .indicator-pill {
+	margin-left: 6px;
+}
+
+/* The button lies above the link that covers the row, and is never narrower than its text. */
 .stempelwerk-import__entry-map {
 	position: relative;
+	flex: none;
 	z-index: 1;
 }
 

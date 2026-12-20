@@ -47,6 +47,19 @@ describe("the contract", () => {
 	});
 });
 
+describe("the dialogs of the desk", () => {
+	// Without `silent` the desk shows the server's message in a dialog, also over another page while the one that asked
+	// is hidden (frappe.request.cleanup in frappe/public/js/frappe/request.js at v16.61.0).
+	test("a reading asks for none, as the page says itself what it could not read; an action keeps them", () => {
+		const { frappe, calls } = fake_frappe();
+		const api = create_api(frappe);
+		for (const method of PAGE_METHODS) {
+			api[method.name]({ period: PERIOD });
+			expect([method.name, calls.at(-1).silent]).toEqual([method.name, method.verb === "GET"]);
+		}
+	});
+});
+
 describe("arguments", () => {
 	test("each method is sent exactly the contract's argument names that have a value", () => {
 		expect(arguments_for("overview", { period: PERIOD, customer: "Muster GmbH", state: "mapped", page: 2 })).toEqual({

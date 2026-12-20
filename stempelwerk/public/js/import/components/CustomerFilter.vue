@@ -1,10 +1,9 @@
 <template>
-	<div ref="root" class="stempelwerk-import__filter">
+	<div ref="root" class="stempelwerk-import__filter" :class="{ 'stempelwerk-import__filter--active': label.active }">
 		<button
 			ref="trigger"
 			type="button"
 			class="btn btn-default btn-sm stempelwerk-import__filter-trigger"
-			:class="{ 'stempelwerk-import__filter-trigger--active': label.active }"
 			aria-haspopup="dialog"
 			:aria-expanded="open ? 'true' : 'false'"
 			:aria-controls="panel_id"
@@ -12,11 +11,11 @@
 			@click="toggle"
 		>{{ label.text }}</button>
 		<button
-			v-if="layout === 'desktop' && label.active"
+			v-if="label.active"
 			type="button"
 			class="btn btn-default btn-sm stempelwerk-import__filter-clear"
-			:aria-label="__('Clear the customer filter')"
-			@click="store.set_customer(null)"
+			:aria-label="__('Remove filter {0}', [__('Customer')])"
+			@click="remove"
 		>
 			<span aria-hidden="true">✕</span>
 		</button>
@@ -74,7 +73,8 @@
 
 <script setup>
 // The customer filter: a button that names the chosen customer and opens a search field with a listbox, in a
-// modal bottom sheet below 768 pixels and in a popover from there. The options are the customers of the period
+// modal bottom sheet below 768 pixels and in a popover from there. A chosen customer is a chip of two parts in
+// every width: its name, which opens the same panel, and a button that removes the filter. The options are the customers of the period
 // with "All customers" in front and the entries without a customer pinned (customer_filter.js); choosing one goes
 // through the store, which keeps the URL, the totals and the list in step.
 // The trigger carries data-shortcut="customer-filter", and `show` is exposed, for the keyboard table to open it.
@@ -138,6 +138,13 @@ function toggle() {
 function choose(option) {
 	store.set_customer(option.value);
 	close(true);
+}
+
+// Lifts the filter. The button that did it goes with it, so the focus moves on to the one that stays.
+function remove() {
+	close(false);
+	store.set_customer(null);
+	trigger.value.focus();
 }
 
 // ↑/↓, Home and End move between the options, from the search field too; Enter and Space choose the focused one;
@@ -208,16 +215,47 @@ defineExpose({ show, close });
 }
 
 /* A chosen customer: the edge in the accent of the page (Import.vue) and the name in weight. */
-.stempelwerk-import__filter-trigger--active {
+.stempelwerk-import__filter--active > .btn {
 	border: 1px solid var(--stempelwerk-import-accent);
+}
+
+.stempelwerk-import__filter--active {
+	gap: 0;
+}
+
+.stempelwerk-import__filter--active > .stempelwerk-import__filter-trigger {
+	border-right: 0;
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
 	font-weight: 600;
 }
 
-/* Below 768 pixels the trigger is a chip of at most 136 pixels beside the period. */
+.stempelwerk-import__filter--active > .stempelwerk-import__filter-clear {
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+}
+
+/* The ring of the part that holds the focus lies above the other part. */
+.stempelwerk-import__filter--active > .btn:focus-visible {
+	position: relative;
+	z-index: 1;
+}
+
+/* Below 768 pixels the trigger is a chip of at most 136 pixels beside the period; a chosen customer has the room of
+   its own row there (MobileLayout.vue). */
 .stempelwerk-import--mobile .stempelwerk-import__filter-trigger {
 	display: block;
 	max-width: 136px;
 	border-radius: 22px;
+}
+
+.stempelwerk-import--mobile .stempelwerk-import__filter--active > .stempelwerk-import__filter-trigger {
+	max-width: 240px;
+	border-radius: 22px 0 0 22px;
+}
+
+.stempelwerk-import--mobile .stempelwerk-import__filter--active > .stempelwerk-import__filter-clear {
+	border-radius: 0 22px 22px 0;
 }
 
 .stempelwerk-import__filter-popover,

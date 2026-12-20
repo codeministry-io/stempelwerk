@@ -27,6 +27,9 @@ export const STORE_KEY = "stempelwerk.import.store";
 // The DocType behind the log of the fetches, where the menu of the page and "Details" of the fetch status lead.
 export const FETCH_LOG_DOCTYPE = "Kimai Fetch Log";
 
+// The DocType of the mappings, where the menu of the page leads.
+export const MAPPING_DOCTYPE = "Kimai Mapping";
+
 // The status of the overview: loading before the first one, ready with entries, empty when the period holds none,
 // error when the first overview failed. A failure after data was shown keeps the data and the status and sets
 // `error`. Which state the page shows from all of it is decided in states.js.
@@ -128,6 +131,8 @@ export function create_store({
 		fetch_mark: null,
 		// Whether the user may read the log of the fetches: only then the page offers a way to it.
 		can_read_fetch_log: can_read(FETCH_LOG_DOCTYPE) === true,
+		// Whether the user may read the mappings, in the same way.
+		can_read_mappings: can_read(MAPPING_DOCTYPE) === true,
 		// The keys of the rows the last fetch brought, for FRESH_FOR milliseconds.
 		fresh: [],
 		// The open mapping form: { timesheet, kind }.
@@ -150,6 +155,9 @@ export function create_store({
 	let poll = null;
 	let polling = false;
 	let poll_failures = 0;
+	// Counts the fetches asked for here. An answer about the state of the fetch that was asked for before the latest of
+	// them knows nothing of it and is let go.
+	let fetches = 0;
 	// The reading of a fetch under way gave up (check_fetch): how that fetch ended is not known yet, and its result,
 	// the new totals and entries, is still to be taken. Any state of the fetch that is taken ends it (take_fetch).
 	let lost_fetch = false;
@@ -253,11 +261,16 @@ export function create_store({
 		state.setup_error = { message: answer.error.message, type: answer.error.type };
 	}
 
+	// What an answer says about the last run and the export mark. A key it lacks leaves what is known.
+	function take_facts(status) {
+		if ("last_run" in status) state.fetch = status.last_run || null;
+		if ("export_mark" in status) state.fetch_mark = Boolean(status.export_mark);
+	}
+
 	// Takes the fetch_status answer, which the realtime event carries as well: the last run, whether a fetch runs
 	// or waits, and whether the export mark is on. A key the answer lacks leaves what the page knows.
 	function take_fetch(status) {
-		if ("last_run" in status) state.fetch = status.last_run || null;
-		if ("export_mark" in status) state.fetch_mark = Boolean(status.export_mark);
+		take_facts(status);
 		state.fetching = Boolean(status.running || status.queued);
 		state.fetch_error = null;
 		state.fetch_read_error = null;
@@ -300,9 +313,10 @@ export function create_store({
 	async function check_fetch() {
 		if (polling || !state.fetching) return;
 		polling = true;
+		const before = fetches;
 		const answer = await api.fetch_status();
 		polling = false;
-		if (!state.fetching || answer.stale) return;
+		if (!state.fetching || answer.stale || fetches !== before) return;
 		if (!answer.ok) {
 			poll_failures += 1;
 			if (poll_failures < FETCH_POLL_FAILURES) return;
@@ -322,8 +336,16 @@ export function create_store({
 	// over by now is taken as check_fetch would have taken it, so the totals and the list follow the run the line
 	// then names. Without it the caller reads those itself, or nothing was followed.
 	async function load_fetch({ result = false } = {}) {
+		const before = fetches;
+		const known = state.fetch;
 		const answer = await api.fetch_status();
 		if (answer.stale) return;
+		// Asked for before the latest click: it says nothing about that fetch, but still names the last run, unless an
+		// event has named one since.
+		if (fetches !== before) {
+			if (answer.ok && state.fetch === known) take_facts({ last_run: null, ...answer.value });
+			return;
+		}
 		if (!answer.ok) {
 			state.fetch_read_error = answer.error.message;
 			return;
@@ -437,7 +459,9 @@ export function create_store({
 			}
 			state.list_error = null;
 			state.list = as_list(answer.value, list);
-			announce(__("{0} more entries loaded.", [answer.value.entries.length]));
+			const added = answer.value.entries;
+			announce(__("{0} more entries loaded. {1} of {2} shown.", [added.length, state.list.entries.length, state.list.total]));
+			if (added.length) request_focus(added[0].timesheet);
 			return true;
 		},
 
@@ -446,11 +470,14 @@ export function create_store({
 		// its state is read again at a fixed pace in case the event never comes (follow_fetch).
 		async fetch_now() {
 			if (state.fetching) return false;
+			const mine = (fetches += 1);
 			state.fetching = true;
 			// Takes the place of what was said about the fetch before.
 			announce(__("Fetching from Kimai…"));
 			const answer = await api.fetch_now();
 			if (answer.ok) {
+				// The result of an earlier fetch may have arrived meanwhile; this one is still to come.
+				if (fetches === mine) state.fetching = true;
 				follow_fetch();
 				return true;
 			}
@@ -471,6 +498,7 @@ export function create_store({
 
 		// The page goes: nothing of the store keeps running.
 		stop() {
+			fetches += 1;
 			state.fetching = false;
 			follow_fetch();
 		},

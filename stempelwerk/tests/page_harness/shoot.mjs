@@ -12,17 +12,25 @@
 //                             the light theme, and the keyboard walk.
 //   --only=ready,empty        some scenarios only.
 //
+// The dashboard is run by dashboard_shoot.mjs after the import overview, in the same browser and modes.
+//
 // Every mode fails on a console error, an uncaught exception, a failed request, horizontal overflow at 390 pixels,
 // a touch target under 44 pixels at 390 and 820, a flaw of the look that can be measured (look_checks), or a step
 // of the keyboard walk that does not land where it should, with a focus ring that stands out from its ground,
-// uncovered. Exits 1 when any check fails, after writing shots/report.txt.
+// uncovered. The period picker shows its months in cells of one height with every name on one line
+// (period_checks.mjs). The page keeps its distance to the body of the desk's page, and from 1200 pixels its list does not scroll
+// sideways (frame_checks.mjs): at 1200 pixels, the narrowest width of the widest arrangement, the scenarios that show
+// the list are looked at as well. Exits 1 when any check fails, after writing shots/report.txt.
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { build_page } from "./build.mjs";
+import { DASHBOARD_NAMES, shoot_dashboard } from "./dashboard_shoot.mjs";
 import { SCENARIOS } from "./fixtures.js";
+import { EDGE, EDGE_SCENARIOS, frame_checks } from "./frame_checks.mjs";
+import { period_checks } from "./period_checks.mjs";
 import { DESK_CSS, serve } from "./serve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -141,7 +149,17 @@ async function open(browser, server, { scenario, width, theme, check }) {
 	return { context, page, errors };
 }
 
+// Widens the window until the page's own element, which decides the arrangement, has the width asked for: where the
+// scroll bar of the window takes room, as on Linux, the element is narrower than the window.
+async function fit_element(page, width) {
+	const missing = await page.evaluate((wanted) => wanted - document.querySelector(".stempelwerk-import").getBoundingClientRect().width, width);
+	if (missing <= 0) return;
+	await page.setViewportSize({ width: width + Math.ceil(missing), height: 900 });
+	await settle(page);
+}
+
 const ROWS = ".stempelwerk-import [data-key]";
+const PERIOD_BUTTON = '.stempelwerk-import [aria-controls="stempelwerk-import-period-panel"]';
 
 // The scenarios that are a state after an action: the page gets there by its own controls.
 async function act(page, action, width) {
@@ -154,6 +172,8 @@ async function act(page, action, width) {
 		}
 	} else if (action === "filter") {
 		await page.locator('.stempelwerk-import [data-shortcut="customer-filter"]').click();
+	} else if (action === "period") {
+		await page.locator(PERIOD_BUTTON).click();
 	} else if (action === "shortcuts") {
 		if (width < 768) {
 			await page.locator("#harness-menu-button").click();
@@ -179,11 +199,12 @@ const FOCUS = () => {
 	const style = getComputedStyle(element);
 	const outlined = style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 2;
 	// The ring has to stand out from the ground it lies on, 3:1 at least (WCAG 1.4.11): the first background that
-	// is not see-through, from the element outwards.
+	// is not see-through, from the element outwards. A ring set off from its element lies on what is around that: the
+	// chosen month and the primary buttons are filled with the colour of the ring.
 	const parts = (colour) => (colour.match(/[\d.]+/g) || []).map(Number);
 	const light = ([red, green, blue]) => [red, green, blue].map((value) => value / 255).map((value) => (value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)).reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index], 0);
 	let ground = [255, 255, 255];
-	for (let around = element; around; around = around.parentElement) {
+	for (let around = outlined && parseFloat(style.outlineOffset) > 0 ? element.parentElement : element; around; around = around.parentElement) {
 		const colour = parts(getComputedStyle(around).backgroundColor);
 		if (colour.length >= 3 && (colour.length < 4 || colour[3] > 0.5)) {
 			ground = colour;
@@ -248,7 +269,7 @@ function walk_steps(width) {
 		{
 			text: "Enter opens the Timesheet of the entry",
 			run: (page) => press(page, "Enter", 250),
-			expect: (now) => now.url === `/app/timesheet/${FIRST}`,
+			expect: (now) => now.url === `/desk/timesheet/${FIRST}`,
 			leaves: true,
 		},
 		{
@@ -334,10 +355,94 @@ function walk_steps(width) {
 	];
 }
 
-async function walk(browser, server, width, theme, check) {
-	const { context, page, errors } = await open(browser, server, { scenario: "ready", width, theme, check });
+const in_picker = (name) => (now) => now.inside === "dialog" && now.name === name;
+
+// The period picker by its keys alone; with the date fields of the browser and with those of the desk.
+function period_steps(scenario) {
+	return [
+		{
+			text: "Enter on the period opens its picker, on the month shown",
+			run: async (page) => {
+				await page.locator(PERIOD_BUTTON).focus();
+				return press(page, "Enter", 250);
+			},
+			expect: in_picker("Dezember 2026, aktueller Monat"),
+		},
+		{ text: "the left arrow moves to the month before", run: (page) => press(page, "ArrowLeft"), expect: in_picker("November 2026") },
+		{ text: "the up arrow moves to the row above", run: (page) => press(page, "ArrowUp"), expect: in_picker("Juli 2026") },
+		{ text: "Home moves to January", run: (page) => press(page, "Home"), expect: in_picker("Januar 2026") },
+		{
+			text: "Page Up moves to the same month of the year before and says the year",
+			run: (page) => press(page, "PageUp"),
+			expect: (now) => in_picker("Januar 2025")(now) && now.said === "2025",
+		},
+		{ text: "Page Down comes back, End moves to the last month that can be chosen", run: async (page) => (await press(page, "PageDown"), press(page, "End")), expect: in_picker("Dezember 2026, aktueller Monat") },
+		{
+			text: "Tab leaves the months for the first date field",
+			run: (page) => press(page, "Tab"),
+			expect: (now) => now.role === "textbox" && now.inside === "dialog" && (scenario === "period" || now.name === "Von"),
+		},
+		{
+			text: "Escape closes the picker and the focus returns to the period",
+			run: (page) => press(page, "Escape", 250),
+			expect: (now) => now.name === "Dezember 2026" && now.inside === "toolbar",
+		},
+		{
+			text: "two days typed, Enter takes the range",
+			run: async (page) => {
+				await press(page, "Enter", 250);
+				const fields = page.locator(".stempelwerk-import__range-fields input");
+				const days = scenario === "period" ? ["2026-11-03", "2026-11-20"] : ["03.11.2026", "20.11.2026"];
+				for (const [index, day] of days.entries()) await fields.nth(index).fill(day);
+				await fields.nth(1).press("Enter");
+				await settle(page);
+				return focus(page);
+			},
+			expect: (now) => /period=2026-11-03(\.\.|%2E%2E|_|\/|%2F)2026-11-20/.test(now.url) && now.inside === "toolbar" && now.name === "03.11.2026 bis 20.11.2026",
+		},
+		{
+			text: "Shift+Tab reaches the quick choice, Enter takes this quarter",
+			run: async (page) => {
+				await press(page, "Enter", 250);
+				await page.locator(".stempelwerk-import__quick button").nth(2).focus();
+				await page.keyboard.press("Enter");
+				await settle(page);
+				return focus(page);
+			},
+			expect: (now) => /2026-10-01.*2026-12-31/.test(now.url) && now.inside === "toolbar",
+		},
+	];
+}
+
+// The long month: what comes with the next page takes the focus, and the foot of the list covers no row.
+const LONG_STEPS = [
+	{
+		text: "Enter on Load more brings the rest, with the focus on the first new entry, and says how many are shown",
+		run: async (page) => {
+			await page.locator(".stempelwerk-import__list-more button").focus();
+			await page.keyboard.press("Enter");
+			await settle(page);
+			return { ...(await focus(page)), rows: await page.locator(ROWS).count() };
+		},
+		expect: (now) => now.own_row && now.key === "TS-2026-09900" && now.rows === 148 && now.said === "48 weitere Einträge geladen. 148 von 148 angezeigt.",
+	},
+	{ text: "the down arrow moves on below it", run: (page) => press(page, "ArrowDown"), expect: on_row("TS-2026-09899") },
+	{ text: "End jumps to the last entry, above the foot", run: (page) => press(page, "End"), expect: on_row("TS-2026-09853") },
+	{ text: "Home jumps back to the first", run: (page) => press(page, "Home"), expect: on_row(FIRST) },
+];
+
+// The walks of the run by their scenario, and what the log calls them.
+const WALKS = {
+	ready: { name: "the whole page", steps: walk_steps },
+	period: { name: "the period picker with the date fields of the browser", steps: () => period_steps("period") },
+	period_desk: { name: "the period picker with the date fields of the desk", steps: () => period_steps("period_desk") },
+	long: { name: "a list of two pages", steps: () => LONG_STEPS },
+};
+
+async function walk(browser, server, scenario, width, theme, check) {
+	const { context, page, errors } = await open(browser, server, { scenario, width, theme, check });
 	const results = [];
-	for (const step of walk_steps(width)) {
+	for (const step of WALKS[scenario].steps(width)) {
 		let now;
 		let problem = "";
 		try {
@@ -357,9 +462,9 @@ async function walk(browser, server, width, theme, check) {
 }
 
 function keyboard_log(walks) {
-	const lines = ["# Keyboard walk", "", "Import overview, German, scenario `ready`; keys only, the same steps at every width and in both themes.", ""];
-	for (const { width, theme, results, errors } of walks) {
-		lines.push(`## ${width} px, ${theme}`, "", "| # | Step | Result | Focus (role · name · entry · region) | Announced |", "|---|---|---|---|---|");
+	const lines = ["# Keyboard walk", "", "Import overview, German; keys only, the same steps at every width and in both themes.", ""];
+	for (const { scenario, width, theme, results, errors } of walks) {
+		lines.push(`## ${WALKS[scenario].name}, ${width} px, ${theme}`, "", "| # | Step | Result | Focus (role · name · entry · region) | Announced |", "|---|---|---|---|---|");
 		results.forEach((result, index) => {
 			const now = result.now || {};
 			const clean = (text) => String(text || "").replace(/\|/g, "/");
@@ -371,7 +476,8 @@ function keyboard_log(walks) {
 }
 
 const failures = [];
-const scenarios = ONLY.length ? ONLY : Object.keys(SCENARIOS);
+const of_dashboard = ONLY.length ? ONLY.filter((name) => DASHBOARD_NAMES.includes(name)) : DASHBOARD_NAMES;
+const scenarios = ONLY.length ? ONLY.filter((name) => !DASHBOARD_NAMES.includes(name)) : Object.keys(SCENARIOS);
 const shot_files = [];
 
 async function main() {
@@ -381,11 +487,12 @@ async function main() {
 	const server = serve();
 	const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/opt/homebrew/bin/chromium", headless: true });
 	for (const scenario of scenarios) {
-		for (const width of WIDTHS) {
+		for (const width of EDGE_SCENARIOS.includes(scenario) ? [...WIDTHS, EDGE] : WIDTHS) {
 			for (const theme of THEMES) {
 				const { context, page, errors } = await open(browser, server, { scenario, width, theme, check: CHECK });
 				const label = `${scenario}-${width}-${theme}`;
 				try {
+					if (width === EDGE) await fit_element(page, EDGE);
 					if (SCENARIOS[scenario].action) await act(page, SCENARIOS[scenario].action, width);
 				} catch (error) {
 					failures.push(`${label}: the action ${SCENARIOS[scenario].action} failed: ${error.message.split("\n")[0]}`);
@@ -396,6 +503,8 @@ async function main() {
 					shot_files.push(file);
 				}
 				for (const value of await look_checks(page)) failures.push(`${label}: look: ${value}`);
+				for (const value of await page.evaluate(frame_checks, width)) failures.push(`${label}: frame: ${value}`);
+				if (SCENARIOS[scenario].action === "period") for (const value of await page.evaluate(period_checks)) failures.push(`${label}: period: ${value}`);
 				// What the stand-in router copied from the address into frappe.route_options, as the desk's does, the page
 				// has taken out again: left there, the next list of the desk would filter by it.
 				const left = await page.evaluate(() => Object.keys(window.frappe.route_options || {}).filter((key) => ["period", "customer", "state"].includes(key)));
@@ -410,19 +519,25 @@ async function main() {
 			}
 		}
 	}
-	if (!ONLY.length || ONLY.includes("ready")) {
+	const walked = scenarios.filter((scenario) => WALKS[scenario]);
+	if (walked.length) {
 		const walks = [];
-		// The walk is the same in both themes; what differs is whether the focus ring can be seen.
-		for (const width of WIDTHS) {
-			for (const theme of ["light", "dark"]) {
-				const { results, errors } = await walk(browser, server, width, theme, CHECK);
-				walks.push({ width, theme, results, errors });
-				for (const result of results.filter((value) => !value.passed)) failures.push(`keyboard at ${width} ${theme}: ${result.text}: ${result.why} (${result.now.role} · ${result.now.name} · ${result.now.key})`);
-				for (const error of errors) failures.push(`keyboard at ${width} ${theme}: console: ${error}`);
+		for (const scenario of walked) {
+			// The walk is the same in both themes; what differs is whether the focus ring can be seen.
+			for (const width of WIDTHS) {
+				for (const theme of ["light", "dark"]) {
+					const { results, errors } = await walk(browser, server, scenario, width, theme, CHECK);
+					walks.push({ scenario, width, theme, results, errors });
+					for (const result of results.filter((value) => !value.passed)) failures.push(`keyboard in ${scenario} at ${width} ${theme}: ${result.text}: ${result.why} (${result.now.role} · ${result.now.name} · ${result.now.key})`);
+					for (const error of errors) failures.push(`keyboard in ${scenario} at ${width} ${theme}: console: ${error}`);
+				}
 			}
 		}
 		await writeFile(path.join(SHOTS, "keyboard.md"), keyboard_log(walks));
 	}
+	const dashboard = await shoot_dashboard({ browser, server, open, settle, widths: WIDTHS, themes: THEMES, names: of_dashboard, check: CHECK, shots: SHOTS, suffix: styled ? "" : ".stand-in" });
+	failures.push(...dashboard.failures);
+	shot_files.push(...dashboard.files);
 	await browser.close();
 	server.stop(true);
 }
@@ -434,7 +549,7 @@ try {
 	failures.push(`harness: stopped early: ${String(error && error.message ? error.message : error).split("\n")[0]}`);
 }
 const look = styled ? "desk stylesheet of Frappe v16.61.0" : "plain stand-in stylesheet, not the desk's";
-const report = [`${CHECK ? "check" : "shots"}: ${scenarios.length} scenarios × ${WIDTHS.length} widths × ${THEMES.length} themes, ${look}; ${shot_files.length} screenshots`, ...failures];
+const report = [`${CHECK ? "check" : "shots"}: ${scenarios.length + of_dashboard.length} scenarios × ${WIDTHS.length} widths × ${THEMES.length} themes, ${look}; ${shot_files.length} screenshots`, ...failures];
 await mkdir(SHOTS, { recursive: true });
 await writeFile(path.join(SHOTS, "report.txt"), `${report.join("\n")}\n`);
 console.log(report.join("\n"));

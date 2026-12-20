@@ -406,8 +406,19 @@ describe("more entries", () => {
 		expect(state.list).toMatchObject({ page: 2, total: 250, remaining: 50, more: true });
 		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-11", "TS-2", "TS-12"]);
 		expect(state.list.days.map((day) => day.date)).toEqual(["2026-12-02", "2026-12-01"]);
-		expect(state.announcement).toBe("2 more entries loaded.");
+		expect(state.announcement).toBe("2 more entries loaded. 4 of 250 shown.");
 		expect(state.loading_more).toBe(false);
+		// The button that asked for them has moved below them: the focus goes on to the first new row.
+		expect(state.focus_request).toEqual({ key: "TS-2" });
+	});
+
+	test("a page without an entry asks for no focus", async () => {
+		const { store, state, start } = make({
+			entries: ({ page: number }) => ok(page(number, number === 1 ? [entry(1, "2026-12-02")] : [], { total: 250, days: [] })),
+		});
+		await start();
+		expect(await store.load_more()).toBe(true);
+		expect(state.focus_request).toBeNull();
 	});
 
 	test("days are merged in the order they come, the later total standing", () => {
@@ -549,6 +560,63 @@ describe("fetching", () => {
 		expect(state.fetching).toBe(true);
 		expect(await store.fetch_now()).toBe(false);
 		expect(sent(api, "fetch_now")).toHaveLength(1);
+	});
+
+	test("an answer asked for before the click does not end the fetch", async () => {
+		const { api, store, state, start } = make();
+		await start();
+		const held = deferred();
+		api.answers.fetch_status = () => held.promise;
+		const back = store.resume("");
+		expect(await store.fetch_now()).toBe(true);
+		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
+		await back;
+		expect(state.fetching).toBe(true);
+	});
+
+	test("the result of an earlier fetch that arrives before the answer to the click does not end it", async () => {
+		const held = deferred();
+		const { store, state, start } = make({ fetch_now: () => held.promise });
+		await start();
+		const asked = store.fetch_now();
+		await store.on_fetch({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false });
+		held.resolve(ok({ queued: true, job: "job-2" }));
+		expect(await asked).toBe(true);
+		expect(state.fetching).toBe(true);
+	});
+
+	test("an answer to the click that arrives once the page is gone starts nothing", async () => {
+		const held = deferred();
+		const { store, state, start } = make({ fetch_now: () => held.promise });
+		await start();
+		const asked = store.fetch_now();
+		store.stop();
+		held.resolve(ok({ queued: true, job: "job-2" }));
+		await asked;
+		expect(state.fetching).toBe(false);
+	});
+
+	test("a click the server refuses leaves the last run that an answer on its way names", async () => {
+		const held = deferred();
+		const { store, state, start } = make({ fetch_status: () => held.promise, fetch_now: () => failed("Switched off.") });
+		const started = start();
+		expect(await store.fetch_now()).toBe(false);
+		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
+		await started;
+		expect([state.fetch.name, state.fetch_mark, state.fetching, state.fetch_error]).toEqual(["FETCH-1", true, false, "Switched off."]);
+	});
+
+	test("an answer asked for before the click does not replace the run an event named since", async () => {
+		const held = deferred();
+		const { api, store, state, start } = make();
+		await start();
+		api.answers.fetch_status = () => held.promise;
+		const back = store.resume("");
+		await store.fetch_now();
+		await store.on_fetch({ last_run: { name: "FETCH-2", status: "success" }, running: false, queued: false });
+		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
+		await back;
+		expect(state.fetch.name).toBe("FETCH-2");
 	});
 
 	test("a fetch the server refuses says why and is over", async () => {
@@ -699,11 +767,14 @@ describe("the mapping form and the live region", () => {
 		expect(state.announcement).toBe("Done.");
 	});
 
-	test("the desk is asked once whether the user may read the fetch log, and without an answer nobody may", () => {
+	test("the desk is asked once whether the user may read the fetch log and the mappings, and without an answer nobody may", () => {
 		const asked = [];
 		const allowed = make({}, { options: { can_read: (doctype) => (asked.push(doctype), true) } });
 		expect(allowed.state.can_read_fetch_log).toBe(true);
-		expect(asked).toEqual(["Kimai Fetch Log"]);
+		expect(allowed.state.can_read_mappings).toBe(true);
+		expect(asked).toEqual(["Kimai Fetch Log", "Kimai Mapping"]);
+		for (const answer of [false, undefined]) expect(make({}, { options: { can_read: () => answer } }).state.can_read_mappings).toBe(false);
+		expect(make().state.can_read_mappings).toBe(false);
 		expect(make({}, { options: { can_read: () => false } }).state.can_read_fetch_log).toBe(false);
 		expect(make({}, { options: { can_read: () => undefined } }).state.can_read_fetch_log).toBe(false);
 		expect(make().state.can_read_fetch_log).toBe(false);

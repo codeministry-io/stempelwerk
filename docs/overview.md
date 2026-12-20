@@ -36,7 +36,7 @@ still read with the rights of the session user.
   An entry belongs to the day its Timesheet starts (`start_date` of the Timesheet).
 - **`customer`** is the name of an ERPNext Customer, or `<none>` for the entries without one, or left out for all
   (`NO_CUSTOMER`). A customer without entries in the period counts nothing and is not refused.
-- **`state`** is one of `all`, `mapped`, `unmapped`, `mark_set`, `mark_pending`, left out for `all`
+- **`state`** is one of `all`, `mapped`, `unmapped`, `mark_set`, `mark_pending`, `stale`, left out for `all`
   (`StateFilter`). One state at a time, combined with the customer.
 - **`page`** counts from 1, left out for 1, at most 10 000. A page holds 100 entries, the latest day and start
   first; a page after the last is answered empty, with the count.
@@ -158,8 +158,8 @@ Accounts Manager ([app.md](app.md#roles)).
 
 ## What the page shows
 
-The page is the desk page `stempelwerk-import`, reached at `/app/stempelwerk-import`, from the workspace
-"Stempelwerk" and from its sidebar. Its head carries the brand mark before the title "Import overview". It is one
+The page is the desk page `stempelwerk-import`, reached at `/desk/stempelwerk-import`, from the
+sidebar of the app and from the [dashboard](app.md#the-dashboard). Its head carries the brand mark before the title "Import overview". It is one
 working list in every width, in one column: no customer column, no second level and no tabs. The width of the
 page's own element decides between three arrangements: below 768 pixels, from 768 and from 1200.
 
@@ -168,10 +168,10 @@ page's own element decides between three arrangements: below 768 pixels, from 76
 The period, the customer and the state are the query string of the page's address, in this order:
 `?period=2026-12&customer=CUST-0001&state=unmapped`. `period` is a month or a range of days as the contract
 takes it, `customer` the name of a Customer or `<none>` for the entries without one, `state` one of `mapped`,
-`unmapped`, `mark_set` and `mark_pending`; all customers and all states are left out. An address without a period
-gets the running month of the site written into it. A value the page does not know falls back to its default, so
-a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed
-on, the browser's back and forward move between views, and the page stores nothing per user. The desk keeps the
+`unmapped`, `mark_set`, `mark_pending` and `stale`; all customers and all states are left out. An address without a
+period gets the running month of the site written into it. A value the page does not know falls back to its default,
+so a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed on,
+the browser's back and forward move between views, and the page stores nothing per user. The desk keeps the
 page alive while a person works elsewhere in it; shown again at another address it loads that view, and shown
 again at the same address it reads the totals, every page of the list shown and the fetch status again, the rows
 staying in place until the new ones are there and the focus returning to the entry that held it.
@@ -185,11 +185,16 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
 
 ### Toolbar and fetch
 
-- **Period.** The month shown by its name, with a step to the period before and after. The button opens the last
-  twelve months and a custom range of two days, at most 366 days.
+- **Period.** The month shown by its name, with a step to the period before and after. The button opens
+  a quick choice (this month, the previous month, this quarter of the calendar, this year up to today), the months
+  of a year under its heading with a step to the year before and after, and a custom range of two days, at most 366
+  days, in the date fields of the desk. The months have their short names in the language of the user; those after
+  the running month of the site cannot be chosen. The arrow keys move between the months, Page Up and Page Down
+  between the years, Enter chooses, Escape closes.
 - **Customer.** All customers, the entries without a customer with their count, or one customer of the period with
   its entries, its hours and how many of them are unmapped, with a search field: a sheet from the bottom below 768
-  pixels, a popover from there. While a customer or a state is set, "Reset filters" lifts both.
+  pixels, a popover from there. A chosen customer is a chip with a button that removes it. While a customer or a
+  state is set, "Reset filters" lifts both.
 - **Fetch status.** When the last fetch ended, what it read, how many entries are unmapped or were not saved and how
   many marks are pending, in at most two lines below 1200 pixels and as a pill from there. Its dot is green only
   when nothing is open, orange for what is open, red for a failed run, which shows its error and "Retry", blue while
@@ -210,16 +215,19 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
 
 ### State totals
 
-One tile per state with the number of entries and the hours: All, Mapped, Unmapped, Mark set, Mark pending. Each
-tile is a filter of the list, one at a time, and pressing the pressed tile again lifts it. Below 768 pixels the
-four states stand two by two and there is no tile "All". The totals follow the period and the customer, never the
-state, and are always computed by the server. With the export mark switched off, the tiles, the column and the
-texts of the mark are not shown.
+One tile per state with the number of entries and the hours: All, Mapped, Unmapped, Mark set, Mark pending and
+Outdated, the submitted Timesheets that no longer match Kimai. Each tile is a filter of the list, one at a time, and
+pressing the pressed tile again lifts it. Below 768 pixels two states stand in a row and there is no tile "All". The
+totals follow the period and the customer, never the state, and are always computed by the server. With the export
+mark switched off, the tiles, the column and the texts of the mark are not shown.
 
 ### The list
 
 The entries of the period, the customer and the state, latest day and start first, a hundred at a time with "Load
-more" and the number that remain. Its head says what is shown: entries, hours and the filters set. While entries
+more" and the number that remain; the focus then moves to the first of the new entries. Its head says what is shown:
+entries, hours and the filters set. Its foot says how many of the entries are shown and the hours of all of them,
+those not loaded yet included, as the server counts them; from 1200 pixels it stays in view while the rows scroll.
+While entries
 are unmapped, a notice above the list names how many and which parts are missing, with a way to them. There is no
 selection and no amount: the page shows hours only. A part without a mapping shows its Kimai name, set apart; a
 submitted Timesheet that no longer matches Kimai carries the gray pill "Outdated"; an unmapped entry has an orange
@@ -274,11 +282,11 @@ one polite live region, which goes empty again ten seconds later or as soon as t
 
 ### The menu of the page
 
-The menu in the head of the page holds "Keyboard shortcuts", "Fetch log" for a user who may read the Kimai Fetch
-Log, and "Stempelwerk Settings" for a user who may open them (`can_open_settings` of `setup_status`). With the
-permissions the app ships, the fetch log is readable for the Accounts Manager and the Accounts User and the
-settings for the Accounts Manager ([app.md](app.md#roles)); a user who holds only a Projects role sees the
-shortcuts alone.
+The menu in the head of the page holds "Keyboard shortcuts", "Mappings", the list of the Kimai Mappings, for a user
+who may read them, "Fetch log" for a user who may read the Kimai Fetch Log, and "Stempelwerk Settings" for a user
+who may open them (`can_open_settings` of `setup_status`). With the permissions the app ships, the mappings and the
+fetch log are readable for the Accounts Manager and the Accounts User and the settings for the Accounts Manager
+([app.md](app.md#roles)); a user who holds only a Projects role sees the shortcuts alone.
 
 Texts of the page are English in the source with a German row in `stempelwerk/translations/de.csv`.
 

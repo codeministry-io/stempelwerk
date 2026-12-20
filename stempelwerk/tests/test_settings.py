@@ -6,9 +6,10 @@ import json
 from unittest.mock import patch
 
 import frappe
+from frappe.desk.form.load import run_onload
 from frappe.tests import IntegrationTestCase
 
-from stempelwerk import install
+from stempelwerk import __version__, install
 from stempelwerk.kimai import site
 from stempelwerk.kimai.client import MESSAGES, ErrorCode, KimaiClient, KimaiError
 from stempelwerk.stempelwerk.doctype.stempelwerk_settings.stempelwerk_settings import check_connection
@@ -73,6 +74,45 @@ class StempelwerkSettingsTest(IntegrationTestCase):
 	def test_the_doctype_is_a_single_of_the_module(self):
 		meta = frappe.get_meta(DOCTYPE)
 		self.assertEqual((meta.issingle, meta.module), (1, install.MODULE))
+
+	# --- the tabs of the form and what the app says about itself ------------------------------------------------
+
+	def about(self, language: str = "en") -> dict:
+		"""The block as the desk gets it: Frappe runs onload when the form opens and again after a save
+		(run_onload in frappe/desk/form/load.py at v16.61.0)."""
+		frappe.local.lang = language
+		doc = frappe.get_doc(DOCTYPE)
+		run_onload(doc)
+		return doc.get("__onload").about
+
+	def test_the_form_begins_with_a_tab_and_has_the_four_in_their_order(self):
+		fields = frappe.get_meta(DOCTYPE).fields
+		self.assertEqual(fields[0].fieldtype, "Tab Break")
+		self.assertEqual(
+			[field.label for field in fields if field.fieldtype == "Tab Break"],
+			["Connection", "Timesheets", "Master data sync", "About Stempelwerk"],
+		)
+		self.assertEqual((fields[-1].fieldname, fields[-1].fieldtype), ("about_html", "HTML"))
+
+	def test_the_document_brings_the_block_about_the_app_in_the_language_of_the_user(self):
+		english = self.about()
+		self.assertEqual(english["title"], f"Stempelwerk {__version__}")
+		self.assertIn("No warranty.", english["sentences"][1])
+		self.assertIn("/blob/main/README.md#disclaimer", english["links"][3]["address"])
+
+		german = self.about("de")
+		self.assertEqual(german["title"], f"Stempelwerk {__version__}")
+		self.assertIn("Ohne Gewähr.", german["sentences"][1])
+		self.assertIn("/blob/main/README.de.md#haftungsausschluss", german["links"][3]["address"])
+		self.assertEqual((len(english["links"]), len(german["links"])), (5, 5))
+
+	def test_a_save_stores_neither_the_block_nor_a_tab(self):
+		doc = self.settings()
+		run_onload(doc)
+		doc.save()
+		stored = frappe.db.get_singles_dict(DOCTYPE)
+		self.assertEqual([name for name in stored if name.startswith(("tab_", "about"))], [])
+		self.assertNotIn("No warranty.", json.dumps(stored, default=str))
 
 	def test_the_token_is_a_password_field_kept_encrypted_and_never_read_back_in_clear_text(self):
 		self.assertEqual(frappe.get_meta(DOCTYPE).get_field("api_token").fieldtype, "Password")

@@ -24,8 +24,17 @@ Invoice.
 
 ## Stempelwerk Settings
 
-A single DocType. The labels are those of
-`stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.json`.
+A single DocType, opened from the item "Settings" in the sidebar of the app. The labels are those of
+`stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.json`. The form has four tabs:
+
+| Tab | What it holds |
+|---|---|
+| Connection | "Connection to Kimai": whether to fetch, the address and the token. "Fetching": the interval and the start date. |
+| Timesheets | "Timesheets": the company. "Employees": whether users must be mapped. "Actions in Kimai": the two switches for the export mark. |
+| Master data sync | The mode of each kind and the three switches for what the sync may do. |
+| About Stempelwerk | The app itself, see [below](#about-stempelwerk). |
+
+The settings, in the order of the form:
 
 | Label | Field | What it does |
 |---|---|---|
@@ -36,15 +45,16 @@ A single DocType. The labels are those of
 | Start date | `start_date` | Entries that began before this day are never fetched. Defaults to today; required once fetching is on. |
 | Company | `company` | The company a Timesheet belongs to when the project of its entry names none. Not required by the form, but a fetch refuses to run without it. |
 | Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry counts as mapped only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
+| Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
+| Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
 | Customers, Projects, Activity types | `sync_customers`, `sync_projects`, `sync_activity_types` | The section "Master data sync": which records of each kind go from ERPNext to Kimai. Off (the default), Released only or All. See [sync.md](sync.md#the-settings). |
 | Create in Kimai | `sync_create` | Ticked by default: the master data sync may create a record in Kimai. Without effect while every kind is Off. |
 | Change in Kimai | `sync_update` | Ticked by default: the sync may change the name of a record in Kimai, and the customer of a project. |
 | Hide and show in Kimai | `sync_hide` | Ticked by default: the sync may hide a record in Kimai and show it again. |
-| Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
-| Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
 
-The last two form the section "Actions in Kimai": what the app changes on a time entry in Kimai, each for the
-administrator to switch on and off. Both ship ticked, and a switch is off only once someone saved it unticked
+The two switches "Mark entries as exported after import" and "Release the mark when a Timesheet is deleted" form the
+section "Actions in Kimai": what the app changes on a time entry in Kimai, each for the administrator to switch on
+and off. Both ship ticked, and a switch is off only once someone saved it unticked
 (`switch_on` in `stempelwerk/settings_rules.py`, read by `switch` in `stempelwerk/kimai/site.py`). Frappe answers 0
 for a Check of a single document that has no stored value (`Database.get_single_value`,
 `frappe/database/database.py:931-942` at v16.61.0), and it fills a form with the defaults of its fields only while
@@ -103,6 +113,15 @@ Kimai). The kinds ship Off, so nothing goes to Kimai until one is switched on; t
 each mode and each switch means, the field "Sync to Kimai" on a record and everything the sync does with them is
 described in [sync.md](sync.md#the-settings).
 
+### About Stempelwerk
+
+The last tab shows the installed version, the licence, that the app comes without warranty, that Kimai, Frappe and
+ERPNext are projects of their own, and five links: source code, documentation, reporting a problem, disclaimer and
+licence. The disclaimer opens in German for a user whose desk is German. The links open in a new tab; the block
+itself loads nothing from another site. It is no setting: the server sends its texts and addresses when the form opens
+(`block` in `stempelwerk/about.py`, `onload` in `stempelwerk_settings.py`) and stores nothing of them. Whoever may read the
+settings sees it.
+
 ### The token
 
 The API token lives in a Password field, which Frappe stores encrypted; the form shows it masked, and saving again
@@ -158,6 +177,32 @@ comes from is listed in [kimai.md](kimai.md#permissions-of-the-tokens-user).
 Saving the settings refuses an address with plain `http://` to anything but `localhost` and `127.0.0.1`, with the
 same sentence the client refuses it with (`client.is_secure_address`, used by the transport and by
 `settings_rules.check`). A stored address of that kind still opens the form, so it can be corrected.
+
+## The dashboard
+
+The page "Dashboard" (`/desk/stempelwerk-dashboard`) says whether the import runs, how much there is and what is open.
+It asks the methods the import overview asks (`setup_status`, `fetch_status`, `overview`, and `fetch_now` for "Fetch
+now") and shows no money. Every number is the server's and follows what the user may read.
+
+- **Status of the import.** When the last fetch ran and what it counted, in the sentences of the import overview, or
+  that fetching is switched off or incomplete, with the way to the settings in the place of "Fetch now".
+- **Four tiles.** The hours of the running month with those of the month before, its entries with the number of
+  customers, the unmapped entries and the entries whose mark is pending, the last two over the last 12 months. While
+  the [export mark](#the-export-mark) is switched off, the fourth counts the outdated Timesheets instead. Each tile is
+  a link into the import overview with the period and the state its number counts.
+- **The first steps.** While the fetch log holds no run, three steps take the place of the status and the tiles: the
+  connection to Kimai with what the settings still lack, the first fetch, and the mapping.
+- **What cannot be loaded** is said once at the top with "Try again". The other blocks stay, and the tile of a number
+  that could not be read says "Not available", never 0. For a lost connection or an error of the server itself the desk
+  may add a dialog of its own.
+
+"Fetch now" is offered to a user who may create Timesheets. The fetch log and the mappings are offered to a user who may
+read them, the settings to one who may open them. A user who may not read the fetch log learns that a fetch failed,
+not why.
+
+The page is a bundle of its own (`stempelwerk/public/js/dashboard/`, entry `dashboard.bundle.js`), so `bench build`
+makes two. It reads the state of the fetch again every five seconds while a fetch is under way, in case the realtime
+event with its result never arrives.
 
 ## The schedule
 
@@ -396,14 +441,18 @@ that person holds on Kimai Mapping (`write_synced` in `stempelwerk/mapping/site.
 "Check Connection" on the settings form is open to whoever may write the settings. "Reconcile with Kimai" and "Sync
 now" on the same form are for the System Manager alone, although the Accounts Manager may write the settings.
 
-The import overview is open to the Accounts Manager, the Accounts User, the Projects Manager and the Projects User;
-the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_contract.py`). Every call of the page
+The dashboard and the import overview are open to the Accounts Manager, the Accounts User, the Projects Manager and
+the Projects User;
+the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_contract.py`). Every call of the pages
 also needs a right on the DocType the work lands in, as the site grants it: reading needs read on Timesheet,
 "Fetch now" needs create on Timesheet, and mapping needs create on Kimai Mapping. Which of the four roles can read,
 fetch and map with the permissions ERPNext ships, and how User Permissions narrow what a user sees, is described in
-[overview.md](overview.md#who-may-do-what). The workspace "Stempelwerk" is shown to the same four roles and holds
-one shortcut, to the import overview (`stempelwerk/stempelwerk/workspace/stempelwerk/stempelwerk.json`); the
-sidebar of the app links the workspace and the page.
+[overview.md](overview.md#who-may-do-what). The sidebar of the app holds three items in this order: the dashboard, the
+import overview and the settings (`stempelwerk/stempelwerk/sidebar/stempelwerk/stempelwerk.json`). The app opens on
+the first. Frappe leaves out an item whose target the user may not open, so of the four roles the Accounts Manager
+alone sees "Settings" (`stempelwerk/tests/test_site_navigation.py`). The workspace "Stempelwerk" is shown to the same
+four roles and is no longer in the sidebar; it keeps shortcuts to the same three places for a bookmark from before
+(`stempelwerk/stempelwerk/workspace/stempelwerk/stempelwerk.json`).
 
 The Timesheets themselves are ERPNext documents: who may open, submit, cancel or delete one follows ERPNext's
 permissions on Timesheet, which the app does not change.
@@ -465,7 +514,7 @@ bench --site <site> uninstall-app stempelwerk
 
 What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings,
 the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet, Customer, Project and
-Activity Type and what Customize Form keeps about them, the workspace, sidebar and dock entry, the copies Frappe
+Activity Type and what Customize Form keeps about them, the two pages, the workspace, sidebar and dock entry, the copies Frappe
 keeps of deleted records of the app, versions, comments and shares on them, the counters of the fetch log's naming
 series, the users' saved settings of the app's views, and the two scheduled jobs (`after_uninstall` in
 `stempelwerk/install.py`). The sync log and the notes are named by hashes and leave no counter behind.

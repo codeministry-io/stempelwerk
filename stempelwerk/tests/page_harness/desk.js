@@ -3,7 +3,8 @@
 // frappe.dom.set_style, the day of the site, the page object with its title, its brand mark and its menu, and the
 // desk's routing of links. It
 // knows only what the page uses; anything else of `frappe` is undefined and fails loudly. The address chooses:
-//   ?scenario=<a name of SCENARIOS in fixtures.js>     (default: ready)
+//   ?scenario=<a name of SCENARIOS in fixtures.js or of DASHBOARD_SCENARIOS in dashboard_fixtures.js, which shows
+//             the dashboard>                            (default: ready)
 //   ?theme=light | dark                                 (default: light)
 //   ?lang=en | de                                       (default: en)
 //   ?delay=<milliseconds an answer takes>               (default: 120)
@@ -12,8 +13,10 @@
 // The stand-in server keeps state: a mapping changes the entries it answers afterwards, and a fetch ends after a
 // moment with the realtime event and one entry more. There is no Link control here, so the mapping form shows its
 // plain field. window.__harness tells a driver what happens: { mounted, pending, calls, page, query }.
-import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS } from "./fixtures.js";
+import { DASHBOARD_SCENARIOS, figure_of } from "./dashboard_fixtures.js";
+import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS as IMPORT_SCENARIOS, many_entries } from "./fixtures.js";
 
+const SCENARIOS = { ...IMPORT_SCENARIOS, ...DASHBOARD_SCENARIOS };
 const params = new URLSearchParams(window.location.search);
 const query = {
 	scenario: SCENARIOS[params.get("scenario")] ? params.get("scenario") : "ready",
@@ -22,10 +25,12 @@ const query = {
 	delay: params.has("delay") ? Number(params.get("delay")) || 0 : 120,
 };
 const scenario = SCENARIOS[query.scenario];
+// The page the scenario belongs to: the name of its bundle and its class, and the end of its route.
+const page_name = scenario.page || "import";
 document.documentElement.dataset.theme = query.theme;
 document.documentElement.lang = query.lang;
 
-const harness = { mounted: false, pending: 0, calls: [], page: null, query };
+const harness = { mounted: false, pending: 0, calls: [], dialogs: [], page: null, query };
 window.__harness = harness;
 
 // --- the texts ---------------------------------------------------------------------------------------------------
@@ -70,10 +75,11 @@ const STATES = {
 	unmapped: (entry) => entry.state === "unmapped",
 	mark_set: (entry) => entry.mark === "set",
 	mark_pending: (entry) => entry.mark === "pending",
+	stale: (entry) => entry.stale !== null,
 };
 const KINDS = ["Customer", "Project", "Activity", "User"];
 
-let entries = scenario.entries ? structuredClone(ENTRIES) : [];
+let entries = scenario.long ? many_entries(scenario.overview.totals.all.entries) : scenario.entries ? structuredClone(ENTRIES) : [];
 let fetch_state = structuredClone(scenario.fetch);
 
 function entries_of(args) {
@@ -85,6 +91,13 @@ function entries_of(args) {
 		const own = rows.filter((entry) => entry.date === date);
 		return known && state === "all" && !args.customer ? known : { date, entries: own.length, hours: own.reduce((sum, entry) => sum + entry.hours, 0) };
 	});
+	// The long month is paged as the server pages it.
+	if (scenario.long) {
+		const shown = rows.slice((page - 1) * PAGE.page_size, page * PAGE.page_size);
+		const remaining = Math.max(0, rows.length - page * PAGE.page_size);
+		const listed = days.filter((day) => shown.some((entry) => entry.date === day.date));
+		return { ...PAGE, customer: args.customer || null, state, page, total: rows.length, remaining, more: remaining > 0, entries: shown, days: listed };
+	}
 	// Unfiltered, the list is as long as the overview says: the first page holds the entries there are, the rest
 	// is offered below it and the next page ends the list.
 	const all = state === "all" && !args.customer && rows.length ? scenario.overview.totals.all.entries : rows.length;
@@ -132,7 +145,7 @@ function fetch_now() {
 }
 
 const ANSWERS = {
-	overview: (args) => ({ ...scenario.overview, customer: args.customer || null }),
+	overview: (args) => ({ ...(scenario.overviews ? scenario.overviews[figure_of(args.period)] : scenario.overview), customer: args.customer || null }),
 	entries: entries_of,
 	setup_status: () => scenario.setup,
 	fetch_status: () => fetch_state,
@@ -153,12 +166,58 @@ function call(options) {
 	if (scenario.hang) return undefined;
 	harness.pending += 1;
 	setTimeout(() => {
-		const failure = scenario.fail && scenario.fail[name];
+		// The dashboard asks for three overviews, so a scenario of it names the failing one by its period.
+		const failure = scenario.fail && scenario.fail[scenario.overviews && name === "overview" ? figure_of(options.args.period) : name];
+		// The desk opens a dialog with the server's message before the error callback, unless the call is silent
+		// (frappe.request.cleanup in frappe/public/js/frappe/request.js at v16.61.0).
+		if (failure && failure.message && !options.silent) harness.dialogs.push(failure.message);
 		if (failure) options.error(refused(failure));
 		else options.callback({ message: ANSWERS[name](options.args || {}) });
 		harness.pending -= 1;
 	}, query.delay);
 	return undefined;
+}
+
+// --- the date control -----------------------------------------------------------------------------------------------
+
+// A stand-in for the desk's Date control (frappe/public/js/frappe/form/controls/date.js, data.js and base_input.js at
+// v16.61.0) as far as the period picker touches it: the markup of a control with its label tied to nothing, the date
+// in the user's format, and the calendar, which the desk hangs on the body and not into the control.
+const to_day = { de: (text) => text.trim().split(".").reverse().join("-"), en: (text) => text.trim() };
+const to_text = { de: (day) => day.split("-").reverse().join("."), en: (day) => day };
+
+function make_date_control(lang) {
+	return ({ parent, df }) => {
+		const wrapper = document.createElement("div");
+		wrapper.className = "frappe-control input-max-width";
+		wrapper.dataset.fieldtype = df.fieldtype;
+		wrapper.innerHTML =
+			'<div class="form-group"><div class="clearfix"><label class="control-label"></label><span class="help"></span></div>' +
+			'<div class="control-input-wrapper"><div class="control-input"><input type="text" autocomplete="off" class="input-with-feedback form-control" /></div></div></div>';
+		wrapper.querySelector("label").textContent = df.label;
+		const input = wrapper.querySelector("input");
+		parent.appendChild(wrapper);
+
+		const calendar = document.createElement("div");
+		calendar.className = "datepicker";
+		calendar.hidden = true;
+		document.body.appendChild(calendar);
+		input.addEventListener("focus", () => (calendar.hidden = false));
+		input.addEventListener("blur", () => (calendar.hidden = true));
+		input.addEventListener("change", () => df.change());
+
+		return {
+			$input: { attr: (name, value) => input.setAttribute(name, value) },
+			$wrapper: {
+				remove() {
+					wrapper.remove();
+					calendar.remove();
+				},
+			},
+			get_value: () => (input.value ? to_day[lang](input.value) : ""),
+			set_value: (day) => (input.value = day ? to_text[lang](day) : ""),
+		};
+	};
 }
 
 // --- the desk -----------------------------------------------------------------------------------------------------
@@ -178,18 +237,20 @@ window.frappe = {
 		off: (event) => delete listeners[event],
 	},
 	call,
-	// The rights of the session: every scenario may read the fetch log unless it says otherwise.
-	model: { can_read: (doctype) => doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false },
+	// The rights of the session: every scenario may read the fetch log and the mappings and create Timesheets unless it
+	// says otherwise.
+	model: {
+		can_read: (doctype) => (doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false) || (doctype === "Kimai Mapping" && scenario.can_read_mapping !== false),
+		can_create: (doctype) => doctype === "Timesheet" && scenario.can_create !== false,
+	},
 };
+// The controls of the desk come only with the scenario that asks for them: the mapping form would use them as well.
+if (scenario.date_control) window.frappe.ui = { form: { make_control: make_date_control(query.lang) } };
 window.get_number_format = () => window.frappe.boot.sysdefaults.number_format;
 window.get_number_format_info = () => (query.lang === "de" ? { decimal_str: ",", group_sep: "." } : { decimal_str: ".", group_sep: "," });
-// The desk carries moment in the user's language, and the page names a month with it (period_picker.js, desk_names):
-// the one call the page makes, moment("YYYY-MM", "YYYY-MM").format("MMMM YYYY").
-window.moment = (month) => ({
-	format: () => new Intl.DateTimeFormat(query.lang, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`)),
-});
 // The desk says a time in words; the site's clock stands at 08:12 and the last run of the fixtures ended at 08:00.
-window.prettyDate = () => (query.lang === "de" ? "vor 12 Minuten" : "12 minutes ago");
+// Like the desk of v16.61.0, the stand-in offers it under frappe.datetime only and not as a global.
+window.frappe.datetime.prettyDate = () => (query.lang === "de" ? "vor 12 Minuten" : "12 minutes ago");
 
 // The menu of the page head: page.add_menu_item puts an item into it.
 const menu = document.getElementById("harness-menu");
@@ -229,6 +290,16 @@ const page = {
 		}
 		crumbs.replaceChildren(item);
 	},
+	// The primary action stands at the end of the page head (frappe/public/js/frappe/ui/page.js:369-379 at v16.61.0).
+	set_primary_action(label, click) {
+		const button = document.createElement("button");
+		button.type = "button";
+		button.id = "harness-primary";
+		button.className = "btn btn-primary btn-sm primary-action";
+		button.textContent = label;
+		button.addEventListener("click", click);
+		document.querySelector(".harness-menu").after(button);
+	},
 	add_menu_item(label, click) {
 		const item = document.createElement("li");
 		const button = document.createElement("button");
@@ -244,12 +315,15 @@ const page = {
 	},
 };
 
-// The desk routes a click on a link into it without loading anew and keeps the page it leaves alive
-// (frappe/public/js/frappe/router.js at v16.61.0). Here the page is hidden, a stand-in names the document, and the
+// The desk routes a click on a link into it without loading anew and keeps the page it leaves alive. It does so for
+// paths under /desk/ alone (is_app_route in frappe/public/js/frappe/router.js at v16.61.0); one under /app/ is a
+// redirect of the server, which loads the whole desk again, and leaves this page here too. Here the page is hidden, a stand-in names the document, and the
 // way back shows the page again and tells it so, as the desk does with the page's on_page_show.
 const container = document.getElementById("page-stempelwerk-import");
 const elsewhere = document.getElementById("harness-document");
-const home = "/app/stempelwerk-import";
+const home = `/desk/stempelwerk-${page_name}`;
+container.id = `page-stempelwerk-${page_name}`;
+document.body.dataset.route = `stempelwerk-${page_name}`;
 
 // The desk's router copies the query parameters of the address into frappe.route_options every time it reads a
 // route (frappe/public/js/frappe/router.js:800-817 at v16.61.0, set_route_options_from_url, called by parse,
@@ -270,7 +344,7 @@ function show_route() {
 
 document.body.addEventListener("click", (event) => {
 	const link = event.target.closest("a[href]");
-	if (!link || !link.getAttribute("href").startsWith("/app/") || event.defaultPrevented) return;
+	if (!link || !link.getAttribute("href").startsWith("/desk/") || event.defaultPrevented) return;
 	event.preventDefault();
 	window.history.pushState(null, "", link.getAttribute("href"));
 	show_route();
@@ -287,10 +361,10 @@ window.history.replaceState(null, "", `${home}${route.size ? `?${route}` : ""}`)
 
 // The bundle is a classic script, as the desk loads it; the page is made once it has run.
 const bundle = document.createElement("script");
-bundle.src = "/dist/import.js";
+bundle.src = `/dist/${page_name}.js`;
 bundle.onload = () => {
 	route_options_from_url();
-	harness.page = new window.stempelwerk.import.Page({ wrapper: document.getElementById("harness-main"), page });
+	harness.page = new window.stempelwerk[page_name].Page({ wrapper: document.getElementById("harness-main"), page });
 	// The desk shows the page once it is made, and the page script names the brand mark then (on_page_show).
 	page.set_title(page.title, "stempelwerk-lg");
 	harness.mounted = true;

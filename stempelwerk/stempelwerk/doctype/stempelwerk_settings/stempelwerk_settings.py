@@ -3,6 +3,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import escape_html
 
+from stempelwerk import about
 from stempelwerk.kimai import messages, site
 from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
 from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check
@@ -35,6 +36,11 @@ class StempelwerkSettings(Document):
 		sync_projects: DF.Literal["Off", "Released only", "All"]
 		sync_update: DF.Check
 	# end: auto-generated types
+
+	def onload(self):
+		# What the tab "About Stempelwerk" shows. It goes with the document to the form, whose script builds it in the
+		# HTML field; nothing of it is stored.
+		self.set_onload("about", about.block(_, language=frappe.local.lang))
 
 	def validate(self):
 		# Frappe runs this before its own mandatory check, so a bookkeeper reads these messages, not the generic one.

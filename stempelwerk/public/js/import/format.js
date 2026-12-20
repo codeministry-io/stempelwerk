@@ -61,7 +61,8 @@ export function desk_locale(globals = globalThis) {
 
 const DAY = /^([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})$/;
 
-function formatter(locale, options) {
+// The browser's own formatter of dates in a language, in UTC, in English for a language it does not know.
+export function formatter(locale, options) {
 	try {
 		return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
 	} catch {
@@ -78,6 +79,16 @@ export function day_text(day, locale) {
 	if (!date || date.toISOString().slice(0, 10) !== day) return day === null || day === undefined ? "" : String(day);
 	const weekday = formatter(locale, { weekday: "short" }).format(date);
 	return `${weekday} ${formatter(locale, { day: "2-digit", month: "2-digit" }).format(date)}`;
+}
+
+// A time of the server ("YYYY-MM-DD HH:mm:ss.ffffff", in the zone of the site) in the words of the desk: "12 minutes
+// ago". The desk of v16.61.0 holds prettyDate under frappe.datetime and no longer as a global
+// (frappe/public/js/frappe/utils/pretty_date.js). Where it has no words, the time is written to the minute.
+export function relative_time(time, globals = globalThis) {
+	if (typeof time !== "string") return "";
+	const { frappe } = globals;
+	const pretty = frappe && frappe.datetime && frappe.datetime.prettyDate;
+	return (typeof pretty === "function" && pretty(time)) || time.slice(0, 16);
 }
 
 // A moment of the browser's clock as "08:12".

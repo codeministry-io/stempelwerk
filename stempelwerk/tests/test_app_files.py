@@ -404,7 +404,7 @@ def test_the_sidebar_is_a_standard_sidebar_of_the_module_and_shows_the_icon_in_i
 	}
 
 
-def test_the_sidebar_opens_on_the_workspace_and_holds_links_only():
+def test_the_sidebar_opens_on_the_dashboard_and_holds_links_only():
 	items = read_json(SIDEBAR)["items"]
 	assert items
 	for item in items:
@@ -413,7 +413,8 @@ def test_the_sidebar_opens_on_the_workspace_and_holds_links_only():
 		assert item["link_type"] in SIDEBAR_LINK_TYPES
 		assert item["link_to"]
 		assert item["icon"]
-	assert (items[0]["link_type"], items[0]["link_to"]) == ("Workspace", read_json(WORKSPACE)["name"])
+	# The rail, and with it the app, opens on the first item its user may see.
+	assert (items[0]["link_type"], items[0]["link_to"]) == ("Page", "stempelwerk-dashboard")
 
 
 def test_the_rail_of_erpnext_gets_one_entry_for_the_sidebar_with_the_icon_of_the_app():
@@ -563,13 +564,16 @@ def test_the_menu_of_the_page_is_filled_in_one_place_the_bundle():
 	menu = (source / "menu.js").read_text(encoding="utf-8")
 	assert re.findall(r'label: __\("([^"]+)"\)', menu) == [
 		"Keyboard shortcuts",
+		"Mappings",
 		"Fetch log",
 		"Stempelwerk Settings",
 	]
-	# Whether the user may read the fetch log is asked of the desk, by the name of the DocType.
+	# Whether the user may read the fetch log and the mappings is asked of the desk, by the names of the DocTypes.
 	bundle = (source / BUNDLE).read_text(encoding="utf-8")
 	assert "frappe.model.can_read(" in bundle
-	assert 'FETCH_LOG_DOCTYPE = "Kimai Fetch Log"' in (source / "store.js").read_text(encoding="utf-8")
+	store = (source / "store.js").read_text(encoding="utf-8")
+	assert 'FETCH_LOG_DOCTYPE = "Kimai Fetch Log"' in store
+	assert 'MAPPING_DOCTYPE = "Kimai Mapping"' in store
 
 
 def test_the_bundle_lets_go_of_the_store_when_the_page_goes():
@@ -579,25 +583,45 @@ def test_the_bundle_lets_go_of_the_store_when_the_page_goes():
 	assert "this.store.stop();" in destroy[: destroy.index("\n\t}")]
 
 
-def test_the_workspace_and_the_sidebar_lead_to_the_page():
-	shortcuts = read_json(WORKSPACE)["shortcuts"]
-	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [
-		("Page", PAGE_NAME, PAGE_TITLE)
-	]
+# What the menu leads to, in its order: the sidebar, and the workspace for a bookmark from before the dashboard.
+MENU = [
+	("Page", "stempelwerk-dashboard", "Dashboard"),
+	("Page", PAGE_NAME, PAGE_TITLE),
+	("DocType", "Stempelwerk Settings", "Settings"),
+]
+
+
+def test_the_sidebar_and_the_workspace_lead_to_the_dashboard_the_import_overview_and_the_settings():
 	items = read_json(SIDEBAR)["items"]
-	assert [(item["link_type"], item["link_to"], item["label"]) for item in items] == [
-		("Workspace", "Stempelwerk", "Stempelwerk"),
-		("Page", PAGE_NAME, PAGE_TITLE),
+	assert [(item["link_type"], item["link_to"], item["label"]) for item in items] == MENU
+	# Symbols of the desk's own set (frappe/public/icons/lucide/icons.svg at v16.61.0).
+	assert [item["icon"] for item in items] == ["layout-grid", "list-checks", "settings"]
+	# Frappe leaves an item out for a user without the right to its target; none is hidden by the file itself.
+	assert [item["hidden"] for item in items] == [0, 0, 0]
+	workspace = read_json(WORKSPACE)
+	assert [(row["type"], row["link_to"], row["label"]) for row in workspace["shortcuts"]] == MENU
+	blocks = json.loads(workspace["content"])
+	assert [(block["type"], block["data"]["shortcut_name"]) for block in blocks] == [
+		("shortcut", label) for _kind, _target, label in MENU
 	]
-	# The rail leads to the sidebar, which leads to the page.
+	assert len({block["id"] for block in blocks}) == len(MENU)
+	# The rail leads to the sidebar, which leads to the pages.
 	(entry,) = read_json(DOCK)["items"]
 	assert (entry["link_type"], entry["link_to"]) == ("Sidebar", read_json(SIDEBAR)["name"])
+
+
+def test_everything_the_menu_leads_to_is_a_document_of_the_app():
+	for kind, target, _label in MENU:
+		scrubbed = target.lower().replace("-", "_").replace(" ", "_")
+		document = read_json(MODULE_FOLDER / kind.lower() / scrubbed / f"{scrubbed}.json")
+		assert (document["doctype"], document["name"], document["module"]) == (kind, target, MODULE)
 
 
 def test_the_removal_knows_the_page_by_its_name():
 	# install.py imports frappe, so its constant is read from the source.
 	source = (APP / "install.py").read_text(encoding="utf-8")
 	assert f'\nPAGE = "{PAGE_NAME}"\n' in source
+	assert f'\nDASHBOARD_PAGE = "{DASHBOARD_NAME}"\n' in source
 
 
 # The brand mark in the head of the page
@@ -689,6 +713,109 @@ def test_the_style_of_the_page_reaches_nothing_but_the_mark_of_this_page():
 	assert sizes == {"": ["24px", "24px"], "@media (max-width: 767px)": ["20px", "20px"]}
 	# Nothing is fetched and nothing overrides the desk by force.
 	assert "url(" not in css and "@import" not in css and "!important" not in css
+
+
+# The page "Dashboard"
+#
+# Built like the import overview: a standard Page of the module whose script makes the frame and hands it to a bundle
+# of its own.
+
+DASHBOARD_NAME = "stempelwerk-dashboard"
+DASHBOARD_TITLE = "Dashboard"
+DASHBOARD = MODULE_FOLDER / "page" / "stempelwerk_dashboard" / "stempelwerk_dashboard.json"
+DASHBOARD_SCRIPT = DASHBOARD.with_suffix(".js")
+DASHBOARD_BUNDLE = "dashboard.bundle.js"
+DASHBOARD_SOURCE = APP / "public" / "js" / "dashboard"
+
+
+def test_the_dashboard_lies_where_frappe_imports_it_from():
+	page = read_json(DASHBOARD)
+	assert DASHBOARD.parent.name == DASHBOARD.stem == page["name"].replace("-", "_")
+	assert sorted(path.name for path in DASHBOARD.parent.iterdir() if path.name != "__pycache__") == [
+		"__init__.py",
+		"stempelwerk_dashboard.css",
+		"stempelwerk_dashboard.js",
+		"stempelwerk_dashboard.json",
+	]
+
+
+def test_the_dashboard_is_a_standard_page_like_the_import_overview():
+	page, overview = read_json(DASHBOARD), read_json(PAGE)
+	own = {"name": DASHBOARD_NAME, "page_name": DASHBOARD_NAME, "title": DASHBOARD_TITLE}
+	assert {key: page[key] for key in own} == own
+	moments = {"creation", "modified"}
+	assert {key: value for key, value in page.items() if key not in {*own, *moments}} == {
+		key: value for key, value in overview.items() if key not in {*own, *moments}
+	}
+	assert [row["role"] for row in page["roles"]] == list(api_contract.PAGE_ROLES)
+
+
+def test_the_script_of_the_dashboard_hands_the_wrapper_to_its_bundle_and_fails_politely_without_it():
+	script = DASHBOARD_SCRIPT.read_text(encoding="utf-8")
+	assert f'frappe.pages["{DASHBOARD_NAME}"].on_page_load = function (wrapper) {{' in script
+	assert "frappe.ui.make_app_page({" in script
+	assert f'__("{DASHBOARD_TITLE}")' in script
+	assert f'.require("{DASHBOARD_BUNDLE}")' in script
+	assert (DASHBOARD_SOURCE / DASHBOARD_BUNDLE).is_file()
+	assert "window.stempelwerk.dashboard.Page" in script
+	assert re.search(r"new Page\(\{ wrapper: \w+, page: wrapper\.page \}\)", script)
+	assert f'manifest["{DASHBOARD_BUNDLE}"]' in script
+	assert ".catch(unavailable)" in script
+	assert script.count("unavailable()") >= 2
+	assert re.findall(r"^(?:const|let|var|function|class)\b", script, re.MULTILINE) == []
+	# The mark and the new reading each time the page is shown, as on the import overview.
+	shown = script[script.index(f'frappe.pages["{DASHBOARD_NAME}"].on_page_show') :]
+	assert f'wrapper.page.set_title(wrapper.page.title, "{MARK}")' in shown
+	assert ".show();" in shown
+	assert "set_route" not in script and "add_menu_item" not in script
+
+
+def test_the_style_of_the_dashboard_is_the_one_of_the_import_overview_for_its_own_element():
+	css = DASHBOARD.with_suffix(".css").read_text(encoding="utf-8")
+	element = f"#page-{DASHBOARD_NAME}"
+	assert rules(css) == [
+		(media, selector.replace(PAGE_ELEMENT, element), body)
+		for media, selector, body in rules(PAGE_STYLE.read_text(encoding="utf-8"))
+	]
+
+
+def test_the_menu_of_the_dashboard_is_filled_in_one_place_by_the_rights_the_desk_knows():
+	adding = {
+		path.relative_to(DASHBOARD_SOURCE).as_posix(): path.read_text(encoding="utf-8").count(
+			"add_menu_item("
+		)
+		for path in sorted(DASHBOARD_SOURCE.rglob("*"))
+		if path.suffix in {".js", ".vue"} and "add_menu_item(" in path.read_text(encoding="utf-8")
+	}
+	assert adding == {"Dashboard.vue": 1}
+	menu = (DASHBOARD_SOURCE / "menu.js").read_text(encoding="utf-8")
+	assert re.findall(r'label: __\("([^"]+)"\)', menu) == ["Mappings", "Fetch log", "Settings", "Reload"]
+	bundle = (DASHBOARD_SOURCE / DASHBOARD_BUNDLE).read_text(encoding="utf-8")
+	assert "frappe.model.can_read(" in bundle and "frappe.model.can_create(" in bundle
+	store = (DASHBOARD_SOURCE / "store.js").read_text(encoding="utf-8")
+	for name in ("Kimai Fetch Log", "Kimai Mapping", "Timesheet"):
+		assert f'"{name}"' in store
+
+
+def test_the_bundle_of_the_dashboard_lets_go_of_the_store_when_the_page_goes():
+	bundle = (DASHBOARD_SOURCE / DASHBOARD_BUNDLE).read_text(encoding="utf-8")
+	destroy = bundle[bundle.index("\tdestroy() {") :]
+	assert "this.store.stop();" in destroy[: destroy.index("\n\t}")]
+
+
+def test_the_dashboard_asks_the_methods_of_the_page_and_shows_no_amount():
+	# The three reads of the contract and "Fetch now", through the API module of the import overview; a number on it is
+	# a count or a sum of hours.
+	sources = {
+		path.name: path.read_text(encoding="utf-8")
+		for path in sorted(DASHBOARD_SOURCE.rglob("*"))
+		if path.suffix in {".js", ".vue"}
+	}
+	assert sources
+	called = {name for text in sources.values() for name in re.findall(r"\bapis?\.(?:\w+\.)?(\w+)\(", text)}
+	assert called <= {"fetch_now", "fetch_status", "setup_status", "overview", "subscribe"}
+	assert [name for name, text in sources.items() if "frappe.call" in text] == []
+	assert [name for name, text in sources.items() if re.search(r"currency|\bamount\b|_rate\b", text)] == []
 
 
 # Nothing of the invoicing flow

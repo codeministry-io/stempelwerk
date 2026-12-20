@@ -153,10 +153,13 @@ ERPNext must be installed on the site first; the app declares it as a required a
    writes the rows of the customers, projects and activity types it sends itself; users are always mapped by hand.
 4. **Fetch.** Wait for the scheduled fetch, or use "Fetch now" on the import overview. The Kimai Fetch Log shows
    what each run did.
-5. **Import overview.** Reached from the workspace "Stempelwerk" or at `/app/stempelwerk-import`, and open to the
+5. **Dashboard.** The app opens on it: whether the import runs, how much there is and what is open. While nothing was
+   ever fetched it leads through the first steps.
+6. **Import overview.** Reached from the sidebar of the app, from the dashboard or at `/desk/stempelwerk-import`, and
+   open to the
    Accounts Manager, the Accounts User, the Projects Manager and the Projects User, as far as the role may read
    Timesheets. Choose the period and, if wanted, a customer and a state, and map what is listed as unmapped.
-6. **Bill with ERPNext.** Submit a mapped Timesheet and use "Create Sales Invoice" on it.
+7. **Bill with ERPNext.** Submit a mapped Timesheet and use "Create Sales Invoice" on it.
 
 ## Removing the app
 

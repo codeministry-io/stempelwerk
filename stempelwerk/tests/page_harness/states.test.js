@@ -87,7 +87,7 @@ describe("ready", () => {
 			hint: "",
 		});
 		expect(shown.notices[0].problems.map((problem) => problem.code)).toEqual(contract.setup_problems);
-		expect(SETTINGS_ROUTE).toBe("/app/stempelwerk-settings");
+		expect(SETTINGS_ROUTE).toBe("/desk/stempelwerk-settings");
 	});
 
 	test("without the right to open the settings the notice names whom to ask", () => {

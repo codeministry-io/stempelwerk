@@ -7,6 +7,51 @@ notes.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
+The app opens on a dashboard of its own, the import overview has a period picker and more room, and the settings are
+sorted into tabs. What the app reads from Kimai, stores as Timesheets and writes back to Kimai is that of 0.2.1.
+
+**A site that has the app already needs `bench migrate` and `bench build --app stempelwerk`:** the migrate brings the
+new page, the sidebar and the tabs of the settings, the build the second bundle. No setting changes its value.
+
+### Added
+
+- The page "Dashboard" (`/desk/stempelwerk-dashboard`): the state of the import with "Fetch now", and four tiles, the
+  hours and the entries of the running month, the unmapped entries and the entries whose export mark is pending, or
+  the outdated Timesheets while the mark is switched off. Each tile opens the import overview on what it counts.
+  While nothing was ever fetched, three first steps take their place. It is open to the roles of the import overview
+  and shows no money.
+- In the import overview, the filter "Outdated" (`state=stale`) with a tile of its own: the submitted Timesheets that
+  no longer match Kimai.
+- In the import overview, the chosen customer as a chip that removes the filter, and "Mappings" in the menu of the
+  page.
+- In the Stempelwerk Settings, the tab "About Stempelwerk": the installed version, the licence, the disclaimer and
+  the links to the source code, the documentation and the place to report a problem.
+
+### Changed
+
+- The period of the import overview is chosen from the months of a year, from a quick choice or with two date fields
+  of the desk.
+- The import overview keeps a margin of its own in the desk, its ten columns fit a page element of 1200 pixels, and
+  the state of the fetch is never cut off beside its action. The foot of the list says how many entries are shown and
+  the hours of all of them.
+- The sidebar of the app holds the dashboard, the import overview and the settings, and the app opens on the
+  dashboard.
+- The form of the Stempelwerk Settings has the tabs "Connection", "Timesheets", "Master data sync" and "About
+  Stempelwerk".
+
+### Fixed
+
+- The import overview says when the last fetch ran in words again, such as "12 minutes ago". On Frappe 16.61.0 it
+  showed the bare time of the server with its fractions of a second.
+- The links of the pages to a Timesheet, the fetch log, the mappings and the settings open within the desk again. On
+  Frappe 16 they loaded the whole desk anew.
+- What the import overview could not read is said on the page alone. The desk opened a dialog with the same message,
+  also while another page was open.
+- "Fetch now" no longer loses sight of the fetch it asked for when an answer from before it arrives late.
+- The hours of all entries are shown only beside the list they belong to, not beside that of the next customer.
+
 ## [0.2.1] - 2026-12-13
 
 No change to the app: the code, the DocTypes, the fields and the scheduled jobs are those of 0.2.0, so a site that

@@ -13,6 +13,7 @@ class Node {
 		this.children = [];
 		this.textContent = "";
 		this.className = "";
+		this.attributes = {};
 		this.parent = null;
 	}
 
@@ -20,6 +21,19 @@ class Node {
 		child.parent = this;
 		this.children.push(child);
 		return child;
+	}
+
+	append(...nodes) {
+		for (const node of nodes) this.appendChild(node);
+	}
+
+	setAttribute(name, value) {
+		this.attributes[name] = value;
+	}
+
+	// Every node under this one with the tag, in the order of the document.
+	all(tag) {
+		return this.children.flatMap((child) => [...(child.tag === tag ? [child] : []), ...child.all(tag)]);
 	}
 
 	replaceChildren(...nodes) {
@@ -47,13 +61,17 @@ class Button {
 	}
 }
 
-/** Load the form script on a new stand-in desk and call its `refresh` as the desk does for a System Manager. */
-export function desk() {
+/**
+ * Load the form script on a new stand-in desk and call its `refresh` as the desk does, for a System Manager unless
+ * `write` says the user may only read. `onload` is what the controller sent with the document (`__onload`).
+ */
+export function desk({ write = 1, onload } = {}) {
 	const calls = [];
 	const dialogs = [];
 	const alerts = [];
 	const buttons = {};
 	const handlers = {};
+	const about = new Node("div");
 
 	class Dialog {
 		constructor(options) {
@@ -85,17 +103,28 @@ export function desk() {
 		call: (options) => calls.push(options),
 		show_alert: (alert) => alerts.push(alert),
 	};
-	const document = { createElement: (tag) => new Node(tag) };
+	const document = { createElement: (tag) => new Node(tag), createElementNS: (_space, tag) => new Node(tag) };
 	new Function("frappe", "document", "__", readFileSync(SCRIPT, "utf8"))(frappe, document, globalThis.__);
-	handlers.refresh({
-		perm: [{ write: 1 }],
+	const frm = {
+		perm: [{ write }],
+		doc: onload === undefined ? {} : { __onload: onload },
+		// The field of the tab "About Stempelwerk" with its element, as a control of the desk holds it.
+		fields_dict: { about_html: { wrapper: about } },
 		is_dirty: () => false,
 		is_new: () => false,
 		add_custom_button: (label, action) => {
 			buttons[label] = action;
 		},
-	});
+	};
+	handlers.refresh(frm);
 	return {
+		/** The element of the field in the tab "About Stempelwerk", with what the script put into it. */
+		about,
+		/** Refresh the form again with what the server sent this time, as the desk does after a save. */
+		refresh(sent) {
+			frm.doc = sent === undefined ? {} : { __onload: sent };
+			handlers.refresh(frm);
+		},
 		calls,
 		dialogs,
 		alerts,

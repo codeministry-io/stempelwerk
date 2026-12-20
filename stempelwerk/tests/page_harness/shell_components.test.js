@@ -88,7 +88,7 @@ describe("States", () => {
 	test("an empty period is a card with a heading, a sentence and its two actions", async () => {
 		const html = await states({ status: "empty", overview: OVERVIEW_EMPTY });
 		expect(html).toContain('data-state="empty"');
-		expect(html).toMatch(/<h2[^>]*tabindex="-1"[^>]*>No entries in 2026-12<\/h2>/);
+		expect(html).toMatch(/<h2[^>]*tabindex="-1"[^>]*>No entries in December 2026<\/h2>/);
 		expect(html).toMatch(/<button[^>]*btn-primary[^>]*>Fetch now<\/button>/);
 		expect(html).toMatch(/<button[^>]*btn-default[^>]*>Previous month<\/button>/);
 		expect(count_of(html, "btn-primary")).toBe(1);
@@ -103,7 +103,7 @@ describe("States", () => {
 		const html = await states({ status: "empty", overview: OVERVIEW_EMPTY, setup: SETUP_MISSING });
 		expect(html).toContain('data-state="not_set_up"');
 		expect(count_of(html, "<li")).toBe(5);
-		expect(html).toMatch(/<a[^>]*href="\/app\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
+		expect(html).toMatch(/<a[^>]*href="\/desk\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
 	});
 
 	test("an error is an alert with the server's sentence and a retry", async () => {
@@ -166,7 +166,7 @@ describe("Import, the shell", () => {
 		const html = await page("desktop");
 		expect(html).toContain('aria-label="Previous month"');
 		expect(html).toContain('aria-label="Next month"');
-		expect(html).toMatch(/aria-haspopup="dialog"[^>]*>2026-12<\/button>/);
+		expect(html).toMatch(/aria-haspopup="dialog"[^>]*>December 2026<\/button>/);
 	});
 
 	test.each(["mobile", "tablet", "desktop"].map((name) => [name]))(
@@ -195,7 +195,7 @@ describe("Import, the shell", () => {
 	test("while loading the page is busy and its regions stand in their final shape", async () => {
 		const html = await page("mobile", { status: "loading", loading: true, overview: null, list: null, list_loading: true });
 		expect(html).toMatch(/class="stempelwerk-import[^"]*"[^>]*aria-busy="true"/);
-		expect(count_of(html, "stempelwerk-import__tile-label")).toBe(4);
+		expect(count_of(html, "stempelwerk-import__tile-label")).toBe(5);
 		expect(count_of(html, "stempelwerk-import__skeleton-row")).toBe(6);
 	});
 

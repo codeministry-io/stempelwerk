@@ -19,7 +19,7 @@ describe("FetchStatus", () => {
 		expect(text).toContain("3 unmapped");
 		expect(text).toContain("2 marks pending");
 		expect(text).toContain("Details");
-		expect(html).toContain('href="/app/kimai-fetch-log/FETCH-2026-00012"');
+		expect(html).toContain('href="/desk/kimai-fetch-log/FETCH-2026-00012"');
 		expect(count_of(html, "<button")).toBe(1);
 		expect(text).toContain("Fetch now");
 		expect(html).toContain("orange");
@@ -39,6 +39,10 @@ describe("FetchStatus", () => {
 	test("from 1200 pixels the status is a pill in one line and the action a small primary button", async () => {
 		const html = await status("desktop");
 		expect(html).toContain("indicator-pill orange");
+		// Where the pill has no room for all of it, its words are cut and the title says them whole.
+		const words = "214 read";
+		expect(html).toMatch(new RegExp(`<p[^>]*title="[^"]*${words}`));
+		expect(html).toMatch(new RegExp(`indicator-pill[^>]*>(<!--.*?-->)*<span class="stempelwerk-import__fetch-words">[^<]*${words}`));
 		expect(html).toContain("btn btn-primary btn-sm");
 	});
 

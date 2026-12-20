@@ -6,7 +6,7 @@
 
 // The list of fetch runs in the desk, where "Details" leads: the path the desk's router makes for the DocType
 // Kimai Fetch Log and a document of it (frappe/public/js/frappe/router.js at v16.61.0).
-export const FETCH_LOG_ROUTE = "/app/kimai-fetch-log";
+export const FETCH_LOG_ROUTE = "/desk/kimai-fetch-log";
 
 export function details_href(fetch) {
 	return fetch && fetch.name ? `${FETCH_LOG_ROUTE}/${encodeURIComponent(fetch.name)}` : FETCH_LOG_ROUTE;

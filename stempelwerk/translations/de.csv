@@ -199,7 +199,6 @@ Release the mark when a Timesheet is deleted,"Exportmarkierung zurücknehmen, we
 Import overview,Importübersicht
 The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
 You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
-{0} more entries loaded.,{0} weitere Einträge geladen.
 The fetch has finished. The overview was updated.,Der Abruf ist abgeschlossen. Die Übersicht wurde aktualisiert.
 1 entry,1 Eintrag
 {0} entries,{0} Einträge
@@ -212,7 +211,6 @@ Without customer ({0}),Ohne Kunde ({0})
 Without customer,Ohne Kunde
 Customer: {0},Kunde: {0}
 Entries by state,Einträge nach Stand
-Clear the customer filter,Kundenfilter aufheben
 Filter by customer,Nach Kunde filtern
 Search customers,Kunden suchen
 Customers,Kunden
@@ -259,7 +257,6 @@ Next period,Nächster Zeitraum
 {0} to {1},{0} bis {1}
 Loading the period…,Zeitraum wird geladen …
 Choose a period,Zeitraum wählen
-Months,Monate
 Custom range,Eigener Zeitraum
 From,Von
 To,Bis
@@ -488,3 +485,58 @@ Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschr
 … and {0} more,… und {0} weitere
 … and {0} more with a later plan,… und {0} weitere mit einem späteren Plan
 "This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."
+Dashboard,Dashboard
+Settings,Einstellungen
+Connection,Verbindung
+About Stempelwerk,Über Stempelwerk
+Stempelwerk (version unknown),Stempelwerk (Version unbekannt)
+Stempelwerk is free software under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later). Copyright the Stempelwerk contributors.,Stempelwerk ist freie Software unter der GNU Affero General Public License v3.0 oder später (AGPL-3.0-or-later). Copyright: die Mitwirkenden von Stempelwerk.
+No warranty. Stempelwerk creates Timesheets from the time entries of Kimai and submits none of them. Whoever submits a Timesheet checks it first.,"Ohne Gewähr. Stempelwerk legt aus Zeiteinträgen von Kimai Zeiterfassungen an und bucht nichts. Wer eine Zeiterfassung bucht, prüft sie vorher."
+"Kimai, Frappe and ERPNext are projects of their own; Stempelwerk is not affiliated with them.","Kimai, Frappe und ERPNext sind eigenständige Projekte; Stempelwerk gehört zu keinem von ihnen."
+Source Code,Quelltext
+Documentation,Dokumentation
+Report a Problem,Fehler melden
+Disclaimer,Haftungsausschluss
+Licence,Lizenz
+(opens in a new tab),(öffnet in neuem Tab)
+Open import overview,Importübersicht öffnen
+Mappings,Zuordnungen
+Reload,Neu laden
+Status of the import,Status des Imports
+Figures of the import,Kennzahlen des Imports
+Hours in {0},Stunden im {0}
+Entries in {0},Einträge im {0}
+Previous month: {0},Vormonat: {0}
+1 customer,1 Kunde
+{0} customers,{0} Kunden
+Last 12 months,Letzte 12 Monate
+{0} · last 12 months,{0} · letzte 12 Monate
+Everything is mapped,Alles zugeordnet
+Retried with the next fetch,Wird beim nächsten Abruf nachgeholt
+Submitted Timesheets that no longer match Kimai,"Gebuchte Zeiterfassungen, die nicht mehr zu Kimai passen"
+Opens the import overview.,Öffnet die Importübersicht.
+Not available,Nicht verfügbar
+Some figures could not be loaded.,Einige Zahlen konnten nicht geladen werden.
+The state of the import could not be loaded.,Der Stand des Imports konnte nicht geladen werden.
+The dashboard was updated.,Das Dashboard wurde aktualisiert.
+Get started with Stempelwerk,Erste Schritte mit Stempelwerk
+Nothing has been imported from Kimai yet. Three steps lead to the first Timesheets.,Noch ist nichts aus Kimai importiert. Drei Schritte führen zu den ersten Zeiterfassungen.
+Done,Erledigt
+Set up the connection to Kimai,Verbindung zu Kimai einrichten
+Start the first fetch,Ersten Abruf starten
+Gets the finished time entries from the start date on and stores them as Timesheets.,Holt die abgeschlossenen Zeiteinträge ab dem Startdatum und legt sie als Zeiterfassungen an.
+Map the entries,Einträge zuordnen
+"Tie the customers, projects, activities and people of Kimai to their counterparts in ERPNext once.","Ordnen Sie Kunden, Projekte, Tätigkeiten und Personen aus Kimai einmal ihren Gegenstücken in ERPNext zu."
+The dashboard cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.,"Das Dashboard kann noch nicht angezeigt werden, weil seine Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
+This month,Dieser Monat
+This quarter,Dieses Quartal
+This year,Dieses Jahr
+Quick choice,Schnellwahl
+Previous year,Vorheriges Jahr
+Next year,Nächstes Jahr
+"{0}, current month","{0}, aktueller Monat"
+Remove filter {0},Filter {0} entfernen
+Total of all entries · {0},Summe aller Einträge · {0}
+{0} of {1} entries shown,{0} von {1} Einträgen angezeigt
+{0} more entries loaded. {1} of {2} shown.,{0} weitere Einträge geladen. {1} von {2} angezeigt.
+latest first,neueste zuerst

@@ -4,7 +4,7 @@
      the desk's own classes (frappe/public/js/frappe/ui/page.html at v16.61.0), the title as the last crumb of the
      trail in its title area. The stylesheet is the desk's own when fetch_desk_css.mjs has cached it, else the plain
      stand-in (stand_in.css); serve.mjs decides. The style of the page itself is the file beside the page script.
-     ?scenario= chooses the data, ?theme=light|dark the desk's theme, ?lang=de the German texts, ?delay= the
+     ?scenario= chooses the data and with it the page, the import overview or the dashboard (desk.js names the element), ?theme=light|dark the desk's theme, ?lang=de the German texts, ?delay= the
      milliseconds an answer takes. Served by serve.mjs and shoot.mjs. -->
 <html lang="en" data-theme="light">
 	<head>
@@ -14,12 +14,15 @@
 		<link rel="icon" href="data:," />
 		<link rel="stylesheet" href="/assets/frappe/dist/css/desk.bundle.css" />
 		<link rel="stylesheet" href="/page/stempelwerk_import.css" />
+		<link rel="stylesheet" href="/page/stempelwerk_dashboard.css" />
 		<style>
 			/* The menu of the stand-in page head and the stand-in for a document of the desk: tooling of the harness. */
 			.harness-menu { position: relative; }
 			.harness-menu ul { position: absolute; right: 0; z-index: 20; margin: 4px 0 0; padding: 4px; list-style: none; background: var(--card-bg); border: 1px solid var(--border-color); border-radius: var(--border-radius); white-space: nowrap; }
 			.harness-menu ul button { display: block; width: 100%; min-height: 44px; padding: 4px 12px; background: none; border: 0; color: var(--text-color); font: inherit; text-align: left; }
 			.harness-menu-button { min-width: 44px; min-height: 44px; }
+			.harness-menu:has(+ #harness-primary) { margin-left: auto; }
+			#harness-primary { margin: 0 15px 0 8px; }
 			#harness-document { padding: 16px; }
 		</style>
 	</head>
@@ -41,11 +44,20 @@
 						</div>
 					</div>
 				</div>
+				<!-- As the desk makes it for a page of one column: page.html and, below its content, what Page.setup_layout adds
+				     (frappe/public/js/frappe/ui/page.js:115-125 at v16.61.0). It has no row and no column, so nothing here
+				     gives the page a margin. -->
 				<div class="container page-body">
+					<div class="page-toolbar hide"><div class="container"></div></div>
 					<div class="page-wrapper">
 						<div class="page-content">
-							<div class="row layout-main">
-								<div class="col layout-main-section-wrapper"><div class="layout-main-section" id="harness-main"></div></div>
+							<div class="workflow-button-area btn-group pull-right hide"></div>
+							<div class="clearfix"></div>
+							<div class="layout-main">
+								<div class="layout-main-section-wrapper">
+									<div class="layout-main-section" id="harness-main"></div>
+									<div class="layout-footer hide"></div>
+								</div>
 							</div>
 						</div>
 					</div>
