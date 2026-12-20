@@ -10,6 +10,7 @@ const PARTS = ["map", "create", "open"];
 
 frappe.ui.form.on("Stempelwerk Settings", {
 	refresh(frm) {
+		show_about(frm);
 		// The server refuses everyone who may not edit the settings; the button is hidden from them as well.
 		if (!frm.perm[0]?.write) return;
 		frm.add_custom_button(__("Check Connection"), () => check_connection(frm));
@@ -20,6 +21,13 @@ frappe.ui.form.on("Stempelwerk Settings", {
 		frm.add_custom_button(__("Sync now"), () => saved_first(frm, () => sync_now()), group);
 	},
 });
+
+function show_about(frm) {
+	// Markup the server built from escaped texts (stempelwerk/about.py), sent with the document when it is opened and
+	// after a save.
+	const about = frm.doc.__onload?.about;
+	if (about) frm.fields_dict.about_html.$wrapper.html(about);
+}
 
 function check_connection(frm) {
 	// The server checks what is saved, so the result would not speak about unsaved changes.

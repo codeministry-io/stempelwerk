@@ -404,7 +404,7 @@ def test_the_sidebar_is_a_standard_sidebar_of_the_module_and_shows_the_icon_in_i
 	}
 
 
-def test_the_sidebar_opens_on_the_workspace_and_holds_links_only():
+def test_the_sidebar_opens_on_the_dashboard_and_holds_links_only():
 	items = read_json(SIDEBAR)["items"]
 	assert items
 	for item in items:
@@ -413,7 +413,8 @@ def test_the_sidebar_opens_on_the_workspace_and_holds_links_only():
 		assert item["link_type"] in SIDEBAR_LINK_TYPES
 		assert item["link_to"]
 		assert item["icon"]
-	assert (items[0]["link_type"], items[0]["link_to"]) == ("Workspace", read_json(WORKSPACE)["name"])
+	# The rail, and with it the app, opens on the first item its user may see.
+	assert (items[0]["link_type"], items[0]["link_to"]) == ("Page", "stempelwerk-dashboard")
 
 
 def test_the_rail_of_erpnext_gets_one_entry_for_the_sidebar_with_the_icon_of_the_app():
@@ -579,19 +580,38 @@ def test_the_bundle_lets_go_of_the_store_when_the_page_goes():
 	assert "this.store.stop();" in destroy[: destroy.index("\n\t}")]
 
 
-def test_the_workspace_and_the_sidebar_lead_to_the_page():
-	shortcuts = read_json(WORKSPACE)["shortcuts"]
-	assert [(row["type"], row["link_to"], row["label"]) for row in shortcuts] == [
-		("Page", PAGE_NAME, PAGE_TITLE)
-	]
+# What the menu leads to, in its order: the sidebar, and the workspace for a bookmark from before the dashboard.
+MENU = [
+	("Page", "stempelwerk-dashboard", "Dashboard"),
+	("Page", PAGE_NAME, PAGE_TITLE),
+	("DocType", "Stempelwerk Settings", "Settings"),
+]
+
+
+def test_the_sidebar_and_the_workspace_lead_to_the_dashboard_the_import_overview_and_the_settings():
 	items = read_json(SIDEBAR)["items"]
-	assert [(item["link_type"], item["link_to"], item["label"]) for item in items] == [
-		("Workspace", "Stempelwerk", "Stempelwerk"),
-		("Page", PAGE_NAME, PAGE_TITLE),
+	assert [(item["link_type"], item["link_to"], item["label"]) for item in items] == MENU
+	# Symbols of the desk's own set (frappe/public/icons/lucide/icons.svg at v16.61.0).
+	assert [item["icon"] for item in items] == ["layout-grid", "list-checks", "settings"]
+	# Frappe leaves an item out for a user without the right to its target; none is hidden by the file itself.
+	assert [item["hidden"] for item in items] == [0, 0, 0]
+	workspace = read_json(WORKSPACE)
+	assert [(row["type"], row["link_to"], row["label"]) for row in workspace["shortcuts"]] == MENU
+	blocks = json.loads(workspace["content"])
+	assert [(block["type"], block["data"]["shortcut_name"]) for block in blocks] == [
+		("shortcut", label) for _kind, _target, label in MENU
 	]
-	# The rail leads to the sidebar, which leads to the page.
+	assert len({block["id"] for block in blocks}) == len(MENU)
+	# The rail leads to the sidebar, which leads to the pages.
 	(entry,) = read_json(DOCK)["items"]
 	assert (entry["link_type"], entry["link_to"]) == ("Sidebar", read_json(SIDEBAR)["name"])
+
+
+def test_everything_the_menu_leads_to_is_a_document_of_the_app():
+	for kind, target, _label in MENU:
+		scrubbed = target.lower().replace("-", "_").replace(" ", "_")
+		document = read_json(MODULE_FOLDER / kind.lower() / scrubbed / f"{scrubbed}.json")
+		assert (document["doctype"], document["name"], document["module"]) == (kind, target, MODULE)
 
 
 def test_the_removal_knows_the_page_by_its_name():

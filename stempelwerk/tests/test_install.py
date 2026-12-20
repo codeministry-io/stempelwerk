@@ -154,7 +154,11 @@ class InstallTest(IntegrationTestCase):
 		self.assertEqual((page.title, page.module, page.standard), ("Import overview", install.MODULE, "Yes"))
 		self.assertEqual([row.role for row in page.roles], list(api_contract.PAGE_ROLES))
 		workspace = frappe.get_doc("Workspace", install.WORKSPACE)
-		self.assertEqual([(row.type, row.link_to) for row in workspace.shortcuts], [("Page", install.PAGE)])
+		# The sidebar leads to the same three; test_site_navigation.py asks who sees which.
+		self.assertEqual(
+			[(row.type, row.link_to) for row in workspace.shortcuts],
+			[("Page", "stempelwerk-dashboard"), ("Page", install.PAGE), ("DocType", install.SETTINGS)],
+		)
 		self.assertEqual(sorted(row.role for row in workspace.roles), sorted(api_contract.PAGE_ROLES))
 		sidebar = frappe.get_doc("Sidebar", install.SIDEBAR)
 		self.assertIn(("Page", install.PAGE), [(item.link_type, item.link_to) for item in sidebar.items])

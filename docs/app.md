@@ -24,8 +24,17 @@ Invoice.
 
 ## Stempelwerk Settings
 
-A single DocType. The labels are those of
-`stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.json`.
+A single DocType, opened from the item "Settings" in the sidebar of the app. The labels are those of
+`stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.json`. The form has four tabs:
+
+| Tab | What it holds |
+|---|---|
+| Connection | "Connection to Kimai": whether to fetch, the address and the token. "Fetching": the interval and the start date. |
+| Timesheets | "Timesheets": the company. "Employees": whether users must be mapped. "Actions in Kimai": the two switches for the export mark. |
+| Master data sync | The mode of each kind and the three switches for what the sync may do. |
+| About Stempelwerk | The app itself, see [below](#about-stempelwerk). |
+
+The settings, in the order of the form:
 
 | Label | Field | What it does |
 |---|---|---|
@@ -36,15 +45,16 @@ A single DocType. The labels are those of
 | Start date | `start_date` | Entries that began before this day are never fetched. Defaults to today; required once fetching is on. |
 | Company | `company` | The company a Timesheet belongs to when the project of its entry names none. Not required by the form, but a fetch refuses to run without it. |
 | Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry counts as mapped only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
+| Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
+| Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
 | Customers, Projects, Activity types | `sync_customers`, `sync_projects`, `sync_activity_types` | The section "Master data sync": which records of each kind go from ERPNext to Kimai. Off (the default), Released only or All. See [sync.md](sync.md#the-settings). |
 | Create in Kimai | `sync_create` | Ticked by default: the master data sync may create a record in Kimai. Without effect while every kind is Off. |
 | Change in Kimai | `sync_update` | Ticked by default: the sync may change the name of a record in Kimai, and the customer of a project. |
 | Hide and show in Kimai | `sync_hide` | Ticked by default: the sync may hide a record in Kimai and show it again. |
-| Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
-| Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
 
-The last two form the section "Actions in Kimai": what the app changes on a time entry in Kimai, each for the
-administrator to switch on and off. Both ship ticked, and a switch is off only once someone saved it unticked
+The two switches "Mark entries as exported after import" and "Release the mark when a Timesheet is deleted" form the
+section "Actions in Kimai": what the app changes on a time entry in Kimai, each for the administrator to switch on
+and off. Both ship ticked, and a switch is off only once someone saved it unticked
 (`switch_on` in `stempelwerk/settings_rules.py`, read by `switch` in `stempelwerk/kimai/site.py`). Frappe answers 0
 for a Check of a single document that has no stored value (`Database.get_single_value`,
 `frappe/database/database.py:931-942` at v16.61.0), and it fills a form with the defaults of its fields only while
@@ -102,6 +112,15 @@ All) and three switches for what the sync may do in Kimai (Create in Kimai, Chan
 Kimai). The kinds ship Off, so nothing goes to Kimai until one is switched on; the three actions ship ticked. What
 each mode and each switch means, the field "Sync to Kimai" on a record and everything the sync does with them is
 described in [sync.md](sync.md#the-settings).
+
+### About Stempelwerk
+
+The last tab shows the installed version, the licence, that the app comes without warranty, that Kimai, Frappe and
+ERPNext are projects of their own, and five links: source code, documentation, reporting a problem, disclaimer and
+licence. The disclaimer opens in German for a user whose desk is German. The links open in a new tab; the block
+itself loads nothing from another site. It is no setting: the server builds it when the form opens (`render` in
+`stempelwerk/about.py`, `onload` in `stempelwerk_settings.py`) and stores nothing of it. Whoever may read the
+settings sees it.
 
 ### The token
 
@@ -401,9 +420,12 @@ the System Manager is left out on purpose (`PAGE_ROLES` in `stempelwerk/api_cont
 also needs a right on the DocType the work lands in, as the site grants it: reading needs read on Timesheet,
 "Fetch now" needs create on Timesheet, and mapping needs create on Kimai Mapping. Which of the four roles can read,
 fetch and map with the permissions ERPNext ships, and how User Permissions narrow what a user sees, is described in
-[overview.md](overview.md#who-may-do-what). The workspace "Stempelwerk" is shown to the same four roles and holds
-one shortcut, to the import overview (`stempelwerk/stempelwerk/workspace/stempelwerk/stempelwerk.json`); the
-sidebar of the app links the workspace and the page.
+[overview.md](overview.md#who-may-do-what). The sidebar of the app holds three items in this order: the dashboard, the
+import overview and the settings (`stempelwerk/stempelwerk/sidebar/stempelwerk/stempelwerk.json`). The app opens on
+the first. Frappe leaves out an item whose target the user may not open, so of the four roles the Accounts Manager
+alone sees "Settings" (`stempelwerk/tests/test_site_navigation.py`). The workspace "Stempelwerk" is shown to the same
+four roles and is no longer in the sidebar; it keeps shortcuts to the same three places for a bookmark from before
+(`stempelwerk/stempelwerk/workspace/stempelwerk/stempelwerk.json`).
 
 The Timesheets themselves are ERPNext documents: who may open, submit, cancel or delete one follows ERPNext's
 permissions on Timesheet, which the app does not change.

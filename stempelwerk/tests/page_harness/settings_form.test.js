@@ -261,3 +261,28 @@ test("a confirmation reads the plan again below what it did", () => {
 	]);
 	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, false]);
 });
+
+test("the tab about the app shows what the server sent with the document, again after a save", () => {
+	const { about, buttons, refresh } = desk({ onload: { about: "<section>Stempelwerk 1</section>" } });
+
+	expect(about).toEqual(["<section>Stempelwerk 1</section>"]);
+	expect(Object.keys(buttons)).toEqual(["Check Connection", "Reconcile with Kimai", "Sync now"]);
+
+	refresh({ about: "<section>Stempelwerk 2</section>" });
+	expect(about.at(-1)).toBe("<section>Stempelwerk 2</section>");
+});
+
+test("a user who may only read the settings sees the tab about the app, and no button", () => {
+	const { about, buttons } = desk({ write: 0, onload: { about: "<section>Stempelwerk</section>" } });
+
+	expect(about).toEqual(["<section>Stempelwerk</section>"]);
+	expect(buttons).toEqual({});
+});
+
+test("a document that came without the block leaves what the tab shows", () => {
+	const { about, refresh } = desk({ onload: { about: "<section>Stempelwerk</section>" } });
+
+	refresh();
+	refresh({});
+	expect(about).toEqual(["<section>Stempelwerk</section>"]);
+});
