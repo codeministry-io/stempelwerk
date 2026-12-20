@@ -52,7 +52,7 @@ describe("the dashboard", () => {
 		]);
 		expect(html).toContain('aria-label="Unmapped: 7 entries. 12.50 h · last 12 months. Opens the import overview."');
 		const text = text_of(html);
-		expect(text).toContain("Fetched 2026-12-02 08:00:14 48 read · 2 unmapped Fetch log Fetch now");
+		expect(text).toContain("Fetched 2026-12-02 08:00 48 read · 2 unmapped Fetch log Fetch now");
 		expect(text).toContain("Hours in December 1,034.50 h Previous month: 1,012.00 h");
 		expect(text).toContain("Entries in December 640 4 customers");
 		expect(html).toMatch(/<h2[^>]*>Status of the import<\/h2>/);
