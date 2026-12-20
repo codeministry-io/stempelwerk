@@ -193,7 +193,7 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
   between the years, Enter chooses, Escape closes.
 - **Customer.** All customers, the entries without a customer with their count, or one customer of the period with
   its entries, its hours and how many of them are unmapped, with a search field: a sheet from the bottom below 768
-  pixels, a popover from there. While a customer or a state is set, "Reset filters" lifts both.
+  pixels, a popover from there. A chosen customer is a chip with a button that removes it. While a customer or a state is set, "Reset filters" lifts both.
 - **Fetch status.** When the last fetch ended, what it read, how many entries are unmapped or were not saved and how
   many marks are pending, in at most two lines below 1200 pixels and as a pill from there. Its dot is green only
   when nothing is open, orange for what is open, red for a failed run, which shows its error and "Retry", blue while

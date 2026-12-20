@@ -212,7 +212,6 @@ Without customer ({0}),Ohne Kunde ({0})
 Without customer,Ohne Kunde
 Customer: {0},Kunde: {0}
 Entries by state,Einträge nach Stand
-Clear the customer filter,Kundenfilter aufheben
 Filter by customer,Nach Kunde filtern
 Search customers,Kunden suchen
 Customers,Kunden
@@ -494,3 +493,5 @@ Quick choice,Schnellwahl
 Previous year,Vorheriges Jahr
 Next year,Nächstes Jahr
 "{0}, current month","{0}, aktueller Monat"
+Mappings,Zuordnungen
+Remove filter {0},Filter {0} entfernen
