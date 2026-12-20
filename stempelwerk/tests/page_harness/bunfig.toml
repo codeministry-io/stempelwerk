@@ -1,4 +1,4 @@
-# The tests run against the page's own modules under stempelwerk/public/js/import; setup.js stands in for the
+# The tests run against the pages' own modules under stempelwerk/public/js/import and dashboard; setup.js stands in for the
 # one global of the desk those modules use, the translation function `__`, and loads the single-file components.
 [test]
 preload = ["./setup.js"]
@@ -10,5 +10,5 @@ coverage = true
 coverageSkipTestFiles = true
 # Tooling of the harness, not modules of the page: the loader, the renderer, the stand-in server, the scripts of
 # the browser run and the stand-in desk of the form script of the settings.
-coveragePathIgnorePatterns = ["setup.js", "render.js", "fixtures.js", "settings_form.js", "serve.mjs", "fetch_desk_css.mjs", "**/*.vue"]
+coveragePathIgnorePatterns = ["setup.js", "render.js", "fixtures.js", "dashboard_fixtures.js", "settings_form.js", "serve.mjs", "fetch_desk_css.mjs", "**/*.vue"]
 coverageThreshold = { lines = 1.0, functions = 1.0 }
