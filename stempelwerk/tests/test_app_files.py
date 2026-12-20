@@ -598,6 +598,7 @@ def test_the_removal_knows_the_page_by_its_name():
 	# install.py imports frappe, so its constant is read from the source.
 	source = (APP / "install.py").read_text(encoding="utf-8")
 	assert f'\nPAGE = "{PAGE_NAME}"\n' in source
+	assert f'\nDASHBOARD_PAGE = "{DASHBOARD_NAME}"\n' in source
 
 
 # The brand mark in the head of the page
@@ -689,6 +690,109 @@ def test_the_style_of_the_page_reaches_nothing_but_the_mark_of_this_page():
 	assert sizes == {"": ["24px", "24px"], "@media (max-width: 767px)": ["20px", "20px"]}
 	# Nothing is fetched and nothing overrides the desk by force.
 	assert "url(" not in css and "@import" not in css and "!important" not in css
+
+
+# The page "Dashboard"
+#
+# Built like the import overview: a standard Page of the module whose script makes the frame and hands it to a bundle
+# of its own.
+
+DASHBOARD_NAME = "stempelwerk-dashboard"
+DASHBOARD_TITLE = "Dashboard"
+DASHBOARD = MODULE_FOLDER / "page" / "stempelwerk_dashboard" / "stempelwerk_dashboard.json"
+DASHBOARD_SCRIPT = DASHBOARD.with_suffix(".js")
+DASHBOARD_BUNDLE = "dashboard.bundle.js"
+DASHBOARD_SOURCE = APP / "public" / "js" / "dashboard"
+
+
+def test_the_dashboard_lies_where_frappe_imports_it_from():
+	page = read_json(DASHBOARD)
+	assert DASHBOARD.parent.name == DASHBOARD.stem == page["name"].replace("-", "_")
+	assert sorted(path.name for path in DASHBOARD.parent.iterdir() if path.name != "__pycache__") == [
+		"__init__.py",
+		"stempelwerk_dashboard.css",
+		"stempelwerk_dashboard.js",
+		"stempelwerk_dashboard.json",
+	]
+
+
+def test_the_dashboard_is_a_standard_page_like_the_import_overview():
+	page, overview = read_json(DASHBOARD), read_json(PAGE)
+	own = {"name": DASHBOARD_NAME, "page_name": DASHBOARD_NAME, "title": DASHBOARD_TITLE}
+	assert {key: page[key] for key in own} == own
+	moments = {"creation", "modified"}
+	assert {key: value for key, value in page.items() if key not in {*own, *moments}} == {
+		key: value for key, value in overview.items() if key not in {*own, *moments}
+	}
+	assert [row["role"] for row in page["roles"]] == list(api_contract.PAGE_ROLES)
+
+
+def test_the_script_of_the_dashboard_hands_the_wrapper_to_its_bundle_and_fails_politely_without_it():
+	script = DASHBOARD_SCRIPT.read_text(encoding="utf-8")
+	assert f'frappe.pages["{DASHBOARD_NAME}"].on_page_load = function (wrapper) {{' in script
+	assert "frappe.ui.make_app_page({" in script
+	assert f'__("{DASHBOARD_TITLE}")' in script
+	assert f'.require("{DASHBOARD_BUNDLE}")' in script
+	assert (DASHBOARD_SOURCE / DASHBOARD_BUNDLE).is_file()
+	assert "window.stempelwerk.dashboard.Page" in script
+	assert re.search(r"new Page\(\{ wrapper: \w+, page: wrapper\.page \}\)", script)
+	assert f'manifest["{DASHBOARD_BUNDLE}"]' in script
+	assert ".catch(unavailable)" in script
+	assert script.count("unavailable()") >= 2
+	assert re.findall(r"^(?:const|let|var|function|class)\b", script, re.MULTILINE) == []
+	# The mark and the new reading each time the page is shown, as on the import overview.
+	shown = script[script.index(f'frappe.pages["{DASHBOARD_NAME}"].on_page_show') :]
+	assert f'wrapper.page.set_title(wrapper.page.title, "{MARK}")' in shown
+	assert ".show();" in shown
+	assert "set_route" not in script and "add_menu_item" not in script
+
+
+def test_the_style_of_the_dashboard_is_the_one_of_the_import_overview_for_its_own_element():
+	css = DASHBOARD.with_suffix(".css").read_text(encoding="utf-8")
+	element = f"#page-{DASHBOARD_NAME}"
+	assert rules(css) == [
+		(media, selector.replace(PAGE_ELEMENT, element), body)
+		for media, selector, body in rules(PAGE_STYLE.read_text(encoding="utf-8"))
+	]
+
+
+def test_the_menu_of_the_dashboard_is_filled_in_one_place_by_the_rights_the_desk_knows():
+	adding = {
+		path.relative_to(DASHBOARD_SOURCE).as_posix(): path.read_text(encoding="utf-8").count(
+			"add_menu_item("
+		)
+		for path in sorted(DASHBOARD_SOURCE.rglob("*"))
+		if path.suffix in {".js", ".vue"} and "add_menu_item(" in path.read_text(encoding="utf-8")
+	}
+	assert adding == {"Dashboard.vue": 1}
+	menu = (DASHBOARD_SOURCE / "menu.js").read_text(encoding="utf-8")
+	assert re.findall(r'label: __\("([^"]+)"\)', menu) == ["Mappings", "Fetch log", "Settings", "Reload"]
+	bundle = (DASHBOARD_SOURCE / DASHBOARD_BUNDLE).read_text(encoding="utf-8")
+	assert "frappe.model.can_read(" in bundle and "frappe.model.can_create(" in bundle
+	store = (DASHBOARD_SOURCE / "store.js").read_text(encoding="utf-8")
+	for name in ("Kimai Fetch Log", "Kimai Mapping", "Timesheet"):
+		assert f'"{name}"' in store
+
+
+def test_the_bundle_of_the_dashboard_lets_go_of_the_store_when_the_page_goes():
+	bundle = (DASHBOARD_SOURCE / DASHBOARD_BUNDLE).read_text(encoding="utf-8")
+	destroy = bundle[bundle.index("\tdestroy() {") :]
+	assert "this.store.stop();" in destroy[: destroy.index("\n\t}")]
+
+
+def test_the_dashboard_asks_the_methods_of_the_page_and_shows_no_amount():
+	# The three reads of the contract and "Fetch now", through the API module of the import overview; a number on it is
+	# a count or a sum of hours.
+	sources = {
+		path.name: path.read_text(encoding="utf-8")
+		for path in sorted(DASHBOARD_SOURCE.rglob("*"))
+		if path.suffix in {".js", ".vue"}
+	}
+	assert sources
+	called = {name for text in sources.values() for name in re.findall(r"\bapis?\.(?:\w+\.)?(\w+)\(", text)}
+	assert called <= {"fetch_now", "fetch_status", "setup_status", "overview", "subscribe"}
+	assert [name for name, text in sources.items() if "frappe.call" in text] == []
+	assert [name for name, text in sources.items() if re.search(r"currency|\bamount\b|_rate\b", text)] == []
 
 
 # Nothing of the invoicing flow
