@@ -37,6 +37,7 @@
 // button stays where it is and keeps the focus, marked as disabled; the store starts no second one.
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { status_block } from "./dashboard.js";
+import { relative_time } from "../import/format.js";
 import { STORE_KEY } from "./store.js";
 
 const store = inject(STORE_KEY);
@@ -45,14 +46,9 @@ const state = store.state;
 const minute = ref(0);
 let timer = null;
 
-// The desk's prettyDate says the server's time in words; outside the desk it is shown as it came.
-function relative(time) {
-	return typeof globalThis.prettyDate === "function" ? globalThis.prettyDate(time) : time;
-}
-
 const block = computed(() => {
 	minute.value;
-	return status_block(state, relative);
+	return status_block(state, relative_time);
 });
 const has_actions = computed(() => block.value.log || block.value.can_fetch || (block.value.settings && block.value.settings.href));
 

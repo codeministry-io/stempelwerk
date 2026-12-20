@@ -35,6 +35,7 @@
 // holds no region of its own and shows no toast.
 import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
 import { fetch_line } from "../fetch_status.js";
+import { relative_time } from "../format.js";
 import { STORE_KEY } from "../store.js";
 
 defineProps({ layout: { type: String, default: null } });
@@ -45,12 +46,6 @@ const line_id = "stempelwerk-import-fetch-line";
 // Ticks once a minute, so "12 minutes ago" moves on while the page stays open.
 const minute = ref(0);
 let timer = null;
-
-// The desk's prettyDate (frappe/public/js/frappe/utils/pretty_date.js at v16.61.0) reads the server's wall-clock
-// time in the site's zone and says it in the user's language; outside the desk the time is shown as it came.
-function relative(time) {
-	return typeof globalThis.prettyDate === "function" ? globalThis.prettyDate(time) : time;
-}
 
 // Whether the counters of the export mark are shown: as the state of the fetch says, before it is read as the
 // overview says, and before either as if it were on.
@@ -70,7 +65,7 @@ const line = computed(() => {
 			export_mark: export_mark.value,
 			can_read_fetch_log: state.can_read_fetch_log,
 		},
-		relative
+		relative_time
 	);
 });
 
