@@ -627,7 +627,10 @@ def test_the_entries_are_asked_for_a_period_a_customer_a_state_and_a_page():
 		"unmapped",
 		"mark_set",
 		"mark_pending",
+		"stale",
 	]
+	# Each state of the filter is counted by the totals under the same key.
+	assert {state.value for state in contract.StateFilter} == set(contract.TOTALS_KEYS)
 	for state in contract.StateFilter:
 		assert contract.read_entries("2026-12", None, state.value).state is state
 	with pytest.raises(AttributeError):
@@ -643,7 +646,7 @@ def test_the_entries_refuse_an_unknown_state_and_anything_that_is_no_page():
 
 	assert refused(contract.read_entries, None) == (Code.MISSING, Field.PERIOD)
 	assert refused(contract.read_entries, "2026-12", ["A"]) == (Code.NOT_TEXT, Field.CUSTOMER)
-	for value in ("stale", "Mapped", "ready", "open", "mapped,unmapped"):
+	for value in ("outdated", "Stale", "Mapped", "ready", "open", "mapped,unmapped"):
 		assert refused(state, value) == (Code.UNKNOWN_CHOICE, Field.STATE)
 	assert refused(state, 1) == (Code.NOT_TEXT, Field.STATE)
 	for value in ("0", "01", "-1", "1.5", "one", " 2", "\u0661", 0, -1, 1.0, True, [1], "10001", 10_001):
@@ -899,7 +902,7 @@ def test_the_contract_describes_itself_in_plain_values():
 	assert described["period_forms"] == ["YYYY-MM", "YYYY-MM-DD..YYYY-MM-DD"]
 	assert described["fetch_event"] == contract.FETCH_EVENT
 	assert described["refusal_keys"] == ["refusal", "refused"]
-	assert described["state_filters"] == ["all", "mapped", "unmapped", "mark_set", "mark_pending"]
+	assert described["state_filters"] == ["all", "mapped", "unmapped", "mark_set", "mark_pending", "stale"]
 	assert described["entry_states"] == ["mapped", "unmapped"]
 	assert described["stale_reasons"] == ["gone", "changed"]
 	assert described["marks"] == ["set", "pending", "none"]

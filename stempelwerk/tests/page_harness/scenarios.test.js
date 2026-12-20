@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import contract from "./contract.json";
-import { SCENARIOS } from "./fixtures.js";
+import { SCENARIOS, many_entries } from "./fixtures.js";
 import manifest from "./package.json";
 import { faces_of, files_for } from "./fetch_desk_css.mjs";
 import { serve } from "./serve.mjs";
@@ -11,7 +11,7 @@ const APP = path.resolve(import.meta.dir, "../..");
 const read = (file) => Bun.file(file).text();
 
 const answer = Object.fromEntries(contract.methods.map((method) => [method.name, method.answer]));
-const ACTIONS = ["map", "map_refused", "filter", "shortcuts"];
+const ACTIONS = ["map", "map_refused", "filter", "period", "shortcuts"];
 
 describe("the scenarios of the browser run", () => {
 	test("cover the states of the page, the filters, the fetch and what opens over the page", () => {
@@ -20,6 +20,7 @@ describe("the scenarios of the browser run", () => {
 			"no_mark",
 			"unmapped",
 			"mark_pending",
+			"stale",
 			"customer",
 			"empty",
 			"not_set_up",
@@ -31,6 +32,9 @@ describe("the scenarios of the browser run", () => {
 			"mapping",
 			"mapping_refused",
 			"filter",
+			"period",
+			"period_desk",
+			"long",
 			"shortcuts",
 		]);
 	});
@@ -77,10 +81,20 @@ describe("the scenarios of the browser run", () => {
 	});
 });
 
+describe("the long month", () => {
+	test("holds more entries than a page, each with a name of its own, latest day first", () => {
+		const { entries, overview } = { entries: many_entries(148), overview: SCENARIOS.long.overview };
+		expect(entries).toHaveLength(overview.totals.all.entries);
+		expect(new Set(entries.map((entry) => entry.timesheet)).size).toBe(148);
+		expect(entries.map((entry) => entry.date)).toEqual(entries.map((entry) => entry.date).toSorted().toReversed());
+		expect(Object.keys(entries[147])).toEqual(Object.keys(many_entries(1)[0]));
+	});
+});
+
 describe("the tools of the browser run", () => {
 	test("the browser is driven by a pinned playwright-core, and the scripts of the run are there", () => {
 		expect(manifest.devDependencies["playwright-core"]).toMatch(/^\d+\.\d+\.\d+$/);
-		for (const file of ["shoot.mjs", "fetch_desk_css.mjs", "serve.mjs", "desk.js", "index.html", "stand_in.css"]) {
+		for (const file of ["shoot.mjs", "fetch_desk_css.mjs", "frame_checks.mjs", "period_checks.mjs", "serve.mjs", "desk.js", "index.html", "stand_in.css"]) {
 			expect(existsSync(path.join(import.meta.dir, file))).toBe(true);
 		}
 	});
@@ -126,6 +140,23 @@ describe("the tools of the browser run", () => {
 		expect(page).toContain('id="page-stempelwerk-import"');
 		expect(page).toMatch(/class="flex title-area ellipsis">\s*<nav class="es-breadcrumbs navbar-breadcrumbs"/);
 		expect(page).not.toContain("harness-title");
+	});
+
+	// The margin of the page is judged in this frame, so it has to be the desk's: a row or a column of the desk's grid
+	// around the page would bring a margin the real desk does not have.
+	test("the frame is the one the desk makes for a page of one column, without a margin of its own", async () => {
+		const html = (await read(path.join(import.meta.dir, "index.html"))).replace(/<!--[\s\S]*?-->/g, "").replace(/>\s+</g, "><");
+		expect(html).toContain(
+			'<div class="container page-body"><div class="page-toolbar hide"><div class="container"></div></div>' +
+				'<div class="page-wrapper"><div class="page-content"><div class="workflow-button-area btn-group pull-right hide"></div><div class="clearfix"></div>' +
+				'<div class="layout-main"><div class="layout-main-section-wrapper"><div class="layout-main-section" id="harness-main"></div>' +
+				'<div class="layout-footer hide"></div></div></div></div></div></div>'
+		);
+		const css = (await read(path.join(import.meta.dir, "stand_in.css"))).replace(/\/\*[\s\S]*?\*\//g, "");
+		expect(css).toMatch(/\.page-body \{\s*width: 100%;\s*padding: 0;\s*\}/);
+		// The values of the desk (frappe/public/scss/common/css_variables.scss at v16.61.0).
+		for (const [name, value] of Object.entries({ xs: 5, sm: 7, md: 15, lg: 20, xl: 30 })) expect(css).toContain(`--padding-${name}: ${value}px;`);
+		for (const [name, value] of Object.entries({ xs: 5, sm: 10, md: 15, lg: 20, xl: 30 })) expect(css).toContain(`--margin-${name}: ${value}px;`);
 	});
 
 	// A browser asks for the face a text needs: italic for a value of Kimai, semibold for a filter that is set. A

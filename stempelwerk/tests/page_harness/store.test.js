@@ -406,8 +406,19 @@ describe("more entries", () => {
 		expect(state.list).toMatchObject({ page: 2, total: 250, remaining: 50, more: true });
 		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-11", "TS-2", "TS-12"]);
 		expect(state.list.days.map((day) => day.date)).toEqual(["2026-12-02", "2026-12-01"]);
-		expect(state.announcement).toBe("2 more entries loaded.");
+		expect(state.announcement).toBe("2 more entries loaded. 4 of 250 shown.");
 		expect(state.loading_more).toBe(false);
+		// The button that asked for them has moved below them: the focus goes on to the first new row.
+		expect(state.focus_request).toEqual({ key: "TS-2" });
+	});
+
+	test("a page without an entry asks for no focus", async () => {
+		const { store, state, start } = make({
+			entries: ({ page: number }) => ok(page(number, number === 1 ? [entry(1, "2026-12-02")] : [], { total: 250, days: [] })),
+		});
+		await start();
+		expect(await store.load_more()).toBe(true);
+		expect(state.focus_request).toBeNull();
 	});
 
 	test("days are merged in the order they come, the later total standing", () => {
@@ -699,11 +710,14 @@ describe("the mapping form and the live region", () => {
 		expect(state.announcement).toBe("Done.");
 	});
 
-	test("the desk is asked once whether the user may read the fetch log, and without an answer nobody may", () => {
+	test("the desk is asked once whether the user may read the fetch log and the mappings, and without an answer nobody may", () => {
 		const asked = [];
 		const allowed = make({}, { options: { can_read: (doctype) => (asked.push(doctype), true) } });
 		expect(allowed.state.can_read_fetch_log).toBe(true);
-		expect(asked).toEqual(["Kimai Fetch Log"]);
+		expect(allowed.state.can_read_mappings).toBe(true);
+		expect(asked).toEqual(["Kimai Fetch Log", "Kimai Mapping"]);
+		for (const answer of [false, undefined]) expect(make({}, { options: { can_read: () => answer } }).state.can_read_mappings).toBe(false);
+		expect(make().state.can_read_mappings).toBe(false);
 		expect(make({}, { options: { can_read: () => false } }).state.can_read_fetch_log).toBe(false);
 		expect(make({}, { options: { can_read: () => undefined } }).state.can_read_fetch_log).toBe(false);
 		expect(make().state.can_read_fetch_log).toBe(false);

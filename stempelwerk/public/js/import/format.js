@@ -61,7 +61,8 @@ export function desk_locale(globals = globalThis) {
 
 const DAY = /^([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})$/;
 
-function formatter(locale, options) {
+// The browser's own formatter of dates in a language, in UTC, in English for a language it does not know.
+export function formatter(locale, options) {
 	try {
 		return new Intl.DateTimeFormat(locale, { ...options, timeZone: "UTC" });
 	} catch {

@@ -27,6 +27,9 @@ export const STORE_KEY = "stempelwerk.import.store";
 // The DocType behind the log of the fetches, where the menu of the page and "Details" of the fetch status lead.
 export const FETCH_LOG_DOCTYPE = "Kimai Fetch Log";
 
+// The DocType of the mappings, where the menu of the page leads.
+export const MAPPING_DOCTYPE = "Kimai Mapping";
+
 // The status of the overview: loading before the first one, ready with entries, empty when the period holds none,
 // error when the first overview failed. A failure after data was shown keeps the data and the status and sets
 // `error`. Which state the page shows from all of it is decided in states.js.
@@ -128,6 +131,8 @@ export function create_store({
 		fetch_mark: null,
 		// Whether the user may read the log of the fetches: only then the page offers a way to it.
 		can_read_fetch_log: can_read(FETCH_LOG_DOCTYPE) === true,
+		// Whether the user may read the mappings, in the same way.
+		can_read_mappings: can_read(MAPPING_DOCTYPE) === true,
 		// The keys of the rows the last fetch brought, for FRESH_FOR milliseconds.
 		fresh: [],
 		// The open mapping form: { timesheet, kind }.
@@ -437,7 +442,9 @@ export function create_store({
 			}
 			state.list_error = null;
 			state.list = as_list(answer.value, list);
-			announce(__("{0} more entries loaded.", [answer.value.entries.length]));
+			const added = answer.value.entries;
+			announce(__("{0} more entries loaded. {1} of {2} shown.", [added.length, state.list.entries.length, state.list.total]));
+			if (added.length) request_focus(added[0].timesheet);
 			return true;
 		},
 

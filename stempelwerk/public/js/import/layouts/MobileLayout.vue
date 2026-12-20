@@ -66,9 +66,13 @@ onBeforeUnmount(() => stop());
 	position: sticky;
 	top: var(--stempelwerk-import-head, 0px);
 	z-index: 3;
+	flex-wrap: wrap;
 	justify-content: space-between;
+	row-gap: 4px;
 	min-height: 52px;
-	padding: 4px 0;
+	/* Over the margin of the page to its edge, so nothing scrolls past beside the toolbar while it sticks. */
+	margin-inline: calc(-1 * var(--padding-md));
+	padding: 4px var(--padding-md);
 	background: var(--fg-color);
 }
 

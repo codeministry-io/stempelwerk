@@ -6,9 +6,12 @@
 		@focusin="on_focus"
 		:aria-label="__('Imported entries')"
 		:aria-busy="state.list_loading ? 'true' : 'false'"
+		:style="layout === 'mobile' ? undefined : { '--stempelwerk-import-columns': grid_template(shown_columns), '--stempelwerk-import-total': duration_at }"
 	>
 		<header class="stempelwerk-import__list-head">
-			<p class="stempelwerk-import__list-summary">{{ summary }}</p>
+			<p class="stempelwerk-import__list-summary">
+				{{ summary }} <span v-if="footer" class="stempelwerk-import__list-order">{{ __("latest first") }}</span>
+			</p>
 			<!-- From 768 to 1200 pixels the toolbar lifts the filters (layouts/TabletLayout.vue). -->
 			<button v-if="filtered && layout !== 'tablet'" type="button" class="btn btn-default btn-xs" @click="store.reset_filters()">{{ __("Reset filters") }}</button>
 		</header>
@@ -17,7 +20,7 @@
 			<span class="indicator orange" aria-hidden="true"></span>
 			<span class="stempelwerk-import__list-notice-text">{{ notice.text }}</span>
 			<template v-if="layout === 'desktop'">
-				<button type="button" class="btn btn-default btn-xs" @click="focus_first_unmapped">{{ __("Go to the first") }}</button>
+				<button v-if="has_unmapped" type="button" class="btn btn-default btn-xs" @click="focus_first_unmapped">{{ __("Go to the first") }}</button>
 				<button type="button" class="btn btn-default btn-xs" @click="store.set_state('unmapped')">{{ __("Show only these") }}</button>
 			</template>
 			<button v-else type="button" class="btn btn-default btn-sm" @click="store.set_state('unmapped')">{{ __("Show") }}</button>
@@ -57,7 +60,6 @@
 			class="stempelwerk-import__grid"
 			:aria-label="__('Imported entries')"
 			:aria-rowcount="state.list.total + 1"
-			:style="{ '--stempelwerk-import-columns': grid_template(shown_columns) }"
 		>
 			<div role="row" class="stempelwerk-import__row stempelwerk-import__columns">
 				<span
@@ -79,8 +81,15 @@
 			</template>
 		</div>
 
-		<footer v-if="state.list && state.list.more" class="stempelwerk-import__list-more">
-			<button type="button" class="btn btn-default btn-sm" :disabled="state.loading_more || state.list_loading || undefined" @click="store.load_more()">{{ more_label(state.list) }}</button>
+		<footer v-if="footer" class="stempelwerk-import__list-foot">
+			<p v-if="footer.total" class="stempelwerk-import__total" :class="{ 'stempelwerk-import__row': layout !== 'mobile' }">
+				<span>{{ footer.total.label }}</span>
+				<span class="stempelwerk-import__total-hours">{{ layout === "mobile" ? footer.total.hours : footer.total.clock }}</span>
+			</p>
+			<div class="stempelwerk-import__list-more">
+				<span>{{ footer.shown }}</span>
+				<button v-if="state.list.more" type="button" class="btn btn-default btn-sm" :disabled="state.loading_more || state.list_loading || undefined" @click="store.load_more()">{{ more_label(state.list, options.numbers) }}</button>
+			</div>
 		</footer>
 	</section>
 </template>
@@ -88,7 +97,7 @@
 <script setup>
 // The list of the imported entries of the period, the customer and the state: under their days below 768
 // pixels, as one grid from there, with five columns up to 1200 pixels and ten from there. Above it the head of the
-// view and the notices, below it the next page. What each part says is decided in entry_list.js; the entries, their
+// view and the notices, below it the total of all entries, how many are shown and the next page. What each part says is decided in entry_list.js; the entries, their
 // order and every total are the server's. There is no checkbox, no selection, no menu and no sorting.
 //
 // The slot `mapping` is the place of the mapping form of the open entry ({ entry, kind }, the entry as the server
@@ -102,6 +111,7 @@ import {
 	empty_list,
 	entry_row,
 	grid_template,
+	list_footer,
 	list_summary,
 	more_label,
 	pending_note,
@@ -129,6 +139,10 @@ const empty = computed(() => empty_list(state.route));
 const groups = computed(() => day_groups(state.list, options.value));
 const rows = computed(() => state.list.entries.map((entry) => entry_row(entry, options.value)));
 const shown_columns = computed(() => columns(props.layout, export_mark.value));
+// How many columns stand before the one of the duration, below which the total has its hours.
+const duration_at = computed(() => shown_columns.value.findIndex((column) => column.key === "duration"));
+const footer = computed(() => list_footer(state.overview, state.list, state.route, options.value.numbers));
+const has_unmapped = computed(() => Boolean(state.list) && state.list.entries.some((entry) => entry.state === "unmapped"));
 const open_entry = computed(() => {
 	const form = state.form;
 	return (form && state.list && state.list.entries.find((entry) => entry.timesheet === form.timesheet)) || null;
@@ -147,8 +161,8 @@ function on_focus(event) {
 	if (row) store.set_active(row.dataset.key);
 }
 
-// The focus the store asks back to a row, after its mapping form closed: the row is found by its key once the
-// list has rendered what changed.
+// The focus the store asks to a row, back to it after its mapping form closed or on to the first of the entries just
+// loaded: the row is found by its key once the list has rendered what changed.
 watch(
 	() => state.focus_request,
 	async (request) => {
@@ -191,6 +205,13 @@ function focus_first_unmapped() {
 	min-width: 0;
 	font-weight: 600;
 	overflow-wrap: anywhere;
+}
+
+.stempelwerk-import__list-order {
+	margin-left: 4px;
+	color: var(--text-muted);
+	font-weight: 400;
+	white-space: nowrap;
 }
 
 .stempelwerk-import__list-notice {
@@ -296,6 +317,8 @@ function focus_first_unmapped() {
 	grid-template-rows: auto;
 	min-height: 560px;
 	overflow-y: auto;
+	/* What sticks at the top and the bottom covers no row the focus brings into view. */
+	scroll-padding: 48px 0 92px;
 }
 
 .stempelwerk-import--desktop .stempelwerk-import__columns {
@@ -310,10 +333,59 @@ function focus_first_unmapped() {
 	border-bottom: 1px solid var(--border-color);
 }
 
+.stempelwerk-import__list-foot {
+	min-width: 0;
+	border-radius: 0 0 var(--border-radius-lg) var(--border-radius-lg);
+	background: var(--card-bg);
+}
+
+/* From 1200 pixels the foot sticks to the bottom of the card, so the total stays in view while the rows scroll. */
+.stempelwerk-import--desktop .stempelwerk-import__list-foot {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
+	border-top: 1px solid var(--border-color);
+}
+
+.stempelwerk-import__total {
+	margin: 0;
+	border-bottom: 1px solid var(--border-color);
+	font-weight: 600;
+}
+
+/* From 768 pixels the total stands in the columns of the rows: its name before the duration, its hours below it. */
+.stempelwerk-import__list .stempelwerk-import__total.stempelwerk-import__row {
+	min-height: 40px;
+}
+
+.stempelwerk-import__total.stempelwerk-import__row > span:first-child {
+	grid-column: 1 / span var(--stempelwerk-import-total);
+}
+
+.stempelwerk-import__total-hours {
+	justify-self: end;
+	white-space: nowrap;
+}
+
+.stempelwerk-import--mobile .stempelwerk-import__total {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 44px;
+	padding: 4px 12px 4px 16px;
+}
+
 .stempelwerk-import__list-more {
 	display: flex;
-	justify-content: center;
-	padding: 12px;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	min-height: 44px;
+	padding: 4px 12px;
+	color: var(--text-muted);
+	font-size: var(--text-sm);
 }
 
 .stempelwerk-import__skeleton {

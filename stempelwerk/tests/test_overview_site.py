@@ -400,6 +400,23 @@ class OverviewTest(OverviewCase):
 		self.assertEqual(pending["days"], [{"date": "2026-11-03", "entries": 1, "hours": 0.5}])
 		self.assertEqual(self.ids(self.entries(state="all")), self.ids(self.entries()))
 
+	def test_the_list_of_the_stale_entries_holds_exactly_those_the_total_counts(self):
+		self.set_values(self.third, **{STALE: "Gone from Kimai"})
+		# A reason the app does not write is none, neither in the total nor in the list.
+		self.set_values(self.no_project, **{STALE: "Invented reason"})
+
+		answer = self.entries(state="stale")
+
+		self.assertEqual(answer["state"], "stale")
+		self.assertEqual(self.ids(answer), [self.third, self.first])
+		self.assertEqual({entry["stale"] for entry in answer["entries"]}, {"gone", "changed"})
+		for customer in (None, self.customer, self.customer_b, api_contract.NO_CUSTOMER):
+			with self.subTest(customer=customer):
+				counted = self.overview(customer=customer)["totals"]["stale"]
+				listed = self.entries(customer=customer, state="stale")
+				self.assertEqual(listed["total"], counted["entries"])
+				self.assertEqual(sum(day["hours"] for day in listed["days"]), counted["hours"])
+
 	def test_the_list_is_filtered_by_a_customer_by_none_and_by_both_filters_together(self):
 		self.assertEqual(
 			self.ids(self.entries(customer=self.customer)), [self.no_project, self.second, self.first]
@@ -462,7 +479,7 @@ class OverviewTest(OverviewCase):
 		self.assertEqual(self.refusal(api.overview, period="2026-11-30..2026-11-01"), "bad_period")
 		self.assertEqual(self.refusal(api.overview, period=NOVEMBER, customer="x" * 141), "bad_customer")
 		self.assertEqual(self.refusal(api.entries, customer=self.customer), "bad_period")
-		self.assertEqual(self.refusal(api.entries, period=NOVEMBER, state="stale"), "bad_state")
+		self.assertEqual(self.refusal(api.entries, period=NOVEMBER, state="outdated"), "bad_state")
 		self.assertEqual(self.refusal(api.entries, period=NOVEMBER, page="0"), "bad_page")
 		self.assertEqual(self.refusal(api.entries, period=NOVEMBER, page=10_001), "bad_page")
 

@@ -16,6 +16,16 @@
 	--text-base: 14px;
 	--text-sm: 12px;
 	--text-lg: 16px;
+	--padding-xs: 5px;
+	--padding-sm: 7px;
+	--padding-md: 15px;
+	--padding-lg: 20px;
+	--padding-xl: 30px;
+	--margin-xs: 5px;
+	--margin-sm: 10px;
+	--margin-md: 15px;
+	--margin-lg: 20px;
+	--margin-xl: 30px;
 	--orange-500: #e86c13;
 	--text-on-green: #278f5e;
 	--text-on-orange: #db7706;
@@ -76,8 +86,14 @@ body {
 	font-size: 16px;
 }
 
+/* The desk gives the body of a page no margin (scss/desk/page.scss at v16.61.0): the page sets its own. */
 .page-body {
-	padding: 12px 16px 24px;
+	width: 100%;
+	padding: 0;
+}
+
+.hide {
+	display: none;
 }
 
 .btn {

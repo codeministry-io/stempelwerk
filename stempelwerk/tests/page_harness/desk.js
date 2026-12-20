@@ -14,7 +14,7 @@
 // moment with the realtime event and one entry more. There is no Link control here, so the mapping form shows its
 // plain field. window.__harness tells a driver what happens: { mounted, pending, calls, page, query }.
 import { DASHBOARD_SCENARIOS, figure_of } from "./dashboard_fixtures.js";
-import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS as IMPORT_SCENARIOS } from "./fixtures.js";
+import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS as IMPORT_SCENARIOS, many_entries } from "./fixtures.js";
 
 const SCENARIOS = { ...IMPORT_SCENARIOS, ...DASHBOARD_SCENARIOS };
 const params = new URLSearchParams(window.location.search);
@@ -75,10 +75,11 @@ const STATES = {
 	unmapped: (entry) => entry.state === "unmapped",
 	mark_set: (entry) => entry.mark === "set",
 	mark_pending: (entry) => entry.mark === "pending",
+	stale: (entry) => entry.stale !== null,
 };
 const KINDS = ["Customer", "Project", "Activity", "User"];
 
-let entries = scenario.entries ? structuredClone(ENTRIES) : [];
+let entries = scenario.long ? many_entries(scenario.overview.totals.all.entries) : scenario.entries ? structuredClone(ENTRIES) : [];
 let fetch_state = structuredClone(scenario.fetch);
 
 function entries_of(args) {
@@ -90,6 +91,13 @@ function entries_of(args) {
 		const own = rows.filter((entry) => entry.date === date);
 		return known && state === "all" && !args.customer ? known : { date, entries: own.length, hours: own.reduce((sum, entry) => sum + entry.hours, 0) };
 	});
+	// The long month is paged as the server pages it.
+	if (scenario.long) {
+		const shown = rows.slice((page - 1) * PAGE.page_size, page * PAGE.page_size);
+		const remaining = Math.max(0, rows.length - page * PAGE.page_size);
+		const listed = days.filter((day) => shown.some((entry) => entry.date === day.date));
+		return { ...PAGE, customer: args.customer || null, state, page, total: rows.length, remaining, more: remaining > 0, entries: shown, days: listed };
+	}
 	// Unfiltered, the list is as long as the overview says: the first page holds the entries there are, the rest
 	// is offered below it and the next page ends the list.
 	const all = state === "all" && !args.customer && rows.length ? scenario.overview.totals.all.entries : rows.length;
@@ -167,6 +175,48 @@ function call(options) {
 	return undefined;
 }
 
+// --- the date control -----------------------------------------------------------------------------------------------
+
+// A stand-in for the desk's Date control (frappe/public/js/frappe/form/controls/date.js, data.js and base_input.js at
+// v16.61.0) as far as the period picker touches it: the markup of a control with its label tied to nothing, the date
+// in the user's format, and the calendar, which the desk hangs on the body and not into the control.
+const to_day = { de: (text) => text.trim().split(".").reverse().join("-"), en: (text) => text.trim() };
+const to_text = { de: (day) => day.split("-").reverse().join("."), en: (day) => day };
+
+function make_date_control(lang) {
+	return ({ parent, df }) => {
+		const wrapper = document.createElement("div");
+		wrapper.className = "frappe-control input-max-width";
+		wrapper.dataset.fieldtype = df.fieldtype;
+		wrapper.innerHTML =
+			'<div class="form-group"><div class="clearfix"><label class="control-label"></label><span class="help"></span></div>' +
+			'<div class="control-input-wrapper"><div class="control-input"><input type="text" autocomplete="off" class="input-with-feedback form-control" /></div></div></div>';
+		wrapper.querySelector("label").textContent = df.label;
+		const input = wrapper.querySelector("input");
+		parent.appendChild(wrapper);
+
+		const calendar = document.createElement("div");
+		calendar.className = "datepicker";
+		calendar.hidden = true;
+		document.body.appendChild(calendar);
+		input.addEventListener("focus", () => (calendar.hidden = false));
+		input.addEventListener("blur", () => (calendar.hidden = true));
+		input.addEventListener("change", () => df.change());
+
+		return {
+			$input: { attr: (name, value) => input.setAttribute(name, value) },
+			$wrapper: {
+				remove() {
+					wrapper.remove();
+					calendar.remove();
+				},
+			},
+			get_value: () => (input.value ? to_day[lang](input.value) : ""),
+			set_value: (day) => (input.value = day ? to_text[lang](day) : ""),
+		};
+	};
+}
+
 // --- the desk -----------------------------------------------------------------------------------------------------
 
 window.frappe = {
@@ -184,20 +234,17 @@ window.frappe = {
 		off: (event) => delete listeners[event],
 	},
 	call,
-	// The rights of the session: every scenario may read the fetch log unless it says otherwise, and on the dashboard
-	// the mappings and create Timesheets as well.
+	// The rights of the session: every scenario may read the fetch log and the mappings and create Timesheets unless it
+	// says otherwise.
 	model: {
-		can_read: (doctype) => (doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false) || (page_name === "dashboard" && doctype === "Kimai Mapping" && scenario.can_read_mapping !== false),
+		can_read: (doctype) => (doctype === "Kimai Fetch Log" && scenario.can_read_fetch_log !== false) || (doctype === "Kimai Mapping" && scenario.can_read_mapping !== false),
 		can_create: (doctype) => doctype === "Timesheet" && scenario.can_create !== false,
 	},
 };
+// The controls of the desk come only with the scenario that asks for them: the mapping form would use them as well.
+if (scenario.date_control) window.frappe.ui = { form: { make_control: make_date_control(query.lang) } };
 window.get_number_format = () => window.frappe.boot.sysdefaults.number_format;
 window.get_number_format_info = () => (query.lang === "de" ? { decimal_str: ",", group_sep: "." } : { decimal_str: ".", group_sep: "," });
-// The desk carries moment in the user's language, and the page names a month with it (period_picker.js, desk_names):
-// the one call the page makes, moment("YYYY-MM", "YYYY-MM").format("MMMM YYYY").
-window.moment = (month) => ({
-	format: () => new Intl.DateTimeFormat(query.lang, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-01T00:00:00Z`)),
-});
 // The desk says a time in words; the site's clock stands at 08:12 and the last run of the fixtures ended at 08:00.
 // Like the desk of v16.61.0, the stand-in offers it under frappe.datetime only and not as a global.
 window.frappe.datetime.prettyDate = () => (query.lang === "de" ? "vor 12 Minuten" : "12 minutes ago");

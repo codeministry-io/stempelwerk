@@ -36,32 +36,67 @@
 			:class="`stempelwerk-import__period-${container}`"
 			v-show="open"
 			@keydown="on_panel_key"
+			@focusout="on_focus_out"
 		>
-			<ul class="stempelwerk-import__months" :aria-label="__('Months')" @keydown="on_month_key">
-				<li v-for="entry in months" :key="entry.month">
-					<button
-						type="button"
-						class="btn btn-sm"
-						:class="entry.current ? 'btn-primary' : 'btn-default'"
-						:aria-pressed="entry.current ? 'true' : 'false'"
-						@click="choose(entry.month)"
-					>{{ month_name(entry.month) }}</button>
-				</li>
-			</ul>
+			<div v-if="choices.length" class="stempelwerk-import__quick" role="group" :aria-label="__('Quick choice')">
+				<button
+					v-for="choice in choices"
+					:key="choice.key"
+					type="button"
+					class="btn btn-sm"
+					:class="choice.selected ? 'btn-primary' : 'btn-default'"
+					:aria-pressed="choice.selected ? 'true' : 'false'"
+					@click="choose(choice.period)"
+				>{{ choice.label }}</button>
+			</div>
+
+			<div class="stempelwerk-import__year">
+				<button type="button" class="btn btn-default btn-sm" :aria-label="__('Previous year')" :disabled="!steps.previous || undefined" @click="step_year(-1)">
+					<span aria-hidden="true">‹</span>
+				</button>
+				<h3 :id="year_id">{{ shown }}</h3>
+				<button type="button" class="btn btn-default btn-sm" :aria-label="__('Next year')" :disabled="!steps.next || undefined" @click="step_year(1)">
+					<span aria-hidden="true">›</span>
+				</button>
+			</div>
+			<!-- Rows of four for a screen reader; how many stand beside each other is the style's (display: contents). -->
+			<div ref="grid" class="stempelwerk-import__months" role="grid" :aria-labelledby="year_id" @keydown="on_month_key">
+				<div v-for="row in 3" :key="row" role="row" class="stempelwerk-import__months-row">
+					<div
+						v-for="entry in months.slice((row - 1) * 4, row * 4)"
+						:key="entry.month.slice(5)"
+						role="gridcell"
+						:aria-selected="entry.selected ? 'true' : 'false'"
+					>
+						<button
+							type="button"
+							class="btn btn-sm stempelwerk-import__month"
+							:class="[entry.selected ? 'btn-primary' : 'btn-default', { 'stempelwerk-import__month--running': entry.running }]"
+							:tabindex="entry === months[stop] ? 0 : -1"
+							:aria-label="entry.running ? __('{0}, current month', [entry.label]) : entry.label"
+							:disabled="entry.disabled || undefined"
+							@focus="stop_at = months.indexOf(entry)"
+							@click="choose({ month: entry.month })"
+						>{{ entry.name }}</button>
+					</div>
+				</div>
+			</div>
 
 			<fieldset class="stempelwerk-import__range">
 				<legend>{{ __("Custom range") }}</legend>
-				<template v-if="native">
-					<label>{{ __("From") }} <input v-model="first" type="date" class="form-control" /></label>
-					<label>{{ __("To") }} <input v-model="last" type="date" class="form-control" /></label>
-				</template>
-				<template v-else>
-					<div ref="first_field"></div>
-					<div ref="last_field"></div>
-				</template>
+				<div class="stempelwerk-import__range-fields">
+					<template v-if="native">
+						<label>{{ __("From") }} <input v-model="first" type="date" class="form-control" /></label>
+						<label>{{ __("To") }} <input v-model="last" type="date" class="form-control" /></label>
+					</template>
+					<template v-else>
+						<div ref="first_field"></div>
+						<div ref="last_field"></div>
+					</template>
+				</div>
 				<p v-if="range_error" class="stempelwerk-import__range-error" role="alert">{{ range_error }}</p>
 				<div class="stempelwerk-import__range-actions">
-					<button type="button" class="btn btn-default btn-sm" @click="close(true)">{{ __("Close") }}</button>
+					<button type="button" class="btn btn-default btn-sm" @click="close(true)">{{ __("Cancel") }}</button>
 					<button type="button" class="btn btn-primary btn-sm" @click="apply_range">{{ __("Apply") }}</button>
 				</div>
 			</fieldset>
@@ -70,15 +105,27 @@
 </template>
 
 <script setup>
-// The period picker: the previous and next period, the period shown, and a list of months with a custom range in
-// a popover (from 768 pixels) or a modal bottom sheet (below). Every change goes through the store, which keeps
-// the URL, the totals and the list in step. The date fields are the desk's own Date controls, made through the adapter
-// in date_control.js; outside the desk the browser's date input stands in for them.
+// The period picker: the previous and next period, the period shown, and in a popover (from 768 pixels) or a modal
+// bottom sheet (below) the quick choice, the months of a year and a custom range. Every change goes through the
+// store, which keeps the URL, the totals and the list in step. What there is to choose and where the keys move is
+// decided in period_picker.js. The date fields are the desk's own Date controls, made through the adapter in
+// date_control.js; outside the desk the browser's date input stands in for them.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { move_focus } from "../customer_filter.js";
-import { DATE_CONTROL_KEY, create_date_control } from "../date_control.js";
+import { DATE_CONTROL_KEY, create_date_control, in_date_picker } from "../date_control.js";
+import { desk_locale } from "../format.js";
 import { layout_traits } from "../layout.js";
-import { desk_names, month_list, parse_range, period_label, step_labels } from "../period_picker.js";
+import {
+	desk_names,
+	month_key,
+	parse_range,
+	period_label,
+	quick_choices,
+	shown_year,
+	start_month,
+	step_labels,
+	year_months,
+	year_steps,
+} from "../period_picker.js";
 import { site_today } from "../route.js";
 import { STORE_KEY } from "../store.js";
 
@@ -88,11 +135,12 @@ const store = inject(STORE_KEY);
 const make_date_control = inject(DATE_CONTROL_KEY, create_date_control);
 const state = store.state;
 const panel_id = "stempelwerk-import-period-panel";
+const year_id = "stempelwerk-import-period-year";
 
 const root = ref(null);
 const trigger = ref(null);
 const panel = ref(null);
-const month_list_element = ref(null);
+const grid = ref(null);
 const first_field = ref(null);
 const last_field = ref(null);
 const open = ref(false);
@@ -100,6 +148,11 @@ const native = ref(false);
 const first = ref("");
 const last = ref("");
 const range_error = ref("");
+// The year a person went to and the month the focus stands on there; null while the period shown decides.
+const year = ref(null);
+const stop_at = ref(null);
+// The day of the site, read again whenever the picker opens, so a page left open over midnight does not keep it.
+const today = ref(site_today(globalThis.frappe));
 let controls = null;
 
 const container = computed(() => {
@@ -107,13 +160,12 @@ const container = computed(() => {
 	return traits ? traits.container : "popover";
 });
 const labels = computed(() => step_labels(state.route.period));
-const months = computed(() => month_list(state.route.period, site_today(globalThis.frappe)));
-
+const shown = computed(() => year.value ?? shown_year(state.route.period, today.value) ?? new Date().getFullYear());
+const steps = computed(() => year_steps(shown.value, state.route.period, today.value));
+const months = computed(() => year_months(shown.value, state.route.period, today.value, desk_locale()));
+const stop = computed(() => stop_at.value ?? start_month(months.value));
+const choices = computed(() => quick_choices(state.route.period, today.value));
 // A month by name in the desk's language, a range in the user's date format (period_picker.js, desk_names).
-function month_name(month) {
-	return desk_names().month_name(month);
-}
-
 const label = computed(() => period_label(state.route.period, desk_names()));
 
 function make_controls() {
@@ -137,8 +189,9 @@ function make_controls() {
 	controls = [from, to];
 }
 
-function month_buttons() {
-	return month_list_element.value ? [...month_list_element.value.querySelectorAll("button")] : [];
+function focus_month(index) {
+	const button = grid.value && grid.value.querySelectorAll("button")[index];
+	if (button) button.focus();
 }
 
 async function show() {
@@ -146,6 +199,9 @@ async function show() {
 	first.value = period.first || "";
 	last.value = period.last || "";
 	range_error.value = "";
+	today.value = site_today(globalThis.frappe);
+	year.value = null;
+	stop_at.value = null;
 	open.value = true;
 	await nextTick();
 	make_controls();
@@ -153,9 +209,7 @@ async function show() {
 		controls[0].set(first.value);
 		controls[1].set(last.value);
 	}
-	const buttons = month_buttons();
-	const pressed = buttons.find((button) => button.getAttribute("aria-pressed") === "true");
-	(pressed || buttons[0] || panel.value).focus();
+	focus_month(stop.value);
 }
 
 // Closes the panel; the focus goes back to the button that opened it unless the person clicked elsewhere.
@@ -170,13 +224,28 @@ function toggle() {
 	else show();
 }
 
-function choose(month) {
-	store.change_period({ month });
+function choose(period) {
+	store.change_period(period);
 	close(true);
 }
 
+// Another year in the same picker, said aloud, since only the heading changes. A button that has come to the last
+// year hands the focus on to the months, or it would be lost.
+async function step_year(step) {
+	if (!(step < 0 ? steps.value.previous : steps.value.next)) return false;
+	year.value = shown.value + step;
+	stop_at.value = null;
+	store.announce(String(year.value));
+	const pressed = document.activeElement;
+	await nextTick();
+	if (pressed && pressed.disabled) focus_month(stop.value);
+	return true;
+}
+
 function apply_range() {
-	const result = parse_range(first.value, last.value);
+	// The fields are asked themselves: a day typed and confirmed with Enter has not been reported yet.
+	const days = controls ? controls.map((control) => control.get()) : [first.value, last.value];
+	const result = parse_range(...days);
 	if (result.error) {
 		range_error.value = result.error;
 		return;
@@ -185,25 +254,44 @@ function apply_range() {
 	close(true);
 }
 
-// ↑/↓, Home and End move between the months, as in every list of the page.
-function on_month_key(event) {
-	const buttons = month_buttons();
-	const target = move_focus(event.key, buttons.indexOf(document.activeElement), buttons.length);
-	if (target === null) return;
-	event.preventDefault();
-	buttons[target].focus();
+// The arrows, Home and End move in the months; Page Up and Page Down go to the same month of another year, or to the
+// last one that can be chosen there.
+async function on_month_key(event) {
+	if (event.altKey || event.ctrlKey || event.metaKey) return;
+	const index = stop.value;
+	if (event.key === "PageUp" || event.key === "PageDown") {
+		event.preventDefault();
+		if (!(await step_year(event.key === "PageUp" ? -1 : 1))) return;
+		focus_month(months.value[index].disabled ? month_key("End", index, 1, months.value) : index);
+		return;
+	}
+	const columns = window.getComputedStyle(grid.value).gridTemplateColumns.split(" ").length;
+	const target = month_key(event.key, index, columns, months.value);
+	if (target !== null) focus_month(target);
+	if (target !== null || event.key.startsWith("Arrow")) event.preventDefault();
 }
 
-// Esc closes and returns the focus; in the modal sheet Tab stays inside it.
+// The focus has moved on to the page behind the popover, which closes instead of covering it.
+function on_focus_out(event) {
+	const next = event.relatedTarget;
+	if (container.value === "popover" && next && !root.value.contains(next) && !in_date_picker(next)) close(false);
+}
+
+// Esc closes and returns the focus, Enter in a field takes the range; in the modal sheet Tab stays inside it.
 function on_panel_key(event) {
 	if (event.key === "Escape") {
 		event.stopPropagation();
 		close(true);
 		return;
 	}
+	if (event.key === "Enter" && event.target.matches("input")) {
+		event.preventDefault();
+		apply_range();
+		return;
+	}
 	if (event.key !== "Tab" || container.value !== "sheet") return;
 	const focusable = [...panel.value.querySelectorAll("button, input, select, textarea, [tabindex='0']")].filter(
-		(element) => !element.disabled
+		(element) => !element.disabled && element.tabIndex >= 0
 	);
 	const first_element = focusable[0];
 	const last_element = focusable[focusable.length - 1];
@@ -216,15 +304,14 @@ function on_panel_key(event) {
 	}
 }
 
-// A click outside the popover closes it, as the desk's own popovers do.
+// A click outside the popover closes it, as the desk's own popovers do; the calendar of a field belongs to it.
 function on_pointer(event) {
-	if (open.value && root.value && !root.value.contains(event.target)) close(false);
+	if (open.value && root.value && !root.value.contains(event.target) && !in_date_picker(event.target)) close(false);
 }
 
 watch(container, () => close(false));
 
 onMounted(() => {
-	month_list_element.value = panel.value && panel.value.querySelector(".stempelwerk-import__months");
 	document.addEventListener("pointerdown", on_pointer);
 });
 
@@ -277,7 +364,7 @@ onBeforeUnmount(() => {
 	position: absolute;
 	top: calc(100% + 4px);
 	left: 0;
-	width: 336px;
+	width: 360px;
 	border-radius: var(--border-radius-lg);
 	animation: stempelwerk-import-fade var(--stempelwerk-import-duration-medium) var(--stempelwerk-import-ease);
 }
@@ -302,35 +389,95 @@ onBeforeUnmount(() => {
 	opacity: 0.32;
 }
 
+.stempelwerk-import__quick {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.stempelwerk-import__year {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.stempelwerk-import__year h3 {
+	margin: 0;
+	font-size: var(--text-base);
+	font-weight: 600;
+}
+
+/* Four months a row, three on a screen narrower than 360 pixels, all cells alike and every name on one line. */
 .stempelwerk-import__months {
 	display: grid;
-	grid-template-columns: repeat(3, minmax(0, 1fr));
+	grid-template-columns: repeat(4, minmax(72px, 1fr));
 	gap: 4px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
 }
 
-.stempelwerk-import__period-sheet .stempelwerk-import__months {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
+@media (max-width: 359px) {
+	.stempelwerk-import__months {
+		grid-template-columns: repeat(3, minmax(72px, 1fr));
+	}
 }
 
-.stempelwerk-import__months .btn {
+.stempelwerk-import__months-row {
+	display: contents;
+}
+
+.stempelwerk-import__month {
+	position: relative;
 	width: 100%;
+	height: 32px;
+	white-space: nowrap;
+}
+
+/* The running month: a dot below its name, which the label says as well. */
+.stempelwerk-import__month--running::after {
+	position: absolute;
+	bottom: 3px;
+	left: calc(50% - 2px);
+	width: 4px;
+	height: 4px;
+	border-radius: 50%;
+	background: currentColor;
+	content: "";
 }
 
 .stempelwerk-import__range {
 	display: grid;
 	gap: 8px;
+	min-width: 0;
 	margin: 0;
-	padding: 0;
+	padding: 12px 0 0;
 	border: 0;
+	border-top: 1px solid var(--border-color);
 }
 
-.stempelwerk-import__range legend {
-	margin-bottom: 4px;
+.stempelwerk-import__range-fields {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
+}
+
+.stempelwerk-import__range-fields label {
+	margin: 0;
 	font-size: var(--text-sm);
-	color: var(--text-muted);
+}
+
+/* The Date control of the desk as it stands in a form, without the room a form leaves below a field. */
+.stempelwerk-import__range-fields :is(.form-group, .frappe-control) {
+	max-width: none;
+	margin: 0;
+	padding: 0;
+}
+
+
+.stempelwerk-import__range legend {
+	float: left;
+	margin-bottom: 0;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	color: var(--text-color);
 	border: 0;
 }
 

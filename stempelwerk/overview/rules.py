@@ -124,6 +124,8 @@ _IN_STATE: Mapping[StateFilter, Where] = MappingProxyType(
 		StateFilter.MARK_PENDING: Where(
 			((fields.EXPORTED_AT, "is", "not set"), (fields.EXPORT_PENDING, "=", 1)), ()
 		),
+		# The reasons stale_of reads, not every text that is set, so the list holds what the total counts.
+		StateFilter.STALE: Where(((fields.STALE, "in", tuple(reason.value for reason in fields.Stale)),), ()),
 	}
 )
 

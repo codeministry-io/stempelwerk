@@ -37,7 +37,8 @@
 		"mapped",
 		"unmapped",
 		"mark_set",
-		"mark_pending"
+		"mark_pending",
+		"stale"
 	],
 	"entry_states": [
 		"mapped",

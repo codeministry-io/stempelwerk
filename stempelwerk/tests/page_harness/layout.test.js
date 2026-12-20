@@ -110,10 +110,10 @@ test("the height of an element is measured at once and again on every resize", (
 	expect(heights).toEqual([52, 96, 52]);
 });
 
-test("from 1200 pixels the card of the list reaches to 24 pixels above the bottom of the window, at least 560 high", () => {
-	expect(card_height(900, 180)).toBe(696);
+test("from 1200 pixels the card of the list reaches to 30 pixels above the bottom of the window, at least 560 high", () => {
+	expect(card_height(900, 180)).toBe(690);
 	expect(card_height(700, 180)).toBe(560);
-	expect(card_height(1200, 0)).toBe(1176);
+	expect(card_height(1200, 0)).toBe(1170);
 });
 
 test.each([[Number.NaN, 180], [900, undefined], [0, 0], [900, -1]])(

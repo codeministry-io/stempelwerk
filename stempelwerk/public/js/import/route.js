@@ -12,7 +12,7 @@
 // hand-edited or outdated URL never sends the server something the page did not mean.
 
 // StateFilter of the contract, in its order.
-export const STATES = ["all", "mapped", "unmapped", "mark_set", "mark_pending"];
+export const STATES = ["all", "mapped", "unmapped", "mark_set", "mark_pending", "stale"];
 // The value of `customer` that asks for the entries without an ERPNext customer (NO_CUSTOMER of the contract). No
 // Customer can have it as its name, since Frappe refuses a document name with < or >.
 export const NO_CUSTOMER = "<none>";
