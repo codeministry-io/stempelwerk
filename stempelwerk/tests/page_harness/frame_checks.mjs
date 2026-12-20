@@ -48,6 +48,10 @@ export function frame_checks(width) {
 	if (width >= 1200 && list && list.scrollWidth > list.clientWidth) {
 		found.push(`the list scrolls sideways: ${list.scrollWidth} px in ${list.clientWidth}`);
 	}
+	// The heads of the columns are one word each and never cut.
+	for (const head of root.querySelectorAll('[role="columnheader"]')) {
+		if (width >= 1200 && head.scrollWidth > head.clientWidth) found.push(`the head ${said(head)} needs ${head.scrollWidth} px and has ${head.clientWidth}`);
+	}
 	if (document.documentElement.scrollWidth > document.documentElement.clientWidth) {
 		found.push(`the page scrolls sideways: ${document.documentElement.scrollWidth} > ${document.documentElement.clientWidth}`);
 	}

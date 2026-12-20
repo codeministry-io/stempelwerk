@@ -271,14 +271,26 @@ describe("an empty list", () => {
 });
 
 describe("the grid", () => {
-	// The widths of the design, but for two columns the browser run showed too narrow for their German text in the
-	// desk's font: the date from 768 pixels ("Mi 02.12." broke over two lines in 64) and the export mark from 1200
-	// ("beim nächsten Abruf" was cut in 112).
+	// The least width of a column holds what may not be cut in German in the desk's font, as the browser run measured
+	// it: "Do 30.12." in the date, "Nicht zugeordnet" with its dot, the heads, the name of a Timesheet and the button.
 	test("the head and every row share their widths, wide enough for what stands in them", () => {
 		expect(grid_template(columns("desktop", true))).toBe(
-			"80px 136px 168px minmax(200px, 1fr) 136px 64px 160px 144px 128px 88px"
+			"72px minmax(88px, 112px) minmax(120px, 144px) minmax(140px, 1fr) minmax(100px, 120px) minmax(48px, 56px) minmax(136px, 144px) minmax(112px, 144px) 124px 80px"
 		);
-		expect(grid_template(columns("desktop", false))).toBe("80px 136px 168px minmax(200px, 1fr) 136px 64px 160px 128px 88px");
+		expect(grid_template(columns("desktop", false))).toBe(
+			"72px minmax(88px, 112px) minmax(120px, 144px) minmax(140px, 1fr) minmax(100px, 120px) minmax(48px, 56px) minmax(136px, 144px) 124px 80px"
+		);
 		expect(grid_template(columns("tablet", true))).toBe("72px minmax(0, 1fr) 56px 160px 44px");
+	});
+
+	// A page element of 1200 pixels, the narrowest with ten columns, holds them whole: what is left after the margin
+	// of the page (2 × 20), the edge of the card (2 × 1), its scroll bar in the desk's width (6), the padding of a row
+	// (2 × 12) and the gap of 12 pixels between two columns.
+	test("the least widths fit a page element of 1200 pixels with the gaps, the padding and the scroll bar", () => {
+		for (const mark of [true, false]) {
+			const shown = columns("desktop", mark);
+			const least = shown.map((column) => Number(/(\d+)px/.exec(column.width)[1])).reduce((sum, width) => sum + width, 0);
+			expect(least + (shown.length - 1) * 12).toBeLessThanOrEqual(1200 - 40 - 2 - 6 - 24);
+		}
 	});
 });
