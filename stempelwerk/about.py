@@ -91,6 +91,6 @@ def render(_: Translate, version: str | None = VERSION, language: str | None = "
 
 def _item(label: str, address: str, new_tab: str) -> str:
 	return (
-		f'<li><a href="{escape(address)}" target="_blank" rel="noopener">{escape(label)}'
-		f'<span aria-hidden="true">↗</span><span class="sr-only">{escape(new_tab)}</span></a></li>'
+		f'<li><a href="{escape(address)}" target="_blank" rel="noopener" style="font-weight: 600;">{escape(label)}'
+		f'<span aria-hidden="true"> ↗</span><span class="sr-only"> {escape(new_tab)}</span></a></li>'
 	)
