@@ -168,6 +168,63 @@ class CompanyPermissionsTest(ReleaseCase):
 						call()
 			self.assertEqual(frappe.db.get_value(doctype, name, "*", as_dict=True), before)
 
+	def test_a_permission_limited_to_one_doctype_keeps_the_other_company_away_too(self):
+		"""Frappe applies such a User Permission to that DocType alone; the app counts it for all of its own."""
+		frappe.set_user("Administrator")
+		for doc in frappe.get_all(
+			"User Permission", filters={"user": USER, "allow": "Company"}, pluck="name"
+		):
+			permission = frappe.get_doc("User Permission", doc)
+			permission.update({"apply_to_all_doctypes": 0, "applicable_for": "Timesheet"})
+			permission.save()
+		frappe.db.set_value(
+			"Kimai Connection Customer",
+			self.row_of_the_other_connection(),
+			"kimai_customer_name",
+			"Invented Foreign Customer",
+		)
+		frappe.set_user(USER)
+		for doctype in OWN:
+			with self.subTest(doctype=doctype):
+				self.assertTrue(self.foreign[doctype])
+				companies = {row.company for row in frappe.get_list(doctype, fields=["company"])}
+				self.assertEqual(companies, {self.a.company})
+				with self.assertRaises(frappe.PermissionError):
+					frappe.get_doc(doctype, self.foreign[doctype][0]).check_permission("read")
+		names = frappe.get_list(
+			"Kimai Connection Customer",
+			parent_doctype="Kimai Connection",
+			fields=["kimai_customer_name"],
+			pluck="kimai_customer_name",
+		)
+		self.assertNotIn("Invented Foreign Customer", names)
+
+		new = {
+			"Kimai Mapping": {"kind": "Activity", "kimai_id": 999, "target": self.b.activity_type},
+			"Stempelwerk Release": {"reference_doctype": "Customer", "reference_name": self.b.customer},
+			"Kimai Connection": {"enabled": 0},
+		}
+		for doctype, values in new.items():
+			before = frappe.db.count(doctype)
+			with self.subTest(new=doctype), self.assertRaises(frappe.PermissionError):
+				frappe.client.insert({"doctype": doctype, "company": self.other, **values})
+			self.assertEqual(frappe.db.count(doctype), before)
+		mine = {"doctype": "Kimai Mapping", "company": self.a.company, **new["Kimai Mapping"]}
+		frappe.client.insert({**mine, "target": self.a.activity_type})
+
+	def row_of_the_other_connection(self) -> str:
+		row = frappe.get_doc(
+			{
+				"doctype": "Kimai Connection Customer",
+				"parenttype": "Kimai Connection",
+				"parentfield": "kimai_customers",
+				"parent": self.other,
+				"kimai_customer_id": 4711,
+			}
+		)
+		row.db_insert()
+		return row.name
+
 	def test_no_event_about_the_other_company_reaches_the_user(self):
 		frappe.set_user("Administrator")
 		for side, expected in ((self.a, True), (self.b, False)):

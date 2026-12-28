@@ -5,6 +5,8 @@ is invented."""
 from unittest.mock import patch
 
 import frappe
+import frappe.client
+from frappe.desk.form.save import savedocs
 
 from stempelwerk.kimai import site
 from stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection import KimaiConnection
@@ -12,6 +14,7 @@ from stempelwerk.tests.shared_connections import SharedKimaiCase
 from stempelwerk.timesheet_fields import COMPANY
 
 DOCTYPE = "Kimai Connection"
+ROW = "Kimai Connection Customer"
 
 
 class SharedClaimsTest(SharedKimaiCase):
@@ -73,3 +76,41 @@ class SharedClaimsTest(SharedKimaiCase):
 			self.assertRaises(frappe.ValidationError, self.join)
 			doc = self.join(api_token=self.b.token)
 		self.assertEqual(site.siblings(self.b.company), [doc.name])
+
+	def test_no_row_of_the_list_is_written_past_its_connection(self):
+		"""Frappe saves a row of a child table on its own as well and asks for the right to the parent alone. What a
+		connection may name is checked by the connection, so nothing but its own save changes the list."""
+		self.join(api_token=self.b.token, kimai_customers=self.rows(self.a.kimai_customer))
+		self.change(self.b, kimai_customers=self.rows(self.b.kimai_customer))
+		(own,) = frappe.get_all(ROW, filters={"parent": self.a.company}, pluck="name")
+		new = {
+			"doctype": ROW,
+			"__islocal": 1,
+			"parenttype": DOCTYPE,
+			"parentfield": "kimai_customers",
+			"parent": self.a.company,
+			"kimai_customer_id": self.b.kimai_customer,
+			"kimai_customer_name": "Invented",
+		}
+		changed = {**frappe.get_doc(ROW, own).as_dict(), "kimai_customer_id": self.b.kimai_customer}
+		ways = {
+			"client.save": lambda: frappe.client.save(frappe.as_json(new)),
+			"savedocs": lambda: savedocs(frappe.as_json({**new, "name": "new-row-1"}), "Save"),
+			"client.insert": lambda: frappe.client.insert(dict(new)),
+			"client.save of a row": lambda: frappe.client.save(frappe.as_json(changed)),
+			"client.set_value of a row": lambda: frappe.client.set_value(
+				ROW, own, "kimai_customer_id", self.b.kimai_customer
+			),
+			"a request to change the row": lambda: frappe.get_doc(changed).save(),
+			"a request to delete the row": lambda: frappe.delete_doc(ROW, own),
+		}
+		for way, call in ways.items():
+			with self.subTest(way=way), self.assertRaises(frappe.ValidationError):
+				call()
+			self.assertEqual(site.customers_of([self.a.company]), {self.a.kimai_customer})
+		self.b.entry()
+		(result,) = self.fetch(self.b)
+		self.assertEqual((result.counters.created, result.counters.undistributed), (1, 0))
+		# By way of the connection a row goes, as a person takes it off the list.
+		frappe.client.delete(ROW, own)
+		self.assertEqual(site.customers_of([self.a.company]), frozenset())
