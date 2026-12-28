@@ -47,28 +47,33 @@ at v16.68.0): a customer released for a second company would close to everyone w
 "Withdraw release" under Actions. The dialog names the number of records and asks for the Kimai Connection, which is
 filled in when there is only one to choose. It says when the connection does not send this kind at the moment, and
 before a withdrawal how many records the next run will hide. The answer counts what happened: released, already
-released, belonging to another company, without permission. When released projects wait for customers that are not
+released, belonging to another company, restricted to other companies, without permission. When released projects wait for customers that are not
 released, "Show these customers" opens their list.
 
 **On a record.** The section "Released for Kimai" shows each connection with its state: released, released while the
-sync of the kind is switched off, or not released. "Change" ticks and unticks them.
+sync of the kind is switched off, not released, or, for a customer, restricted to other companies. "Change" ticks and
+unticks them, without the restricted ones.
 
 | Record | May be released for |
 |---|---|
-| Customer, Activity Type | any connection, several at once. Each release stands for itself. |
+| Activity Type | any connection, several at once. Each release stands for itself. |
+| Customer | the same, but where ERPNext restricts the customer to companies, only the connections of those. |
 | Project | the connection of its own company alone, since its time is booked there. |
 
 **A new record is not released,** and neither is a copy of a released one (`stempelwerk/tests/test_release_bulk.py`). To
 release everything, tick everything in the list.
 
 **Releasing** notes the record and queues a run. While the kind is switched off the release is kept and nothing is
-noted or sent. Switching the kind on later notes nothing by itself: such a record goes with its next save or with a
-[reconciliation](#the-reconciliation).
+noted or sent. Switching the kind on later notes every record released for it by then.
 **Withdrawing** hides a record the sync sent before; its mapping stays, and releasing it again shows it again. A record
 that was never sent, one a person only mapped by hand among them, is left as it is in Kimai.
 
 **A project that changes its company** loses its release, with a message, because it was given for another one. The save
 hides it in the Kimai it was sent to. Release it anew for the new company.
+
+**A customer that is restricted to other companies** ("Restrict to Companies" in ERPNext) loses its releases for the
+companies left out, with a message, and the save hides it there in the same way. Lifting the restriction gives none back
+([app.md](app.md#customers-restricted-to-companies)).
 
 A release follows its record when that is renamed or merged into another one, and goes when it is deleted
 (`stempelwerk/tests/test_release.py`). Who may release is in [app.md](app.md#roles).
@@ -77,9 +82,9 @@ A release follows its record when that is renamed or merged into another one, an
 
 | Method of `stempelwerk.api` | Verb | Arguments | Answer |
 |---|---|---|---|
-| `release` | POST | `record_type` (Customer, Project or Activity Type), `records` (a list of document names, at most 2500), `company` | `counts` per result, `records` with the result of each one, and `waiting_for`, the customers released projects wait for. Results: `released`, `already`, `other_company`, `not_permitted`. |
+| `release` | POST | `record_type` (Customer, Project or Activity Type), `records` (a list of document names, at most 2500), `company` | `counts` per result, `records` with the result of each one, and `waiting_for`, the customers released projects wait for. Results: `released`, `already`, `other_company`, `restricted` (a customer ERPNext keeps to other companies), `not_permitted`. |
 | `withdraw` | POST | the same | The same, with the results `withdrawn`, `not_released` and `not_permitted`. |
-| `releases` | POST | `record_type`, `records` | `connections`, those the user may see and whether they send and hide this kind, and `records` with the companies each one is released for. It writes nothing; it is a POST because it may name more records than an address holds. |
+| `releases` | POST | `record_type`, `records` | `connections`, those the user may see and whether they send and hide this kind, and `records` with the companies each one is released for and, under `unavailable`, those a customer is restricted from. It writes nothing; it is a POST because it may name more records than an address holds. |
 
 A record that does not exist and one the user may not change get the same `not_permitted`. Other refusals:
 `bad_record_type`, `bad_records`, `bad_company` and, for a company the user may not see or that has no connection,
@@ -632,7 +637,7 @@ Kimai, `stempelwerk/kimai/messages.py`; each has a German row.
 | `record_refused` | Kimai answered the record with 400; the sentence gives Kimai's reasons. | Change the record in ERPNext; it is sent again once it has changed, a project also once the row of its customer has. |
 | `project_without_customer` | The project has no customer, and Kimai has no project without one. | Set the customer of the project. |
 | `customer_switched_off` | The customer of the project is not in Kimai, and customers are switched off. | Switch customers on, or map the customer by hand. |
-| `customer_not_released` | The customer of the project is neither released for this connection nor mapped in it. | Release the customer; the project follows with the same run. Or map the customer by hand. |
+| `customer_not_released` | The customer of the project is neither released for this connection nor mapped in it. | Release the customer; the project follows with the same run. Or map the customer by hand. Where the customer is restricted to other companies, allow this one in ERPNext first. |
 | `customer_disabled` | The customer of the project is disabled and not in Kimai. | Enable the customer, or map it by hand. |
 | `customer_hidden` | Kimai hides the customer of the project, by what its row says, and takes no new project under it. | Nothing, when the customer's own entry in the log says why it is not shown and that is put right: the project follows by itself. Otherwise take the customer into use, release it, or switch "Hide and show in Kimai" on. |
 | `customer_not_synced` | The customer of the project could not be sent, or is left open by the reconciliation. | See the customer's own entry in the log or the plan. |

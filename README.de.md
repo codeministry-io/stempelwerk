@@ -24,7 +24,8 @@ Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankom
   Abruf findet sie wieder, kein Eintrag wird doppelt angelegt.
 - **Eine Verbindung je Unternehmen, sauber getrennt.** Jede Kimai-Verbindung hat ihre eigene Adresse, ihr eigenes Token,
   ihren Zeitplan, ihre Zuordnungen und Protokolle. Eine Zeiterfassung gehört immer dem Unternehmen ihrer Verbindung; ein
-  Projekt oder ein Mitarbeiter eines anderen Unternehmens bleibt „nicht zugeordnet“. Wer über eine Benutzerberechtigung
+  Projekt oder ein Mitarbeiter eines anderen Unternehmens bleibt „nicht zugeordnet“, ebenso ein Kunde, den ERPNext auf
+  andere Unternehmen beschränkt. Wer über eine Benutzerberechtigung
   nur ein Unternehmen sehen darf, sieht und startet auch hier nur dessen Verbindung.
 - **Mehrere Unternehmen in einem Kimai.** Führen zwei Verbindungen in dasselbe Kimai, legen Sie in jeder fest, welche
   Kimai-Kunden zu ihrem Unternehmen gehören. Jeder Kunde steht in höchstens einer Verbindung. Einträge eines Kunden, der

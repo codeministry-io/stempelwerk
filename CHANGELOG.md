@@ -49,6 +49,9 @@ company is set and the migration was run again. The steps are in `docs/app.md` u
 - The methods `release`, `withdraw` and `releases` of `stempelwerk.api`.
 - The reasons "Project of other Company" and "Employee of other Company" on an unmapped Timesheet, and the sync code
   `customer_not_released`.
+- Customers restricted to companies in ERPNext ("Restrict to Companies") are kept out of the connections of the other
+  companies: their time stays unmapped with the reason "Customer of other Company", they can be neither mapped nor
+  released there, and a restriction set later takes the release back. A submitted Timesheet is left as it is.
 - The page "About Stempelwerk" (`/desk/stempelwerk-about`), in the place of the tab in the settings.
 - A CI step that fills a site with version 0.3.0, migrates it twice and fetches and syncs again.
 

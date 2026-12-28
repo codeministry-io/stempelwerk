@@ -63,7 +63,7 @@ Every state is read from the fields the app keeps on the Timesheet
 | State | Read from | Meaning |
 |---|---|---|
 | `mapped` | Mapping State is exactly "Mapped" | Customer, project, activity type and, where the connection asks for it, employee are known. |
-| `unmapped` | anything else, an empty state included | At least one Kimai value has no mapping. `missing` names the kinds, in the order Customer, Project, Activity, User. A mapped project that belongs to another customer than the mapped customer reads as Customer and Project; a project or an employee of another company than the connection's reads as Project or User. |
+| `unmapped` | anything else, an empty state included | At least one Kimai value has no mapping. `missing` names the kinds, in the order Customer, Project, Activity, User. A mapped project that belongs to another customer than the mapped customer reads as Customer and Project; a project or an employee of another company than the connection's reads as Project or User, a customer restricted to other companies as Customer. |
 | mark `set` | Exported to Kimai holds a time | Kimai took the export mark the app set after the import. |
 | mark `pending` | Kimai Export Pending is ticked and no time is kept | The Timesheet is stored and its entry is still to be marked; the next fetch tries again. |
 | mark `none` | neither | The app neither marked the entry nor is about to. |
@@ -271,7 +271,8 @@ and "Map". While entries of several companies may stand in the list, each one na
 
 "Map" on an unmapped entry opens one form in every width, a sheet from the bottom below 768 pixels and a row below
 the entry from there: the Kimai value by its name, a Link field of the desk for the ERPNext record (Customer,
-Project, Activity Type or Employee), a switch between the parts when several are missing, and the sentence that
+Project, Activity Type or Employee), which offers only what the company of the entry may use
+(`stempelwerk/search.py`), a switch between the parts when several are missing, and the sentence that
 the mapping applies to all entries of that Kimai value and to future fetches. Saving calls `map`; the rows of the
 same Kimai value switch from its answer without a fetch, the totals are read again, and the focus returns to the
 entry. Under the filter "Unmapped" the rows stay where they are until the filter or the period changes. A refusal

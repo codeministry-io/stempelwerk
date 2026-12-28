@@ -303,7 +303,8 @@ twice, whichever connection reads it, and entries of two Kimais with the same id
 company cannot be made, but a project may change its company later. Such a project or employee would carry the hours
 into the other company's books, so it is left off the Timesheet, and the entry stays Unmapped with the reason "Project
 of other Company" or "Employee of other Company" (`resolution_for` in `stempelwerk/kimai/fetch_rules.py`,
-`stempelwerk/tests/test_foreign_company.py`). An entry whose parts are not all mapped is stored as well, as Unmapped
+`stempelwerk/tests/test_foreign_company.py`). A customer ERPNext restricts to other companies is left off in the same
+way, with the reason "Customer of other Company" ([below](#customers-restricted-to-companies)). An entry whose parts are not all mapped is stored as well, as Unmapped
 with the missing part named (see [Mappings](#mappings)). An entry that cannot be read with certainty, or whose Timesheet
 ERPNext refuses, is not stored and is named in the fetch log.
 
@@ -476,7 +477,7 @@ kind), Target, and Sent Fingerprint and Hidden in Kimai (the bookkeeping of the 
 named `<Connection ID>-<Kind>-<Kimai ID>`, so each Kimai thing has at most one row per connection; rows of a site that
 came from version 0.3.0 keep their old names. Company, Kind and Kimai ID cannot be changed once the row is saved.
 Several rows may point at the same ERPNext record, but a project or an employee of another company than the row's is
-refused. Two companies that share a Kimai map each for itself: a user or an activity both work with needs a row in each
+refused, and so is a customer restricted to other companies. Two companies that share a Kimai map each for itself: a user or an activity both work with needs a row in each
 connection.
 
 An unmapped entry is kept, not skipped: its draft Timesheet holds the hours, every part that is mapped, the Mapping
@@ -490,8 +491,8 @@ Applying a mapping: saving, changing or deleting a row resolves again every draf
 references name that Kimai thing, against the mapping table as it is now, without asking Kimai (`apply_mapping` in
 `stempelwerk/mapping/site.py`). A draft becomes Mapped when every required part is mapped, and Unmapped otherwise. It is
 Unmapped as well when its mapped project belongs to another customer than its mapped customer; the reason then reads
-"Project of other Customer". A project or an employee of another company is left off and named as the reason
-([above](#the-schedule)). A Timesheet ERPNext refuses to save stays as it was and is counted. A submitted Timesheet is
+"Project of other Customer". A project or an employee of another company, or a customer restricted to others, is left
+off and named as the reason ([above](#the-schedule)). A Timesheet ERPNext refuses to save stays as it was and is counted. A submitted Timesheet is
 never edited: when the mapping no longer gives what it holds, it gets the Stale Reason "Changed". A cancelled Timesheet
 is never touched.
 
@@ -607,8 +608,37 @@ Sales Invoice (`stempelwerk/tests/test_no_invoicing.py`).
   names.
 - **Projects of that company.** A project of ERPNext belongs to one company; time booked on a project of another company
   stays unmapped.
+- **Customers that company may use**, where "Restrict to Companies" is ticked on them
+  ([below](#customers-restricted-to-companies)).
 - **An Employee per Kimai user** in the company of the connection, while "Users must be mapped to employees" is ticked.
   Someone who works for two companies needs an Employee in each.
+
+### Customers restricted to companies
+
+ERPNext can restrict a Customer, an Item or a Supplier to some companies: "Restrict to Companies" with the table
+"Allowed Companies" (`restrict_to_companies` and `allowed_companies`, a table of Company Restriction, in
+`erpnext/selling/doctype/customer/customer.json` at v16.64.1; frappe/erpnext#57124, brought to version 16 with #63045).
+It then refuses every document with a company outside that list which names the record by a link or a dynamic link
+(`validate_transaction_company`, a `validate` hook on every DocType,
+`erpnext/stock/doctype/company_restriction/company_restriction.py`). That covers a Timesheet, a Project, a Kimai Mapping
+and a Stempelwerk Release. The app names no item and no supplier, so only the customer matters to it. An ERPNext 16 from
+before the feature has no such fields, and there nothing is restricted (`stempelwerk/company_restriction.py`).
+
+For a connection of a company the customer is not open to (`stempelwerk/tests/test_customer_restriction.py`):
+
+- **Import.** The entry is kept, Unmapped, without the customer and with the reason "Customer of other Company", instead
+  of being refused by ERPNext.
+- **Mapping.** A row to the customer is refused, and the import overview does not offer it (`stempelwerk/search.py`).
+- **Release.** The customer cannot be released there, and a release it still has counts for nothing: neither the sync
+  nor the reconciliation sends, takes over or proposes it.
+- **A restriction set later** takes the releases for the companies it leaves out back, so the next run hides the customer
+  in the Kimai it was sent to, and resolves the draft Timesheets of the customer again. A submitted Timesheet for the
+  customer stays as it is and is not marked stale: ERPNext took it, and the restriction is about what comes after.
+- **Lifting it** maps the drafts again. It gives no release back; release the customer again if it should go to Kimai.
+
+Someone limited to some companies by User Permissions does not see a restricted customer of the others, nor documents
+that link to it. That is ERPNext's own rule (`has_permission` and `has_inherited_permission` there), and the app adds
+nothing to it.
 
 **Two entries at the same time.** ERPNext refuses a Timesheet whose time overlaps another one of the same user or the
 same employee, and looks at the Timesheets of every company when it does (`validate_overlap` and `get_overlap_for`,
@@ -702,6 +732,8 @@ A project gets a release only when it belongs to the company of the connection.
   projects as they are in Kimai. The way out is a second connection with the same address for the company they belong to
   ([above](#several-companies-in-one-kimai)). A submitted Timesheet is not changed.
 - **Mapped employees of other companies.** Their time becomes unmapped in the same way.
+- **Mapped or released customers that are restricted to other companies.** Their time becomes unmapped in the same way.
+  They get no release, and the sync leaves them as they are in Kimai.
 - **Records Kimai still shows although their release was taken back in 0.3.0.** The sync leaves them as they are; hide
   them in Kimai, or release them.
 

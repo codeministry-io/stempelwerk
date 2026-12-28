@@ -124,7 +124,7 @@ and should not hold them.
 ## What ERPNext needs
 
 - **A Company per Kimai connection.** Its Timesheets belong to that company, so time booked on a project or by an
-  employee of another company stays unmapped.
+  employee of another company, or for a customer ERPNext restricts to other companies, stays unmapped.
 - **An Employee per Kimai user** in the company of the connection, while "Users must be mapped to employees" is ticked.
   Without an employee on the Timesheet, ERPNext checks overlapping time per user alone, across all companies, and the
   user is whoever runs the fetch: two people working at the same time then collide, the second entry is not saved and
