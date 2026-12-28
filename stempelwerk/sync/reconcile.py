@@ -38,7 +38,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from stempelwerk import api_contract, settings_rules
+from stempelwerk import api_contract, company_restriction, settings_rules
 from stempelwerk.api_contract import SyncConfirmed, SyncFailure, SyncKind, SyncPlan, SyncRow
 from stempelwerk.kimai import site
 from stempelwerk.kimai.client import MASK
@@ -233,6 +233,7 @@ def _records(company: str, kind: rules.Kind, doctype: str) -> tuple[Record, ...]
 			site.RELEASE, filters={"company": company, "reference_doctype": doctype}, pluck="reference_name"
 		)
 	)
+	restricted = company_restriction.elsewhere(company) if kind is rules.Kind.CUSTOMER else set()
 	return tuple(
 		Record(
 			record=row.name,
@@ -241,7 +242,10 @@ def _records(company: str, kind: rules.Kind, doctype: str) -> tuple[Record, ...]
 				kind, disabled=row.get("disabled"), status=row.get("status"), is_active=row.get("is_active")
 			),
 			released=settings_rules.is_released(
-				release=row.name in releases, company=company, record_company=row.get("company")
+				release=row.name in releases,
+				company=company,
+				record_company=row.get("company"),
+				restricted=row.name in restricted,
 			),
 			customer=row.get("customer") or None,
 		)

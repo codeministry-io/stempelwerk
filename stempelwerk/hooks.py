@@ -65,7 +65,11 @@ doc_events = {
 		"after_rename": f"{_CONNECTION}.company_renamed",
 	},
 	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},
-	"Customer": _SYNC_EVENTS,
+	# A customer that is restricted to other companies loses its release for the rest before the save is noted.
+	"Customer": {
+		**_SYNC_EVENTS,
+		"on_update": ["stempelwerk.sync.release.restricted", "stempelwerk.sync.hooks.on_update"],
+	},
 	# A project that went to another company loses its release before the save is noted.
 	"Project": {
 		**_SYNC_EVENTS,

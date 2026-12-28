@@ -17,7 +17,7 @@
 	// PAGE_ROLES of stempelwerk/api_contract.py: the server refuses everyone else, so they are not asked for.
 	const ROLES = ["Accounts Manager", "Accounts User", "Projects Manager", "Projects User"];
 	// ReleaseState of stempelwerk/api_contract.py, in the order the result names them.
-	const STATES = ["released", "withdrawn", "already", "not_released", "other_company", "not_permitted"];
+	const STATES = ["released", "withdrawn", "already", "not_released", "other_company", "restricted", "not_permitted"];
 
 	frappe.provide("stempelwerk.release");
 	Object.assign(window.stempelwerk.release, {
@@ -84,7 +84,7 @@
 				}
 				frappe.msgprint({
 					title: action_label(withdraw),
-					message: no_connection_text(withdraw, record_type),
+					message: no_connection_text(withdraw, record_type, answer.connections),
 					indicator: "orange",
 				});
 			},
@@ -93,7 +93,8 @@
 	}
 
 	// The connections that come into question: where a release is taken back, those that have one; for projects those
-	// of their own companies, since a project is released for no other; else every one the user may see.
+	// of their own companies, since a project is released for no other; else every one the user may see, but for those
+	// all the customers are kept from by ERPNext (Restrict to Companies).
 	function candidates(withdraw, { record_type, connections, records }) {
 		if (withdraw) {
 			return connections.filter(({ company }) => records.some((record) => record.released.includes(company)));
@@ -101,13 +102,17 @@
 		if (record_type === "Project") {
 			return connections.filter(({ company }) => records.some((record) => record.company === company));
 		}
-		return connections;
+		if (!records.length) return connections;
+		return connections.filter(({ company }) => records.some((record) => !record.unavailable.includes(company)));
 	}
 
-	function no_connection_text(withdraw, record_type) {
+	function no_connection_text(withdraw, record_type, connections) {
 		if (withdraw) return __("None of these records is released for Kimai.");
 		if (record_type === "Project") {
 			return __("There is no Kimai connection for the companies of these projects that you may use.");
+		}
+		if (connections.length) {
+			return __("These customers are restricted to companies without a Kimai connection that you may use.");
 		}
 		return __("There is no Kimai connection that you may use.");
 	}
@@ -209,6 +214,7 @@
 		if (state === "already") return __("Already released");
 		if (state === "not_released") return __("Was not released");
 		if (state === "other_company") return __("Belongs to another company");
+		if (state === "restricted") return __("Restricted to other companies");
 		return __("Without permission");
 	}
 })();

@@ -5,11 +5,12 @@ of it goes to that Kimai. All data is invented."""
 from unittest.mock import patch
 
 import frappe
+from frappe.desk.search import search_link
 
 from stempelwerk import api, company_restriction, search
 from stempelwerk.patches.v0_4 import releases as patch_releases
 from stempelwerk.settings_rules import SyncMode
-from stempelwerk.sync import reconcile, run
+from stempelwerk.sync import reconcile, rules, run
 from stempelwerk.tests.release_case import RELEASE, ReleaseCase
 from stempelwerk.timesheet_fields import MISSING_PART, STALE, STATE
 
@@ -75,13 +76,17 @@ class CustomerRestrictionTest(ReleaseCase):
 		self.assertEqual(self.draft(100), ("Mapped", "", self.a.customer))
 
 	def test_a_timesheet_submitted_before_the_restriction_stays_as_it_is(self):
+		# Without the mark the entry stays open in Kimai, so the second fetch reads it again.
+		self.change(self.a, mark_after_import=0)
 		self.a.entry(id=100)
 		self.fetch(self.a)
 		self.timesheet(self.a, 100).submit()
 		self.restrict(self.a.customer, self.b)
 		result = self.fetch(self.a)[0]
 		doc = self.timesheet(self.a, 100)
-		self.assertEqual((doc.customer, doc.get(STATE), doc.get(STALE)), (self.a.customer, "Mapped", None))
+		self.assertEqual(
+			(doc.customer, doc.get(STATE), doc.get(STALE) or None), (self.a.customer, "Mapped", None)
+		)
 		self.assertEqual((result.counters.refused, result.counters.unchanged), (0, 1))
 
 	def test_a_mapping_to_a_customer_of_other_companies_is_refused(self):
@@ -137,7 +142,9 @@ class CustomerRestrictionTest(ReleaseCase):
 		self.a.kimai.add_customer(name, id=71)
 		self.assertIn(name, str(api.sync_plan(company=self.a.company)))
 		self.restrict_unnoticed(name, self.b)
-		records = {one.record: one for one in reconcile._records(self.a.company, "Customer", "Customer")}
+		records = {
+			one.record: one for one in reconcile._records(self.a.company, rules.Kind.CUSTOMER, "Customer")
+		}
 		self.assertFalse(records[name].released)
 
 	def test_the_record_says_for_which_connections_it_cannot_be_released(self):
@@ -168,6 +175,16 @@ class CustomerRestrictionTest(ReleaseCase):
 		self.assertLessEqual(
 			{self.a.activity_type, self.b.activity_type}, offered("Activity Type", "Two Test")
 		)
+
+	def test_the_link_field_of_the_page_searches_that_way(self):
+		self.restrict(self.b.customer, self.b)
+		rows = search_link(
+			"Customer",
+			"Two Test Customer",
+			query="stempelwerk.search.targets",
+			filters=frappe.as_json({"company": self.a.company}),
+		)
+		self.assertEqual([row["value"] for row in rows], [self.a.customer])
 
 	def test_the_choice_of_a_target_is_open_to_no_other_doctype_company_or_user(self):
 		for doctype, filters, error in (

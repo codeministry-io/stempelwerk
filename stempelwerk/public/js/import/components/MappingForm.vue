@@ -97,6 +97,7 @@ function mount_control() {
 		label: doctype_label(part.value.doctype),
 		fieldname: "stempelwerk_mapping_target",
 		doctype: part.value.doctype,
+		company: part.value.company,
 		on_change: (value) => (target.value = value),
 	});
 	fallback.value = !control;

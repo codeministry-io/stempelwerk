@@ -6,11 +6,19 @@
 export const LINK_CONTROL_KEY = "stempelwerk.import.link_control";
 
 // Makes the control in `parent` and returns { get, set, focus, destroy }, or null outside the desk.
-export function create_link_control(parent, { label, fieldname, doctype, value, on_change }, frappe = globalThis.frappe) {
+export function create_link_control(parent, { label, fieldname, doctype, company, value, on_change }, frappe = globalThis.frappe) {
 	if (!frappe || !frappe.ui) return null;
 	const control = frappe.ui.form.make_control({
 		parent,
-		df: { fieldtype: "Link", label, fieldname, options: doctype, change: () => on_change(control.get_value() || "") },
+		df: {
+			fieldtype: "Link",
+			label,
+			fieldname,
+			options: doctype,
+			// Only what a mapping of this company may name (stempelwerk/search.py).
+			get_query: () => ({ query: "stempelwerk.search.targets", filters: { company } }),
+			change: () => on_change(control.get_value() || ""),
+		},
 		render_input: true,
 	});
 	if (value) control.set_value(value);

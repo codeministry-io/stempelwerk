@@ -7,7 +7,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from stempelwerk import keys
+from stempelwerk import company_restriction, keys
 
 DOCTYPE = "Stempelwerk Release"
 KINDS = ("Customer", "Project", "Activity Type")
@@ -36,6 +36,10 @@ class StempelwerkRelease(Document):
 			"Project", self.reference_name, "company"
 		):
 			frappe.throw(_("A project can be released only for the connection of its own company."))
+		if self.reference_doctype == company_restriction.CUSTOMER and company_restriction.is_elsewhere(
+			self.company, self.reference_name
+		):
+			frappe.throw(_("A customer that is restricted to other companies cannot be released here."))
 		self.provider = keys.KIMAI
 		self.release_key = keys.release_key(
 			self.provider, self.company, self.reference_doctype, self.reference_name

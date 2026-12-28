@@ -160,10 +160,11 @@ def sync_on(company: str, doctype: str) -> bool:
 
 def released(company: str, doctype: str, record: str) -> bool:
 	"""Whether a record goes to the Kimai of a company by its own release (settings_rules.is_released). A project
-	belongs to one company, so a release for another one counts for nothing."""
+	belongs to one company, so a release for another one counts for nothing, and so does one of a customer that is
+	restricted to other companies."""
 	import frappe
 
-	from stempelwerk import settings_rules
+	from stempelwerk import company_restriction, settings_rules
 
 	return settings_rules.is_released(
 		release=frappe.db.exists(
@@ -171,6 +172,8 @@ def released(company: str, doctype: str, record: str) -> bool:
 		),
 		company=company,
 		record_company=frappe.db.get_value(doctype, record, "company") if doctype == "Project" else None,
+		restricted=doctype == company_restriction.CUSTOMER
+		and company_restriction.is_elsewhere(company, record),
 	)
 
 

@@ -362,6 +362,11 @@ def _report_counts(company: str, written: releases.Written):
 			f"Mapped employees of other companies: {written.foreign_employees}. Their time becomes unmapped in the "
 			"same way."
 		)
+	if written.restricted_customers:
+		lines.append(
+			f"Mapped or released customers that are restricted to other companies: {written.restricted_customers}. "
+			"Their time becomes unmapped in the same way, and the sync leaves them as they are in Kimai."
+		)
 	if written.still_shown:
 		lines.append(
 			f"Sent records Kimai still shows without a release: {written.still_shown}. Their release was taken back in "

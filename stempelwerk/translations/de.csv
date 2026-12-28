@@ -670,3 +670,9 @@ This company cannot be shown.,Dieses Unternehmen kann nicht angezeigt werden.
 {0} more connections,{0} weitere Verbindungen
 {0} of {1} connections failed,{0} von {1} Verbindungen gescheitert
 {0}. The overview was updated.,{0}. Die Übersicht wurde aktualisiert.
+Customer {0} is restricted to other companies than this connection.,Der Kunde {0} ist auf andere Unternehmen als das dieser Verbindung beschränkt.
+A customer that is restricted to other companies cannot be released here.,Ein auf andere Unternehmen beschränkter Kunde lässt sich hier nicht freigeben.
+"The customer is restricted to other companies now, so its release for the Kimai of the companies it left was taken back.","Der Kunde ist jetzt auf andere Unternehmen beschränkt, deshalb wurde seine Freigabe für das Kimai der übrigen Unternehmen zurückgenommen."
+Restricted to other companies,Auf andere Unternehmen beschränkt
+{0} · restricted to other companies,{0} · auf andere Unternehmen beschränkt
+These customers are restricted to companies without a Kimai connection that you may use.,"Diese Kunden sind auf Unternehmen beschränkt, für die es keine Kimai-Verbindung gibt, die Sie nutzen dürfen."

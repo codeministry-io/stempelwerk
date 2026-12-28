@@ -244,14 +244,16 @@ PROJECT_OF_OTHER_CUSTOMER = "Project of other Customer"
 
 
 # The stored "missing part" of an entry that is mapped to a project or an employee of a company other than the one of
-# its connection. A Timesheet stays with the company of its connection, so the foreign record is left off it.
+# its connection, or to a customer ERPNext restricts to other companies. A Timesheet stays with the company of its connection, so the foreign record is left off it.
 PROJECT_OF_OTHER_COMPANY = "Project of other Company"
 EMPLOYEE_OF_OTHER_COMPANY = "Employee of other Company"
+CUSTOMER_OF_OTHER_COMPANY = "Customer of other Company"
 _CONFLICTS = MappingProxyType(
 	{
 		PROJECT_OF_OTHER_CUSTOMER: (MappingKind.CUSTOMER, MappingKind.PROJECT),
 		PROJECT_OF_OTHER_COMPANY: (MappingKind.PROJECT,),
 		EMPLOYEE_OF_OTHER_COMPANY: (MappingKind.USER,),
+		CUSTOMER_OF_OTHER_COMPANY: (MappingKind.CUSTOMER,),
 	}
 )
 

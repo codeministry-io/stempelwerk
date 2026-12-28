@@ -133,6 +133,8 @@ def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) ->
 			project_company=project_company,
 			employee_company=fetch.employee_company(result.employee),
 			project_customer=project_customer,
+			customer_elsewhere=fetch.customer_elsewhere(company, result.customer)
+			and not (row.docstatus == 1 and doc.customer == result.customer),
 		)
 		if row.docstatus == 1:
 			if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):

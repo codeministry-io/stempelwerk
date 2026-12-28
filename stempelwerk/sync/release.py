@@ -24,6 +24,7 @@ def release(request: ReleaseRequest) -> ReleaseResult:
 	"""Release each record for the connection of the company, note it for the next run, and answer what became of it."""
 	import frappe
 
+	from stempelwerk import company_restriction
 	from stempelwerk.sync import hooks
 
 	company, doctype = request.company, request.record_type
@@ -36,6 +37,9 @@ def release(request: ReleaseRequest) -> ReleaseResult:
 			continue
 		if doctype == "Project" and record.company != company:
 			states[name] = ReleaseState.OTHER_COMPANY
+			continue
+		if doctype == "Customer" and company_restriction.is_elsewhere(company, name):
+			states[name] = ReleaseState.RESTRICTED
 			continue
 		states[name] = ReleaseState.ALREADY if _held(company, doctype, name) else ReleaseState.RELEASED
 		if states[name] is ReleaseState.RELEASED:
@@ -82,7 +86,7 @@ def releases(record_type: str, records: tuple[str, ...]) -> Releases:
 	release back would hide in Kimai."""
 	import frappe
 
-	from stempelwerk import companies, settings_rules
+	from stempelwerk import companies, company_restriction, settings_rules
 	from stempelwerk.kimai import site
 	from stempelwerk.sync import hooks
 
@@ -103,7 +107,16 @@ def releases(record_type: str, records: tuple[str, ...]) -> Releases:
 			hides[company] += company in hiding and hooks.synced(company, KINDS[record_type], name)
 		customer = record.get("customer")
 		waits = bool(customer) and own in released and _waits(own, customer)
-		found.append(ReleaseRecord(name, own if own in seen else None, released, customer if waits else None))
+		unavailable = (
+			tuple(company for company in seen if company_restriction.is_elsewhere(company, name))
+			if record_type == "Customer"
+			else ()
+		)
+		found.append(
+			ReleaseRecord(
+				name, own if own in seen else None, released, customer if waits else None, unavailable
+			)
+		)
 	return Releases(
 		record_type,
 		tuple(
@@ -137,6 +150,55 @@ def moved(doc, method=None) -> None:
 		frappe.msgprint(
 			frappe._(
 				"The project belongs to another company now, so its release for Kimai was taken back. Release it for the new company if it should go to Kimai there."
+			),
+			indicator="orange",
+			alert=True,
+		)
+
+
+def restricted(doc, method=None) -> None:
+	"""Customer on_update: what a change of the companies ERPNext restricts the customer to means for the connections.
+	The releases for companies it left are taken back, visibly; the end of a restriction gives none back, that is for
+	a person to decide. The open drafts of the customer are resolved again, so they say at once why they are unmapped,
+	or are mapped again. Runs before the note of the save, which then hides the customer where it was sent."""
+	import frappe
+
+	from stempelwerk import company_restriction
+	from stempelwerk.kimai import site
+	from stempelwerk.mapping import site as mapping_site
+
+	before = doc.get_doc_before_save()
+	allowed = company_restriction.allowed_by(doc)
+	if before is None or company_restriction.allowed_by(before) == allowed:
+		return
+	stale = (
+		[]
+		if allowed is None
+		else frappe.get_all(
+			_DOCTYPE,
+			filters={
+				"reference_doctype": doc.doctype,
+				"reference_name": doc.name,
+				"company": ["not in", sorted(allowed)],
+			},
+			fields=["name", "company"],
+		)
+	)
+	for row in stale:
+		frappe.delete_doc(_DOCTYPE, row.name, ignore_permissions=True, delete_permanently=True)
+	kind = KINDS[doc.doctype]
+	for connection in site.connections():
+		for kimai_id in frappe.get_all(
+			mapping_site.DOCTYPE,
+			filters={"company": connection.company, "kind": kind, "target": doc.name},
+			pluck="kimai_id",
+			order_by="kimai_id asc",
+		):
+			mapping_site.apply_mapping(connection.company, kind, kimai_id)
+	if stale:
+		frappe.msgprint(
+			frappe._(
+				"The customer is restricted to other companies now, so its release for the Kimai of the companies it left was taken back."
 			),
 			indicator="orange",
 			alert=True,

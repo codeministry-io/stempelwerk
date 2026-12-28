@@ -9,7 +9,7 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
-from stempelwerk import keys
+from stempelwerk import company_restriction, keys
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import rules, site
 
@@ -193,6 +193,17 @@ class KimaiMapping(Document):
 			frappe.throw(
 				_("{0} {1} belongs to another company than this connection.").format(
 					_(self.target_doctype), frappe.bold(self.target)
+				),
+				frappe.ValidationError,
+			)
+		if (
+			self.has_value_changed("target")
+			and self.target_doctype == company_restriction.CUSTOMER
+			and company_restriction.is_elsewhere(self.company, self.target)
+		):
+			frappe.throw(
+				_("Customer {0} is restricted to other companies than this connection.").format(
+					frappe.bold(self.target)
 				),
 				frappe.ValidationError,
 			)

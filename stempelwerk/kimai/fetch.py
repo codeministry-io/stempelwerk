@@ -739,6 +739,7 @@ class _Writer:
 		self.company = settings.company
 		self.instance_id = settings.instance_id
 		self.employees: dict[str, str | None] = {}
+		self.customers: dict[str | None, bool] = {}
 		self.employee_required = bool(settings.require_employee_mapping)
 		# Frappe keeps every Datetime as the naive wall-clock time of the site's zone.
 		self.zone = ZoneInfo(get_system_timezone())
@@ -761,6 +762,13 @@ class _Writer:
 			self.employees[employee] = employee_company(employee)
 		return self.employees[employee]
 
+	def _customer_elsewhere(self, customer: str | None, row) -> bool:
+		"""Whether the mapped customer is restricted to other companies, read once per run; a submitted Timesheet
+		that names it stays right (customer_elsewhere)."""
+		if customer not in self.customers:
+			self.customers[customer] = customer_elsewhere(self.company, customer)
+		return self.customers[customer] and not (_submitted(row) and names_customer(row.name, customer))
+
 	def keep(self, entry):
 		from stempelwerk.kimai import fetch_rules
 		from stempelwerk.mapping.rules import resolve
@@ -778,6 +786,7 @@ class _Writer:
 				project_company=project_company,
 				employee_company=self._employee_company(result.employee),
 				project_customer=project_customer,
+				customer_elsewhere=self._customer_elsewhere(result.customer, row),
 			)
 		except ValueError:
 			# References the app could not store with certainty: never written, only reported; a submitted Timesheet
@@ -1031,6 +1040,22 @@ def employee_company(employee: str | None) -> str | None:
 	import frappe
 
 	return frappe.db.get_value("Employee", employee, "company") if employee else None
+
+
+def customer_elsewhere(company: str, customer: str | None) -> bool:
+	"""Whether ERPNext restricts a mapped customer to companies other than the one of the connection. A Timesheet that
+	was submitted for the customer before that stays as it is: ERPNext took it, and the restriction is about what
+	comes after (`names_customer`)."""
+	from stempelwerk import company_restriction
+
+	return company_restriction.is_elsewhere(company, customer)
+
+
+def names_customer(timesheet: str, customer: str | None) -> bool:
+	"""Whether a stored Timesheet names this customer."""
+	import frappe
+
+	return frappe.db.get_value("Timesheet", timesheet, "customer") == customer
 
 
 def _fill(doc, draft, now):

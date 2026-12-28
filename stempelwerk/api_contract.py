@@ -586,7 +586,7 @@ FETCH_QUEUED_KEYS = ("company", "queued", "job")
 FETCH_STATUS_KEYS = ("company", "enabled", "last_run", "running", "queued", "export_mark")
 SETUP_KEYS = ("company", "enabled", "complete", "ready", "problems", "can_open_settings")
 RELEASE_CONNECTION_KEYS = ("company", "sync", "hides")
-RELEASE_RECORD_KEYS = ("record", "company", "released", "waiting_for")
+RELEASE_RECORD_KEYS = ("record", "company", "released", "waiting_for", "unavailable")
 
 # The keys a refused call adds to its error response, beside Frappe's own exc_type and _server_messages.
 REFUSAL_KEYS = ("refusal", "refused")
@@ -910,11 +910,13 @@ class SetupStatus:
 
 class ReleaseState(StrEnum):
 	"""What became of one record of release or withdraw. The values are stable; `not_permitted` stands for a record the
-	user may not change and for one that does not exist alike."""
+	user may not change and for one that does not exist alike, `restricted` for a customer ERPNext keeps to other
+	companies."""
 
 	RELEASED = "released"
 	ALREADY = "already"
 	OTHER_COMPANY = "other_company"
+	RESTRICTED = "restricted"
 	NOT_PERMITTED = "not_permitted"
 	WITHDRAWN = "withdrawn"
 	NOT_RELEASED = "not_released"
@@ -959,12 +961,15 @@ class ReleaseConnection:
 @dataclass(frozen=True, slots=True)
 class ReleaseRecord:
 	"""A record the user may read: for a project its company, None when the user sees no connection of it; the
-	companies it is released for, as far as the user may see them; and the customer a released project waits for."""
+	companies it is released for, as far as the user may see them; the customer a released project waits for;
+	and the companies, of those the user may see, a customer cannot be released for because ERPNext restricts it to
+	others."""
 
 	record: str
 	company: str | None
 	released: tuple[str, ...]
 	waiting_for: str | None
+	unavailable: tuple[str, ...] = ()
 
 	def as_json(self) -> dict:
 		return {
@@ -972,6 +977,7 @@ class ReleaseRecord:
 			"company": self.company,
 			"released": list(self.released),
 			"waiting_for": self.waiting_for,
+			"unavailable": list(self.unavailable),
 		}
 
 

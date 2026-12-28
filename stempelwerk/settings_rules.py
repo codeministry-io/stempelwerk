@@ -311,11 +311,14 @@ def kind_on(stored: object) -> bool:
 	return type(stored) in (int, bool) and stored == 1
 
 
-def is_released(*, release: object, company: str, record_company: str | None) -> bool:
+def is_released(
+	*, release: object, company: str, record_company: str | None, restricted: bool = False
+) -> bool:
 	"""Whether a record may go to the Kimai of a company: a release names exactly this record and this company.
 	Nothing is derived, neither from a release for another company nor from one of another record, the customer of a
-	released project among them. A record that belongs to a company, as a project does, goes to no other one."""
-	return bool(release) and record_company in (None, "", company)
+	released project among them. A record that belongs to a company, as a project does, goes to no other one, and
+	neither does a customer ERPNext restricts to other companies (`restricted`), whatever was released before."""
+	return bool(release) and not restricted and record_company in (None, "", company)
 
 
 def sync_mode(stored: object) -> SyncMode:

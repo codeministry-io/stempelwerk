@@ -30,6 +30,7 @@ from stempelwerk.kimai.client import TimesheetQuery
 from stempelwerk.kimai.fetch_result import Detail, Reason
 from stempelwerk.kimai.records import KimaiCustomer, KimaiEntry, KimaiPage, KimaiRecordError
 from stempelwerk.mapping.rules import (
+	CUSTOMER_OF_OTHER_COMPANY,
 	EMPLOYEE_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_CUSTOMER,
@@ -285,11 +286,13 @@ def resolution_for(
 	project_company: str | None,
 	employee_company: str | None,
 	project_customer: str | None,
+	customer_elsewhere: bool,
 ) -> Resolution:
 	"""The resolution of a mapping result: the state is decided anew from the mapping every time.
 
 	The company is always the one of the connection. A project or an employee of another company would carry the
-	hours over to it, so it is left off the Timesheet, and the entry stays unmapped with that as its reason."""
+	hours over to it, so it is left off the Timesheet, and the entry stays unmapped with that as its reason. So is a
+	customer that is restricted to other companies (`customer_elsewhere`): ERPNext would refuse the Timesheet."""
 	foreign_project = of_other_company(company, project_company)
 	foreign_employee = of_other_company(company, employee_company)
 	conflict = ""
@@ -297,12 +300,14 @@ def resolution_for(
 		conflict = PROJECT_OF_OTHER_COMPANY
 	elif foreign_employee:
 		conflict = EMPLOYEE_OF_OTHER_COMPANY
+	elif customer_elsewhere:
+		conflict = CUSTOMER_OF_OTHER_COMPANY
 	elif project_conflicts(result, project_customer):
 		conflict = PROJECT_OF_OTHER_CUSTOMER
 	missing_part = result.reason or conflict
 	return Resolution(
 		employee=None if foreign_employee else result.employee,
-		customer=result.customer,
+		customer=None if customer_elsewhere else result.customer,
 		company=company,
 		state=State.UNMAPPED if missing_part else State.MAPPED,
 		missing_part=missing_part,
@@ -320,6 +325,7 @@ def draft_for(
 	project_company: str | None,
 	employee_company: str | None,
 	project_customer: str | None,
+	customer_elsewhere: bool,
 ) -> Draft:
 	"""The Timesheet of a finished entry: its resolution (see resolution_for) and what Kimai says of the entry."""
 	references = references_of(entry)
@@ -329,6 +335,7 @@ def draft_for(
 		project_company=project_company,
 		employee_company=employee_company,
 		project_customer=project_customer,
+		customer_elsewhere=customer_elsewhere,
 	)
 	from_time = local_naive(entry.begin, zone)
 	return Draft(

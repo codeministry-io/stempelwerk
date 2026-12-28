@@ -69,10 +69,11 @@
 	}
 
 	// A customer or an activity type: a mark for each connection.
-	function connection_nodes(frm, { connections }, { released }) {
+	function connection_nodes(frm, { connections }, { released, unavailable }) {
 		if (!connections.length) return [];
-		const nodes = [marks(connections, released)];
-		if (may_change(frm)) nodes.push(button(__("Change"), () => change(frm, connections, released)));
+		const nodes = [marks(connections, released, unavailable)];
+		const open = connections.filter(({ company }) => !unavailable.includes(company));
+		if (open.length && may_change(frm)) nodes.push(button(__("Change"), () => change(frm, open, released)));
 		return nodes;
 	}
 
@@ -100,12 +101,14 @@
 		return nodes;
 	}
 
-	function marks(connections, released) {
+	function marks(connections, released, unavailable = []) {
 		const box = release.element("div");
 		box.setAttribute("style", "display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: var(--margin-sm);");
 		box.append(
 			...connections.map(({ company, sync }) => {
-				const [label, theme] = mark_of(company, sync, released.includes(company));
+				const [label, theme] = unavailable.includes(company)
+					? [__("{0} · restricted to other companies", [company]), "gray"]
+					: mark_of(company, sync, released.includes(company));
 				return frappe.ui.badge({ label, theme }).get(0);
 			})
 		);

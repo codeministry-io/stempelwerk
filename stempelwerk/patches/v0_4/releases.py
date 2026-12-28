@@ -12,8 +12,8 @@ is, and none that would send something new:
   waits and says so.
 - "Off": the records the sync sent earlier and Kimai still shows, so that nothing is hidden once the kind is switched on.
 
-A project is released only for its own company. What Kimai shows and gets no release, a project of another company or a
-record whose release was taken back before a run hid it, loses the fingerprint of the sync on its mapping: the app then
+A project is released only for its own company, and a customer ERPNext restricts to other companies not at all. What Kimai shows and gets no release, a project of another company, such a
+customer or a record whose release was taken back before a run hid it, loses the fingerprint of the sync on its mapping: the app then
 takes it for a record mapped by hand, which it neither sends nor hides without a release (stempelwerk.sync.run). The
 mapping itself stays, and so does what was imported through it."""
 
@@ -22,7 +22,7 @@ from dataclasses import dataclass
 
 import frappe
 
-from stempelwerk import install, keys
+from stempelwerk import company_restriction, install, keys
 from stempelwerk.settings_rules import SyncMode, is_ticked
 from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import UPSERT
 from stempelwerk.sync import rules
@@ -40,12 +40,14 @@ class Written:
 	releases: dict[str, int]
 	foreign_projects: int
 	foreign_employees: int
+	restricted_customers: int
 	still_shown: int
 
 
 def write(company: str, modes: dict[str, SyncMode]) -> Written:
 	"""Release what the sync brought to Kimai or still had to bring, given the mode of each DocType in 0.3.0."""
 	written, foreign, still_shown = {}, set(), 0
+	restricted: set[str] = set()
 	for doctype, kind in KINDS.items():
 		mappings = _mappings(company, kind)
 		mapped = {row.target for row in mappings}
@@ -53,12 +55,15 @@ def write(company: str, modes: dict[str, SyncMode]) -> Written:
 		if doctype == PROJECT:
 			foreign = _of_other_companies(company, wanted | mapped)
 			wanted -= foreign
+		if doctype == CUSTOMER:
+			restricted = company_restriction.elsewhere(company, wanted | mapped)
+			wanted -= restricted
 		_release(company, doctype, wanted)
 		written[doctype] = len(wanted)
 		left = _existing(doctype, _shown(mappings)) - wanted
 		_leave_alone(company, kind, left)
-		still_shown += len(left - foreign)
-	return Written(written, len(foreign), _foreign_employees(company), still_shown)
+		still_shown += len(left - foreign - restricted)
+	return Written(written, len(foreign), _foreign_employees(company), len(restricted), still_shown)
 
 
 def would_be_hidden(company: str) -> int:
