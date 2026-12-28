@@ -42,6 +42,12 @@
 	font-weight: 600;
 }
 
+/* The class is doubled to outweigh the desk, which takes the outline of a link away. */
+.stempelwerk-about.stempelwerk-about a:focus-visible {
+	outline: 2px solid var(--ink-gray-9, var(--text-color));
+	outline-offset: 2px;
+}
+
 /* On a phone the card takes the whole width and each link is a row a finger can hit. */
 @media (max-width: 767px) {
 	.stempelwerk-about {
