@@ -211,8 +211,13 @@ def record_text(code: object, _: Translate) -> str:
 			)
 		case "customer_switched_off":
 			return _(
-				"The customer of the project is not in Kimai, and the Stempelwerk Settings send no customers. "
+				"The customer of the project is not in Kimai, and this Kimai connection sends no customers. "
 				"Switch the customers on in the section Master data sync, or map the customer by hand."
+			)
+		case "customer_not_released":
+			return _(
+				"The customer of the project is not released for this Kimai connection. Release the customer, and "
+				"the project is sent with it."
 			)
 		case "customer_disabled":
 			return _("The customer of the project is disabled and not in Kimai, so the project is not sent.")
@@ -238,7 +243,7 @@ def record_text(code: object, _: Translate) -> str:
 		case "update_switched_off":
 			return _(
 				"The name, or the customer of the project, is not what Kimai holds, and Change in Kimai is "
-				"switched off in the Stempelwerk Settings. The change is sent once the switch is on."
+				"switched off in the Kimai connection. The change is sent once the switch is on."
 			)
 		case "hide_switched_off":
 			return _(
@@ -263,7 +268,7 @@ def run_text(code: object, _: Translate) -> str:
 	the sentence of the call that failed. A code without a sentence of its own gets a general one."""
 	match code:
 		case "not_configured":
-			return _("The Kimai address or the API token is missing in the Stempelwerk Settings.")
+			return _("The Kimai address or the API token is missing in the Kimai connection.")
 		case "time_budget":
 			return _(
 				"The run used up the time of its job and stopped. The records it did not get to stay noted for "

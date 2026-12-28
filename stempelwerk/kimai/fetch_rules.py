@@ -30,10 +30,13 @@ from stempelwerk.kimai.client import TimesheetQuery
 from stempelwerk.kimai.fetch_result import Detail, Reason
 from stempelwerk.kimai.records import KimaiEntry, KimaiPage, KimaiRecordError
 from stempelwerk.mapping.rules import (
+	EMPLOYEE_OF_OTHER_COMPANY,
+	PROJECT_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_CUSTOMER,
 	MappingKind,
 	MappingResult,
 	MappingTable,
+	of_other_company,
 	project_conflicts,
 	resolve_parts,
 )
@@ -243,22 +246,33 @@ RESOLVED = ("employee", "customer", "company", "state", "missing_part", "activit
 def resolution_for(
 	result: MappingResult,
 	*,
-	settings_company: str | None,
+	company: str,
 	project_company: str | None,
+	employee_company: str | None,
 	project_customer: str | None,
 ) -> Resolution:
-	"""The resolution of a mapping result: the state is decided anew from the mapping every time. The company is
-	the project's, else the settings'."""
-	conflict = result.mapped and project_conflicts(result, project_customer)
-	state = State.UNMAPPED if conflict or not result.mapped else State.MAPPED
+	"""The resolution of a mapping result: the state is decided anew from the mapping every time.
+
+	The company is always the one of the connection. A project or an employee of another company would carry the
+	hours over to it, so it is left off the Timesheet, and the entry stays unmapped with that as its reason."""
+	foreign_project = of_other_company(company, project_company)
+	foreign_employee = of_other_company(company, employee_company)
+	conflict = ""
+	if foreign_project:
+		conflict = PROJECT_OF_OTHER_COMPANY
+	elif foreign_employee:
+		conflict = EMPLOYEE_OF_OTHER_COMPANY
+	elif project_conflicts(result, project_customer):
+		conflict = PROJECT_OF_OTHER_CUSTOMER
+	missing_part = result.reason or conflict
 	return Resolution(
-		employee=result.employee,
+		employee=None if foreign_employee else result.employee,
 		customer=result.customer,
-		company=project_company or settings_company,
-		state=state,
-		missing_part=PROJECT_OF_OTHER_CUSTOMER if conflict else result.reason,
+		company=company,
+		state=State.UNMAPPED if missing_part else State.MAPPED,
+		missing_part=missing_part,
 		activity_type=result.activity_type,
-		project=result.project,
+		project=None if foreign_project else result.project,
 	)
 
 
@@ -267,16 +281,18 @@ def draft_for(
 	result: MappingResult,
 	*,
 	zone: tzinfo,
-	settings_company: str | None,
+	company: str,
 	project_company: str | None,
+	employee_company: str | None,
 	project_customer: str | None,
 ) -> Draft:
 	"""The Timesheet of a finished entry: its resolution (see resolution_for) and what Kimai says of the entry."""
 	references = references_of(entry)
 	resolved = resolution_for(
 		result,
-		settings_company=settings_company,
+		company=company,
 		project_company=project_company,
+		employee_company=employee_company,
 		project_customer=project_customer,
 	)
 	from_time = local_naive(entry.begin, zone)

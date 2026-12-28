@@ -25,7 +25,8 @@ DOCTYPE = "Timesheet"
 AFTER = "amended_from"
 
 SECTION = "stempelwerk_section"
-# The Kimai id is the only unique field. Evidence for its type, Frappe v16.61.0:
+# The key of the entry is the only unique field: a Kimai id alone may come from two instances. Evidence for the type
+# of both, Frappe v16.61.0:
 # - frappe/database/schema.py, DbColumn.get_definition: Int is one of NOT_NULL_TYPES and gets NOT NULL DEFAULT 0,
 #   so every Timesheet without a Kimai id would hold 0 and the second of them would break the unique index.
 # - The same function makes a Data column nullable without a default, with UNIQUE when the field is unique.
@@ -96,7 +97,8 @@ _FIELDS = (
 		"fieldtype": "Data",
 		"label": "Kimai ID",
 		"description": "The ID of the time entry in Kimai. Empty on a Timesheet that does not come from Kimai.",
-		"unique": 1,
+		# Written out: a site set up by an older version holds a 1, which a missing value would leave as it is.
+		"unique": 0,
 		**_COMMON,
 	},
 	{

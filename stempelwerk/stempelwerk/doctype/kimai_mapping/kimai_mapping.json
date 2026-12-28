@@ -1,7 +1,6 @@
 {
  "actions": [],
  "allow_rename": 0,
- "autoname": "format:{kind}-{kimai_id}",
  "creation": "2026-12-01 12:00:00.000000",
  "description": "Tells Stempelwerk which customer, project, activity type or employee in ERPNext a customer, project, activity or user of Kimai stands for. Every later fetch from Kimai uses these rows.",
  "doctype": "DocType",
@@ -28,7 +27,8 @@
    "in_standard_filter": 1,
    "in_list_view": 1,
    "set_only_once": 1,
-   "description": "The company whose connection the row belongs to."
+   "description": "The company whose connection the row belongs to.",
+   "reqd": 1
   },
   {
    "fieldname": "kind",
@@ -122,7 +122,7 @@
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Kimai Mapping",
- "naming_rule": "Expression (old style)",
+ "naming_rule": "By script",
  "owner": "Administrator",
  "permissions": [
   {

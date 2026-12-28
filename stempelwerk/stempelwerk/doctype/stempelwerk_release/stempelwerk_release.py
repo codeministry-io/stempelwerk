@@ -36,3 +36,33 @@ class StempelwerkRelease(Document):
 		self.release_key = keys.release_key(
 			self.provider, self.company, self.reference_doctype, self.reference_name
 		)
+
+
+def follow(doctype: str, name: str) -> None:
+	"""After a record was renamed, or merged into `name`: Frappe moved the link of its releases along, the key of each
+	is built anew, and of two releases for the same company, which only a merge brings about, one is left."""
+	kept = set()
+	for row in _releases(doctype, name):
+		if (row.provider, row.company) in kept:
+			frappe.db.delete(DOCTYPE, {"name": row.name})
+			continue
+		kept.add((row.provider, row.company))
+		key = keys.release_key(row.provider, row.company, doctype, name)
+		if row.release_key != key:
+			# One of the merged record may hold this key and come later in the list.
+			frappe.db.delete(DOCTYPE, {"release_key": key, "name": ["!=", row.name]})
+			frappe.db.set_value(DOCTYPE, row.name, "release_key", key, update_modified=False)
+
+
+def forget(doctype: str, name: str) -> None:
+	"""Take away the releases of a record that is deleted; a delete ERPNext refuses brings them back."""
+	frappe.db.delete(DOCTYPE, {"reference_doctype": doctype, "reference_name": name})
+
+
+def _releases(doctype: str, name: str) -> list:
+	return frappe.get_all(
+		DOCTYPE,
+		filters={"reference_doctype": doctype, "reference_name": name},
+		fields=["name", "provider", "company", "release_key"],
+		order_by="creation asc, name asc",
+	)

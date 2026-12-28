@@ -305,6 +305,19 @@ def _is_sync_mode(stored: object) -> bool:
 	return isinstance(stored, str) and stored in tuple(SyncMode)
 
 
+def kind_on(stored: object) -> bool:
+	"""Whether the released records of a kind go to Kimai, given the stored value of its field in a connection. The
+	sync ships switched off, so anything but a tick, as a Check stores it, reads as off."""
+	return type(stored) in (int, bool) and stored == 1
+
+
+def is_released(*, release: object, company: str, record_company: str | None) -> bool:
+	"""Whether a record may go to the Kimai of a company: a release names exactly this record and this company.
+	Nothing is derived, neither from a release for another company nor from one of another record, the customer of a
+	released project among them. A record that belongs to a company, as a project does, goes to no other one."""
+	return bool(release) and record_company in (None, "", company)
+
+
 def sync_mode(stored: object) -> SyncMode:
 	"""The mode of a kind, given the stored value of its field, or None when the settings hold none.
 
@@ -325,11 +338,11 @@ def sync_notes(stored: object, released: object = None) -> bool:
 	can change between the two."""
 	mode = sync_mode(stored)
 	if mode is SyncMode.RELEASED_ONLY:
-		return is_released(released)
+		return is_ticked(released)
 	return mode is SyncMode.ALL
 
 
-def is_released(value: object) -> bool:
+def is_ticked(value: object) -> bool:
 	"""Whether the field "Sync to Kimai" of a record holds a tick: 1 as the database gives it, "1" as a form
 	sends it, or True. Everything else, a missing value among it, is no release."""
 	return type(value) in (int, str, bool) and str(value).strip() in {"1", "True"}

@@ -1,4 +1,4 @@
-"""The reconciliation on the site: it reads the customers, projects and activity types of ERPNext and of Kimai,
+"""The reconciliation of one connection on the site: it reads the customers, projects and activity types of ERPNext and of Kimai,
 asks the rules for the plan (stempelwerk.sync.reconcile_rules) and carries the plan out: a record whose name exactly
 one free record of Kimai has is mapped to it, and a record Kimai lacks is created there.
 
@@ -20,8 +20,8 @@ A plan of the site is a part of what the rules find: of each list the first rows
 what is carried out are these rows and no other; a site with more records is reconciled plan by plan, each one
 holding what the ones before it left.
 
-It heeds the settings like the run: a kind whose mode is Off takes no part, and its list is not even read from
-Kimai; where only released records go, the others take no part; with Create in Kimai off nothing is created. It
+It heeds the settings like the run: a kind that is switched off takes no part, and its list is not even read
+from Kimai; a record that is not released for the connection takes no part; with Create in Kimai off nothing is created. It
 sends no change of a record Kimai holds, so the switches for changing and hiding say nothing here.
 
 A reconciliation is carried out inside the request of the person who confirmed it, so its time is a share of the
@@ -42,7 +42,7 @@ from stempelwerk import api_contract, settings_rules
 from stempelwerk.api_contract import SyncConfirmed, SyncFailure, SyncKind, SyncPlan, SyncRow
 from stempelwerk.kimai import site
 from stempelwerk.kimai.client import MASK
-from stempelwerk.sync import fields, reconcile_rules, rules, run
+from stempelwerk.sync import reconcile_rules, rules, run
 from stempelwerk.sync.reconcile_rules import Held, Plan, Record, Row, Side
 from stempelwerk.sync.result import FAILED, TIME_BUDGET, Outcome, Result
 
@@ -69,23 +69,23 @@ def request_seconds() -> float:
 	return float(frappe.conf.get("http_timeout") or REQUEST_SECONDS)
 
 
-def plan() -> Plan:
+def plan(company: str) -> Plan:
 	"""What a reconciliation would do now: the part of it one confirmation carries out. It reads ERPNext and asks
 	Kimai for the lists of the kinds that take part, and writes nothing, on the site or in Kimai. Settings without
 	an address or a token are refused with the sentence of the settings (stempelwerk.kimai.site.client); a Kimai
 	that cannot be read raises the error of the client."""
-	return _read().plan
+	return _read(company).plan
 
 
-def shown() -> SyncPlan:
+def shown(company: str) -> SyncPlan:
 	"""The plan as the form of the settings shows it (stempelwerk.api_contract.SyncPlan): the checksum that names
 	it and per kind its three lists, each row left open with the sentence of its reason, and how many rows each
 	list leaves for the plans after it. A name that holds the API
 	token is not answered, on either side: the mask of the client stands in its place."""
 	from frappe import _
 
-	found = plan()
-	token = run.configured_token()
+	found = plan(company)
+	token = run.configured_token(company)
 
 	def clean(text: object) -> object:
 		return MASK if token and isinstance(text, str) and token in text else text
@@ -118,15 +118,15 @@ def shown() -> SyncPlan:
 	)
 
 
-def carry_out() -> Result | None:
+def carry_out(company: str) -> Result | None:
 	"""Read both sides, make the plan and carry it out, under the lock of the sync, as a confirmation does that
 	names the plan of this moment; answer what became of each record, or None when a run or another
 	reconciliation holds the lock, in which case nothing was read or written. One record of the Kimai Sync Log is
 	written when something was mapped, created or failed, as for a run."""
-	return _locked(None)[1]
+	return _locked(company, None)[1]
 
 
-def confirm(named: str) -> SyncConfirmed:
+def confirm(company: str, named: str) -> SyncConfirmed:
 	"""Carry out the plan a person looked at and confirmed, named by its checksum (Plan.digest), and answer what
 	became of it (stempelwerk.api_contract.SyncConfirmed).
 
@@ -137,7 +137,7 @@ def confirm(named: str) -> SyncConfirmed:
 	lock nothing is read or written either. A text that holds the API token is withheld as in the sync log."""
 	from frappe import _
 
-	status, result = _locked(named)
+	status, result = _locked(company, named)
 	if status == "busy":
 		return SyncConfirmed(
 			status,
@@ -154,7 +154,7 @@ def confirm(named: str) -> SyncConfirmed:
 			),
 		)
 	result = result.withholding(
-		run.configured_token(), _("Withheld, because the text contained the API token.")
+		run.configured_token(company), _("Withheld, because the text contained the API token.")
 	)
 	return SyncConfirmed(
 		status,
@@ -171,7 +171,7 @@ def confirm(named: str) -> SyncConfirmed:
 	)
 
 
-def _locked(named: str | None) -> tuple[str, Result | None]:
+def _locked(company: str, named: str | None) -> tuple[str, Result | None]:
 	"""Under the lock of the sync: read both sides and carry the plan out, unless a checksum is named and the plan
 	has another one. Answers how it went, as a state of api_contract.SYNC_STATES, and the result when the plan was
 	carried out. Once the lock is free again, a run is queued for the notes that are there after the commit of
@@ -180,54 +180,59 @@ def _locked(named: str | None) -> tuple[str, Result | None]:
 
 	# The lock outlives the request, however long the site lets one take (rules.lock_seconds).
 	seconds = request_seconds()
-	lock = frappe.cache.lock(run.lock_key(), timeout=rules.lock_seconds([seconds]), blocking=False)
+	lock = frappe.cache.lock(run.lock_key(company), timeout=rules.lock_seconds([seconds]), blocking=False)
 	if not lock.acquire():
 		return "busy", None
 	try:
 		until = rules.deadline(run.clock(), seconds)
-		read = _read()
+		read = _read(company)
 		if named is not None and read.plan.digest != named:
 			return "stale", None
 		return "done", _carry_out(read, until)
 	finally:
 		run._release(lock)
+		run._wake_waiting(company)
 		# A record saved meanwhile queued a job that found this lock held and ended; its note waits.
-		run.catch_up()
+		run.catch_up(company)
 
 
-def _read() -> _Read:
-	state = run._State()
+def _read(company: str) -> _Read:
+	state = run._State(company)
 	sides = {}
 	for kind in rules.Kind:
 		doctype = rules.doctype_of(kind)
-		mode = site.sync_mode(doctype)
-		if mode is settings_rules.SyncMode.OFF:
+		if not site.sync_on(company, doctype):
 			# The mappings of a kind that takes no part are read all the same: a project is compared under the
 			# customer of Kimai its customer is mapped to, whether customers go to Kimai or not.
-			sides[kind] = Side(mode, mapped=_mapped(kind))
+			sides[kind] = Side(False, mapped=_mapped(company, kind))
 			continue
 		if state.client is None:
-			state.client = site.client()
-		sides[kind] = Side(mode, _records(kind, doctype), _held(state, kind), _mapped(kind))
+			state.client = site.client(company)
+		sides[kind] = Side(True, _records(company, kind, doctype), _held(state, kind), _mapped(company, kind))
 	found = reconcile_rules.plan(
 		sides[rules.Kind.CUSTOMER],
 		sides[rules.Kind.PROJECT],
 		sides[rules.Kind.ACTIVITY],
-		create=site.sync_action(settings_rules.SYNC_CREATE),
+		create=site.sync_action(company, settings_rules.SYNC_CREATE),
 	)
 	# The bound is read here and nowhere after: what an answer lists and what is carried out are one plan.
 	return _Read(found.first(api_contract.MAX_SYNC_ROWS), state)
 
 
-def _records(kind: rules.Kind, doctype: str) -> tuple[Record, ...]:
+def _records(company: str, kind: rules.Kind, doctype: str) -> tuple[Record, ...]:
 	"""Every record of a DocType of ERPNext as the rules compare it, read with the fields the run reads of a noted
 	record."""
 	import frappe
 
 	named = run.NAME_FIELDS[doctype]
-	wanted = ["name", named, *run.USE_FIELDS[doctype], fields.FIELD]
+	wanted = ["name", named, *run.USE_FIELDS[doctype]]
 	if kind is rules.Kind.PROJECT:
-		wanted.append("customer")
+		wanted += ["customer", "company"]
+	releases = set(
+		frappe.get_all(
+			site.RELEASE, filters={"company": company, "reference_doctype": doctype}, pluck="reference_name"
+		)
+	)
 	return tuple(
 		Record(
 			record=row.name,
@@ -235,7 +240,9 @@ def _records(kind: rules.Kind, doctype: str) -> tuple[Record, ...]:
 			in_use=rules.visible(
 				kind, disabled=row.get("disabled"), status=row.get("status"), is_active=row.get("is_active")
 			),
-			released=settings_rules.is_released(row[fields.FIELD]),
+			released=settings_rules.is_released(
+				release=row.name in releases, company=company, record_company=row.get("company")
+			),
 			customer=row.get("customer") or None,
 		)
 		for row in frappe.get_all(doctype, fields=wanted)
@@ -252,12 +259,14 @@ def _held(state, kind: rules.Kind) -> tuple[Held, ...]:
 	)
 
 
-def _mapped(kind: rules.Kind) -> dict[int, str]:
+def _mapped(company: str, kind: rules.Kind) -> dict[int, str]:
 	import frappe
 
 	from stempelwerk.mapping import site as mapping_site
 
-	rows = frappe.get_all(mapping_site.DOCTYPE, filters={"kind": kind.value}, fields=["kimai_id", "target"])
+	rows = frappe.get_all(
+		mapping_site.DOCTYPE, filters={"company": company, "kind": kind.value}, fields=["kimai_id", "target"]
+	)
 	return {row.kimai_id: row.target for row in rows}
 
 
@@ -302,8 +311,8 @@ def _carry_out(read: _Read, until: float) -> Result:
 		started=started,
 		finished=datetime.now(UTC),
 	)
-	result = dataclasses.replace(result, open=run._open())
-	run._store(result)
+	result = dataclasses.replace(result, open=run._open(state.company))
+	run._store(state.company, result)
 	return result
 
 
@@ -322,10 +331,17 @@ def _one(state, note, *, row: Row) -> Outcome:
 	kind, record = note.kind, note.record
 	customer = None
 	if kind == rules.Kind.PROJECT:
-		mapped = run._kimai_ids_of(rules.Kind.CUSTOMER, row.customer)
+		mapped = run._kimai_ids_of(state.company, rules.Kind.CUSTOMER, row.customer)
 		if len(mapped) != 1 or row.kimai_customer not in (None, mapped[0]):
-			return run._pending(kind, record, None, run.CUSTOMER_NOT_SYNCED)
+			return run._pending(state.company, kind, record, None, run.CUSTOMER_NOT_SYNCED)
 		customer = mapped[0]
 	return run._send(
-		state, run._note_of(kind, record), kind, record, row.name, customer, show=False, again=True
+		state,
+		run._note_of(state.company, kind, record),
+		kind,
+		record,
+		row.name,
+		customer,
+		show=False,
+		again=True,
 	)

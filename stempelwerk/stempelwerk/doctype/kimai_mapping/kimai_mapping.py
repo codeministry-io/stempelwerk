@@ -9,6 +9,8 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 
+from stempelwerk import keys
+from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import rules, site
 
 
@@ -21,14 +23,28 @@ class KimaiMapping(Document):
 	if TYPE_CHECKING:
 		from frappe.types import DF
 
+		company: DF.Link
 		hidden_in_kimai: DF.Check
 		kimai_id: DF.Int
 		kimai_name: DF.Data | None
 		kind: DF.Literal["Customer", "Project", "Activity", "User"]
+		mapping_key: DF.Data | None
+		provider: DF.Data | None
 		sent_fingerprint: DF.Data | None
 		target: DF.DynamicLink
 		target_doctype: DF.Link | None
 	# end: auto-generated types
+
+	def autoname(self):
+		# Runs before validate; what cannot be a name yet is refused there with its reason.
+		try:
+			kimai_id = rules.read_kimai_id(self.kimai_id)
+			self.name = rules.document_name(self._connection_id(), self.kind, kimai_id)
+		except rules.MappingError:
+			self.name = frappe.generate_hash(length=10)
+
+	def _connection_id(self) -> str:
+		return kimai_site.connection(self.company).connection_id
 
 	def _validate_links(self):
 		# Frappe checks the links on insert and save before any hook of the controller runs, and the Dynamic Link
@@ -52,12 +68,17 @@ class KimaiMapping(Document):
 		# Kind, Kimai ID and target are checked by now; the row of the pure table holds them to the same rules
 		# the fetch applies when it reads the table.
 		row = rules.MappingRow(self.kind, self.kimai_id, self.target)
-		name = rules.document_name(row.kind, row.kimai_id)
-		if self.name != name:
+		connection_id = self._connection_id()
+		self.provider = keys.KIMAI
+		self.mapping_key = keys.mapping_key(connection_id, row.kind.value, row.kimai_id)
+		name = rules.document_name(connection_id, row.kind, row.kimai_id)
+		if self.is_new() and self.name != name:
 			# The name is the primary key that keeps one row per Kimai thing; a row named otherwise, by an import
 			# or a posted name, would slip past it.
 			frappe.throw(
-				_("This row must be named {0}, after its kind and Kimai ID.").format(frappe.bold(name)),
+				_("This row must be named {0}, after its connection, kind and Kimai ID.").format(
+					frappe.bold(name)
+				),
 				frappe.ValidationError,
 			)
 		self.check_unique()
@@ -68,13 +89,13 @@ class KimaiMapping(Document):
 		# insert and _save), and has_value_changed is True for a row without a version before it
 		# (frappe/model/document.py at v16.61.0). A save that leaves the target as it was changes no draft.
 		if self.has_value_changed("target"):
-			self.flags[site.APPLIED_FLAG] = site.apply_mapping(self.kind, self.kimai_id)
+			self.flags[site.APPLIED_FLAG] = site.apply_mapping(self.company, self.kind, self.kimai_id)
 
 	def after_delete(self):
 		# Not on_trash: frappe.delete_doc runs on_trash while the row is still in the table and after_delete once it
 		# is gone (frappe/model/delete_doc.py:178 and 197-198 at v16.61.0), and the drafts must be resolved against
 		# the table without it.
-		site.apply_mapping(self.kind, self.kimai_id)
+		site.apply_mapping(self.company, self.kind, self.kimai_id)
 
 	def keep_what_the_sync_wrote(self):
 		"""Take "Sent Fingerprint" and "Hidden in Kimai" back to what the row holds in the database, whatever the
@@ -123,6 +144,9 @@ class KimaiMapping(Document):
 		if not before:
 			return
 		messages = {
+			"company": _(
+				"The company cannot be changed once the row is saved. Delete the row and make a new one."
+			),
 			"kind": _("The kind cannot be changed once the row is saved. Delete the row and make a new one."),
 			"kimai_id": _(
 				"The Kimai ID cannot be changed once the row is saved. Delete the row and make a new one."
@@ -138,7 +162,10 @@ class KimaiMapping(Document):
 		if not self.is_new():
 			return
 		existing = frappe.db.get_value(
-			"Kimai Mapping", {"kind": self.kind, "kimai_id": self.kimai_id}, ["name", "target"], as_dict=True
+			"Kimai Mapping",
+			{"company": self.company, "kind": self.kind, "kimai_id": self.kimai_id},
+			["name", "target"],
+			as_dict=True,
 		)
 		if existing:
 			frappe.throw(
@@ -153,14 +180,21 @@ class KimaiMapping(Document):
 		record nobody may use any more. Frappe's own link check is skipped with ignore_links, this one is not."""
 		# Customer and Activity Type carry the flag. Project and Employee carry a status instead, which this row
 		# does not judge: a completed project or a former employee may still have time left to bill.
-		fields = (
-			["name", "disabled"] if frappe.get_meta(self.target_doctype).has_field("disabled") else ["name"]
-		)
+		meta = frappe.get_meta(self.target_doctype)
+		fields = ["name", *(field for field in ("disabled", "company") if meta.has_field(field))]
 		values = frappe.db.get_value(self.target_doctype, self.target, fields, as_dict=True)
 		if not values:
 			frappe.throw(
 				_("{0} {1} does not exist.").format(_(self.target_doctype), frappe.bold(self.target)),
 				frappe.LinkValidationError,
+			)
+		# A project and an employee belong to one company; a Timesheet never leaves the one of its connection.
+		if self.has_value_changed("target") and rules.of_other_company(self.company, values.get("company")):
+			frappe.throw(
+				_("{0} {1} belongs to another company than this connection.").format(
+					_(self.target_doctype), frappe.bold(self.target)
+				),
+				frappe.ValidationError,
 			)
 		if values.get("disabled"):
 			frappe.throw(

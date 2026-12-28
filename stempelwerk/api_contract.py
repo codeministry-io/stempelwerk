@@ -90,6 +90,7 @@ class Field(StrEnum):
 
 	KIND = "kind"
 	KIMAI_ID = "kimai_id"
+	COMPANY = "company"
 	TARGET = "target"
 	PERIOD = "period"
 	CUSTOMER = "customer"
@@ -160,16 +161,19 @@ def _text(field: Field, value: object, limit: int = MAX_NAME) -> str:
 
 @dataclass(frozen=True, slots=True)
 class MappingRequest:
-	"""A mapping the page asks for: the Kimai thing of a kind and id, and the ERPNext document it maps to."""
+	"""A mapping the page asks for: the company whose connection it belongs to, the Kimai thing of a kind and id, and
+	the ERPNext document it maps to."""
 
+	company: str
 	kind: MappingKind
 	kimai_id: int
 	target: str
 
 
-def read_mapping(kind: object, kimai_id: object, target: object) -> MappingRequest:
-	"""A mapping: `kind` one of "Customer", "Project", "Activity", "User"; `kimai_id` a positive whole number or its
+def read_mapping(company: object, kind: object, kimai_id: object, target: object) -> MappingRequest:
+	"""A mapping: `company` the name of a company; `kind` one of "Customer", "Project", "Activity", "User"; `kimai_id` a positive whole number or its
 	ASCII digits without a leading zero; `target` the name of the ERPNext document of the kind's DocType."""
+	named = _text(Field.COMPANY, company)
 	kind_text = _text(Field.KIND, kind)
 	try:
 		mapped_kind = MappingKind(kind_text)
@@ -181,7 +185,7 @@ def read_mapping(kind: object, kimai_id: object, target: object) -> MappingReque
 		number = read_kimai_id(kimai_id)
 	except MappingError:
 		raise ContractError(Code.NOT_AN_ID, Field.KIMAI_ID) from None
-	return MappingRequest(mapped_kind, number, _text(Field.TARGET, target))
+	return MappingRequest(named, mapped_kind, number, _text(Field.TARGET, target))
 
 
 # --- the requests of the overview -------------------------------------------------------------------------------
@@ -410,7 +414,7 @@ METHODS: tuple[Method, ...] = (
 	Method(
 		"map",
 		"POST",
-		(Field.KIND.value, Field.KIMAI_ID.value, Field.TARGET.value),
+		(Field.COMPANY.value, Field.KIND.value, Field.KIMAI_ID.value, Field.TARGET.value),
 		("mapping", "mapped", "unmapped", "not_saved", "affected", "affected_total", "affected_more"),
 		"Saves the mapping and applies it, without a fetch, to every Timesheet of the same Kimai value, as MapResult: "
 		"the record, how many entries it mapped, how many still wait and how many it could not change, and each "
@@ -500,12 +504,15 @@ class FetchQueued:
 
 @dataclass(frozen=True, slots=True)
 class FetchStatus:
-	"""The answer of fetch_status and the message of FETCH_EVENT: `last_run`, the last run of the fetch log with
+	"""The state of one connection, in the answer of fetch_status and as the message of FETCH_EVENT: `company`,
+	`enabled`, whether its scheduled fetch is on, `last_run`, the last run of the fetch log with
 	LAST_RUN_KEYS, or None before the first, reduced for a user who may not read that log (`without_log`); `running`, whether a fetch runs at this moment, the scheduler's or one
 	asked for; `queued`, whether a fetch asked for with fetch_now waits in the queue or has just been taken from it;
 	and `export_mark`, whether the export mark is switched on now, as the overview says it. The page shows a fetch
 	as under way while either `running` or `queued` is true."""
 
+	company: str
+	enabled: bool
 	last_run: Mapping | None
 	running: bool
 	queued: bool
@@ -535,6 +542,8 @@ class FetchStatus:
 	def as_json(self) -> dict:
 		last = None if self.last_run is None else {key: self.last_run[key] for key in LAST_RUN_KEYS}
 		return {
+			"company": self.company,
+			"enabled": bool(self.enabled),
 			"last_run": last,
 			"running": bool(self.running),
 			"queued": bool(self.queued),
