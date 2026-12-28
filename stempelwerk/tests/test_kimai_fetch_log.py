@@ -13,6 +13,7 @@ from frappe.utils import get_datetime, get_system_timezone, now_datetime
 from stempelwerk import install
 from stempelwerk.kimai.fetch_result import Counters, Detail, FetchResult, Reason
 from stempelwerk.stempelwerk.doctype.kimai_fetch_log import kimai_fetch_log as fetch_log
+from stempelwerk.tests import site_data
 
 DOCTYPE = install.FETCH_LOG
 DETAIL = install.FETCH_LOG_DETAIL
@@ -57,6 +58,7 @@ COUNTER_FIELDS = {
 	"export_pending": "exports_pending",
 	"export_changed": "exports_changed",
 	"users": "kimai_users",
+	"undistributed": "entries_undistributed",
 	"own_only": "own_entries_only",
 }
 
@@ -70,13 +72,18 @@ def run(started: datetime = STARTED, **values) -> FetchResult:
 
 
 class KimaiFetchLogTest(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		self.company = site_data.company()
+		site_data.connection(self.company)
+
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
 		super().tearDown()
 
 	def stored(self, result: FetchResult):
-		return frappe.get_doc(DOCTYPE, fetch_log.store(result))
+		return frappe.get_doc(DOCTYPE, fetch_log.store(result, self.company))
 
 	def reader(self, *roles: str) -> str:
 		if not frappe.db.exists("User", READER):
@@ -94,9 +101,7 @@ class KimaiFetchLogTest(IntegrationTestCase):
 		return READER
 
 	def set_token(self, token: str | None):
-		settings = frappe.get_doc(install.SETTINGS)
-		settings.update({"enabled": 0, "api_token": token, "fetch_interval": "Hourly"})
-		settings.save()
+		site_data.connection(self.company, api_token=token)
 
 	def test_the_doctype_belongs_to_the_module_is_named_by_a_series_and_sorted_newest_first(self):
 		meta = frappe.get_meta(DOCTYPE)
@@ -201,7 +206,7 @@ class KimaiFetchLogTest(IntegrationTestCase):
 			doc.insert()
 
 	def test_a_desk_user_cannot_change_a_record(self):
-		name = fetch_log.store(run(counters=Counters(read=2, created=2)))
+		name = fetch_log.store(run(counters=Counters(read=2, created=2)), self.company)
 		frappe.set_user(self.reader("Accounts Manager"))
 		doc = frappe.get_doc(DOCTYPE, name)
 		doc.entries_read = 99
@@ -223,19 +228,20 @@ class KimaiFetchLogTest(IntegrationTestCase):
 		now = now_datetime().astimezone(ZoneInfo(get_system_timezone()))
 		# Every store first deletes what is past the retention, so the old record is stored last of the two: stored
 		# first, the store of the younger one would already delete it, before the newest run is the one to do so.
-		kept = fetch_log.store(run(now - timedelta(days=fetch_log.RETENTION_DAYS - 1)))
+		kept = fetch_log.store(run(now - timedelta(days=fetch_log.RETENTION_DAYS - 1)), self.company)
 		old = fetch_log.store(
 			run(
 				now - timedelta(days=fetch_log.RETENTION_DAYS + 3),
 				counters=Counters(refused=1),
 				details=[Detail(3, Reason.UNREADABLE, "no begin")],
-			)
+			),
+			self.company,
 		)
 		self.assertTrue(frappe.db.exists(DOCTYPE, old))
 		self.assertTrue(frappe.db.exists(DETAIL, {"parent": old}))
 		self.assertTrue(frappe.db.exists(DOCTYPE, kept))
 
-		newest = fetch_log.store(run(now - timedelta(minutes=5)))
+		newest = fetch_log.store(run(now - timedelta(minutes=5)), self.company)
 
 		self.assertFalse(frappe.db.exists(DOCTYPE, old))
 		self.assertFalse(frappe.db.exists(DETAIL, {"parent": old}))
@@ -245,7 +251,7 @@ class KimaiFetchLogTest(IntegrationTestCase):
 		self.assertFalse(frappe.db.exists("Deleted Document", {"deleted_name": old}))
 
 	def test_removal_takes_the_copies_of_deleted_records_and_the_series(self):
-		name = fetch_log.store(run(counters=Counters(read=1, created=1)))
+		name = fetch_log.store(run(counters=Counters(read=1, created=1)), self.company)
 		frappe.delete_doc(DOCTYPE, name, ignore_permissions=True)
 		self.assertTrue(frappe.db.exists("Deleted Document", {"deleted_doctype": DOCTYPE}))
 

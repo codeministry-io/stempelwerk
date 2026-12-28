@@ -60,6 +60,7 @@ def row(**values) -> dict:
 		"timesheet": "TS-2026-00007",
 		"kimai_id": "4711",
 		"date": datetime.date(2026, 11, 3),
+		"company": "Example Works Ltd",
 		"hours": Decimal("1.500000000"),
 		"description": "Invented work on the example project",
 		"customer": "Example Customer",
@@ -384,6 +385,7 @@ def test_a_row_reads_as_the_entry_the_page_shows():
 		"timesheet": "TS-2026-00007",
 		"kimai_id": 4711,
 		"date": "2026-11-03",
+		"company": "Example Works Ltd",
 		"hours": 1.5,
 		"description": "Invented work on the example project",
 		"customer": {

@@ -430,11 +430,16 @@ def test_every_field_tells_the_bookkeeper_what_it_does_and_breaks_carry_no_text_
 			assert field["label"] and field["description"], field["fieldname"]
 
 
-def test_only_the_system_manager_and_the_accounts_manager_may_read_and_change_the_settings(doctype):
-	assert doctype["permissions"] == [
-		{"role": "System Manager", "read": 1, "write": 1},
-		{"role": "Accounts Manager", "read": 1, "write": 1},
-	]
+def test_only_the_system_manager_and_the_accounts_manager_may_read_and_change_a_connection_and_nobody_the_old_settings(
+	doctype,
+):
+	path = DOCTYPE_FILE.parents[1] / "kimai_connection" / "kimai_connection.json"
+	held = {row["role"]: row for row in json.loads(path.read_text(encoding="utf-8"))["permissions"]}
+	assert set(held) == {"System Manager", "Accounts Manager"}
+	assert all(row["read"] == row["write"] == 1 for row in held.values())
+	# With an empty list Frappe would give the System Manager every right (frappe/core/doctype/doctype/doctype.py:196-207
+	# at v16.68.0), so one row stands there for the role no person is given.
+	assert doctype["permissions"] == [{"role": "Administrator", "read": 1}]
 
 
 # --- whether a scheduled fetch is due ----------------------------------------------------------------------------

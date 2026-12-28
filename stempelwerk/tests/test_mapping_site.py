@@ -10,7 +10,7 @@ import frappe
 from stempelwerk.api_contract import MappingRequest
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import site as mapping_site
-from stempelwerk.mapping.rules import PROJECT_OF_OTHER_CUSTOMER, MappingKind, document_name
+from stempelwerk.mapping.rules import PROJECT_OF_OTHER_CUSTOMER, MappingKind
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fetch_case import FetchCase
 from stempelwerk.timesheet_fields import MISSING_PART, STATE, State
@@ -25,7 +25,9 @@ class MappingSiteTest(FetchCase):
 	def save(self, kind: str, kimai_id: int, target: str):
 		"""save_mapping as the page will call it, with Kimai out of reach: nothing here may read from it."""
 		with patch.object(kimai_site, "client", side_effect=AssertionError("Kimai was asked")):
-			return mapping_site.save_mapping(MappingRequest(MappingKind(kind), kimai_id, target))
+			return mapping_site.save_mapping(
+				MappingRequest(self.company, MappingKind(kind), kimai_id, target)
+			)
 
 	def unmap_quietly(self, kind: str, kimai_id: int):
 		"""Delete a row with Kimai out of reach as well."""
@@ -65,7 +67,7 @@ class MappingSiteTest(FetchCase):
 
 		result = self.save("Project", self.kimai_project, self.project)
 
-		self.assertEqual(result.mapping, document_name("Project", self.kimai_project))
+		self.assertEqual(result.mapping, self.mapping_name("Project", self.kimai_project))
 		self.assertEqual(result.mapped, 2)
 		for entry_id in (first, second):
 			doc = self.assert_state(entry_id, State.MAPPED)
@@ -115,7 +117,7 @@ class MappingSiteTest(FetchCase):
 
 		result = self.save("Project", self.kimai_project, second_project)
 
-		self.assertEqual(result.mapping, document_name("Project", self.kimai_project))
+		self.assertEqual(result.mapping, self.mapping_name("Project", self.kimai_project))
 		# It was mapped before and is mapped still: the change made no entry newly mapped.
 		self.assertEqual(result.mapped, 0)
 		self.assertEqual(frappe.db.get_value("Kimai Mapping", result.mapping, "target"), second_project)
@@ -153,7 +155,7 @@ class MappingSiteTest(FetchCase):
 		second_type = site_data.activity_type(name="Mapping Site Second Consulting")
 		entry_id = self.entry()
 		self.run_fetch()
-		row = frappe.get_doc("Kimai Mapping", document_name("Activity", self.kimai_activity))
+		row = frappe.get_doc("Kimai Mapping", self.mapping_name("Activity", self.kimai_activity))
 
 		row.target = second_type
 		row.save()

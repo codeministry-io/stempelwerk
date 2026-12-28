@@ -12,7 +12,6 @@ import frappe
 from stempelwerk import api, api_contract
 from stempelwerk.kimai import fetch
 from stempelwerk.kimai import site as kimai_site
-from stempelwerk.mapping.rules import document_name
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fetch_case import FetchCase
 from stempelwerk.timesheet_fields import MISSING_PART, STATE
@@ -38,10 +37,17 @@ class TestApiMap(FetchCase):
 		self.assertEqual((doc.get(STATE), doc.get(MISSING_PART) or ""), (state, missing))
 
 	def map_new_project(self, target: str | None = None) -> dict:
-		return api.map(kind="Project", kimai_id=str(self.kimai_new_project), target=target or self.project)
+		return api.map(
+			company=self.company,
+			kind="Project",
+			kimai_id=str(self.kimai_new_project),
+			target=target or self.project,
+		)
 
 	def assert_nothing_mapped(self):
-		self.assertFalse(frappe.db.exists("Kimai Mapping", document_name("Project", self.kimai_new_project)))
+		self.assertFalse(
+			frappe.db.exists("Kimai Mapping", self.mapping_name("Project", self.kimai_new_project))
+		)
 		self.assert_state(self.waiting, "Unmapped", "Project")
 
 	def test_mapping_from_the_page_resolves_the_entry_without_a_fetch(self):
@@ -56,7 +62,7 @@ class TestApiMap(FetchCase):
 		self.assertEqual(
 			answer,
 			{
-				"mapping": document_name("Project", self.kimai_new_project),
+				"mapping": self.mapping_name("Project", self.kimai_new_project),
 				"mapped": 1,
 				"unmapped": 0,
 				"not_saved": 0,

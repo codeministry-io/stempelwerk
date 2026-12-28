@@ -156,10 +156,10 @@ class ExportNeverEarlyTest(MarkCase):
 		ids = [self.entry(), self.entry()]
 		real = export.settle
 
-		def failing(names, client, **options):
+		def failing(names, client, company, **options):
 			if names:
 				raise RuntimeError("invented failure")
-			return real(names, client, **options)
+			return real(names, client, company, **options)
 
 		with patch.object(export, "settle", failing):
 			result = self.run_fetch()

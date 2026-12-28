@@ -72,7 +72,13 @@ class TestDetail:
 		assert Detail(5, "not_saved", "refused by ERPNext").reason is Reason.NOT_SAVED
 
 	def test_the_reason_values_are_stable(self):
-		assert [reason.value for reason in Reason] == ["unreadable", "not_saved", "export", "own_only"]
+		assert [reason.value for reason in Reason] == [
+			"unreadable",
+			"not_saved",
+			"export",
+			"own_only",
+			"undistributed",
+		]
 
 	@pytest.mark.parametrize("reason", ["broken", 3, None])
 	def test_an_unknown_reason_is_refused(self, reason):

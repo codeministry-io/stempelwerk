@@ -61,7 +61,7 @@ class TestApiInterface(IntegrationTestCase):
 		self.assertEqual(frappe.local.response["refusal"], "bad_page")
 		frappe.local.response.pop("refusal")
 		with self.assertRaises(frappe.ValidationError):
-			api.map(kind="Team", kimai_id="1", target="Invented")
+			api.map(company="Invented Company", kind="Team", kimai_id="1", target="Invented")
 		self.assertEqual(frappe.local.response["refusal"], "bad_kind")
 
 	def test_a_call_without_a_role_of_the_page_leaves_not_permitted_in_the_response(self):

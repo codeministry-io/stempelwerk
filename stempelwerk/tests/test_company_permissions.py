@@ -1,0 +1,149 @@
+"""A user whose User Permission names one company sees and starts nothing of the connection of another one: not over a
+method of the app, not over a document or a list, and not in an event."""
+
+from unittest.mock import patch
+
+import frappe
+
+from stempelwerk import api, api_contract
+from stempelwerk.kimai import fetch
+from stempelwerk.sync import run
+from stempelwerk.tests.release_case import ReleaseCase
+
+PERIOD = "2026-11-01..2026-12-31"
+USER = "one-company-only@example.com"
+ROLES = ("System Manager", "Accounts Manager", "Accounts User", "Projects Manager", "Sales Manager")
+OWN = (
+	"Kimai Connection",
+	"Kimai Mapping",
+	"Kimai Fetch Log",
+	"Kimai Sync Log",
+	"Kimai Sync Item",
+	"Stempelwerk Release",
+)
+
+
+class CompanyPermissionsTest(ReleaseCase):
+	def setUp(self):
+		super().setUp()
+		for side in self.sides:
+			side.entry()
+			side.released = self.customer(f"Invented Released For {side.url}")
+			self.release(side, "Customer", side.released)
+			with patch.object(frappe, "publish_realtime"):
+				fetch.fetch_and_log(side.company)
+			frappe.cache.delete(fetch.lock_key(side.company))
+		for side in self.sides:
+			run.run_locked(side.company)
+		for side in self.sides:
+			self.release(side, "Activity Type", side.activity_type)
+			frappe.get_doc("Activity Type", side.activity_type).save()
+		if not frappe.db.exists("User", USER):
+			frappe.get_doc(
+				{
+					"doctype": "User",
+					"email": USER,
+					"first_name": "Invented One Company",
+					"send_welcome_email": 0,
+					"roles": [{"role": role} for role in ROLES],
+				}
+			).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": USER, "allow": "Company", "for_value": self.a.company}
+		).insert(ignore_permissions=True)
+		self.foreign = {
+			doctype: frappe.get_all(doctype, filters={"company": self.b.company}, pluck="name")
+			for doctype in OWN
+		}
+		self.other = self.b.company
+		frappe.set_user(USER)
+
+	def test_every_method_refuses_the_other_company_the_same_way_as_one_that_does_not_exist(self):
+		arguments = {
+			"period": PERIOD,
+			"customer": None,
+			"state": None,
+			"page": None,
+			"kind": "Customer",
+			"kimai_id": 7,
+			"target": self.b.customer,
+			"plan": "a" * 64,
+			"record_type": "Customer",
+			"records": [self.b.customer],
+		}
+		tried = 0
+		for method in api_contract.METHODS:
+			if "company" not in method.arguments:
+				continue
+			sentences = set()
+			for company in (self.other, "Invented Company Nobody Has"):
+				values = {name: arguments[name] for name in method.arguments if name != "company"}
+				with self.subTest(method=method.name, company=company):
+					frappe.clear_messages()
+					with (
+						patch.object(frappe, "enqueue") as enqueue,
+						self.assertRaises(frappe.PermissionError) as refused,
+					):
+						getattr(api, method.name)(**values, company=company)
+					enqueue.assert_not_called()
+					sentences.add(str(refused.exception))
+			self.assertEqual(len(sentences), 1, method.name)
+			tried += 1
+		self.assertEqual(tried, len(api_contract.METHODS) - 1)
+
+	def test_without_a_company_every_answer_is_about_the_own_one_alone(self):
+		with patch.object(frappe, "enqueue") as enqueue:
+			answers = {
+				"fetch_now": api.fetch_now(),
+				"fetch_status": api.fetch_status(),
+				"overview": api.overview(period=PERIOD),
+				"entries": api.entries(period=PERIOD),
+				"setup_status": api.setup_status(),
+				"releases": api.releases(record_type="Customer", records=[self.a.released, self.b.released]),
+			}
+		self.assertEqual([call.kwargs["company"] for call in enqueue.call_args_list], [self.a.company])
+		for name, answer in answers.items():
+			with self.subTest(method=name):
+				text = frappe.as_json(answer)
+				self.assertIn(self.a.company, text) if name != "overview" else None
+				self.assertNotIn(self.other, text)
+		self.assertEqual(answers["overview"]["totals"]["all"]["entries"], 1)
+		self.assertEqual({row["customer"] for row in answers["overview"]["customers"]}, {self.a.customer})
+		self.assertEqual(answers["overview"]["without_customer"]["entries"], 0)
+		self.assertEqual(len(answers["entries"]["entries"]), 1)
+
+	def test_no_document_and_no_list_of_the_app_shows_the_other_company(self):
+		for doctype in OWN:
+			with self.subTest(doctype=doctype):
+				self.assertTrue(self.foreign[doctype], "nothing to hide, so the test would say nothing")
+				self.assertNotIn(self.other, frappe.get_list(doctype, pluck="company", limit=0))
+				for name in self.foreign[doctype]:
+					self.assertFalse(frappe.has_permission(doctype, "read", doc=name))
+
+	def test_the_methods_of_the_form_refuse_the_other_connection(self):
+		calls = {
+			"check_connection": {},
+			"kimai_customer_choices": {},
+			"sharing": {},
+			"move_address": {"kimai_url": "https://new.example.com", "api_token": "invented-new-token"},
+		}
+		requests = len(self.b.kimai.requests)
+		for method, values in calls.items():
+			with self.subTest(method=method), self.assertRaises(frappe.PermissionError):
+				# As the form sends it: a document with a name, whatever else stands in it.
+				doc = frappe.get_doc(
+					{"doctype": "Kimai Connection", "name": self.other, "company": self.a.company}
+				)
+				getattr(doc, method)(**values)
+		self.assertEqual(len(self.b.kimai.requests), requests)
+
+	def test_no_event_about_the_other_company_reaches_the_user(self):
+		frappe.set_user("Administrator")
+		for side, expected in ((self.a, True), (self.b, False)):
+			with patch.object(frappe, "publish_realtime") as publish:
+				fetch.fetch_and_log(side.company)
+			calls = [call for call in publish.call_args_list if call.args[:1] == (api_contract.FETCH_EVENT,)]
+			self.assertTrue(all(call.kwargs["user"] for call in calls))
+			users = {call.kwargs["user"] for call in calls}
+			self.assertEqual(USER in users, expected)
+			frappe.cache.delete(fetch.lock_key(side.company))

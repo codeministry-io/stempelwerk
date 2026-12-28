@@ -198,7 +198,8 @@
 			"export_pending",
 			"export_changed",
 			"users",
-			"own_only"
+			"own_only",
+			"undistributed"
 		],
 		"mark_counts": [
 			"marked",

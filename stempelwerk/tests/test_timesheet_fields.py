@@ -123,13 +123,14 @@ def test_the_section_shows_only_on_a_timesheet_that_comes_from_kimai():
 	assert [f["fieldname"] for f in FIELDS if "depends_on" in f] == [SECTION]
 
 
-def test_the_kimai_id_is_a_unique_nullable_text_column_and_never_a_number():
+def test_the_kimai_id_is_a_nullable_text_column_and_never_a_number_and_the_entry_key_alone_is_unique():
 	field = by_name(KIMAI_ID)
 	# An Int column is NOT NULL DEFAULT 0 in Frappe, so every Timesheet without a Kimai id would collide on 0.
 	assert field["fieldtype"] == "Data"
-	assert field["unique"] == 1
+	# Two connections count their entries from 1 each: the key with provider and instance is what no two share.
+	assert not field.get("unique")
 	assert "length" not in field
-	assert [f["fieldname"] for f in FIELDS if f.get("unique")] == [KIMAI_ID, ENTRY_KEY]
+	assert [f["fieldname"] for f in FIELDS if f.get("unique")] == [ENTRY_KEY]
 
 
 def test_the_states_are_a_closed_set_with_stable_values_and_an_empty_first_option():

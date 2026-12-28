@@ -230,7 +230,21 @@ def test_the_reasons_of_a_delete_refused_before_kimai_was_asked_say_when_to_try_
 
 def test_the_reason_of_a_delete_refused_while_the_mark_is_switched_off_names_both_switches():
 	text = messages.release_mark_off_text(identity)
-	assert "switched off in the Stempelwerk Settings" in text
+	assert "switched off in the Kimai connection" in text
 	assert '"Mark entries as exported after import"' in text
 	assert '"Release the mark when a Timesheet is deleted"' in text
 	assert messages.release_mark_off_text(marked) == f"[{text}]"
+
+
+def test_the_customer_of_no_connection_is_named_with_its_id_and_the_entries_that_wait():
+	text = messages.undistributed_text(42, "Invented Customer", 3, identity)
+	assert "42" in text and "3 entries" in text
+	# The log cuts a long text at the end, so the name stands there and the id stays.
+	assert text.endswith("Invented Customer")
+	assert messages.undistributed_text(42, "Invented Customer", 3, marked).startswith("[")
+
+
+def test_a_migration_that_waits_says_where_to_read_how_it_goes_on():
+	text = messages.migration_pending_text(identity)
+	assert "Error Log" in text and "0.3.0" in text
+	assert messages.migration_pending_text(marked) == f"[{text}]"

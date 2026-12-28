@@ -95,6 +95,11 @@ testpaths = [
   "stempelwerk/tests/test_sync_result.py",
   "stempelwerk/tests/test_reconcile_rules.py",
   "stempelwerk/tests/test_sync_timeout_passes.py",
+  "stempelwerk/tests/test_keys.py",
+  "stempelwerk/tests/test_release_rules.py",
+  "stempelwerk/tests/test_connection_schema.py",
+  "stempelwerk/tests/test_connection_access.py",
+  "stempelwerk/tests/test_fetch_split.py",
 ]
 addopts = "--strict-markers"
 
@@ -103,6 +108,7 @@ addopts = "--strict-markers"
 # module as they are added; a module that imports Frappe is tested with a bench and stays out of this list.
 source = [
   "stempelwerk.about",
+  "stempelwerk.keys",
   "stempelwerk.kimai.records",
   "stempelwerk.kimai.client",
   "stempelwerk.mapping.rules",

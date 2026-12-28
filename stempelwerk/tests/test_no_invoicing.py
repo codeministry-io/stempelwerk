@@ -107,7 +107,12 @@ class TestNoInvoicing(FetchCase):
 		def every_call():
 			api.fetch_status()
 			api.setup_status()
-			api.map(kind="Project", kimai_id=str(self.kimai_new_project), target=self.project)
+			api.map(
+				company=self.company,
+				kind="Project",
+				kimai_id=str(self.kimai_new_project),
+				target=self.project,
+			)
 			with (
 				patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 				patch.object(frappe, "enqueue") as queued,

@@ -10,7 +10,7 @@ import frappe
 from stempelwerk import timesheet_events
 from stempelwerk.kimai import export
 from stempelwerk.kimai.client import ErrorCode
-from stempelwerk.tests.fake_kimai import TOKEN
+from stempelwerk.tests.fake_kimai import BASE_URL, TOKEN
 from stempelwerk.tests.mark_case import MarkCase
 from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT, KIMAI_ID
 
@@ -136,7 +136,7 @@ class TimesheetDeleteTest(DeleteCase):
 
 	def test_settings_without_the_kimai_address_refuse_the_delete_before_kimai_is_asked(self):
 		entry_id = self.marked_entry()
-		frappe.db.set_single_value("Stempelwerk Settings", "kimai_url", "")
+		frappe.db.set_value("Kimai Connection", self.company, "kimai_url", "")
 
 		self.refused(entry_id)
 
@@ -144,7 +144,7 @@ class TimesheetDeleteTest(DeleteCase):
 		self.assertTrue(self.exported(entry_id))
 		self.assertEqual(self.kimai.requests, [])
 		# The entry is not left locked for the round that marks or the delete that follows.
-		self.settings()
+		frappe.db.set_value("Kimai Connection", self.company, "kimai_url", BASE_URL)
 		self.delete(entry_id)
 		self.assertFalse(self.exported(entry_id))
 
@@ -253,7 +253,7 @@ class TimesheetDeleteTest(DeleteCase):
 		self.assertTrue(self.exported(entry_id))
 
 	def test_the_release_is_switched_on(self):
-		self.assertIs(export.releases_on_delete(), True)
+		self.assertIs(export.releases_on_delete(self.company), True)
 
 
 class TimesheetDeletePendingTest(DeleteCase):

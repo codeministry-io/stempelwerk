@@ -400,7 +400,7 @@ class InstallTest(IntegrationTestCase):
 		self.assertEqual(frappe.db.get_value("Workspace", install.WORKSPACE, "module"), install.MODULE)
 		self.assertEqual(
 			sorted(frappe.get_all("Page", filters={"module": install.MODULE}, pluck="name")),
-			sorted((install.PAGE, install.DASHBOARD_PAGE)),
+			sorted((install.PAGE, install.DASHBOARD_PAGE, install.ABOUT_PAGE)),
 		)
 		for doctype, fieldname in install.TRACES:
 			with self.subTest(doctype=doctype):

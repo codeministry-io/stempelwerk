@@ -10,7 +10,16 @@ from frappe.tests import IntegrationTestCase
 
 from stempelwerk import install, timesheet_fields
 from stempelwerk.tests import site_data
-from stempelwerk.timesheet_fields import DOCTYPE, FIELDS, KIMAI_ID, NAMES, STATE, State, kimai_id_value
+from stempelwerk.timesheet_fields import (
+	DOCTYPE,
+	ENTRY_KEY,
+	FIELDS,
+	KIMAI_ID,
+	NAMES,
+	STATE,
+	State,
+	kimai_id_value,
+)
 
 PROPERTIES = (
 	"fieldtype",
@@ -43,13 +52,14 @@ def custom_fields() -> dict[str, dict]:
 	}
 
 
-def timesheet(kimai_id: str | None = None):
+def timesheet(kimai_id: str | None = None, entry_key: str | None = None):
 	"""A Timesheet without time logs, the way a person or another app makes one, or with a Kimai id as the fetch
 	sets it."""
 	doc = frappe.new_doc(DOCTYPE)
 	doc.company = site_data.company()
 	if kimai_id is not None:
 		doc.set(KIMAI_ID, kimai_id)
+		doc.set(ENTRY_KEY, entry_key)
 		doc.set(STATE, State.UNMAPPED)
 	return doc.insert(ignore_permissions=True, ignore_mandatory=True)
 
@@ -78,15 +88,16 @@ class TimesheetFieldsTest(IntegrationTestCase):
 					expected = field.get(key, UNSET.get(key, 0))
 					self.assertEqual(row[key] or UNSET.get(key, 0), expected, key)
 
-	def test_the_kimai_id_has_a_unique_index_on_a_nullable_column(self):
-		self.assertTrue(frappe.db.get_column_index(f"tab{DOCTYPE}", KIMAI_ID, unique=True))
-		column = frappe.db.sql(f"show columns from `tab{DOCTYPE}` where Field = %s", KIMAI_ID, as_dict=True)[
+	def test_the_entry_key_has_a_unique_index_on_a_nullable_column_and_the_kimai_id_none(self):
+		self.assertTrue(frappe.db.get_column_index(f"tab{DOCTYPE}", ENTRY_KEY, unique=True))
+		self.assertFalse(frappe.db.get_column_index(f"tab{DOCTYPE}", KIMAI_ID, unique=True))
+		column = frappe.db.sql(f"show columns from `tab{DOCTYPE}` where Field = %s", ENTRY_KEY, as_dict=True)[
 			0
 		]
 		self.assertEqual(column.Null, "YES")
 		self.assertIsNone(column.Default)
 
-	def test_timesheets_without_a_kimai_id_are_saved_side_by_side_with_the_id_left_null(self):
+	def test_timesheets_without_a_kimai_id_are_saved_side_by_side_with_the_key_left_null(self):
 		"""Frappe stores an empty value of a unique field as NULL (get_valid_dict in frappe/model/document.py at
 		v16.61.0), and a unique index of MariaDB holds any number of NULLs."""
 		first = timesheet()
@@ -96,22 +107,25 @@ class TimesheetFieldsTest(IntegrationTestCase):
 		# NULL itself, not the empty text that Frappe's filter "is not set" would match as well.
 		table = frappe.qb.DocType(DOCTYPE)
 		null = (
-			frappe.qb.from_(table).select(table.name).where(table.name.isin(names) & table[KIMAI_ID].isnull())
+			frappe.qb.from_(table)
+			.select(table.name)
+			.where(table.name.isin(names) & table[ENTRY_KEY].isnull())
 		)
 		self.assertEqual(sorted(row[0] for row in null.run()), sorted(names))
 
-	def test_a_second_timesheet_with_the_same_kimai_id_is_refused(self):
-		timesheet(kimai_id=kimai_id_value(4711))
+	def test_a_second_timesheet_with_the_same_entry_key_is_refused_and_the_same_id_of_another_kimai_is_not(
+		self,
+	):
+		first, second = "kimai:invented-one:4711", "kimai:invented-two:4711"
+		timesheet(kimai_id=kimai_id_value(4711), entry_key=first)
 		with self.assertRaises(frappe.UniqueValidationError):
-			timesheet(kimai_id=kimai_id_value(4711))
+			timesheet(kimai_id=kimai_id_value(4711), entry_key=first)
 		frappe.db.rollback()
-		timesheet(kimai_id=kimai_id_value(4711))
-		timesheet(kimai_id=kimai_id_value(4712))
+		timesheet(kimai_id=kimai_id_value(4711), entry_key=first)
+		timesheet(kimai_id=kimai_id_value(4711), entry_key=second)
 		self.assertEqual(
-			frappe.get_all(
-				DOCTYPE, filters={KIMAI_ID: ["in", ["4711", "4712"]]}, pluck=KIMAI_ID, order_by=KIMAI_ID
-			),
-			["4711", "4712"],
+			frappe.get_all(DOCTYPE, filters={KIMAI_ID: "4711"}, pluck=ENTRY_KEY, order_by=ENTRY_KEY),
+			[first, second],
 		)
 
 	def test_every_field_is_read_only_on_the_form(self):

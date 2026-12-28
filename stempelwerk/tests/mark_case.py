@@ -84,4 +84,4 @@ class MarkCase(FetchCase):
 			self.assertNotIn(TOKEN, log.error or "")
 			self.assertNotIn(TOKEN, log.method or "")
 		self.assertFalse(result.mentions(TOKEN))
-		self.assertNotIn(TOKEN, frappe.get_doc("Kimai Fetch Log", store(result)).as_json())
+		self.assertNotIn(TOKEN, frappe.get_doc("Kimai Fetch Log", store(result, self.company)).as_json())

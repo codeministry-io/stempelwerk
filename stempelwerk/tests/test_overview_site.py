@@ -234,12 +234,12 @@ class OverviewTest(OverviewCase):
 	# --- the export mark ------------------------------------------------------------------------------------------
 
 	def test_the_overview_says_whether_the_export_mark_is_switched_on(self):
-		self.assertIs(overview_site.export_mark_on(), True)
+		self.assertIs(overview_site.export_mark_on(self.company), True)
 		self.assertIs(self.overview()["export_mark"], True)
 
 		self.settings(mark_after_import=0)
 
-		self.assertIs(overview_site.export_mark_on(), False)
+		self.assertIs(overview_site.export_mark_on(self.company), False)
 		self.assertIs(self.overview()["export_mark"], False)
 
 		self.settings(mark_after_import=1)

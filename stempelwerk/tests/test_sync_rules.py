@@ -567,25 +567,11 @@ def test_the_codes_of_the_switched_off_actions_are_stable():
 
 
 @pytest.mark.parametrize(
-	("in_use", "released_only", "released", "needed", "expected"),
-	[
-		(True, False, False, False, True),
-		(True, False, True, False, True),
-		(True, True, True, False, True),
-		(True, True, False, False, False),
-		(True, True, False, True, True),
-		(False, True, True, True, False),
-		(False, False, True, True, False),
-	],
+	("in_use", "released", "expected"),
+	[(True, True, True), (True, False, False), (False, True, False), (False, False, False)],
 )
-def test_a_mapped_record_is_shown_while_in_use_and_where_only_released_ones_go_while_released_or_needed(
-	in_use, released_only, released, needed, expected
-):
-	assert rules.shown(in_use, released_only=released_only, released=released, needed=needed) is expected
-
-
-def test_nothing_needs_a_record_unless_it_is_said():
-	assert rules.shown(True, released_only=True, released=False) is False
+def test_a_mapped_record_is_shown_while_it_is_in_use_and_released(in_use, released, expected):
+	assert rules.shown(in_use, released=released) is expected
 
 
 # --- the lifetime of the lock ---------------------------------------------------------------------------------------

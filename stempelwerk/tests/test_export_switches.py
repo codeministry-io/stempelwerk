@@ -1,16 +1,16 @@
-"""The two switches of the section "Actions in Kimai" in the Stempelwerk Settings: whether a fetch marks the entries
+"""The two switches of the section "Actions in Kimai" of a Kimai connection: whether a fetch marks the entries
 it stored as exported in Kimai, and whether deleting an imported Timesheet takes that mark back. Each is switched on
 and off here, on its own and together, against a fake Kimai that keeps every request it receives. Both are on as
-shipped, also on a site whose settings were saved before the switches existed."""
+shipped. What the settings of 0.3.0 held of them is carried over by the migration (test_migration.py)."""
 
 import frappe
 
-from stempelwerk import install, settings_rules
+from stempelwerk import settings_rules
 from stempelwerk.kimai import export
 from stempelwerk.kimai.client import ErrorCode
 from stempelwerk.tests.mark_case import MarkCase
 
-SETTINGS = "Stempelwerk Settings"
+CONNECTION = "Kimai Connection"
 MARK = "mark_after_import"
 RELEASE = "release_on_delete"
 
@@ -37,21 +37,10 @@ class SwitchCase(MarkCase):
 		"""Every request the fake Kimai received that is not a read."""
 		return [request for request in self.kimai.requests if request.method != "GET"]
 
-	def stored_value(self, fieldname: str):
-		rows = frappe.db.sql(
-			"select `value` from `tabSingles` where `doctype` = %s and `field` = %s", (SETTINGS, fieldname)
-		)
-		return rows[0][0] if rows else None
-
-	def forget(self, fieldname: str) -> None:
-		"""The settings as a site stored them before the switch existed: no value of the field at all."""
-		frappe.db.delete("Singles", {"doctype": SETTINGS, "field": fieldname})
-		frappe.db.value_cache.pop(SETTINGS, None)
-
 
 class ExportSwitchesFormTest(SwitchCase):
 	def test_the_section_with_both_switches_ends_its_tab_and_both_are_ticked_as_shipped(self):
-		meta = frappe.get_meta(SETTINGS)
+		meta = frappe.get_meta(CONNECTION)
 		start = [field.fieldname for field in meta.fields].index("section_kimai_actions")
 		last = [(field.fieldname, field.fieldtype, field.label) for field in meta.fields[start : start + 4]]
 
@@ -73,61 +62,16 @@ class ExportSwitchesFormTest(SwitchCase):
 			with self.subTest(mark=mark, release=release):
 				self.switch(mark=mark, release=release)
 
-				self.assertIs(export.marks_after_import(), mark)
-				self.assertIs(export.releases_on_delete(), release)
+				self.assertIs(export.marks_after_import(self.company), mark)
+				self.assertIs(export.releases_on_delete(self.company), release)
 
-	def test_settings_that_were_never_saved_read_both_switches_as_on_and_migrate_writes_nothing(self):
-		frappe.db.delete("Singles", {"doctype": SETTINGS})
-		frappe.db.value_cache.pop(SETTINGS, None)
+	def test_a_connection_saved_without_the_switches_has_both_on(self):
+		frappe.db.delete("Kimai Mapping", {"company": self.company})
+		frappe.db.delete(CONNECTION, {"name": self.company})
+		frappe.get_doc({"doctype": CONNECTION, "company": self.company}).insert()
 
-		install.ensure_switches()
-
-		self.assertEqual(frappe.db.count("Singles", {"doctype": SETTINGS}), 0)
-		self.assertIs(export.marks_after_import(), True)
-		self.assertIs(export.releases_on_delete(), True)
-		doc = frappe.get_single(SETTINGS)
-		self.assertEqual((doc.get(MARK), doc.get(RELEASE)), (1, 1))
-
-	def test_settings_saved_before_the_switches_existed_read_both_as_on_even_before_migrate(self):
-		self.forget(MARK)
-		self.forget(RELEASE)
-
-		self.assertIs(export.marks_after_import(), True)
-		self.assertIs(export.releases_on_delete(), True)
-
-	def test_migrate_ticks_the_switches_of_settings_saved_before_they_existed(self):
-		self.forget(MARK)
-		self.forget(RELEASE)
-
-		install.after_migrate()
-
-		self.assertEqual((self.stored_value(MARK), self.stored_value(RELEASE)), ("1", "1"))
-		doc = frappe.get_single(SETTINGS)
-		self.assertEqual((doc.get(MARK), doc.get(RELEASE)), (1, 1))
-		# The form saves what it shows, so the next save of anything else keeps both on.
-		doc.save(ignore_permissions=True)
-		self.assertIs(export.marks_after_import(), True)
-		self.assertIs(export.releases_on_delete(), True)
-
-	def test_migrate_leaves_a_switch_the_administrator_switched_off(self):
-		self.switch(mark=False, release=False)
-		modified = frappe.db.get_single_value(SETTINGS, "modified")
-
-		install.after_migrate()
-		install.after_migrate()
-
-		self.assertEqual((self.stored_value(MARK), self.stored_value(RELEASE)), ("0", "0"))
-		self.assertIs(export.marks_after_import(), False)
-		self.assertIs(export.releases_on_delete(), False)
-		self.assertEqual(frappe.db.get_single_value(SETTINGS, "modified"), modified)
-
-	def test_migrate_fills_only_the_switch_that_has_no_value(self):
-		self.switch(mark=False, release=True)
-		self.forget(RELEASE)
-
-		install.after_migrate()
-
-		self.assertEqual((self.stored_value(MARK), self.stored_value(RELEASE)), ("0", "1"))
+		self.assertIs(export.marks_after_import(self.company), True)
+		self.assertIs(export.releases_on_delete(self.company), True)
 
 
 class ExportSwitchesTest(SwitchCase):

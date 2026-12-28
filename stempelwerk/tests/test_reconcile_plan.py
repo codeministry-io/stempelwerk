@@ -29,8 +29,8 @@ FORM_SCRIPT = (
 	Path(api.__file__).resolve().parent
 	/ "stempelwerk"
 	/ "doctype"
-	/ "stempelwerk_settings"
-	/ "stempelwerk_settings.js"
+	/ "kimai_connection"
+	/ "kimai_connection.js"
 )
 A_PLAN = "0123456789abcdef" * 4
 
@@ -714,7 +714,7 @@ class FormScriptTest(PlanCase):
 	def script(self) -> str:
 		return FORM_SCRIPT.read_text(encoding="utf-8")
 
-	def test_the_script_calls_the_three_methods_and_the_connection_check_and_no_other(self):
+	def test_the_script_calls_the_three_methods_and_no_other_of_the_api(self):
 		named = set(re.findall(r"[\"'](stempelwerk\.[A-Za-z0-9_.]+)[\"']", self.script()))
 
 		self.assertEqual(
@@ -723,7 +723,6 @@ class FormScriptTest(PlanCase):
 				"stempelwerk.api.sync_plan",
 				"stempelwerk.api.sync_confirm",
 				"stempelwerk.api.sync_now",
-				"stempelwerk.stempelwerk.doctype.stempelwerk_settings.stempelwerk_settings.check_connection",
 			},
 		)
 		for name in SYNC_METHODS:
@@ -752,7 +751,7 @@ class FormScriptTest(PlanCase):
 		self.assertIn("frappe.ui.Dialog", script)
 		# The confirmation sends the checksum of the plan on the screen, and the button is off while the
 		# plan would write nothing.
-		self.assertRegex(script, r"args:\s*\{\s*plan:")
+		self.assertRegex(script, r"args:\s*\{\s*company,\s*plan:")
 		self.assertRegex(script, r"writes\s*(===|<=|<)\s*[01]|!\s*\w+\.writes")
 		self.assertIn('"stale"', script)
 

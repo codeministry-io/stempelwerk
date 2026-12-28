@@ -20,6 +20,7 @@ def fields(name: str) -> dict:
 CONNECTION = {
 	"company": ("Link", None),
 	"enabled": ("Check", "0"),
+	"provider": ("Data", "Kimai"),
 	"kimai_url": ("Data", None),
 	"api_token": ("Password", None),
 	"kimai_customers": ("Table", None),
