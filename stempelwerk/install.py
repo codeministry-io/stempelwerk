@@ -100,6 +100,7 @@ def after_uninstall():
 	remove_fields()
 	remove_menu()
 	remove_traces()
+	remove_secrets()
 	remove_fetch_log_traces()
 	remove_user_settings()
 	remove_scheduled_jobs()
@@ -199,6 +200,12 @@ def remove_traces():
 	extends, and that DocType is gone."""
 	for doctype, fieldname in TRACES:
 		frappe.db.delete(doctype, {fieldname: ["in", DOCTYPES]})
+
+
+def remove_secrets():
+	"""Delete the encrypted API token of every connection. Frappe deletes the stored passwords of a single DocType only
+	(frappe/installer.py:541 at v16.68.0) and drops the table of any other, which leaves its passwords in __Auth."""
+	frappe.db.delete("__Auth", {"doctype": ["in", DOCTYPES]})
 
 
 def remove_deleted_copies():
