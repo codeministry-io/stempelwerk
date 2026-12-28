@@ -184,8 +184,9 @@ from its HTML page. The JSON files are the sources: change them, never the gener
 lines of the code it stands for, so a diagram is rendered again when those move.
 
 ```sh
-node <archify>/bin/archify.mjs finalize architecture docs/architecture.archify.json docs/architecture.html --repo-root . --quality showcase --json
+node <archify>/bin/archify.mjs finalize architecture docs/architecture.archify.json docs/architecture.html --repo-root . --quality showcase --no-update-notice --json
 node <archify>/bin/export-svg.mjs docs/architecture.html docs/architecture.svg
 ```
 
 The other two are rendered the same way, with `lifecycle` and `sequence` as the type.
+`export-svg.mjs` does not overwrite an existing file, so remove the old `.svg` first.

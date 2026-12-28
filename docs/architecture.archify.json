@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "0a1fd7082ac95622b5873bd3a5a80f28e5d44293"
+      "revision": "8395b2bc37fed0792894fce77a6774cacf83bc9a"
     }
   },
   "components": [
@@ -17,7 +17,7 @@
       "id": "kimai",
       "type": "external",
       "label": "Kimai",
-      "sublabel": "REST API 2.74",
+      "sublabel": "REST API 2.77",
       "sources": [
         {
           "path": "docs/kimai.md",
@@ -55,7 +55,7 @@
         {
           "path": "stempelwerk/kimai/client.py",
           "line": 879,
-          "end_line": 1246,
+          "end_line": 1245,
           "label": "customers, projects, activities"
         }
       ],
@@ -76,14 +76,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 406,
-          "end_line": 433,
+          "line": 475,
+          "end_line": 501,
           "label": "run"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 441,
-          "end_line": 546,
+          "line": 510,
+          "end_line": 633,
           "label": "_run"
         }
       ],
@@ -104,14 +104,14 @@
       "sources": [
         {
           "path": "stempelwerk/install.py",
-          "line": 68,
-          "end_line": 72,
+          "line": 84,
+          "end_line": 86,
           "label": "CUSTOM_FIELDS"
         },
         {
           "path": "stempelwerk/timesheet_fields.py",
-          "line": 51,
-          "end_line": 66,
+          "line": 58,
+          "end_line": 73,
           "label": "State and Stale"
         }
       ],
@@ -132,20 +132,20 @@
       "sources": [
         {
           "path": "stempelwerk/overview/site.py",
-          "line": 50,
-          "end_line": 82,
+          "line": 52,
+          "end_line": 84,
           "label": "overview and entries"
         },
         {
           "path": "stempelwerk/overview/site.py",
-          "line": 85,
-          "end_line": 101,
+          "line": 87,
+          "end_line": 103,
           "label": "_permitted"
         },
         {
           "path": "stempelwerk/overview/rules.py",
-          "line": 153,
-          "end_line": 186,
+          "line": 169,
+          "end_line": 199,
           "label": "states of an entry"
         }
       ],
@@ -166,14 +166,14 @@
       "sources": [
         {
           "path": "stempelwerk/api.py",
-          "line": 114,
-          "end_line": 142,
+          "line": 126,
+          "end_line": 153,
           "label": "check_access"
         },
         {
           "path": "stempelwerk/api_contract.py",
-          "line": 363,
-          "end_line": 473,
+          "line": 438,
+          "end_line": 578,
           "label": "METHODS"
         }
       ],
@@ -194,8 +194,8 @@
       "sources": [
         {
           "path": "stempelwerk/api_contract.py",
-          "line": 54,
-          "end_line": 54,
+          "line": 55,
+          "end_line": 55,
           "label": "PAGE_ROLES"
         }
       ],
@@ -211,27 +211,27 @@
     {
       "id": "settings",
       "type": "security",
-      "label": "Settings",
-      "sublabel": "token, switches, sync modes",
-      "tag": "Password field",
+      "label": "Kimai Connection",
+      "sublabel": "token, switches, customers",
+      "tag": "one per company",
       "sources": [
         {
           "path": "stempelwerk/settings_rules.py",
           "line": 79,
-          "end_line": 182,
+          "end_line": 177,
           "label": "check"
         },
         {
           "path": "stempelwerk/kimai/site.py",
-          "line": 23,
-          "end_line": 86,
-          "label": "client, switches and sync modes"
+          "line": 35,
+          "end_line": 191,
+          "label": "client, switches and releases"
         },
         {
           "path": "stempelwerk/settings_rules.py",
-          "line": 273,
-          "end_line": 330,
-          "label": "modes and actions of the sync"
+          "line": 283,
+          "end_line": 318,
+          "label": "kinds, actions and release"
         }
       ],
       "pos": [
@@ -257,14 +257,14 @@
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 175,
-          "end_line": 194,
+          "line": 220,
+          "end_line": 243,
           "label": "fetch: scheduled"
         },
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 383,
-          "end_line": 402,
+          "line": 394,
+          "end_line": 408,
           "label": "sync: scheduled"
         }
       ],
@@ -285,20 +285,20 @@
       "sources": [
         {
           "path": "stempelwerk/mapping/site.py",
-          "line": 59,
-          "end_line": 154,
+          "line": 73,
+          "end_line": 174,
           "label": "apply_mapping"
         },
         {
           "path": "stempelwerk/mapping/rules.py",
-          "line": 112,
+          "line": 113,
           "end_line": 146,
           "label": "MappingTable"
         },
         {
           "path": "stempelwerk/mapping/site.py",
-          "line": 167,
-          "end_line": 206,
+          "line": 188,
+          "end_line": 250,
           "label": "rows the sync writes"
         }
       ],
@@ -319,20 +319,20 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 88,
-          "end_line": 135,
+          "line": 95,
+          "end_line": 141,
           "label": "settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 190,
-          "end_line": 240,
+          "line": 201,
+          "end_line": 255,
           "label": "release_for_delete"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 344,
-          "end_line": 390,
+          "line": 360,
+          "end_line": 405,
           "label": "_settle_one"
         }
       ],
@@ -353,8 +353,8 @@
       "sources": [
         {
           "path": "stempelwerk/hooks.py",
-          "line": 50,
-          "end_line": 55,
+          "line": 62,
+          "end_line": 75,
           "label": "doc_events"
         },
         {
@@ -400,18 +400,18 @@
       "type": "database",
       "label": "Master data",
       "sublabel": "Customer, Project, Activity",
-      "tag": "Sync to Kimai",
+      "tag": "Stempelwerk Release",
       "sources": [
         {
-          "path": "stempelwerk/sync/fields.py",
-          "line": 1,
-          "end_line": 56,
-          "label": "the release field"
+          "path": "stempelwerk/sync/release.py",
+          "line": 23,
+          "end_line": 76,
+          "label": "release and withdraw"
         },
         {
           "path": "stempelwerk/hooks.py",
           "line": 45,
-          "end_line": 55,
+          "end_line": 75,
           "label": "doc_events"
         }
       ],
@@ -433,19 +433,19 @@
         {
           "path": "stempelwerk/sync/hooks.py",
           "line": 39,
-          "end_line": 63,
+          "end_line": 83,
           "label": "on_update"
         },
         {
           "path": "stempelwerk/sync/hooks.py",
-          "line": 120,
-          "end_line": 173,
+          "line": 118,
+          "end_line": 177,
           "label": "on_trash"
         },
         {
           "path": "stempelwerk/sync/hooks.py",
-          "line": 175,
-          "end_line": 228,
+          "line": 180,
+          "end_line": 239,
           "label": "note"
         }
       ],
@@ -469,8 +469,8 @@
         },
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 732,
-          "end_line": 744,
+          "line": 825,
+          "end_line": 836,
           "label": "_notes"
         }
       ],
@@ -491,20 +491,20 @@
       "sources": [
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 503,
-          "end_line": 545,
+          "line": 591,
+          "end_line": 636,
           "label": "run_locked"
         },
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 660,
-          "end_line": 713,
+          "line": 753,
+          "end_line": 805,
           "label": "run"
         },
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 1287,
-          "end_line": 1385,
+          "line": 1340,
+          "end_line": 1446,
           "label": "_send"
         }
       ],
@@ -528,19 +528,19 @@
         {
           "path": "stempelwerk/sync/reconcile.py",
           "line": 80,
-          "end_line": 119,
+          "end_line": 118,
           "label": "shown"
         },
         {
           "path": "stempelwerk/sync/reconcile.py",
           "line": 129,
-          "end_line": 172,
+          "end_line": 171,
           "label": "confirm"
         },
         {
           "path": "stempelwerk/api.py",
-          "line": 252,
-          "end_line": 274,
+          "line": 300,
+          "end_line": 324,
           "label": "sync_plan, sync_confirm, sync_now"
         }
       ],
@@ -716,7 +716,7 @@
       "id": "hooks-to-notes",
       "from": "synchooks",
       "to": "notes",
-      "label": "notes if kind on"
+      "label": "notes if released"
     },
     {
       "id": "run-to-notes",
@@ -747,8 +747,8 @@
       "dot": "emerald",
       "title": "Fetch",
       "items": [
-        "Reads only finished, billable entries that are not exported",
-        "One draft Timesheet per Kimai entry, found again by its Kimai id",
+        "Reads only finished, billable entries that are not exported; companies that share a Kimai split them by its customers",
+        "One draft Timesheet per Kimai entry, found again by its entry key: provider, Kimai and id",
         "An unmapped entry is stored with its reason; an unreadable one is counted and reported"
       ]
     },
@@ -757,9 +757,9 @@
       "title": "Export mark",
       "items": [
         "Set only after the Timesheets of a run are committed",
-        "If Kimai fails or the entry changed there, the mark stays pending and the next fetch catches up",
+        "If Kimai fails, the mark stays pending and the next fetch catches up; an entry edited there loses the flag and is read again",
         "Deleting a Timesheet takes the mark back first, or the delete is refused",
-        "Both can be switched off in the settings"
+        "Both can be switched off per connection"
       ]
     },
     {
@@ -768,17 +768,17 @@
       "items": [
         "Totals per state and a list in pages, counted by the database",
         "Shows only Timesheets the user may read in ERPNext",
-        "Mapping in place resolves every draft of the same Kimai value"
+        "Mapping in place resolves every draft of the connection with the same Kimai value"
       ]
     },
     {
       "dot": "cyan",
       "title": "Master data sync",
       "items": [
-        "Off as shipped: a mode per kind (Off, Released only, All) and switches for creating, changing and hiding",
-        "A save only notes the record; a queued run and the scheduler, every 15 minutes, send it, customers before projects",
+        "Off as shipped: a switch per kind, which sends only records released for the connection, and switches for creating, changing and hiding",
+        "A save only notes the record; a queued run and the scheduler, every 15 minutes, send it; a released project waits for its customer",
         "A free Kimai record of the same name is taken over instead of created twice, and the run writes its Mapping row",
-        "The reconciliation, a dialog of the settings, writes exactly the rows of the plan a System Manager confirmed",
+        "The reconciliation, a dialog of the connection, writes exactly the rows of the plan a System Manager confirmed",
         "Every run that did something leaves a record in the sync log, with the reason of each failed record"
       ]
     },
@@ -786,8 +786,8 @@
       "dot": "rose",
       "title": "Security and limits",
       "items": [
-        "The token lives in a Password field and appears in no log",
-        "A stored token is used only for the address it was saved with",
+        "Each connection has its own schedule, jobs, mappings and logs; its token lives in a Password field and appears in no log",
+        "A stored token is used only by its connection and for the address it was saved with",
         "The app creates no invoice: a person bills a Timesheet with ERPNext",
         "The app never deletes a customer, a project or an activity in Kimai: it hides them"
       ]

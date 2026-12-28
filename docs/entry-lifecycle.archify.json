@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "0a1fd7082ac95622b5873bd3a5a80f28e5d44293"
+      "revision": "8395b2bc37fed0792894fce77a6774cacf83bc9a"
     }
   },
   "mainPath": [
@@ -26,18 +26,18 @@
       "sublabel": "in Kimai",
       "tag": "fetch",
       "step": "01",
-      "explanation": "Kimai's open set: every stopped, billable, not exported entry from the start date on. The fetch reads it completely on every run.",
+      "explanation": "Kimai's open set: every stopped, billable, not exported entry from the start date of the connection on. The fetch reads it completely on every run; in a shared Kimai it keeps the entries of the connection's customers.",
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 92,
-          "end_line": 102,
+          "line": 95,
+          "end_line": 105,
           "label": "query: the open set"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 660,
-          "end_line": 696,
+          "line": 764,
+          "end_line": 801,
           "label": "keep one entry"
         }
       ]
@@ -49,24 +49,24 @@
       "sublabel": "draft Timesheet",
       "tag": "stored",
       "step": "02",
-      "explanation": "One draft Timesheet with one row, found again by its unique Kimai ID. Mapping State Mapped: customer, project, activity type and, where the settings ask for it, employee are known. Stored with the flag Kimai Export Pending while the mark is switched on.",
+      "explanation": "One draft Timesheet with one row, found again by its unique entry key of provider, Kimai and id. Mapping State Mapped: customer, project, activity type and, where the connection asks for it, employee are known. Stored with the flag Kimai Export Pending while the mark is switched on.",
       "sources": [
         {
           "path": "stempelwerk/timesheet_fields.py",
-          "line": 51,
-          "end_line": 56,
+          "line": 58,
+          "end_line": 63,
           "label": "State"
         },
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 243,
-          "end_line": 262,
+          "line": 281,
+          "end_line": 311,
           "label": "resolution_for"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 751,
-          "end_line": 801,
+          "line": 856,
+          "end_line": 913,
           "label": "create or update the draft"
         }
       ]
@@ -82,20 +82,20 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 88,
-          "end_line": 135,
+          "line": 95,
+          "end_line": 141,
           "label": "settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 435,
-          "end_line": 466,
+          "line": 451,
+          "end_line": 481,
           "label": "write the flag and the time"
         },
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 426,
-          "end_line": 435,
+          "line": 477,
+          "end_line": 486,
           "label": "marked: not expected in the open set"
         }
       ]
@@ -127,20 +127,20 @@
       "sources": [
         {
           "path": "stempelwerk/mapping/rules.py",
-          "line": 230,
-          "end_line": 242,
+          "line": 231,
+          "end_line": 249,
           "label": "missing_reason"
         },
         {
           "path": "stempelwerk/overview/rules.py",
-          "line": 175,
-          "end_line": 186,
+          "line": 191,
+          "end_line": 199,
           "label": "missing_of"
         },
         {
           "path": "stempelwerk/overview/rules.py",
-          "line": 323,
-          "end_line": 357,
+          "line": 339,
+          "end_line": 374,
           "label": "an entry of the list"
         }
       ]
@@ -155,14 +155,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 68,
-          "end_line": 86,
+          "line": 69,
+          "end_line": 92,
           "label": "catch_up"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 344,
-          "end_line": 390,
+          "line": 360,
+          "end_line": 405,
           "label": "one entry under its lock"
         }
       ]
@@ -173,18 +173,18 @@
       "label": "Followed open",
       "sublabel": "mark switched off",
       "tag": "no write",
-      "explanation": "With the mark switched off in the settings the app changes nothing in Kimai. The entry stays in the open set, and every fetch follows it there: it takes over what changed and removes the draft when the entry vanishes.",
+      "explanation": "With the mark switched off in the connection the app changes nothing in Kimai. The entry stays in the open set, and every fetch follows it there: it takes over what changed and removes the draft when the entry vanishes.",
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 170,
-          "end_line": 178,
+          "line": 181,
+          "end_line": 188,
           "label": "marks_after_import"
         },
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 446,
-          "end_line": 460,
+          "line": 497,
+          "end_line": 511,
           "label": "seen_open"
         }
       ]
@@ -195,18 +195,18 @@
       "label": "Draft removed",
       "sublabel": "left Kimai",
       "tag": "end",
-      "explanation": "After a complete read, the draft of an entry that left the open set while it was expected there is deleted: the entry was deleted in Kimai, exported elsewhere or is no longer billable.",
+      "explanation": "After a complete read, the draft of an entry that left the open set while it was expected there is deleted: the entry was deleted in Kimai, exported elsewhere, is no longer billable or its customer went to another connection.",
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 366,
-          "end_line": 381,
+          "line": 417,
+          "end_line": 432,
           "label": "vanished"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 803,
-          "end_line": 839,
+          "line": 915,
+          "end_line": 955,
           "label": "remove_vanished"
         }
       ]
@@ -221,14 +221,14 @@
       "sources": [
         {
           "path": "stempelwerk/timesheet_fields.py",
-          "line": 59,
-          "end_line": 66,
+          "line": 66,
+          "end_line": 73,
           "label": "Stale"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 723,
-          "end_line": 733,
+          "line": 828,
+          "end_line": 838,
           "label": "_mark_stale"
         }
       ]
@@ -331,10 +331,10 @@
       "dot": "cyan",
       "title": "Conditions on the arrows",
       "items": [
-        "fetch: part missing: a Kimai value without a mapping, or a project of another customer",
+        "fetch: part missing: a Kimai value without a mapping, a project of another customer, or a project or employee of another company",
         "mapping saved: a row saved in the desk or on the import overview; a changed or deleted row makes a draft Unmapped again",
         "marked: the run commits its Timesheets first and marks their entries after that",
-        "Kimai fails: no answer, a refusal, a lock, or an entry edited in Kimai since it was stored; never fails the run",
+        "Kimai fails: no answer, a refusal or a lock; never fails the run. An entry edited in Kimai since it was stored loses the flag instead, and the next read picks it up",
         "caught up: every later fetch tries the pending marks first",
         "fetch: mark off: stored without a flag, nothing is sent to Kimai",
         "mark switched on: the next fetch flags and marks every Timesheet whose entry it reads in the open set",
@@ -346,7 +346,7 @@
     },
     {
       "dot": "amber",
-      "title": "Switches in the settings",
+      "title": "Switches of the connection",
       "items": [
         "Mark entries as exported after import: off, nothing in Kimai is changed and entries are followed open",
         "Release the mark when a Timesheet is deleted: off, a delete asks Kimai nothing and the entry stays marked",
