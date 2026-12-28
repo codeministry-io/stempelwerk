@@ -58,13 +58,13 @@ export function kind_label(kind) {
 	return KINDS[kind].name();
 }
 
-// The missing part of a kind of an entry: { kind, doctype, kimai_id, kimai_name }, or null when the entry does not
-// miss it. The Kimai value stands under the part of the entry (`project.kimai` with id and name); a kind whose
+// The missing part of a kind of an entry: { company, kind, doctype, kimai_id, kimai_name }, or null when the
+// entry does not miss it. The company is the entry's: the mapping belongs to its connection. The Kimai value stands under the part of the entry (`project.kimai` with id and name); a kind whose
 // value the server could not read has none and stays without an id, so the form fails closed for it.
 export function mapping_part(entry, kind) {
 	if (!entry || !TARGET_DOCTYPES[kind] || !(entry.missing || []).includes(kind)) return null;
 	const kimai = (entry[kind.toLowerCase()] || {}).kimai || {};
-	return { kind, doctype: TARGET_DOCTYPES[kind], kimai_id: kimai.id || null, kimai_name: kimai.name || "" };
+	return { company: entry.company || null, kind, doctype: TARGET_DOCTYPES[kind], kimai_id: kimai.id || null, kimai_name: kimai.name || "" };
 }
 
 export function kimai_label(part) {
@@ -80,7 +80,7 @@ export function applies_to(part) {
 
 // The arguments of `map` for the part and the chosen document, or why it cannot be sent.
 export function mapping_request(part, target) {
-	if (!part.kimai_id) {
+	if (!part.kimai_id || !part.company) {
 		return {
 			ok: false,
 			error: __("The server did not say which Kimai record this is, so it cannot be mapped here. Map it in the Kimai Mapping list."),
@@ -88,7 +88,7 @@ export function mapping_request(part, target) {
 	}
 	const name = (target || "").trim();
 	if (!name) return { ok: false, error: __("Choose a value for {0}.", [doctype_label(part.doctype)]) };
-	return { ok: true, value: { kind: part.kind, kimai_id: part.kimai_id, target: name } };
+	return { ok: true, value: { company: part.company, kind: part.kind, kimai_id: part.kimai_id, target: name } };
 }
 
 // What the form says of a failed mapping ({ message, type, refusal } of api.js), and whether trying again is

@@ -1,16 +1,45 @@
 <template>
-	<div class="stempelwerk-import__fetch" :data-state="line.state">
+	<div ref="root" class="stempelwerk-import__fetch" :data-state="line.state">
 		<p :id="line_id" class="stempelwerk-import__fetch-status" :title="line.text">
 			<span v-if="layout === 'desktop'" :class="['indicator-pill', line.indicator, 'stempelwerk-import__fetch-text']"><span class="stempelwerk-import__fetch-words">{{ line.text }}</span></span>
 			<span v-else :class="['indicator', line.indicator, 'stempelwerk-import__fetch-text']">{{ layout === "mobile" ? line.headline : line.text }}</span>
 			<span v-if="layout === 'mobile' && line.counts.length" class="stempelwerk-import__fetch-counts">{{ line.counts.join(" · ") }}</span>
 		</p>
 		<a v-if="line.details" class="stempelwerk-import__fetch-link" :href="line.details">{{ __("Details") }}</a>
+		<!-- Several connections: "Details" shows a row for each, in a bottom sheet or a popover. -->
+		<template v-if="line.several">
+			<button
+				ref="trigger"
+				type="button"
+				class="btn btn-default btn-sm stempelwerk-import__fetch-details"
+				aria-haspopup="dialog"
+				:aria-expanded="open ? 'true' : 'false'"
+				:aria-controls="panel_id"
+				data-action="details"
+				@click="open ? close(true) : show()"
+			>{{ __("Details") }}</button>
+			<div v-if="sheet" v-show="open" class="stempelwerk-connections__backdrop" aria-hidden="true" @click="close(true)"></div>
+			<div
+				:id="panel_id"
+				ref="panel"
+				role="dialog"
+				tabindex="-1"
+				:aria-modal="sheet ? 'true' : undefined"
+				:aria-label="__('State of the connections')"
+				:class="sheet ? 'stempelwerk-connections__sheet' : 'stempelwerk-connections__popover'"
+				v-show="open"
+				@keydown="on_panel_key"
+			>
+				<div v-if="sheet" class="stempelwerk-connections__grip" aria-hidden="true"></div>
+				<ConnectionRows :store="store" :layout="layout" />
+				<a v-if="state.can_read_fetch_log" class="stempelwerk-import__fetch-link" :href="FETCH_LOG_ROUTE">{{ __("Fetch log") }}</a>
+			</div>
+		</template>
 		<button v-if="line.retry" type="button" class="btn btn-default btn-sm stempelwerk-import__fetch-retry" :data-retry="line.reread ? 'read' : 'fetch'" @click="line.reread ? store.read_fetch() : store.fetch_now()">{{ __("Retry") }}</button>
 		<button
 			type="button"
 			:class="['btn', 'btn-primary', layout === 'desktop' ? 'btn-sm' : null, 'stempelwerk-import__fetch-now']"
-			:disabled="state.fetching || undefined"
+			:disabled="state.fetching || line.state === 'none' || undefined"
 			:aria-busy="state.fetching ? 'true' : 'false'"
 			:aria-describedby="line_id"
 			:title="layout === 'mobile' ? __('Fetch now') : undefined"
@@ -34,12 +63,15 @@
 // only reads the state again when it was the state that could not be read. "Details" leads to the log of the fetches and shows only for a user who can read it. While a fetch is under way, asked for here, running or queued, the button is busy. The result
 // arrives through the store's realtime handler and is announced in the page's one live region, so this component
 // holds no region of its own and shows no toast.
-import { computed, inject, onBeforeUnmount, onMounted, ref } from "vue";
-import { fetch_line } from "../fetch_status.js";
+// With several connections in view the line stands for all of them and "Details" opens their rows (ConnectionRows.vue).
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { FOCUSABLE, trap_index } from "../dialog.js";
+import { FETCH_LOG_ROUTE, selection_line } from "../fetch_status.js";
 import { relative_time } from "../format.js";
 import { STORE_KEY } from "../store.js";
+import ConnectionRows from "./ConnectionRows.vue";
 
-defineProps({ layout: { type: String, default: null } });
+const props = defineProps({ layout: { type: String, default: null } });
 
 const store = inject(STORE_KEY);
 const state = store.state;
@@ -48,36 +80,65 @@ const line_id = "stempelwerk-import-fetch-line";
 const minute = ref(0);
 let timer = null;
 
-// Whether the counters of the export mark are shown: as the state of the fetch says, before it is read as the
-// overview says, and before either as if it were on.
-const export_mark = computed(() => {
-	if (state.fetch_mark !== null) return state.fetch_mark;
-	return !state.overview || Boolean(state.overview.export_mark);
-});
-
 const line = computed(() => {
 	minute.value;
-	return fetch_line(
-		{
-			fetch: state.fetch,
-			fetching: state.fetching,
-			fetch_error: state.fetch_error,
-			fetch_read_error: state.fetch_read_error,
-			export_mark: export_mark.value,
-			can_read_fetch_log: state.can_read_fetch_log,
-		},
-		relative_time
-	);
+	return selection_line(state, relative_time);
 });
+
+const panel_id = "stempelwerk-import-connections";
+const root = ref(null);
+const trigger = ref(null);
+const panel = ref(null);
+const open = ref(false);
+const sheet = computed(() => props.layout === "mobile");
+
+async function show() {
+	open.value = true;
+	await nextTick();
+	if (panel.value) panel.value.focus();
+}
+
+// Closes the panel; the focus goes back to its button unless the person clicked elsewhere.
+function close(return_focus) {
+	if (!open.value) return;
+	open.value = false;
+	if (return_focus && trigger.value) trigger.value.focus();
+}
+
+// Esc closes; in the modal sheet Tab stays inside.
+function on_panel_key(event) {
+	if (event.key === "Escape") {
+		event.stopPropagation();
+		close(true);
+		return;
+	}
+	if (event.key !== "Tab" || !sheet.value) return;
+	event.preventDefault();
+	const items = [...panel.value.querySelectorAll(FOCUSABLE)];
+	const next = trap_index(items.indexOf(document.activeElement), items.length, event.shiftKey);
+	if (next !== null) items[next].focus();
+}
+
+// A click outside the popover closes it, as the desk's own popovers do.
+function on_pointer(event) {
+	if (open.value && root.value && !root.value.contains(event.target)) close(false);
+}
+
+watch([sheet, () => line.value.several], () => close(false));
 
 onMounted(() => {
 	timer = setInterval(() => (minute.value += 1), 60000);
+	document.addEventListener("pointerdown", on_pointer);
 });
-onBeforeUnmount(() => clearInterval(timer));
+onBeforeUnmount(() => {
+	clearInterval(timer);
+	document.removeEventListener("pointerdown", on_pointer);
+});
 </script>
 
 <style>
 .stempelwerk-import__fetch {
+	position: relative;
 	display: flex;
 	align-items: center;
 	gap: 8px;
@@ -128,6 +189,59 @@ onBeforeUnmount(() => clearInterval(timer));
 	color: var(--text-muted);
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.stempelwerk-import__fetch-details {
+	flex: 0 0 auto;
+}
+
+/* The rows of the connections: a popover below the status, a bottom sheet below 768 pixels. */
+.stempelwerk-connections__popover,
+.stempelwerk-connections__sheet {
+	z-index: 1030;
+	overflow-y: auto;
+	padding: 12px 16px;
+	background: var(--card-bg);
+	border: 1px solid var(--border-color);
+	color: var(--text-color);
+}
+
+.stempelwerk-connections__popover {
+	position: absolute;
+	top: calc(100% + 4px);
+	right: 0;
+	width: 440px;
+	max-width: 100vw;
+	max-height: 480px;
+	border-radius: var(--border-radius-lg);
+	box-shadow: var(--shadow-md);
+}
+
+.stempelwerk-connections__sheet {
+	position: fixed;
+	right: 0;
+	bottom: 0;
+	left: 0;
+	max-height: 80vh;
+	padding-bottom: calc(12px + env(safe-area-inset-bottom));
+	border-radius: var(--border-radius-lg) var(--border-radius-lg) 0 0;
+	animation: stempelwerk-import-sheet var(--stempelwerk-import-duration-long) var(--stempelwerk-import-ease);
+}
+
+.stempelwerk-connections__grip {
+	width: 36px;
+	height: 4px;
+	margin: 0 auto 8px;
+	border-radius: 2px;
+	background: var(--border-color);
+}
+
+.stempelwerk-connections__backdrop {
+	position: fixed;
+	inset: 0;
+	z-index: 1029;
+	background: var(--text-color);
+	opacity: 0.32;
 }
 
 .stempelwerk-import__fetch-now {

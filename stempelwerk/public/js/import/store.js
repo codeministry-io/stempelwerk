@@ -7,20 +7,27 @@
 // Components get the store with `inject(STORE_KEY)` (the bundle provides it on the app) and read `store.state`;
 // they change it only through the store's functions, which keep the URL and the server's answers in step.
 
-import { fetch_announcement } from "./fetch_status.js";
+import { follow_fetches } from "./connection_fetches.js";
+import { chooses_company, fetch_state } from "./connections.js";
+import { results_announcement } from "./fetch_status.js";
 import { patch_entries, saved_text } from "./mapping_form.js";
 import {
+	NO_CUSTOMER,
 	change_period,
 	history_mode,
 	parse_query,
 	period_text,
 	reset_filters,
+	same_route,
 	serialise,
+	set_company,
 	set_customer,
 	set_state,
 	shift_period,
 	toggle_state,
 } from "./route.js";
+
+export { FETCH_POLL_EVERY, FETCH_POLL_FAILURES } from "./connection_fetches.js";
 
 export const STORE_KEY = "stempelwerk.import.store";
 
@@ -55,20 +62,12 @@ export function merge_days(before, added) {
 
 // The parts of the route each read depends on. A read notes them before it asks and drops its answer when the route
 // has moved on meanwhile: api.js tells staleness per method only, and the list is asked page by page.
-const OVERVIEW_PARTS = ["period", "customer"];
+const OVERVIEW_PARTS = ["period", "customer", "company"];
 const LIST_PARTS = [...OVERVIEW_PARTS, "state"];
 
 function route_key(route, parts) {
 	return parts.map((part) => (part === "period" ? period_text(route.period) : route[part])).join("|");
 }
-
-// The result of a fetch comes as a realtime event, which may never arrive: the socket is down, or the browser let
-// the tab sleep through it. So while a fetch is under way its state is read again every FETCH_POLL_EVERY
-// milliseconds, one request at a time, until the server says that none runs or waits. A read that fails is tried
-// again with the next tick; after FETCH_POLL_FAILURES failures in a row the reading ends and the failure is shown,
-// as a state that could not be read (`fetch_read_error`).
-export const FETCH_POLL_EVERY = 5000;
-export const FETCH_POLL_FAILURES = 12;
 
 // How long a sentence stays in the live region, in milliseconds. A screen reader reads it when it changes; left
 // standing it would be found there long after it stopped being true. It also leaves at once when what it spoke of
@@ -118,17 +117,8 @@ export function create_store({
 		// The setup_status answer, or the failure ({ message, type }) that kept it from being read.
 		setup: null,
 		setup_error: null,
-		// The last run of the fetch log: undefined before it was read, null before the first run.
-		fetch: undefined,
-		// Why the last fetch asked for here did not start, as the server said it.
-		fetch_error: null,
-		// Why the state of the fetch could not be read. Kept apart from `fetch_error`: trying this one again reads
-		// the state again (read_fetch) and must not start a fetch, which changes Kimai.
-		fetch_read_error: null,
-		// A fetch is under way: asked for here, or running or queued as the server says.
-		fetching: false,
-		// Whether the export mark is switched on, as the state of the fetch says it; null before it was read.
-		fetch_mark: null,
+		// The connections and their fetches (connections.js).
+		...fetch_state(),
 		// Whether the user may read the log of the fetches: only then the page offers a way to it.
 		can_read_fetch_log: can_read(FETCH_LOG_DOCTYPE) === true,
 		// Whether the user may read the mappings, in the same way.
@@ -150,18 +140,6 @@ export function create_store({
 
 	// Counts the results of a fetch that brought new rows.
 	let results = 0;
-	// The interval that reads the state of a fetch under way again, a read of it that is on its way, and how many
-	// of them failed in a row.
-	let poll = null;
-	let polling = false;
-	let poll_failures = 0;
-	// Counts the fetches asked for here. An answer about the state of the fetch that was asked for before the latest of
-	// them knows nothing of it and is let go.
-	let fetches = 0;
-	// The reading of a fetch under way gave up (check_fetch): how that fetch ended is not known yet, and its result,
-	// the new totals and entries, is still to be taken. Any state of the fetch that is taken ends it (take_fetch).
-	let lost_fetch = false;
-
 	// Counts the reads of the list, so an overtaken one knows whether a newer one is under way.
 	let list_reads = 0;
 
@@ -178,7 +156,7 @@ export function create_store({
 	}
 
 	function filters() {
-		return { period: state.route.period, customer: state.route.customer };
+		return { period: state.route.period, customer: state.route.customer, company: state.route.company };
 	}
 
 	async function load_overview() {
@@ -255,45 +233,18 @@ export function create_store({
 		if (answer.ok) {
 			state.setup = answer.value;
 			state.setup_error = null;
+			// What a connection lacks decides on the place of its row.
+			fetches.settle();
 			return;
 		}
 		state.setup = null;
 		state.setup_error = { message: answer.error.message, type: answer.error.type };
 	}
 
-	// What an answer says about the last run and the export mark. A key it lacks leaves what is known.
-	function take_facts(status) {
-		if ("last_run" in status) state.fetch = status.last_run || null;
-		if ("export_mark" in status) state.fetch_mark = Boolean(status.export_mark);
-	}
-
-	// Takes the fetch_status answer, which the realtime event carries as well: the last run, whether a fetch runs
-	// or waits, and whether the export mark is on. A key the answer lacks leaves what the page knows.
-	function take_fetch(status) {
-		take_facts(status);
-		state.fetching = Boolean(status.running || status.queued);
-		state.fetch_error = null;
-		state.fetch_read_error = null;
-		lost_fetch = false;
-		follow_fetch();
-	}
-
-	// Keeps the interval in step with `fetching`: one while a fetch is under way, none otherwise.
-	function follow_fetch() {
-		if (state.fetching && poll === null) {
-			poll_failures = 0;
-			poll = every(check_fetch, FETCH_POLL_EVERY);
-		} else if (!state.fetching && poll !== null) {
-			stop_every(poll);
-			poll = null;
-		}
-	}
-
 	// The result of a fetch, from the realtime event or from reading the state again: the totals and every page
 	// shown are read again with the same filters, without a reload of the page. The rows stay in place until the
 	// new ones are there, so focus and scroll hold; rows the run brought count as new for FRESH_FOR milliseconds.
-	async function take_result(payload) {
-		take_fetch(payload || {});
+	async function take_result(items) {
 		const before = state.list;
 		await Promise.all([load_overview(), load_list(before ? before.page : 1)]);
 		const fresh = state.list === before ? [] : fresh_keys(before, state.list);
@@ -305,56 +256,11 @@ export function create_store({
 				if (results === mine) state.fresh = [];
 			}, FRESH_FOR);
 		}
-		announce(fetch_announcement(payload));
+		announce(results_announcement(items, chooses_company(state)));
 	}
 
-	// One tick of the interval. A fetch that still runs or waits is left alone; one that is over is taken as its
-	// event would be. An answer the event has overtaken changes nothing.
-	async function check_fetch() {
-		if (polling || !state.fetching) return;
-		polling = true;
-		const before = fetches;
-		const answer = await api.fetch_status();
-		polling = false;
-		if (!state.fetching || answer.stale || fetches !== before) return;
-		if (!answer.ok) {
-			poll_failures += 1;
-			if (poll_failures < FETCH_POLL_FAILURES) return;
-			state.fetching = false;
-			state.fetch_read_error = answer.error.message;
-			lost_fetch = true;
-			follow_fetch();
-			announce(answer.error.message);
-			return;
-		}
-		poll_failures = 0;
-		if (answer.value.running || answer.value.queued) return;
-		await take_result({ last_run: null, ...answer.value });
-	}
+	const fetches = follow_fetches({ state, api, every, stop_every, announce, on_result: take_result, on_lost: announce });
 
-	// Reads the state of the fetch. With `result`, the retry of a person, a fetch whose reading gave up and that is
-	// over by now is taken as check_fetch would have taken it, so the totals and the list follow the run the line
-	// then names. Without it the caller reads those itself, or nothing was followed.
-	async function load_fetch({ result = false } = {}) {
-		const before = fetches;
-		const known = state.fetch;
-		const answer = await api.fetch_status();
-		if (answer.stale) return;
-		// Asked for before the latest click: it says nothing about that fetch, but still names the last run, unless an
-		// event has named one since.
-		if (fetches !== before) {
-			if (answer.ok && state.fetch === known) take_facts({ last_run: null, ...answer.value });
-			return;
-		}
-		if (!answer.ok) {
-			state.fetch_read_error = answer.error.message;
-			return;
-		}
-		const status = { last_run: null, ...answer.value };
-		// An event that arrived meanwhile has taken the result already (lost_fetch is false again).
-		if (result && lost_fetch && !(status.running || status.queued)) await take_result(status);
-		else take_fetch(status);
-	}
 
 	function request_focus(key) {
 		state.focus_request = { key };
@@ -383,7 +289,24 @@ export function create_store({
 		if (!mode) return Promise.resolve();
 		state.route = next;
 		write_route(serialise(next), mode);
+		fetches.settle();
 		return reload(before, next);
+	}
+
+	// Shows another company. A customer it has no entries of in the period would leave an empty list behind a filter
+	// nobody chose for it, so that filter is let go once the server's answer shows it, and the page says so.
+	async function choose_company(name) {
+		const customer = state.route.customer;
+		const listed = ((state.overview && state.overview.customers) || []).find((each) => each.customer === customer);
+		const next = set_company(state.route, name);
+		await navigate(next);
+		const answer = state.overview;
+		if (!same_route(state.route, next) || !next.company || !customer || !answer || answer.company !== next.company) return;
+		const fits = customer === NO_CUSTOMER ? answer.without_customer.entries > 0 : answer.customers.some((each) => each.customer === customer);
+		if (fits) return;
+		await navigate(set_customer(next, null));
+		const label = customer === NO_CUSTOMER ? __("Without customer") : listed ? listed.label : customer;
+		announce(__("{0} has no entries at {1} in this period. The filter by customer was removed.", [label, next.company]));
 	}
 
 	// The route of a query string. The server requires a period, so a URL without one gets the running month, and
@@ -408,13 +331,14 @@ export function create_store({
 		// Reads the URL and loads everything once: the overview, the first page, the setup and the last fetch.
 		start(search) {
 			state.route = route_of(search);
-			return Promise.all([load_setup(), load_fetch(), refresh()]);
+			return Promise.all([load_setup(), fetches.read(), refresh()]);
 		},
 
 		// The page is shown again, from a Timesheet, a link or the history: its URL is the truth, and the entry that
 		// held the focus takes it back, which also scrolls it into view. At another address the page loads that one.
 		// At the same address what it shows may be old all the same, a Timesheet deleted or submitted elsewhere, a
-		// fetch that ran meanwhile: the totals, every page shown and the state of the fetch are read again, the rows
+		// fetch that ran or a connection made meanwhile: the totals, every page shown, the setup and the state of the
+		// fetches are read again, the rows
 		// staying in place until the new ones are there, as after a fetch.
 		resume(search) {
 			const key = state.active_entry;
@@ -422,7 +346,7 @@ export function create_store({
 			const moved = this.apply_query(search);
 			if (key) request_focus(key);
 			if (state.route !== before) return moved;
-			return Promise.all([load_overview(), load_list(state.list ? state.list.page : 1), load_fetch()]);
+			return Promise.all([load_overview(), load_list(state.list ? state.list.page : 1), load_setup(), fetches.read()]);
 		},
 
 		// The URL changed without the page changing it (back, forward, a link to the page): it is the truth.
@@ -431,11 +355,13 @@ export function create_store({
 			const next = route_of(search);
 			if (!history_mode(before, next)) return Promise.resolve();
 			state.route = next;
+			fetches.settle();
 			return reload(before, next);
 		},
 
 		change_period: (period) => navigate(change_period(state.route, period)),
 		shift_period: (step) => navigate(change_period(state.route, shift_period(state.route.period, step))),
+		set_company: choose_company,
 		set_customer: (name) => navigate(set_customer(state.route, name)),
 		set_state: (name) => navigate(set_state(state.route, name)),
 		toggle_state: (name) => navigate(toggle_state(state.route, name)),
@@ -465,43 +391,21 @@ export function create_store({
 			return true;
 		},
 
-		// Asks for a fetch from Kimai, the one action of the page. Its result follows as the realtime event
-		// (on_fetch); until then the fetch counts as running, whether this call queued it or one ran already, and
-		// its state is read again at a fixed pace in case the event never comes (follow_fetch).
-		async fetch_now() {
-			if (state.fetching) return false;
-			const mine = (fetches += 1);
-			state.fetching = true;
-			// Takes the place of what was said about the fetch before.
-			announce(__("Fetching from Kimai…"));
-			const answer = await api.fetch_now();
-			if (answer.ok) {
-				// The result of an earlier fetch may have arrived meanwhile; this one is still to come.
-				if (fetches === mine) state.fetching = true;
-				follow_fetch();
-				return true;
-			}
-			state.fetching = false;
-			state.fetch_error = answer.error.message;
-			announce(answer.error.message);
-			return false;
-		},
+		// Asks for a fetch from Kimai: of what is chosen, the one action of the page, or of the company of a row that
+		// failed. Its result follows as the realtime event (connection_fetches.js).
+		fetch_now: (company) => fetches.fetch_now(company),
 
-		// Reads the state of the fetch again, the retry of a read that failed. It asks Kimai nothing and starts no
-		// fetch; a fetch it finds running or waiting is followed like any other, and one that was followed until its
-		// reading gave up and has ended since is taken with its result: the totals and the list are read again.
-		read_fetch: () => load_fetch({ result: true }),
+		// Reads the state of the fetches again, the retry of a read that failed. It asks Kimai nothing and starts no
+		// fetch; one that was followed until its reading gave up and has ended since is taken with its result: the
+		// totals and the list are read again.
+		read_fetch: () => fetches.read({ result: true }),
 
-		// The realtime event of a finished fetch, which carries the fetch_status answer of the run (take_result).
-		// `queued` in the event says that another fetch still waits.
-		on_fetch: (payload) => take_result(payload),
+		// The realtime event of a fetch that ended: the state of its connection. One of a company that is not chosen
+		// changes nothing else.
+		on_fetch: fetches.take_event,
 
 		// The page goes: nothing of the store keeps running.
-		stop() {
-			fetches += 1;
-			state.fetching = false;
-			follow_fetch();
-		},
+		stop: fetches.stop,
 
 		// Opens the mapping form for an unmapped entry of the list: on the kind given, else on the first kind the
 		// entry misses. Answers whether it opened.
@@ -520,7 +424,7 @@ export function create_store({
 			state.form_error = null;
 		},
 
-		// Saves a mapping ({ kind, kimai_id, target }) for the open form. The answer names every Timesheet of the
+		// Saves a mapping ({ company, kind, kimai_id, target }) for the open form. The answer names every Timesheet of the
 		// Kimai value with its state now, and the rows shown switch from it, without a fetch from Kimai. The totals
 		// are read again, since only the server adds up. The entries are read again too, for the labels the mapping
 		// brings, which the answer does not carry; not so under the filter of the unmapped entries, where the rows

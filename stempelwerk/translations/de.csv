@@ -258,14 +258,11 @@ Fetching from Kimai is switched off.,Der Abruf aus Kimai ist ausgeschaltet.
 The address of the Kimai server is missing.,Die Adresse des Kimai-Servers fehlt.
 The API token for Kimai is missing.,Das API-Token für Kimai fehlt.
 The day from which time entries are fetched is missing.,"Der Tag, ab dem Zeiteinträge abgerufen werden, fehlt."
-The company the Timesheets belong to is missing.,"Das Unternehmen, zu dem die Zeiterfassungen gehören, fehlt."
 The period in the address is not one the overview can show. Choose another period.,"Der Zeitraum in der Adresse ist keiner, den die Übersicht zeigen kann. Wählen Sie einen anderen Zeitraum."
 The customer in the address cannot be read. Choose a customer from the filter.,Der Kunde in der Adresse ist nicht lesbar. Wählen Sie einen Kunden im Filter.
 The state in the address is not one the overview knows. Choose a state from the tiles.,"Der Stand in der Adresse ist keiner, den die Übersicht kennt. Wählen Sie einen Stand über die Kacheln."
 This part of the list does not exist. Load the list again.,Diesen Teil der Liste gibt es nicht. Laden Sie die Liste neu.
 Unknown problem: {0},Unbekanntes Problem: {0}
-Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
-Ask an administrator to complete the Stempelwerk Settings.,"Bitten Sie einen Administrator, die Stempelwerk-Einstellungen zu vervollständigen."
 Try again,Erneut versuchen
 As of {0}.,Stand {0}.
 The overview could not be updated.,Die Übersicht konnte nicht aktualisiert werden.
@@ -349,10 +346,10 @@ Master data sync,Stammdaten-Sync
 Projects,Projekte
 Activity types,Tätigkeitsarten
 Off,Aus
-Released only,Nur freigeschaltete
-Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Kunden aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jeden. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
-Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Projekte aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jedes. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
-Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+Released only,Nur freigegebene
+Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Kunden aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jeden. „Nur freigegebene“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Projekte aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jedes. „Nur freigegebene“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigegebene“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
 Choose for each kind of master data whether its released records go to Kimai.,"Bitte wählen Sie für jede Art von Stammdaten, ob ihre freigegebenen Datensätze nach Kimai gehen."
 Enter the Kimai address and the API token before you switch the master data sync on.,"Bitte geben Sie die Kimai-Adresse und das API-Token ein, bevor Sie den Stammdaten-Sync einschalten."
 Kimai Sync Item,Kimai-Sync-Vormerkung
@@ -430,7 +427,7 @@ Change in Kimai,In Kimai ändern
 Hide and show in Kimai,In Kimai aus- und einblenden
 "Creates a record in Kimai for a record of ERPNext that Kimai does not hold yet. Switched off, nothing is created in Kimai; a record Kimai holds already under the same name is still taken over.","Legt in Kimai einen Datensatz für einen ERPNext-Datensatz an, den Kimai noch nicht hat. Ausgeschaltet wird in Kimai nichts angelegt; ein Datensatz, den Kimai unter demselben Namen schon hat, wird weiterhin übernommen."
 "Sends a changed name, and the changed customer of a project, to the record in Kimai. Switched off, Kimai keeps the name and the customer it has.","Sendet einen geänderten Namen und den geänderten Kunden eines Projekts an den Datensatz in Kimai. Ausgeschaltet behält Kimai den Namen und den Kunden, die es hat."
-"Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai.","Blendet in Kimai einen Datensatz aus, der in ERPNext nicht mehr in Gebrauch, gelöscht oder nicht mehr freigeschaltet ist, und blendet ihn wieder ein, sobald er zurück ist. Ausgeschaltet wird in Kimai nichts aus- oder eingeblendet."
+"Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai.","Blendet in Kimai einen Datensatz aus, der in ERPNext nicht mehr in Gebrauch, gelöscht oder nicht mehr freigegeben ist, und blendet ihn wieder ein, sobald er zurück ist. Ausgeschaltet wird in Kimai nichts aus- oder eingeblendet."
 "Kimai does not hold this record yet, and Create in Kimai is switched off in the Kimai connection. The record is created once the switch is on.","Kimai hat diesen Datensatz noch nicht, und „In Kimai anlegen“ ist in der Kimai-Verbindung ausgeschaltet. Der Datensatz wird angelegt, sobald der Schalter eingeschaltet ist."
 "The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the Kimai connection. That is done once the switch is on.","Der Datensatz soll in Kimai aus- oder eingeblendet werden, und „In Kimai aus- und einblenden“ ist in der Kimai-Verbindung ausgeschaltet. Das geschieht, sobald der Schalter eingeschaltet ist."
 No record of ERPNext that takes part has this name. The record of Kimai is left as it is; map it by hand if it belongs to a record of ERPNext.,"Kein Datensatz in ERPNext, der am Abgleich teilnimmt, hat diesen Namen. Der Datensatz in Kimai bleibt, wie er ist; ordnen Sie ihn von Hand zu, wenn er zu einem Datensatz in ERPNext gehört."
@@ -648,3 +645,28 @@ The information about Stempelwerk could not be loaded.,Die Angaben zu Stempelwer
 "The settings of version 0.3.0, replaced by the Kimai Connection of each company. Nothing reads them any more.","Die Einstellungen der Version 0.3.0, abgelöst durch die Kimai-Verbindung jedes Unternehmens. Sie werden nicht mehr gelesen."
 Fetching is off,Abruf aus
 There is no Kimai connection of this company that you may use.,"Für dieses Unternehmen gibt es keine Kimai-Verbindung, die Sie nutzen dürfen."
+1 connection is not set up completely,1 Verbindung ist nicht vollständig eingerichtet
+1 more connection,1 weitere Verbindung
+All permitted companies,Alle erlaubten Unternehmen
+Ask an administrator to set up a Kimai connection.,"Bitten Sie einen Administrator, eine Kimai-Verbindung einzurichten."
+Choose a company,Unternehmen wählen
+Companies,Unternehmen
+Company: {0},Unternehmen: {0}
+Connections,Verbindungen
+Create a Kimai connection,Kimai-Verbindung anlegen
+Every company has a connection to Kimai of its own.,Jedes Unternehmen hat seine eigene Verbindung zu Kimai.
+Failed: {0},Gescheitert: {0}
+Open the Kimai connections,Kimai-Verbindungen öffnen
+Retry {0},{0} erneut abrufen
+Show fewer,Weniger anzeigen
+State of the connections,Stand der Verbindungen
+The company in the address cannot be read. Choose a company from the filter.,Das Unternehmen in der Adresse ist nicht lesbar. Wählen Sie ein Unternehmen im Filter.
+"There is no Kimai connection, so nothing is fetched.","Es gibt keine Kimai-Verbindung, deshalb wird nichts abgerufen."
+There is no Kimai connection.,Es gibt keine Kimai-Verbindung.
+These connections fetch nothing new until the points are settled:,"Diese Verbindungen rufen nichts Neues ab, bis die Punkte geklärt sind:"
+This company cannot be shown.,Dieses Unternehmen kann nicht angezeigt werden.
+{0} connections are not set up completely,{0} Verbindungen sind nicht vollständig eingerichtet
+{0} has no entries at {1} in this period. The filter by customer was removed.,{0} hat bei {1} in diesem Zeitraum keine Einträge. Der Filter nach Kunde wurde entfernt.
+{0} more connections,{0} weitere Verbindungen
+{0} of {1} connections failed,{0} von {1} Verbindungen gescheitert
+{0}. The overview was updated.,{0}. Die Übersicht wurde aktualisiert.

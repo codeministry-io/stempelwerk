@@ -7,9 +7,10 @@
 			aria-haspopup="dialog"
 			:aria-expanded="open ? 'true' : 'false'"
 			:aria-controls="panel_id"
+			:title="label.active ? label.text : undefined"
 			data-shortcut="customer-filter"
 			@click="toggle"
-		>{{ label.text }}</button>
+		><span class="stempelwerk-import__filter-label">{{ label.text }}</span></button>
 		<button
 			v-if="label.active"
 			type="button"
@@ -207,9 +208,17 @@ defineExpose({ show, close });
 	white-space: nowrap;
 }
 
+/* Below 1200 pixels the trigger is a flex box (Import.vue), in which only a box of its own ends in an ellipsis. */
+.stempelwerk-import__filter-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
 /* The trigger shows a caret after its text, drawn here so the text itself stays the name alone. */
 .stempelwerk-import__filter-trigger::after {
 	content: "▾";
+	flex: none;
 	margin-left: 4px;
 	color: var(--text-muted);
 }

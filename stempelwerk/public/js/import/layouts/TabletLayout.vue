@@ -2,6 +2,7 @@
 	<div class="stempelwerk-import__tablet">
 		<section v-if="keeps.length" class="stempelwerk-import__toolbar" data-region="toolbar" :aria-label="__('Period, customer and fetch')">
 			<slot v-if="keeps.includes('period')" name="period" />
+			<slot v-if="keeps.includes('company')" name="company" />
 			<slot v-if="keeps.includes('filter')" name="filter" />
 			<button v-if="filtered && keeps.includes('filter')" type="button" class="btn btn-default btn-sm" @click="store.reset_filters()">{{ __("Reset filters") }}</button>
 			<div class="stempelwerk-import__toolbar-fetch">
@@ -17,7 +18,7 @@
 
 <script setup>
 // From 768 to 1199 pixels: one column in full width, the entries visible at once. From the top: the toolbar with
-// the period, the customer filter and, while a filter is set, the button that lifts them, then the fetch and the
+// the period, the choice of the company, the customer filter and, while a filter is set, the button that lifts them, then the fetch and the
 // shortcut help at the right, in a second row where the first has no room for them; the totals per state, three
 // in a row; the states of the page; the list as a grid. Nothing sticks, and every control is a 44 pixel target
 // (Import.vue).

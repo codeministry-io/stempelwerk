@@ -15,6 +15,7 @@
 		<!-- Every layout gets the same regions; only how it shows them differs (layouts/). -->
 		<component :is="arrangement" v-if="arrangement" :layout="layout" :ready="!view.replaces" :keeps="view.keeps">
 			<template #period><PeriodPicker :layout="layout" /></template>
+			<template #company><CompanyFilter :store="store" :layout="layout" /></template>
 			<template #filter><CustomerFilter ref="filter" :layout="layout" /></template>
 			<!-- The place of the fetch status with "Fetch now", the one action of the page. -->
 			<template #fetch><FetchStatus :layout="layout" /></template>
@@ -41,6 +42,7 @@
 // table for the command of the key and hands it the few steps that need the page's elements. And it adds the
 // items of the page to the menu of the desk's page head.
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import CompanyFilter from "./components/CompanyFilter.vue";
 import CustomerFilter from "./components/CustomerFilter.vue";
 import EntryList from "./components/EntryList.vue";
 import FetchStatus from "./components/FetchStatus.vue";
