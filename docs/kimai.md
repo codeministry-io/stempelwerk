@@ -71,7 +71,7 @@ changed only how it declares its properties.
 | A token login passes `API` only when the user's role holds `api_access`; otherwise Kimai answers 403. | `stempelwerk/kimai/client.py` (`_STATUS_CODES`), `stempelwerk/kimai/messages.py` | [src/Voter/ApiVoter.php:76-77](https://github.com/kimai/kimai/blob/2.77.0/src/Voter/ApiVoter.php#L76-L77) (`voteOnAttribute`) | yes | read in the source |
 | A request without credentials gets 401 with the body `{"message": "Unauthorized", "code": 401}`. | `stempelwerk/tests/fake_kimai.py` | [tests/API/APIControllerBaseTestCase.php:160-173](https://github.com/kimai/kimai/blob/2.77.0/tests/API/APIControllerBaseTestCase.php#L160-L173) (`assertRequestIsSecured`) | yes | read in the source |
 | A token Kimai does not know gets 401 with an empty body and the reason in `WWW-Authenticate`. | `stempelwerk/tests/fake_kimai.py` | Symfony security-http 6.4.53, the version in Kimai's `composer.lock`: [Authenticator/AccessTokenAuthenticator.php:91-95](https://github.com/symfony/security-http/blob/v6.4.53/Authenticator/AccessTokenAuthenticator.php#L91-L95) | yes | read in the source |
-| Kimai creates every API token itself, as the first 25 characters of `bin2hex(random_bytes(100))`: 25 lowercase hexadecimal digits. The user chooses only the token's name and expiry, never the token; the column takes 2 to 100 characters. The settings therefore refuse a typed token with a character outside letters, digits and `-._~+/=` (`token_invalid`), on a save only: a token stored earlier is never refused when the settings are read. | `stempelwerk/settings_rules.py` (`TOKEN_CHARACTERS`, `Problem.TOKEN_INVALID`) | [src/Controller/ProfileController.php:190](https://github.com/kimai/kimai/blob/2.77.0/src/Controller/ProfileController.php#L190), [src/Form/AccessTokenForm.php:25-28](https://github.com/kimai/kimai/blob/2.77.0/src/Form/AccessTokenForm.php#L25-L28), [src/Entity/AccessToken.php:33-36](https://github.com/kimai/kimai/blob/2.77.0/src/Entity/AccessToken.php#L33-L36) | yes | read in the source |
+| Kimai creates every API token itself, as the first 25 characters of `bin2hex(random_bytes(100))`: 25 lowercase hexadecimal digits. The user chooses only the token's name and expiry, never the token; the column takes 2 to 100 characters. The form of a Kimai Connection therefore refuses a typed token with a character outside letters, digits and `-._~+/=` (`token_invalid`), on a save only: a token stored earlier is never refused when a connection is read. | `stempelwerk/settings_rules.py` (`TOKEN_CHARACTERS`, `Problem.TOKEN_INVALID`) | [src/Controller/ProfileController.php:190](https://github.com/kimai/kimai/blob/2.77.0/src/Controller/ProfileController.php#L190), [src/Form/AccessTokenForm.php:25-28](https://github.com/kimai/kimai/blob/2.77.0/src/Form/AccessTokenForm.php#L25-L28), [src/Entity/AccessToken.php:33-36](https://github.com/kimai/kimai/blob/2.77.0/src/Entity/AccessToken.php#L33-L36) | yes | read in the source |
 | The legacy API password, which a user chooses freely (8 to 60 characters), is deprecated since 2.55 and is no Bearer token; the app never sends it. | `stempelwerk/kimai/client.py` | [src/Entity/User.php:140-151](https://github.com/kimai/kimai/blob/2.77.0/src/Entity/User.php#L140-L151) | yes | read in the source |
 
 The app never sends the token anywhere but in that header: the transport refuses plain `http://` except to
@@ -84,7 +84,7 @@ assumptions about Kimai.
 | Assumption | Relied on in | Source in Kimai 2.77.0 | Line checked | Status |
 |---|---|---|---|---|
 | `GET /api/version` answers an object with the string `version`, the whole number `versionId` and the string `copyright`. Any other shape is classified as `not_kimai`. | `stempelwerk/kimai/client.py` (`KimaiClient.version`), used by "Check Connection" | [src/API/StatusController.php:47-51](https://github.com/kimai/kimai/blob/2.77.0/src/API/StatusController.php#L47-L51), [src/API/Model/Version.php:18-47](https://github.com/kimai/kimai/blob/2.77.0/src/API/Model/Version.php#L18-L47) | yes | read in the source |
-| The call needs a valid token with `api_access`, so it proves both. | `stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.py` (`check_connection`) | [src/API/StatusController.php:23](https://github.com/kimai/kimai/blob/2.77.0/src/API/StatusController.php#L23) | yes | read in the source |
+| The call needs a valid token with `api_access`, so it proves both. | `stempelwerk/stempelwerk/doctype/kimai_connection/kimai_connection.py` (`check_connection`) | [src/API/StatusController.php:23](https://github.com/kimai/kimai/blob/2.77.0/src/API/StatusController.php#L23) | yes | read in the source |
 
 ## The timesheet query
 
@@ -110,7 +110,7 @@ sends now; and a stale Timesheet a person cancels is not fetched again, the fetc
 | `exported=0` | Entries not yet marked as exported: the app sets that mark once an entry is imported, so the open set is what is not in ERPNext yet. | [:129](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L129), [:254-262](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L254-L262), repository [:702-706](https://github.com/kimai/kimai/blob/2.77.0/src/Repository/TimesheetRepository.php#L702-L706) | yes | read in the source |
 | `billable=1` | Only entries Kimai flags as billable. | [:131](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L131), [:244-252](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L244-L252), repository [:708-712](https://github.com/kimai/kimai/blob/2.77.0/src/Repository/TimesheetRepository.php#L708-L712) | yes | read in the source |
 | `full=true` | User, project with its customer, and activity as objects instead of ids, which `records.py` reads. | [:132](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L132), [:278-281](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L278-L281) | yes | read in the source |
-| `begin=<start date>T00:00:00` | Nothing that began before the start date of the settings. `begin` bounds the start of an entry (`t.begin >= :begin`). | [:127](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L127), repository [:686-689](https://github.com/kimai/kimai/blob/2.77.0/src/Repository/TimesheetRepository.php#L686-L689) | yes | read in the source |
+| `begin=<start date>T00:00:00` | Nothing that began before the start date of the connection. `begin` bounds the start of an entry (`t.begin >= :begin`). | [:127](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L127), repository [:686-689](https://github.com/kimai/kimai/blob/2.77.0/src/Repository/TimesheetRepository.php#L686-L689) | yes | read in the source |
 | `orderBy=id`, `order=ASC` | Kimai hands out ids in ascending order, so an entry created while paging lands behind every entry already read. Kimai adds `t.id` as a tie-breaker in the same direction. | [:125-126](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L125-L126) (requirement `id\|begin\|end\|rate`), repository [:626-649](https://github.com/kimai/kimai/blob/2.77.0/src/Repository/TimesheetRepository.php#L626-L649) | yes; `BaseQuery::setOrderBy` takes any name, so `id` works although `TimesheetQuery.php` does not list it ([src/Repository/Query/BaseQuery.php:159-168](https://github.com/kimai/kimai/blob/2.77.0/src/Repository/Query/BaseQuery.php#L159-L168)) | read in the source |
 | `size=500` | The largest page Kimai serves; a larger size is cut to 500 without notice, which the client would read as a contradicting header, so it never asks for more. | [src/API/BaseApiController.php:23](https://github.com/kimai/kimai/blob/2.77.0/src/API/BaseApiController.php#L23) (`MAX_PAGE_SIZE`), [:83-95](https://github.com/kimai/kimai/blob/2.77.0/src/API/BaseApiController.php#L83-L95) | yes | read in the source |
 | `page=<n>` | Pages from 1 up to the last one the headers name. | [TimesheetController.php:122](https://github.com/kimai/kimai/blob/2.77.0/src/API/TimesheetController.php#L122) | yes | read in the source |
@@ -123,8 +123,11 @@ Every parameter has a strict requirement; a value outside it is answered with 40
 
 ### The filter by customer
 
-`GET /api/timesheets` can be narrowed to customers. The client does not send this filter; what Kimai does with it is
-written down here because one Kimai can hold the customers of several companies.
+`GET /api/timesheets` can be narrowed to customers. The client does not send this filter. Where one Kimai holds the
+customers of several companies, the fetch reads the entries of all of them and divides them by the customer each entry
+names under `project.customer` (`split` in `stempelwerk/kimai/fetch_rules.py`); it reads the running entries whole there
+for the same reason, instead of only their count. What Kimai does with the filter is written down here because it is
+why: an id Kimai does not know would silently lift it.
 
 | What Kimai does | Source in Kimai 2.77.0 | Line checked | Status |
 |---|---|---|---|
@@ -278,7 +281,7 @@ gets the stale reason "Gone from Kimai" (`marked` in `stempelwerk/kimai/fetch_ru
 
 What follows for the role of the API token's user, by what the app is set to do:
 
-| The app does | Switch in the settings | Permissions it needs |
+| The app does | Switch in the Kimai Connection | Permissions it needs |
 |---|---|---|
 | fetch the open entries of every user | always | `api_access`, `view_own_timesheet`, `view_other_timesheet` |
 | mark an entry as exported after its import | "Mark entries as exported after import", ticked as shipped | the above, and `edit_export_own_timesheet` and `edit_export_other_timesheet`: the toggle is guarded by the voter attribute `edit_export`, which the voter turns into the permission of the entry's owner ([TimesheetVoter.php:155-163](https://github.com/kimai/kimai/blob/2.77.0/src/Voter/TimesheetVoter.php#L155-L163)) |
@@ -350,16 +353,16 @@ changes single records. Each call checks one permission; the rows of the source 
 [the next section](#customers-projects-and-activities). All of it is read in the source and none of it was tried
 with a role of a running Kimai.
 
-| The sync does | Switch in the settings | Call | Permission of the role of the token's user |
+| The sync does | Switch in the Kimai Connection | Call | Permission of the role of the token's user |
 |---|---|---|---|
-| read the list of a kind: before a create, to find a record of the same name; for the plan of the reconciliation; to confirm that a record answered with 404 is gone | a kind that is not Off | `GET /api/customers`, `/api/projects`, `/api/activities` | `api_access`, and no other |
+| read the list of a kind: before a create, to find a record of the same name; for the plan of the reconciliation; to confirm that a record answered with 404 is gone | a kind that is switched on | `GET /api/customers`, `/api/projects`, `/api/activities` | `api_access`, and no other |
 | see every record in those lists | the same | the same | `view_all_data`, unless no customer, project or activity of that Kimai belongs to a team the user is not in ([see below](#teams)) |
 | create a record | "Create in Kimai" | `POST /api/customers`, `/api/projects`, `/api/activities` | `create_customer`, `create_project`, `create_activity`, each for its kind |
 | change the name of a record, or the customer of a project | "Change in Kimai" | `PATCH /api/<kind>/{id}` naming `name`, and `customer` for a project | `edit_customer`, `edit_project`, `edit_activity`, each for its kind |
 | hide a record or show it again | "Hide and show in Kimai" | `PATCH /api/<kind>/{id}` naming `visible` | the same three `edit_` permissions: Kimai has no permission of its own for the visibility |
 | delete a record | never | none; the client has no such call | none. `delete_customer`, `delete_project` and `delete_activity` are not needed and should not be granted |
 
-A kind that is Off needs none of its permissions, and neither does an action that is switched off. Only the
+A kind that is switched off needs none of its permissions, and neither does an action that is switched off. Only the
 permissions of the kinds that are switched on are asked for: a site that sends customers and projects and no
 activity types needs nothing for activities. The reconciliation needs the first two rows and, for what it creates,
 the third; it changes no record Kimai holds.
@@ -393,7 +396,7 @@ The fake Kimai does not model teams. This follows from the source and was not ve
 
 ## Customers, projects and activities
 
-With a kind switched on in its settings, the master data sync creates customers, projects and global activities
+With a kind switched on in a Kimai Connection, the master data sync creates customers, projects and global activities
 in Kimai, changes their names and the customer of a project, and hides and shows them ([sync.md](sync.md)). The
 client reads the lists, creates and changes (`KimaiClient.customers`, `create_customer`, `update_customer`,
 `set_customer_visible`, `rename_customer` and their counterparts for projects and activities, tested in
@@ -461,7 +464,7 @@ the one asked for, raises `not_kimai` (`stempelwerk/kimai/records.py`, `_whole_l
 ### What the app sends for a customer
 
 The name and `visible` on a create, and nothing else. A change names the name, `visible` or both, by what changed
-and by which actions are switched on in the settings (`_change` in `stempelwerk/sync/run.py`): `update_customer`
+and by which actions are switched on in the connection (`_change` in `stempelwerk/sync/run.py`): `update_customer`
 sends both, `rename_customer` the name alone and `set_customer_visible` `visible` alone. A create always sends
 `visible: true`: a record out of use is not created. Kimai fills in the number, the country, the language, the
 currency and the time zone of a new customer from its own configuration (the rows above), so the app has no need

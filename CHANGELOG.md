@@ -7,6 +7,73 @@ notes.
 
 ## [Unreleased]
 
+Several companies of one ERPNext site can import from Kimai, each through a connection of its own, also when they share
+one Kimai. What goes from ERPNext to Kimai is now released record by record and connection by connection.
+
+**A site that has the app already needs `bench migrate` and `bench build --app stempelwerk`, and a backup before both.**
+Stop the scheduler and the workers first. The migrate turns the Stempelwerk Settings into the Kimai Connection of one
+company, the one they name or the default company of the site, moves the API token there, and hands it every Timesheet,
+mapping, note and log. It runs in one transaction, counts at its end and stops the migrate when anything would be left
+behind. There is no way back but the backup. Three things to know before:
+
+**The company of a Timesheet is now that of its connection.** 0.3.0 took it from the project. Time on a project or by an
+employee of another company becomes unmapped until that company has a connection of its own; the migrate names how many
+mapped projects and employees that concerns.
+
+**There is no mode "All" any more.** What went to Kimai under it stays released, but a new customer, project or activity
+type goes there only once a person releases it.
+
+**On a site without a default company nothing is changed,** and the app exchanges nothing with Kimai until the default
+company is set and the migration was run again. The steps are in `docs/app.md` under "Coming from version 0.3.0".
+
+### Added
+
+- The DocType Kimai Connection, one per company: address, token, fetch interval, start date, switches, customers and the
+  state of the last fetch. Each connection has its own schedule, job, lock, mappings and logs, so a Kimai that does not
+  answer holds up no other company.
+- Several companies in one Kimai: with a second connection to the same Kimai, each lists the Kimai customers of its
+  company and imports only their entries. No customer can stand in two lists. Entries of a customer in no list are
+  counted in the fetch log ("Entries in No Connection"), named per customer, and neither imported nor marked.
+- "Release for Kimai" and "Withdraw release" in the lists of Customer, Project and Activity Type, for many records at
+  once, and the section "Released for Kimai" on each record. A release is a document of its own, Stempelwerk Release,
+  and counts for one connection. A project can be released only for the connection of its company and loses its release
+  when it changes the company.
+- "Move to a new Kimai address" in the menu of a connection, for the same Kimai at a new address. It asks for the token
+  again and checks that the Kimai there knows a mapped customer by id and name.
+- In the import overview and on the dashboard, a choice of the company (`company` in the address), the state of each
+  connection in a row of its own, and "Retry" for the one that failed. An entry names its company where several may
+  appear.
+- On Timesheet, the fields "Provider" and "Imported for", and the hidden "Entry Key", which keeps an entry from being
+  stored twice.
+- User Permissions on Company apply to everything the app shows and starts, realtime events included.
+- The methods `release`, `withdraw` and `releases` of `stempelwerk.api`.
+- The reasons "Project of other Company" and "Employee of other Company" on an unmapped Timesheet, and the sync code
+  `customer_not_released`.
+- The page "About Stempelwerk" (`/desk/stempelwerk-about`), in the place of the tab in the settings.
+- A CI step that fills a site with version 0.3.0, migrates it twice and fetches and syncs again.
+
+### Changed
+
+- "Settings" in the sidebar and in the menu of the pages opens the list of the Kimai Connections.
+- The methods of `stempelwerk.api` take a `company`: `map`, `sync_plan`, `sync_confirm` and `sync_now` require it, the
+  others take all permitted companies without it. `setup_status`, `fetch_status` and `fetch_now` answer with a list,
+  `connections`.
+- The three kinds of the master data sync are switches, on or off, and send the released records alone. Switching a kind
+  on sends what is released for it by then.
+- A released project no longer takes its customer along. It waits, says so once in the sync log, and follows when the
+  customer is released. A customer is shown and hidden by its own release and use alone.
+- "Kimai ID" on Timesheet is no longer unique, since two Kimais may use the same id. New mappings are named after their
+  connection; existing ones keep their names.
+- A connection that has Timesheets or mappings can be neither deleted nor led to another Kimai.
+- The assumptions about the Kimai API are checked against Kimai 2.77.0. CI runs Frappe v16.68.0 and ERPNext v16.64.1.
+
+### Removed
+
+- The Stempelwerk Settings as a form. The DocType stays for one version, read by nothing but the migration.
+- The mode "All" of the master data sync, and the field "Sync to Kimai" on Customer, Project and Activity Type. Its
+  column stays in the database, unseen.
+- The setup problem `company_missing` of `setup_status`, since a connection always has a company.
+
 ## [0.3.0] - 2026-12-20
 
 The app opens on a dashboard of its own, the import overview has a period picker and more room, and the settings are

@@ -1,39 +1,44 @@
 # <img src="stempelwerk/public/images/stempelwerk-logo.svg" alt="Stempelwerk" height="32">
 
-Stempelwerk is a Frappe app that keeps time tracked in [Kimai](https://www.kimai.org) in
-[ERPNext](https://erpnext.com) 16. It fetches finished time entries through Kimai's REST API, keeps each one as an
-ERPNext Timesheet, marks it as exported in Kimai, and shows what it imported on a page of its own. Billing the
-Timesheets stays with ERPNext. Switched on, the master data sync also keeps the customers, projects and activity
-types of ERPNext in Kimai, so the time booked there arrives mapped.
+Stempelwerk is a Frappe app that keeps time tracked in [Kimai](https://www.kimai.org) in [ERPNext](https://erpnext.com)
+16. It fetches finished time entries through Kimai's REST API, keeps each one as an ERPNext Timesheet, marks it as
+exported in Kimai, and shows what it imported on a page of its own. Billing the Timesheets stays with ERPNext. Each
+company of ERPNext has a Kimai connection of its own, and several may share one Kimai. Switched on, the master data sync
+also keeps the released customers, projects and activity types in Kimai, so the time booked there arrives mapped.
 
 [Deutsch: README.de.md](README.de.md)
 
 > **Status: under construction, not ready for use.** The fetch from Kimai, the mapping, the export mark after the
 > import with its release when a Timesheet is deleted, and the import overview are built and tested: without a
-> bench against an in-memory Kimai that follows the source of Kimai 2.74.0, and in CI on a site with Frappe and
-> ERPNext v16.61.0 and invented data. The page "Import overview" is driven in a browser on a stand-in desk with
+> bench against an in-memory Kimai that follows the source of Kimai, whose assumptions are checked against Kimai
+> 2.77.0, and in CI on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data, the migration from version
+> 0.3.0 among it. The page "Import overview" is driven in a browser on a stand-in desk with
 > the desk's stylesheet, at three widths in both themes and with the keyboard alone; nobody has used it inside a
-> running desk yet. The master data sync and its reconciliation are built and tested the same way; the dialog of
-> the reconciliation was not driven in a browser. **Stempelwerk has never run against a real Kimai or a productive
-> ERPNext.** No version has been
-> released. Do not install it on a site with real data.
+> running desk yet. The master data sync and its reconciliation are built and tested the same way; their dialogs
+> were not driven in a browser. **Stempelwerk has never run against a real Kimai or a productive
+> ERPNext.** Do not install it on a site with real data.
 
 ## Essentials
 
 - **Time from Kimai to ERPNext, one way.** Every stopped, billable, not yet exported time entry of every Kimai user
-  that begins on or after the start date of the settings becomes one draft Timesheet with one row, found again by
-  its Kimai ID, so no entry is ever stored twice.
+  that begins on or after the start date of the connection becomes one draft Timesheet with one row, found again by
+  its Kimai and its id there, so no entry is ever stored twice.
+- **One connection per company, kept apart.** Each company has a Kimai Connection with its own address, token, schedule,
+  mappings and logs, and every Timesheet belongs to the company of its connection. Two companies may share one Kimai:
+  the Kimai customers listed in each connection then decide whose an entry is, and an entry of a customer in no list is
+  reported and left alone. A User Permission on Company limits what a user sees and starts.
 - **On a time entry, the only thing written back to Kimai is the export mark.** It is set once the Timesheet of an
-  entry is stored, and taken back when that Timesheet is deleted. Both can be switched off in the settings; with
+  entry is stored, and taken back when that Timesheet is deleted. Both can be switched off per connection; with
   the mark switched off the app changes no time entry in Kimai.
 - **ERPNext owns master data and prices.** Customers, projects, activity types and employees are ERPNext records that
   Kimai's customers, projects, activities and users are mapped to. Kimai's rates are ignored; the rate of an hour is
   the one ERPNext fills in on the Timesheet.
-- **Master data from ERPNext to Kimai, when switched on.** The master data sync ships switched off. Per kind it
-  sends no record, the released ones or all: a Customer, Project or Activity Type created or renamed in ERPNext is
-  created or renamed in Kimai and mapped, one that goes out of use is hidden there, and a reconciliation maps what
-  Kimai holds already by its name instead of creating it twice. Only the name, the visibility and the customer of
-  a project are sent. Nothing is ever deleted in Kimai, and no save in ERPNext waits for Kimai.
+- **Master data from ERPNext to Kimai, when switched on.** The master data sync ships switched off. It sends the records
+  a person released for a connection and no other, one by one or many at once from a list: a released Customer, Project
+  or Activity Type is created or renamed in Kimai and mapped, one that goes out of use or loses its release is hidden
+  there, and a reconciliation maps what Kimai holds already by its name instead of creating it twice. Only the name, the
+  visibility and the customer of a project are sent. Nothing is ever deleted in Kimai, and no save in ERPNext waits for
+  Kimai.
 - **The app creates no invoice.** It never creates, changes, submits or reads a Sales Invoice. A person submits a
   Timesheet and bills it with ERPNext's own "Create Sales Invoice".
 - **Fail closed, and lose nothing.** Nothing is guessed: an entry whose parts are not all mapped is imported as
@@ -58,26 +63,28 @@ flowchart LR
     D -.->|row written by the sync| M
 ```
 
-1. **Fetch.** On a schedule or with "Fetch now" on the import overview, the app reads the open entries from Kimai
-   and writes one draft Timesheet per entry. Every run is recorded in the Kimai Fetch Log, with counters and one
-   detail row per entry it did not take, and the record is kept for 90 days.
-2. **Mapping.** Each Kimai customer, project and activity, and each user when the settings ask for it, needs a
-   Kimai Mapping row to an ERPNext Customer, Project, Activity Type or Employee. An entry whose parts are not all
-   mapped is imported as unmapped. Saving, changing or deleting a row applies it at once to the drafts, without
+1. **Fetch.** On the schedule of each connection or with "Fetch now" on the import overview, the app reads the open
+   entries from Kimai and writes one draft Timesheet per entry. Every run is recorded in the Kimai Fetch Log, with
+   counters and one detail row per entry it did not take, and the record is kept for 90 days.
+2. **Mapping.** Each Kimai customer, project and activity, and each user when the connection asks for it, needs a Kimai
+   Mapping row of that connection to an ERPNext Customer, Project, Activity Type or Employee. An entry whose parts are
+   not all mapped is imported as unmapped. Saving, changing or deleting a row applies it at once to the drafts, without
    asking Kimai.
 3. **Export mark.** Once the Timesheets of a run are stored and committed, the app marks their entries as exported
    in Kimai, so Kimai shows what is in ERPNext and the next fetch does not read it again. When a mark cannot be set
    at once, the Timesheet keeps a pending flag and the next fetch tries again. Deleting an imported Timesheet takes
    the mark back first, so the entry is imported again; while Kimai cannot do that, the delete is refused.
-4. **Import overview.** For a period and, if wanted, a customer, the page shows the imported entries in numbers per
-   state (mapped, unmapped, mark set, mark pending) and as a list, with the missing part of every unmapped entry
-   and "Map" to add the mapping in place.
+4. **Import overview.** For a period and, if wanted, a company and a customer, the page shows the imported entries in
+   numbers per state (mapped, unmapped, mark set, mark pending) and as a list, with the missing part of every unmapped
+   entry and "Map" to add the mapping in place.
 5. **Billing, with ERPNext.** A person submits a Timesheet and uses ERPNext's "Create Sales Invoice". The fetch
    leaves the row billable with the hours of the Kimai entry and the rate empty, so ERPNext prices it.
-6. **Master data sync, when switched on.** Saving a Customer, a Project or an Activity Type notes it; a queued run,
+6. **Master data sync, when switched on.** Releasing a Customer, a Project or an Activity Type for a
+   connection, and saving it later, notes it; a queued run,
    and a scheduled one every 15 minutes, sends what is noted to Kimai: it takes over a record of the same name
    that Kimai holds already or creates one, writes the Kimai Mapping row, and later changes the name, moves a
-   project to another customer and hides or shows the record. "Reconcile with Kimai" on the settings form compares
+   project to another customer and hides or shows the record. A released project waits until its customer is released
+   too. "Reconcile master data with Kimai" on the form of a connection compares
    both systems as a whole, shows what it would map, create and leave open, and writes only on a confirmation.
    Every run that had something to do is recorded in the Kimai Sync Log, kept for 90 days. What is sent, every
    reason code and the known limits are in [docs/sync.md](docs/sync.md).
@@ -92,13 +99,13 @@ name the source of each part, together with every page of the documentation.
 
 ## Requirements
 
-- Frappe 16 and ERPNext 16. CI tests against v16.61.0 of both, on MariaDB 11.8.
+- Frappe 16 and ERPNext 16. CI tests against Frappe v16.68.0 and ERPNext v16.64.1, on MariaDB 11.8.
 - Python 3.14.
-- A Kimai reachable over https (plain http is accepted only for `localhost` and `127.0.0.1`), and the API token of
-  a Kimai user who may read the time entries of all users and, unless the switches are off, set and take back the
-  export mark and, for the master data sync, create and change customers, projects and activities.
+- For each connection, a Kimai reachable over https (plain http is accepted only for `localhost` and `127.0.0.1`), and
+  the API token of a Kimai user who may read the time entries of all users and, unless the switches are off, set and
+  take back the export mark and, for the master data sync, create and change customers, projects and activities.
 
-The exact Kimai permissions are still to be confirmed against a real Kimai. The source of Kimai 2.74.0, as
+The exact Kimai permissions are still to be confirmed against a real Kimai. The source of Kimai 2.77.0, as
 [docs/kimai.md](docs/kimai.md#permissions-of-the-tokens-user) cites it, shows these on the role of the API user:
 
 | Permission | What it is needed for |
@@ -116,12 +123,13 @@ and should not hold them.
 
 ## What ERPNext needs
 
-- **A company in the Stempelwerk Settings,** for the Timesheets whose project names none. A fetch refuses to run
-  without it.
-- **An Employee per Kimai user,** while "Users must be mapped to employees" is ticked. Unticked, ERPNext checks
-  overlapping time per user rather than per employee, and the user is whoever runs the fetch: two people working at
-  the same time then collide, the second entry is not saved and the fetch log reports it as an overlap. The app
-  neither reads nor changes the Projects Settings flag `ignore_user_time_overlap` that governs this check.
+- **A Company per Kimai connection.** Its Timesheets belong to that company, so time booked on a project or by an
+  employee of another company stays unmapped.
+- **An Employee per Kimai user** in the company of the connection, while "Users must be mapped to employees" is ticked.
+  Without an employee on the Timesheet, ERPNext checks overlapping time per user alone, across all companies, and the
+  user is whoever runs the fetch: two people working at the same time then collide, the second entry is not saved and
+  the fetch log reports it as an overlap. The app neither reads nor changes the Projects Settings flags that govern this
+  check.
 - **For billing, whatever ERPNext itself asks for:** a rate from the Activity Cost or the Activity Type, an item
   for the invoice line, and a submitted Timesheet.
 
@@ -136,18 +144,29 @@ bench --site <site> install-app stempelwerk
 
 ERPNext must be installed on the site first; the app declares it as a required app.
 
+### Upgrading from version 0.3.0
+
+The migrate turns the one set of settings of 0.3.0 into the Kimai Connection of one company. Back the site up first,
+stop the scheduler and the workers, then:
+
+```sh
+bench --site <site> migrate
+bench build --app stempelwerk
+```
+
+The way back is the backup. What is carried over, what the migration reports and what to do on a site without a default
+company is in [docs/app.md](docs/app.md#coming-from-version-030).
+
 ## First steps
 
-1. **Stempelwerk Settings.** Enter the Kimai address and the API token, choose the fetch interval and the start
-   date (entries that began before it are never fetched) and the company, and decide whether users must be mapped
-   to employees. Under "Actions in Kimai", decide whether the app marks entries as exported after the import and
-   whether deleting a Timesheet takes the mark back; both are ticked as shipped. Then tick "Fetch time entries from
-   Kimai"; while it is unticked, nothing is fetched. The section "Master data sync" stays Off for every kind until
-   you decide to send customers, projects or activity types to Kimai ([docs/sync.md](docs/sync.md)); for a Kimai
-   that holds records already, use "Reconcile with Kimai" first.
-2. **Check Connection.** The button on the settings form asks Kimai for its version with the saved address and
-   token, and either says which Kimai answered and whether the token reads the entries of every user, or why it
-   could not connect.
+1. **Kimai Connection.** Open "Settings" in the sidebar of the app and make one connection per company. Enter the Kimai
+   address and the API token, choose the fetch interval and the start date (entries that began before it are never
+   fetched), and on the tab "Timesheets" decide whether users must be mapped to employees, whether the app marks entries
+   as exported after the import and whether deleting a Timesheet takes the mark back; all three are ticked as shipped.
+   Then tick "Enabled"; while it is unticked, nothing is fetched. When a second connection leads to the same Kimai,
+   choose in each one which Kimai customers belong to its company.
+2. **Check Connection.** The button on the form asks Kimai for its version with the saved address and token, and either
+   says which Kimai answered and whether the token reads the entries of every user, or why it could not connect.
 3. **Kimai Mapping.** Create one row per Kimai customer, project, activity and user, with its Kimai ID and the
    ERPNext record it stands for, or use "Map" on an unmapped entry on the import overview. The master data sync
    writes the rows of the customers, projects and activity types it sends itself; users are always mapped by hand.
@@ -158,8 +177,13 @@ ERPNext must be installed on the site first; the app declares it as a required a
 6. **Import overview.** Reached from the sidebar of the app, from the dashboard or at `/desk/stempelwerk-import`, and
    open to the
    Accounts Manager, the Accounts User, the Projects Manager and the Projects User, as far as the role may read
-   Timesheets. Choose the period and, if wanted, a customer and a state, and map what is listed as unmapped.
+   Timesheets. Choose the period and, if wanted, a company, a customer and a state, and map what is listed as unmapped.
 7. **Bill with ERPNext.** Submit a mapped Timesheet and use "Create Sales Invoice" on it.
+8. **Master data, if wanted.** On the tab "Master data sync" of the connection, switch on the kinds to send. Then
+   release the records: tick them in the list of Customer, Project or Activity Type and choose "Release for Kimai" under
+   Actions ([docs/sync.md](docs/sync.md#releasing-records)). For a Kimai that holds records already,
+   untick "Create in Kimai" and "Change in Kimai" before you switch a kind on: records of the same name are then
+   mapped and nothing is written. "Reconcile master data with Kimai" shows what is left; tick both again to send it.
 
 ## Removing the app
 
@@ -167,17 +191,17 @@ ERPNext must be installed on the site first; the app declares it as a required a
 bench --site <site> uninstall-app stempelwerk
 ```
 
-What stays: the Timesheets, which are ERPNext documents, and the columns of the app's fields on Timesheet, Customer,
-Project and Activity Type with their values, the Kimai IDs among them, because Frappe keeps the column of a deleted
-custom field. No form, report or API shows those fields any more. The export marks in Kimai stay as they are, and so
-do the customers, projects and activities the master data sync created there.
+What stays: the Timesheets, which are ERPNext documents, and the columns of the app's fields on Timesheet with their
+values, the Kimai IDs among them, because Frappe keeps the column of a deleted custom field. No form, report or API
+shows those fields any more. The export marks in Kimai stay as they are, and so do the customers, projects and
+activities the master data sync created there.
 
-What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings,
-the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet, Customer, Project and
-Activity Type and what Customize Form keeps about them, the workspace, sidebar and dock entry, the copies Frappe
-keeps of deleted records of the app, versions, comments and shares on them, the counters of the fetch log's naming
-series, the users' saved settings of the app's views, and the two scheduled jobs. A CI job removes the app from a
-site and checks each of these (`stempelwerk/tests/ci.py`).
+What goes: the app's DocTypes with their records (the connections with their addresses and tokens, the releases, the
+mappings, the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet and what Customize Form
+keeps about them, the workspace, sidebar and dock entry, the copies Frappe keeps of deleted records of the app,
+versions, comments and shares on them, the counters of the fetch log's naming series, the users' saved settings of the
+app's views, and the two scheduled jobs. A CI job removes the app from a site and checks each of these
+(`stempelwerk/tests/ci.py`).
 
 ## Development
 
@@ -190,15 +214,15 @@ Security reports go the way [SECURITY.md](SECURITY.md) describes.
 Everything below is also served as one site, with the diagrams in their interactive versions:
 **[codeministry-io.github.io/stempelwerk](https://codeministry-io.github.io/stempelwerk/)**.
 
-- [docs/app.md](docs/app.md): installing, every setting with the switches for Kimai, the token, the schedule,
-  the export mark, deleting a Timesheet, the fetch log, mappings, roles, the fields on Timesheet and on Customer,
-  Project and Activity Type, removing the app and what changes for a site that ran version 0.1.0.
-- [docs/sync.md](docs/sync.md): the master data sync from ERPNext to Kimai: what it does and never does, the modes
-  and switches, the way from a save to Kimai, what is sent, hiding and showing, the reconciliation, the sync log,
-  every reason code and the known limits.
+- [docs/app.md](docs/app.md): installing, the Kimai Connection of each company with every setting, several companies in
+  one Kimai, the token, the schedule, the export mark, deleting a Timesheet, the fetch log, mappings, roles, the fields
+  on Timesheet, removing the app and the migration from version 0.3.0.
+- [docs/sync.md](docs/sync.md): the master data sync from ERPNext to Kimai: what it does and never does, releasing
+  records, the switches, the way from a save to Kimai, what is sent, hiding and showing, the reconciliation, the sync
+  log, every reason code and the known limits.
 - [docs/overview.md](docs/overview.md): the import overview, its calls, states and filters, who may read, fetch and
   map, and the way from a Timesheet to an invoice with ERPNext's own means.
-- [docs/kimai.md](docs/kimai.md): every assumption about the Kimai API with its source in Kimai 2.74.0, and the
+- [docs/kimai.md](docs/kimai.md): every assumption about the Kimai API with its source in Kimai 2.77.0, and the
   permissions of the token's user for the import and for the master data sync. None is confirmed against a running
   Kimai yet.
 - [docs/development.md](docs/development.md): the layers, the checks and the rebuilt Kimai of the tests.
@@ -211,7 +235,7 @@ Everything below is also served as one site, with the diagrams in their interact
 - [Import sequence](https://codeministry-io.github.io/stempelwerk/import-sequence.html): what one fetch does, from
   the read of the open entries over the stored and committed Timesheets to the export mark in Kimai.
 
-The sources about ERPNext and Frappe are cited in the comments of the code at v16.61.0.
+The sources about ERPNext and Frappe are cited in the comments of the code, each with the version it was read at.
 
 ## Disclaimer
 

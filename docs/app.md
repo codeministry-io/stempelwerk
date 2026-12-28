@@ -1,4 +1,4 @@
-# The app: installing, settings, mapping, roles
+# The app: installing, connections, mapping, roles
 
 Stempelwerk is under construction and has never run against a real Kimai or a productive ERPNext. Everything on
 this page describes the code as it is in this repository; install it only on a site made for testing, with invented
@@ -13,55 +13,69 @@ bench get-app https://github.com/codeministry-io/stempelwerk
 bench --site <site> install-app stempelwerk
 ```
 
-Installing creates the app's DocTypes (Stempelwerk Settings, Kimai Mapping, Kimai Fetch Log and Kimai Sync Log,
-each with its detail rows, and Kimai Sync Item), the workspace, sidebar and dock entry, the custom fields on
-Timesheet (below), the check field "Sync to Kimai" on Customer, Project and Activity Type, and two scheduled jobs,
-one for the fetch and one for the master data sync. Every migrate brings the custom fields up to date and ticks a
-switch of the settings that was added since they were last saved (`after_install` and `after_migrate` in
-`stempelwerk/hooks.py`, carried out by `stempelwerk/install.py`). A site that had the app before the master data
-sync existed gets all of this with `bench migrate`. The app creates no role of its own and adds nothing to Sales
-Invoice.
+Installing creates the app's DocTypes (Kimai Connection, Stempelwerk Release, Kimai Mapping, Kimai Fetch Log and
+Kimai Sync Log, those with their detail rows, and Kimai Sync Item), the workspace, sidebar and dock entry, the custom
+fields on Timesheet (below), and two scheduled jobs, one for the fetch and one for the master data sync. Every migrate
+brings the custom fields up to date and deletes those a former version registered and this one does not
+(`after_install` and `after_migrate` in `stempelwerk/hooks.py`, carried out by `stempelwerk/install.py`). The app
+creates no role of its own and adds nothing to Sales Invoice.
 
-## Stempelwerk Settings
+The DocType Stempelwerk Settings is created as well, but nothing reads it any more. It held the one set of settings of
+version 0.3.0 and stays for one version, so that its values are at hand should the
+[migration](#coming-from-version-030) have to be run again. Only the Administrator may open it.
 
-A single DocType, opened from the item "Settings" in the sidebar of the app. The labels are those of
-`stempelwerk/stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.json`. The form has four tabs:
+## The Kimai connection
 
-| Tab | What it holds |
-|---|---|
-| Connection | "Connection to Kimai": whether to fetch, the address and the token. "Fetching": the interval and the start date. |
-| Timesheets | "Timesheets": the company. "Employees": whether users must be mapped. "Actions in Kimai": the two switches for the export mark. |
-| Master data sync | The mode of each kind and the three switches for what the sync may do. |
-| About Stempelwerk | The app itself, see [below](#about-stempelwerk). |
+Every company of ERPNext that imports time has a **Kimai Connection** of its own: an address, a token, a schedule, the
+switches for what the app may change in Kimai, mappings, releases and logs. Nothing of one connection is used for
+another (`stempelwerk/tests/test_connection_isolation.py`, `stempelwerk/tests/test_two_instances.py`). A company without
+a connection takes no part in anything the app does.
 
-The settings, in the order of the form:
+The item "Settings" in the sidebar of the app opens the list of the connections. Each row shows its state as a pill
+with a text: Fetching off, Not fetched yet, Fetched, Partial or Failed. The menu of the list leads to the page
+[About Stempelwerk](#about-stempelwerk).
+
+A connection is named like its company, and a company has at most one
+(`stempelwerk/tests/test_connection_unique.py`). The company cannot be changed once the connection is saved, and the
+connection cannot be renamed; when the *company* is renamed, its connection follows with its token. Two companies that
+both have a connection cannot be merged into one: delete one of the connections first.
+
+### The fields
+
+The labels are those of `stempelwerk/stempelwerk/doctype/kimai_connection/kimai_connection.json`. The form has three
+tabs, "Connection", "Timesheets" and "Master data sync". The fields, in the order of the form:
 
 | Label | Field | What it does |
 |---|---|---|
-| Fetch time entries from Kimai | `enabled` | While unticked, nothing is fetched. Unticked by default, so the settings can be filled in over several visits. |
+| Company | `company` | The company this connection imports for. Every Timesheet it fetches belongs to this company. |
+| Enabled | `enabled` | While unticked, nothing is fetched for this company. Unticked by default, so a connection can be filled in over several visits. |
+| Provider | `provider` | The time tracking system the connection leads to. "Kimai", set by the app; there is no other yet. |
 | Kimai address | `kimai_url` | The address Kimai is opened with in the browser. On save it is cleaned up: a trailing slash and a pasted `/api` at the end are removed. Required once fetching is on. |
-| API token | `api_token` | The API token of the Kimai user the app fetches with. A Password field (see below). Required once fetching is on. |
+| API token | `api_token` | The API token of the Kimai user the app fetches with. A Password field ([see below](#the-token)). Required once fetching is on. |
+| Kimai customers of this company | `kimai_customers` | Shown and used only while another connection leads to the same Kimai ([below](#several-companies-in-one-kimai)). |
 | Fetch interval | `fetch_interval` | Every 15 minutes, Hourly (the default), Every 6 hours or Daily. Always required. |
 | Start date | `start_date` | Entries that began before this day are never fetched. Defaults to today; required once fetching is on. |
-| Company | `company` | The company a Timesheet belongs to when the project of its entry names none. Not required by the form, but a fetch refuses to run without it. |
+| Last fetch, Last outcome | `last_fetch`, `last_outcome` | When the last fetch of this connection ran and how it ended. Written by the fetch alone. |
+| Connection ID, Instance ID | `connection_id`, `instance_id` | Two keys the app sets itself. The first stays with the connection for good, also when its company is renamed. The second is the same for every connection that leads to the same Kimai. |
 | Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry counts as mapped only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
 | Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
 | Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
-| Customers, Projects, Activity types | `sync_customers`, `sync_projects`, `sync_activity_types` | The section "Master data sync": which records of each kind go from ERPNext to Kimai. Off (the default), Released only or All. See [sync.md](sync.md#the-settings). |
-| Create in Kimai | `sync_create` | Ticked by default: the master data sync may create a record in Kimai. Without effect while every kind is Off. |
+| Sync released customers, Sync released projects, Sync released activity types | `sync_customers`, `sync_projects`, `sync_activity_types` | Whether the [released](sync.md#releasing-records) records of the kind go from ERPNext to this Kimai. Unticked by default. |
+| Create in Kimai | `sync_create` | Ticked by default: the master data sync may create a record in Kimai. Without effect while every kind is off. |
 | Change in Kimai | `sync_update` | Ticked by default: the sync may change the name of a record in Kimai, and the customer of a project. |
 | Hide and show in Kimai | `sync_hide` | Ticked by default: the sync may hide a record in Kimai and show it again. |
 
+What the app writes itself (`connection_id`, `instance_id`, `last_fetch`, `last_outcome`) is never taken from a request
+(`OWN_FIELDS` in `kimai_connection.py`), although Frappe would store what a request names for a read-only field.
+
+What the switches of the tab "Master data sync" mean and everything the sync does with them is described in
+[sync.md](sync.md#the-settings).
+
+### The export mark and its two switches
+
 The two switches "Mark entries as exported after import" and "Release the mark when a Timesheet is deleted" form the
 section "Actions in Kimai": what the app changes on a time entry in Kimai, each for the administrator to switch on
-and off. Both ship ticked, and a switch is off only once someone saved it unticked
-(`switch_on` in `stempelwerk/settings_rules.py`, read by `switch` in `stempelwerk/kimai/site.py`). Frappe answers 0
-for a Check of a single document that has no stored value (`Database.get_single_value`,
-`frappe/database/database.py:931-942` at v16.61.0), and it fills a form with the defaults of its fields only while
-the document was never saved (`Document.load_from_db`, `frappe/model/document.py:497-502` at v16.61.0). So on a
-site whose settings were saved before a switch existed the app reads the missing value as on, and `bench migrate`
-writes it as ticked (`ensure_switches` in `stempelwerk/install.py`), leaving a switch that was saved, ticked or
-not, as it is.
+and off, per connection. Both ship ticked.
 
 With "Mark entries as exported after import" unticked the app sends Kimai no request that changes a time entry:
 a fetch sets no mark and catches up none that is pending (`settle` in `stempelwerk/kimai/export.py`), and no mark
@@ -73,7 +87,8 @@ is taken back. The two switches therefore decide a delete together (`release_for
 | on or off | off | The Timesheet is deleted without a request; its entry stays marked in Kimai. |
 | off | on | The delete is refused without a request, and the message names both switches as the ways out. |
 
-A Timesheet that carries neither a mark nor a pending one is deleted without a request in every row
+The switches are those of the connection that imported the Timesheet ("Imported for"), whatever company a person gave
+the Timesheet since. A Timesheet that carries neither a mark nor a pending one is deleted without a request in every row
 (`stempelwerk/tests/test_export_switches.py`, `stempelwerk/tests/test_export_off_no_writes.py`).
 
 While the mark is unticked, a fetch follows every entry in Kimai's open set as before the mark existed: it creates
@@ -90,73 +105,123 @@ reported as stale. Unticking the mark takes nothing back: the marks that are set
 pending flag whose entry Kimai does not show open waits until the mark is ticked again
 (`stempelwerk/tests/test_export_switch_later.py`).
 
-What saving refuses (`stempelwerk/settings_rules.py`, `check`, turned into messages in
-`stempelwerk_settings.py`), all reported together, in the order of the form:
+### What saving refuses
 
-- an address that is not a complete `http://` or `https://` address, or one with a user name, a query or a fragment,
-  whether fetching is on or not;
+The rules are in `stempelwerk/settings_rules.py` (`check`), turned into messages in `kimai_connection.py`, and all
+reported together:
+
+- an address that is not a complete `http://` or `https://` address, one with a user name, a query or a fragment, or
+  one with plain `http://` to anything but `localhost` and `127.0.0.1`, whether fetching is on or not. The last one has
+  the sentence the client refuses it with (`client.is_secure_address`);
 - with fetching on: no address, no token, no start date;
 - a fetch interval outside the four choices;
-- a mode of the master data sync that is none of Off, Released only and All, and a kind switched on while the
-  address or the token is missing, whether fetching is on or not (`Problem.SYNC_MODE_UNKNOWN`,
-  `Problem.SYNC_NEEDS_CONNECTION`).
+- a kind of the master data sync switched on while the address or the token is missing, whether fetching is on or not
+  (`Problem.SYNC_NEEDS_CONNECTION`).
 
-The transport to Kimai accepts only `https://`, except for `localhost` and `127.0.0.1`, and follows no redirect
-(`stempelwerk/kimai/client.py`). The settings form does not check this; the first request does and answers that the
-address must start with `https://`.
+Then, one at a time:
 
-### The master data sync
+- another Kimai, or no address, on a connection that has imported Timesheets or mappings
+  ([below](#what-protects-the-data));
+- a list of Kimai customers with a row that names none, with a customer twice, or with one that another connection to
+  the same Kimai names already.
 
-The section "Master data sync" holds one mode per kind (Customers, Projects, Activity types: Off, Released only,
-All) and three switches for what the sync may do in Kimai (Create in Kimai, Change in Kimai, Hide and show in
-Kimai). The kinds ship Off, so nothing goes to Kimai until one is switched on; the three actions ship ticked. What
-each mode and each switch means, the field "Sync to Kimai" on a record and everything the sync does with them is
-described in [sync.md](sync.md#the-settings).
+The transport to Kimai follows no redirect (`stempelwerk/kimai/client.py`).
+
+### Several companies in one Kimai
+
+Two connections may lead to the same Kimai. The app recognises that by the address: the same host, port and path, where
+the case of the host, a written-out default port, a trailing slash, `/api` at the end and http in place of https make no
+difference (`same_instance` in `stempelwerk/keys.py`). Two host names of one server cannot be told from their addresses;
+use the same one in both connections.
+
+As soon as a second connection leads to the same Kimai, the customer of Kimai decides whose an entry is. The form then
+shows the table "Kimai customers of this company" with a notice that the Kimai is shared, and the button "Choose Kimai
+customers", which reads the customers from Kimai and offers those no other connection names. The form says only that
+another connection exists, never whose it is.
+
+- **Each connection imports the entries of its own customers and of no other** (`split` in
+  `stempelwerk/kimai/fetch_rules.py`). A shared connection whose list is empty imports nothing.
+- **A Kimai customer stands in one list at most.** The save reads the lists of the other connections under a lock, so
+  two saves at the same moment cannot both take one (`stempelwerk/tests/test_shared_no_duplicates.py`).
+- **An entry of a customer in no list is neither imported nor marked.** It is counted under "Entries in No Connection"
+  of the fetch log, with one detail row per customer that names its id, its name and how many entries wait. It does not
+  make the run partial. Once the customer stands in a list, the next fetch of that connection reads its entries
+  (`stempelwerk/tests/test_shared_undistributed.py`).
+- **Taking a customer out of a list** changes nothing that was imported: its Timesheets stay as they are.
+- **A customer that moves from one list to the other** takes its open entries along. The next fetch of the connection it
+  left removes their drafts, and the next fetch of the other one imports them for its company. When the other one
+  fetches first, the entry still has its old Timesheet, so it is reported as not saved and imported by a later run; it
+  is never stored twice. A submitted Timesheet stays with the company it was submitted for and is marked stale.
+- **The master data sync** enters a customer it creates or takes over in the list of its own connection by itself; what
+  else it does in a shared Kimai is in [sync.md](sync.md#one-kimai-for-several-companies).
+
+While a connection has its Kimai for itself, the list is neither shown nor read, and every entry is its own. So before
+you add the second connection to a Kimai, know which customers belong to the first: from the moment the second one is
+saved, the first imports only what its list names.
+
+### What protects the data
+
+An id of Kimai says nothing without its Kimai: every instance counts from 1. So a connection that has imported
+Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection_address.py`):
+
+- It **cannot be deleted.** Switch fetching and the sync off instead. A connection that never imported or mapped
+  anything can be deleted and takes its releases and waiting notes along.
+- Its address **cannot be changed to another Kimai or emptied** by a save. A different Kimai needs a connection, and so
+  a company, of its own.
+- **"Move to a new Kimai address"** in the menu of the form is the way for the same Kimai at a new address
+  (`move_address` in `kimai_connection.py`). It asks for the new address and for the API token, typed anew, and checks
+  before it saves anything that the address is allowed and Kimai answers there with this token, that no other connection
+  uses the address for a different Kimai, and that this Kimai knows at least one of the mapped customers by its id *and*
+  its name. The last check is left out where no customer is mapped with a name or the token may not list customers.
+  Every Timesheet, mapping and release stays; nothing is imported twice.
+
+Whether it is really the same Kimai remains the statement of the person who moves it: a copy of the instance with the
+same customers passes the check.
 
 ### About Stempelwerk
 
-The last tab shows the installed version, the licence, that the app comes without warranty, that Kimai, Frappe and
-ERPNext are projects of their own, and five links: source code, documentation, reporting a problem, disclaimer and
-licence. The disclaimer opens in German for a user whose desk is German. The links open in a new tab; the block
-itself loads nothing from another site. It is no setting: the server sends its texts and addresses when the form opens
-(`block` in `stempelwerk/about.py`, `onload` in `stempelwerk_settings.py`) and stores nothing of them. Whoever may read the
-settings sees it.
+The page "About Stempelwerk" (`/desk/stempelwerk-about`), reached from the menu of the list of the connections, shows
+the installed version, the licence, that the app comes without warranty, that Kimai, Frappe and ERPNext are projects of
+their own, and five links: source code, documentation, reporting a problem, disclaimer and licence. The disclaimer opens
+in German for a user whose desk is German. The links open in a new tab; the page itself loads nothing from another site
+(`block` in `stempelwerk/about.py`). It is open to the four roles of the pages and to the System Manager.
 
 ### The token
 
-The API token lives in a Password field, which Frappe stores encrypted; the form shows it masked, and saving again
-with the masked value keeps the stored token (`test_saving_again_keeps_the_token_it_shows_masked` in
-`stempelwerk/tests/test_settings.py`). Changing the address to another server (another scheme, host or port; the
-path, the case and a written-out default port do not count) is refused unless a new token is typed in the same
-save, or the token is emptied, which deletes it: otherwise the stored token would be sent to the new server, and
-the Accounts Manager, who may edit the settings without being able to read the token, could carry it off that way.
-The rule is the same for every role (`same_origin` and `Problem.NEW_ADDRESS_NEEDS_TOKEN` in
-`stempelwerk/settings_rules.py`). A stored token is only used for the address it was saved with, so a save that
-names an address while no address is stored needs the token typed again too: that covers a first setup in two
-saves (the token saved first while fetching is off, the address entered later) and an address emptied in one save
-and filled in again in the next. That case has a sentence of its own, which asks for the token together with the
-address instead of speaking of another server (`Problem.STORED_TOKEN_NEEDS_ADDRESS`). A typed token may hold
-letters, digits and `-._~+/=` only; any other character is refused on save (`Problem.TOKEN_INVALID`,
-`TOKEN_CHARACTERS`). Kimai 2.74.0 creates every token itself as 25 lowercase hexadecimal digits, and the user cannot
+The API token lives in a Password field of its connection, which Frappe stores encrypted; the form shows it masked, and
+saving again with the masked value keeps the stored token (`test_saving_again_keeps_the_token_it_shows_masked` in
+`stempelwerk/tests/test_connection_form.py`). Each request takes the address and the token from one connection, read at
+one moment, so a token never travels to the address of another one (`stempelwerk/tests/test_connection_token.py`).
+Changing the address to another server (another scheme, host or port; the path, the case and a written-out default port
+do not count) is refused unless a new token is typed in the same save, or the token is emptied, which deletes it:
+otherwise the stored token would be sent to the new server, and the Accounts Manager, who may edit a connection without
+being able to read the token, could carry it off that way. The rule is the same for every role (`same_origin` and
+`Problem.NEW_ADDRESS_NEEDS_TOKEN` in `stempelwerk/settings_rules.py`). A stored token is only used for the address it
+was saved with, so a save that names an address while no address is stored needs the token typed again too: that covers
+a first setup in two saves (the token saved first while fetching is off, the address entered later) and an address
+emptied in one save and filled in again in the next. That case has a sentence of its own, which asks for the token
+together with the address instead of speaking of another server (`Problem.STORED_TOKEN_NEEDS_ADDRESS`). A typed token
+may hold letters, digits and `-._~+/=` only; any other character is refused on save (`Problem.TOKEN_INVALID`,
+`TOKEN_CHARACTERS`). Kimai 2.77.0 creates every token itself as 25 lowercase hexadecimal digits, and the user cannot
 choose it (see [kimai.md](kimai.md#authentication)), so no real token is refused. The rule exists for safety: Frappe
 strips markup from a text before it stores a password (`Document._sanitize_content`, then `_save_passwords`,
-`frappe/model/document.py:1066-1077` at v16.61.0), so asterisks followed by a tag would arrive as asterisks alone,
-which Frappe reads as the mask and which would keep the stored token for a new address. The rule applies to a save
-only: when the settings are read before a fetch, a token stored earlier is never refused for its characters; the
-client checks what it sends. Switched-off settings may otherwise stay incomplete over several visits. The client sends it only in the `Authorization` header and masks it in every
-`repr` and every detail meant for a log. Tests assert that it never appears in the answer of "Check Connection", in
-a refusal or in the Error Log (`test_neither_the_answer_nor_a_refusal_nor_the_error_log_carries_the_token`), in the
-fetch result (`test_the_token_appears_nowhere_in_the_result` in `stempelwerk/tests/test_fetch.py`), in a message
+`frappe/model/document.py:1066-1077` at v16.61.0), so asterisks followed by a tag would arrive as asterisks alone, which
+Frappe reads as the mask and which would keep the stored token for a new address. The rule applies to a save only: when
+a connection is read before a fetch, a token stored earlier is never refused for its characters; the client checks what
+it sends. A connection that is switched off may otherwise stay incomplete over several visits. The client sends it only
+in the `Authorization` header and masks it in every `repr` and every detail meant for a log. Tests assert that it never
+appears in the answer of "Check Connection", in a refusal or in the Error Log
+(`test_neither_the_answer_nor_a_refusal_nor_the_error_log_carries_the_token`), in the fetch result
+(`test_the_token_appears_nowhere_in_the_result` in `stempelwerk/tests/test_fetch.py`), in a message
 (`stempelwerk/tests/test_kimai_messages.py`), in an error of the export calls
 (`stempelwerk/tests/test_kimai_export.py`), and that the fetch log withholds a text that contains it
-(`test_a_text_with_the_configured_token_is_withheld_and_never_stored` in
-`stempelwerk/tests/test_kimai_fetch_log.py`).
+(`test_a_text_with_the_configured_token_is_withheld_and_never_stored` in `stempelwerk/tests/test_kimai_fetch_log.py`).
 
 ### Check Connection
 
-The button "Check Connection" on the settings form asks Kimai for its version (`GET /api/version`) with the saved
+The button "Check Connection" on the form of a connection asks Kimai for its version (`GET /api/version`) with its saved
 address and token, and then, with reads only, whether the token may read the time entries of every user
-(`KimaiClient.access`). It answers in a dialog: "Connected to Kimai 2.74.0." or similar, then one sentence each for
+(`KimaiClient.access`). It answers in a dialog: "Connected to Kimai 2.77.0." or similar, then one sentence each for
 
 - **reading all entries** (`view_other_timesheet`): "yes", "no" or "cannot be told". Kimai lists only the token
   user's own entries, without an error, when that permission is missing, so the check compares: an entry of another
@@ -170,13 +235,9 @@ address and token, and then, with reads only, whether the token may read the tim
 Each sentence names the Kimai permission to grant. The answer also carries `all_entries` and `export_mark` as
 `yes`, `no` or `unknown`. A failure of the permission reads after the version succeeded counts as "cannot be told",
 not as a refusal. Without a connection it refuses with the reason under the title "No connection to Kimai"; a 403
-names the permission the refused call needs. It saves nothing and writes no log. Whoever may write the settings may
-use it, nobody else (`check_connection` in `stempelwerk_settings.py`). What each failure means and where each answer
+names the permission the refused call needs. It saves nothing and writes no log. Whoever may write the connection may
+use it, nobody else (`check_connection` in `kimai_connection.py`). What each failure means and where each answer
 comes from is listed in [kimai.md](kimai.md#permissions-of-the-tokens-user).
-
-Saving the settings refuses an address with plain `http://` to anything but `localhost` and `127.0.0.1`, with the
-same sentence the client refuses it with (`client.is_secure_address`, used by the transport and by
-`settings_rules.check`). A stored address of that kind still opens the form, so it can be corrected.
 
 ## The dashboard
 
@@ -184,20 +245,27 @@ The page "Dashboard" (`/desk/stempelwerk-dashboard`) says whether the import run
 It asks the methods the import overview asks (`setup_status`, `fetch_status`, `overview`, and `fetch_now` for "Fetch
 now") and shows no money. Every number is the server's and follows what the user may read.
 
+- **The company.** A user who may see more than one connection chooses between "All permitted companies" and one of
+  them; the choice stands in the address (`?company=`) and every number and link of the page follows it. A user with one
+  company sees no choice.
 - **Status of the import.** When the last fetch ran and what it counted, in the sentences of the import overview, or
-  that fetching is switched off or incomplete, with the way to the settings in the place of "Fetch now".
+  that fetching is switched off or incomplete, with the way to the connections in the place of "Fetch now". With several
+  connections in view one line speaks for all of them and a row for each follows, the ones that need a look first; a row
+  whose fetch failed has a "Retry" of its own. At most five rows stand open, the rest behind a button.
 - **Four tiles.** The hours of the running month with those of the month before, its entries with the number of
-  customers, the unmapped entries and the entries whose mark is pending, the last two over the last 12 months. While
-  the [export mark](#the-export-mark) is switched off, the fourth counts the outdated Timesheets instead. Each tile is
-  a link into the import overview with the period and the state its number counts.
-- **The first steps.** While the fetch log holds no run, three steps take the place of the status and the tiles: the
-  connection to Kimai with what the settings still lack, the first fetch, and the mapping.
+  customers, the unmapped entries and the entries whose mark is pending, the last two over the last 12 months. While the
+  [export mark](#the-export-mark) is switched off for every connection in view, the fourth counts the outdated
+  Timesheets instead. Each tile is a link into the import overview with the period and the state its number counts.
+- **The first steps.** While no connection the user may see was ever fetched, three steps take the place of the status
+  and the tiles: the connection to Kimai with what it still lacks, or the way to make one, the first fetch, and the
+  mapping.
 - **What cannot be loaded** is said once at the top with "Try again". The other blocks stay, and the tile of a number
   that could not be read says "Not available", never 0. For a lost connection or an error of the server itself the desk
   may add a dialog of its own.
 
-"Fetch now" is offered to a user who may create Timesheets. The fetch log and the mappings are offered to a user who may
-read them, the settings to one who may open them. A user who may not read the fetch log learns that a fetch failed,
+"Fetch now" is offered to a user who may create Timesheets. It fetches the chosen company, or every
+permitted connection that is switched on. The fetch log and the mappings are offered to a user who may read them, the
+connections to one who may open or create them. A user who may not read the fetch log learns that a fetch failed,
 not why.
 
 The page is a bundle of its own (`stempelwerk/public/js/dashboard/`, entry `dashboard.bundle.js`), so `bench build`
@@ -207,25 +275,37 @@ event with its result never arrives.
 ## The schedule
 
 Two scheduler entries run every 15 minutes (`scheduler_events` in `stempelwerk/hooks.py`), one for the fetch and
-one for the master data sync. The entry of the sync (`scheduled` in `stempelwerk/sync/run.py`) sends what the saves
-noted and no run has sent yet, and does nothing while every kind is switched off or nothing is noted. The entry of
-the fetch decides from the
-settings whether a fetch is due (`is_due` in `stempelwerk/settings_rules.py`): the first run always is; after that a
-run is due once the chosen interval has passed since the start of the last run of any kind, less half a step
-(7.5 minutes) so that a run that started a few minutes late does not push the next one by a whole step. A stored
-interval outside the four choices is due as well: the run then refuses the settings and writes that to the fetch log.
-Changing the interval needs no migrate.
+one for the master data sync. The entry of the sync (`scheduled` in `stempelwerk/sync/run.py`) queues a run for each
+connection that has a kind switched on and a record noted, and does nothing for the others. The entry of the fetch
+queues one job for each connection that is switched on and due (`scheduled` in `stempelwerk/kimai/fetch.py`,
+`is_due` in `stempelwerk/settings_rules.py`): the first run always is; after that a run is due once the chosen interval
+has passed since the start of the last run of that connection, less half a step (7.5 minutes) so that a run that started
+a few minutes late does not push the next one by a whole step. A stored interval outside the four choices is due as
+well: the run then refuses it and writes that to the fetch log. Changing the interval needs no migrate.
 
-A run starts only when fetching is on and the settings are complete, including the company (`refusal` in
-`stempelwerk/kimai/fetch_rules.py`); otherwise the fetch log records the refusal as `fetch_disabled` or
-`settings_incomplete`. Runs never overlap. "Fetch now" on the [import overview](overview.md) queues a run at once; it
-is refused while fetching is switched off.
+Each connection has a job, a lock and a log of its own, so a Kimai that answers slowly or not at all costs the other
+companies nothing (`stempelwerk/tests/test_connection_schedule.py`). Two runs of one connection never overlap.
 
-What a run reads: every stopped, billable, not exported entry of every Kimai user that begins on or after the start
-date ([kimai.md](kimai.md#the-timesheet-query)), Kimai's open set. Each becomes one draft Timesheet with one row,
-found again by its Kimai ID, so no entry is ever stored twice. An entry whose parts are not all mapped is stored as
-well, as Unmapped with the missing part named (see [Mappings](#mappings)). An entry that cannot be read with
-certainty, or whose Timesheet ERPNext refuses, is not stored and is named in the fetch log.
+A run starts only when its connection is switched on and complete (`refusal` in `stempelwerk/kimai/fetch_rules.py`);
+otherwise the fetch log records the refusal as `fetch_disabled` or `settings_incomplete`. While Timesheets or mappings
+of version 0.3.0 belong to no connection, every run ends as `migration_pending`
+([below](#when-the-site-names-no-company)). "Fetch now" on the [import overview](overview.md) queues a run of the chosen
+company at once, or of every permitted connection that is switched on; it is refused for a company whose fetching is
+switched off, and when none is on.
+
+What a run reads: every stopped, billable, not exported entry of every Kimai user that begins on or after the start date
+([kimai.md](kimai.md#the-timesheet-query)), Kimai's open set. Where several connections share a Kimai, only the entries
+of the connection's own customers count ([above](#several-companies-in-one-kimai)). Each becomes one draft Timesheet
+with one row, found again by its entry key, which names the provider, the Kimai and the id, so no entry is ever stored
+twice, whichever connection reads it, and entries of two Kimais with the same id stay apart.
+
+**The company of a Timesheet is always that of its connection.** A mapping row to a project or an employee of another
+company cannot be made, but a project may change its company later. Such a project or employee would carry the hours
+into the other company's books, so it is left off the Timesheet, and the entry stays Unmapped with the reason "Project
+of other Company" or "Employee of other Company" (`resolution_for` in `stempelwerk/kimai/fetch_rules.py`,
+`stempelwerk/tests/test_foreign_company.py`). An entry whose parts are not all mapped is stored as well, as Unmapped
+with the missing part named (see [Mappings](#mappings)). An entry that cannot be read with certainty, or whose Timesheet
+ERPNext refuses, is not stored and is named in the fetch log.
 
 What a run does in order (`_run` in `stempelwerk/kimai/fetch.py`):
 
@@ -300,7 +380,7 @@ switched off.
   ERPNext.
 - **With the mark switched off** the app changes no entry in Kimai, the entries stay in the open set, and every
   fetch follows them there: it takes over what changed and removes the draft of an entry that vanished
-  ([the switches](#stempelwerk-settings) above).
+  ([the switches](#the-export-mark-and-its-two-switches) above).
 - **When a Timesheet is deleted** the mark is taken back first, as the next section describes.
 
 ## Deleting an imported Timesheet
@@ -312,8 +392,8 @@ and the Timesheet stays: an entry that stayed marked in Kimai without a Timeshee
 work and would never be fetched again. An entry that no longer exists in Kimai counts as released. Kimai is asked
 only for a Timesheet that carries the time of a mark or a pending flag; a Timesheet with neither, and one that does
 not come from Kimai, is deleted without a request (`release_for_delete` in `stempelwerk/kimai/export.py`,
-`stempelwerk/tests/test_timesheet_delete.py`). The two switches of the settings decide the rest, as the table under
-[Stempelwerk Settings](#stempelwerk-settings) shows.
+`stempelwerk/tests/test_timesheet_delete.py`). The two switches of the connection that imported the Timesheet decide the
+rest, as the table under [The export mark and its two switches](#the-export-mark-and-its-two-switches) shows.
 
 This holds for every delete that runs through Frappe's `delete_doc`: the desk, the bulk delete of the list view, one
 Timesheet at a time, and the REST API. A submitted Timesheet never gets that far, since Frappe refuses to delete it;
@@ -337,14 +417,15 @@ Invoice" on it. What the fetch leaves on the Timesheet for that and what ERPNext
 
 ## The fetch log
 
-Every run writes one Kimai Fetch Log record, named `KIMAI-FETCH-<year>-<number>`: Started, Finished, Outcome
-(Success, Partial, Failed), the counters (Entries Read, Timesheets Created, Updated, Unchanged and Removed, Skipped
-While Running, Refused as Unreadable, Not Saved, Unmapped, Marked as Exported, Export Marks Caught Up, Export Marks
-Pending, "Export Marks Not Set, Entry Changed", Kimai Users, Own Entries Only), Error Code and Error Message for a
-failed run, and one detail row per entry it did not take or could not mark, with the Kimai id, a reason
-(Unreadable, Not saved, Export mark, Own entries only) and a short text with a stable code, never the entry's
-content. Rows beyond 50 are counted under "Further Entries Not Listed" (`MAX_DETAILS` in
-`stempelwerk/kimai/fetch_result.py`).
+Every run of a connection writes one Kimai Fetch Log record, named `KIMAI-FETCH-<year>-<number>`: Company, Provider,
+Started, Finished, Outcome (Success, Partial, Failed), the counters (Entries Read, Timesheets Created, Updated,
+Unchanged and Removed, Skipped While Running, Refused as Unreadable, Not Saved, Unmapped, Marked as Exported, Export
+Marks Caught Up, Export Marks Pending, "Export Marks Not Set, Entry Changed", Kimai Users, Own Entries Only, Entries in
+No Connection), Error Code and Error Message for a failed run, and one detail row per entry it did not take or could not
+mark, with the Kimai id, a reason (Unreadable, Not saved, Export mark, Own entries only, Customer in no connection) and
+a short text with a stable code, never the entry's content. The row of a customer in no connection stands for the
+customer: it names the customer and the number of its entries, not one entry. Rows beyond 50 are counted under "Further
+Entries Not Listed" (`MAX_DETAILS` in `stempelwerk/kimai/fetch_result.py`).
 
 Each counter of the export mark has one meaning. Marked as Exported: entries this run stored and Kimai then showed
 as exported. Export Marks Caught Up: marks pending from earlier runs that this run settled, because Kimai shows
@@ -362,6 +443,10 @@ Success, because a team of one gets the same answer on every run and a permanent
 partial runs. The count is part of the answer of `fetch_status`, so the import overview can show it. Why and how it
 is detected: [kimai.md](kimai.md#what-the-fetch-notices-about-these-permissions).
 
+Entries in No Connection counts the entries of a shared Kimai whose customer no connection names
+([above](#several-companies-in-one-kimai)). They are not among the Entries Read, which count the connection's own, and
+they leave the outcome as it is.
+
 Only the fetch writes a record; nobody can create or change one by hand
 (`stempelwerk/stempelwerk/doctype/kimai_fetch_log/kimai_fetch_log.py`). Records are kept for 90 days
 (`RETENTION_DAYS`); older ones are deleted each time a new record is stored.
@@ -370,13 +455,14 @@ Only the fetch writes a record; nobody can create or change one by hand
 
 The master data sync keeps two DocTypes of its own: Kimai Sync Item, one note per record that waits to be sent to
 Kimai, and Kimai Sync Log with its detail rows, one record per run that had something to do, kept for 90 days.
+Each note and each record belongs to one connection.
 Both are read by the System Manager alone and written by the sync alone. Their fields, the counters and every
 reason code are described in [sync.md](sync.md#the-sync-log-and-the-notes).
 
 ## Mappings
 
-A Kimai Mapping row ties one Kimai thing to one ERPNext record. Nothing is guessed: an entry with a part that has no
-row is imported as Unmapped and waits for the row.
+A Kimai Mapping row ties one Kimai thing to one ERPNext record, for one connection. Nothing is guessed: an entry with a
+part that has no row is imported as Unmapped and waits for the row.
 
 | Kind | Target DocType |
 |---|---|
@@ -385,10 +471,13 @@ row is imported as Unmapped and waits for the row.
 | Activity | Activity Type |
 | User | Employee (needed only while "Users must be mapped to employees" is ticked) |
 
-A row has Kind, Kimai ID, Kimai Name (for reading only, it decides nothing), Target Type (follows from the kind),
-Target, and Sent Fingerprint and Hidden in Kimai (the bookkeeping of the master data sync, see below). It is named
-`<Kind>-<Kimai ID>`, so each Kimai thing has at most one row; Kind and Kimai ID cannot be changed once the row is
-saved. Several rows may point at the same ERPNext record.
+A row has Company, Kind, Kimai ID, Kimai Name (for reading only, it decides nothing), Target Type (follows from the
+kind), Target, and Sent Fingerprint and Hidden in Kimai (the bookkeeping of the master data sync, see below). It is
+named `<Connection ID>-<Kind>-<Kimai ID>`, so each Kimai thing has at most one row per connection; rows of a site that
+came from version 0.3.0 keep their old names. Company, Kind and Kimai ID cannot be changed once the row is saved.
+Several rows may point at the same ERPNext record, but a project or an employee of another company than the row's is
+refused. Two companies that share a Kimai map each for itself: a user or an activity both work with needs a row in each
+connection.
 
 An unmapped entry is kept, not skipped: its draft Timesheet holds the hours, every part that is mapped, the Mapping
 State "Unmapped", the missing kinds under "Missing Mapping" (such as `Project,User`) and the Kimai ids and names of
@@ -398,13 +487,13 @@ v16.61.0 checks the activity type only on submit). The entry is marked as export
 listed on the import overview with its reason (`stempelwerk/tests/test_fetch_unmapped.py`).
 
 Applying a mapping: saving, changing or deleting a row resolves again every draft Timesheet whose stored Kimai
-references name that Kimai thing, against the mapping table as it is now, without asking Kimai
-(`apply_mapping` in `stempelwerk/mapping/site.py`). A draft becomes Mapped when every required part is mapped, and
-Unmapped otherwise. It is Unmapped as well when its mapped project belongs to another customer than its mapped
-customer; the reason then reads "Project of other Customer". The company of a draft Timesheet is that of its
-project, else the one in the settings. A Timesheet ERPNext refuses to save stays as it was and is counted. A
-submitted Timesheet is never edited: when the mapping no longer gives what it holds, it gets the Stale Reason
-"Changed". A cancelled Timesheet is never touched.
+references name that Kimai thing, against the mapping table as it is now, without asking Kimai (`apply_mapping` in
+`stempelwerk/mapping/site.py`). A draft becomes Mapped when every required part is mapped, and Unmapped otherwise. It is
+Unmapped as well when its mapped project belongs to another customer than its mapped customer; the reason then reads
+"Project of other Customer". A project or an employee of another company is left off and named as the reason
+([above](#the-schedule)). A Timesheet ERPNext refuses to save stays as it was and is counted. A submitted Timesheet is
+never edited: when the mapping no longer gives what it holds, it gets the Stale Reason "Changed". A cancelled Timesheet
+is never touched.
 
 Rows are made in the Kimai Mapping list or with "Map" on an unmapped entry of the
 [import overview](overview.md#what-the-page-shows).
@@ -417,9 +506,9 @@ Fingerprint, a checksum of what Kimai answered last, and "Hidden in Kimai"; both
 sync alone, since the controller takes them back to what the row held on every insert and save, whatever the form or
 the API names (`keep_what_the_sync_wrote`, `stempelwerk/tests/test_kimai_mapping_sync_fields.py`), empty on a row
 made by hand, and decide nothing about how an entry is resolved. When a person points the row at another record the
-fingerprint is emptied, and "Hidden in Kimai" stays, as it is said about the Kimai record the row still names. A record that has a row is kept up to date in
-Kimai, and deleting the record removes its rows. All of it is described in
-[sync.md](sync.md#a-record-that-has-its-mapping).
+fingerprint is emptied, and "Hidden in Kimai" stays, as it is said about the Kimai record the row still names. A
+record the sync sent or that is released is kept up to date in Kimai, and deleting the record removes its rows. All of
+it is described in [sync.md](sync.md#a-record-that-has-its-mapping).
 
 ## Roles
 
@@ -428,7 +517,8 @@ The app gives rights to ERPNext's roles only (the `permissions` of each DocType 
 
 | DocType | System Manager | Accounts Manager | Accounts User |
 |---|---|---|---|
-| Stempelwerk Settings | read, write | read, write | none |
+| Kimai Connection | read, write, create, delete, report | read, write, create, delete, report | none |
+| Stempelwerk Release | read, create, delete, report | read, create, delete, report | none |
 | Kimai Mapping | all | all | read, create |
 | Kimai Fetch Log | read, delete, report, export | read, delete, report, export | read, report |
 | Kimai Sync Log | read, delete, report, export | none | none |
@@ -438,8 +528,20 @@ No role may create or change a record of either log, or create, change or delete
 the sync write them. The sync writes a Kimai Mapping row for whoever saved the record of ERPNext, whatever right
 that person holds on Kimai Mapping (`write_synced` in `stempelwerk/mapping/site.py`).
 
-"Check Connection" on the settings form is open to whoever may write the settings. "Reconcile with Kimai" and "Sync
-now" on the same form are for the System Manager alone, although the Accounts Manager may write the settings.
+"Check Connection", "Choose Kimai customers" and "Move to a new Kimai address" on the form of a connection are open to
+whoever may write it. "Reconcile master data with Kimai" and "Sync master data now" on the same form are for the System
+Manager alone, although the Accounts Manager may write the connection.
+
+Releasing a record and withdrawing a release, in a list, on a record or over the API, need one of the four roles of the
+pages and the right to change that very record; the rights on Stempelwerk Release itself count only for someone who
+opens that DocType ([sync.md](sync.md#releasing-records)).
+
+**Which companies a user sees** follows from ERPNext's own User Permission on Company (`stempelwerk/companies.py`,
+`stempelwerk/tests/test_company_permissions.py`). A user without one sees every connection. A user with one sees and
+starts only what belongs to the companies it names: in the pages, in every method of the app, in the lists and forms of
+Kimai Connection, Kimai Mapping, the logs and Stempelwerk Release, and in the event that ends a fetch. A User Permission
+on Company that is limited to one DocType counts here as well. A company of someone else, one without a connection and
+one that does not exist are refused with the same words, so a refusal tells nobody which companies there are.
 
 The dashboard and the import overview are open to the Accounts Manager, the Accounts User, the Projects Manager and
 the Projects User;
@@ -448,7 +550,8 @@ also needs a right on the DocType the work lands in, as the site grants it: read
 "Fetch now" needs create on Timesheet, and mapping needs create on Kimai Mapping. Which of the four roles can read,
 fetch and map with the permissions ERPNext ships, and how User Permissions narrow what a user sees, is described in
 [overview.md](overview.md#who-may-do-what). The sidebar of the app holds three items in this order: the dashboard, the
-import overview and the settings (`stempelwerk/stempelwerk/sidebar/stempelwerk/stempelwerk.json`). The app opens on
+import overview and "Settings", the list of the Kimai Connections
+(`stempelwerk/stempelwerk/sidebar/stempelwerk/stempelwerk.json`). The app opens on
 the first. Frappe leaves out an item whose target the user may not open, so of the four roles the Accounts Manager
 alone sees "Settings" (`stempelwerk/tests/test_site_navigation.py`). The workspace "Stempelwerk" is shown to the same
 four roles and is no longer in the sidebar; it keeps shortcuts to the same three places for a bookmark from before
@@ -465,9 +568,12 @@ printouts.
 
 | Field | Label | Purpose |
 |---|---|---|
-| `stempelwerk_kimai_id` | Kimai ID | The Kimai id of the entry, unique, so a repeated fetch finds the Timesheet it made before. Empty on Timesheets that do not come from Kimai. |
+| `stempelwerk_kimai_id` | Kimai ID | The Kimai id of the entry. Not unique: two Kimais may use the same id. Empty on Timesheets that do not come from Kimai. |
+| `stempelwerk_provider` | Provider | Where the entry comes from: "Kimai". |
+| `stempelwerk_company` | Imported for | The company whose connection fetched the entry. It stays when a person changes the company of a draft, and it is what the fetch, the export mark and the filter of the pages go by. |
+| `stempelwerk_entry_key` | Entry Key | Hidden. The provider, the Instance ID and the Kimai id in one text, unique in the table, so a repeated fetch finds the Timesheet it made before and the database refuses a second one. |
 | `stempelwerk_state` | Mapping State | Unmapped or Mapped. Empty on Timesheets that do not come from Kimai. |
-| `stempelwerk_missing_part` | Missing Mapping | Which kinds lack a mapping, such as `Project,User`. Empty when nothing is missing. |
+| `stempelwerk_missing_part` | Missing Mapping | Which kinds lack a mapping, such as `Project,User`, or why a mapped part was not taken, such as "Project of other Company". Empty when nothing is missing. |
 | `stempelwerk_stale_reason` | Stale Reason | Set on a submitted Timesheet that no longer matches Kimai: "Gone from Kimai" or "Changed". The fetch clears it once Kimai matches the Timesheet again. |
 | `stempelwerk_last_seen` | Last Seen in Kimai | When a fetch last read the entry. |
 | `stempelwerk_export_pending` | Kimai Export Pending | The entry is stored and still has to be marked as exported in Kimai after the import; the next fetch tries again. |
@@ -479,29 +585,39 @@ take at once is settled by a later fetch.
 
 ## What the app adds to Customer, Project and Activity Type
 
-One check field each, "Sync to Kimai" (`stempelwerk_sync_to_kimai`), behind "Disabled" on Customer and Activity
-Type and behind "Is Active" on Project (`stempelwerk/sync/fields.py`). It is unticked by default, is not copied by
-a duplicate, is kept off printouts and is offered as a filter of the list. A person ticks it to release one record
-for Kimai; it counts while the settings send the kind as "Released only" ([sync.md](sync.md#the-settings)).
+No field. Whether a record goes to Kimai is a document of its own, a Stempelwerk Release for one connection
+([sync.md](sync.md#releasing-records)). The lists of the three DocTypes get the actions "Release for Kimai" and
+"Withdraw release", and each record gets the section "Released for Kimai" (`doctype_list_js` and `doctype_js` in
+`stempelwerk/hooks.py`, the scripts under `stempelwerk/public/js/release/`). Frappe runs these scripts after those of
+ERPNext and takes nothing of theirs away (`add_code_via_hook` in `frappe/desk/form/meta.py` at v16.68.0). Only the four
+roles of the pages see them.
 
 ## The hooks on stock DocTypes
 
-The app adds no field to any other DocType. It hooks `on_trash` of Timesheet, for the release of the export mark,
-and `on_update`, `after_rename` and `on_trash` of Customer, Project and Activity Type, for the master data sync
-(`doc_events` in `stempelwerk/hooks.py`). The three hooks of the sync write a note and call Kimai never; while the
-kind of the record is Off they do nothing at all ([sync.md](sync.md#from-a-save-to-kimai)). The app reads, writes
-and hooks no Sales Invoice (`stempelwerk/tests/test_no_invoicing.py`).
+The app adds no field to any DocType but Timesheet. It hooks `on_trash` of Timesheet, for the release of the export
+mark; `on_update`, `after_rename` and `on_trash` of Customer, Project and Activity Type, for the master data sync and
+the releases; and `before_rename` and `after_rename` of Company, so that a connection follows its company (`doc_events`
+in `stempelwerk/hooks.py`). The hooks of the sync write a note per connection the record concerns and call Kimai never;
+a record no connection wants is left alone ([sync.md](sync.md#from-a-save-to-kimai)). The app reads, writes and hooks no
+Sales Invoice (`stempelwerk/tests/test_no_invoicing.py`).
 
 ## What ERPNext must have
 
-- **A company** in the Stempelwerk Settings, for the Timesheets whose project names none. A fetch refuses to run
-  without it and writes `settings_incomplete` to the fetch log.
-- **An Employee per Kimai user,** while "Users must be mapped to employees" is ticked.
+- **A Company** for each Kimai Connection. The company of a Timesheet is that of its connection, never one a project
+  names.
+- **Projects of that company.** A project of ERPNext belongs to one company; time booked on a project of another company
+  stays unmapped.
+- **An Employee per Kimai user** in the company of the connection, while "Users must be mapped to employees" is ticked.
+  Someone who works for two companies needs an Employee in each.
 
-When "Users must be mapped to employees" is unticked, ERPNext checks overlapping time per user rather than per
-employee, and that user is whoever runs the fetch, so two people working at the same time collide: the second entry
-is not saved and the fetch log reports it as an overlap. The app neither reads nor changes the Projects Settings
-flag `ignore_user_time_overlap` that governs this check.
+**Two entries at the same time.** ERPNext refuses a Timesheet whose time overlaps another one of the same user or the
+same employee, and looks at the Timesheets of every company when it does (`validate_overlap` and `get_overlap_for`,
+`erpnext/projects/doctype/timesheet/timesheet.py:325-381` at v16.64.1). A Timesheet without an employee, because users
+need no mapping, or because its user is not mapped yet or is mapped to an employee of another company, is held against
+the user alone, and that user is whoever runs the fetch. So two people working at the same time collide there, also when
+they work for two different companies: the second entry is not saved and the fetch log reports it as an overlap. The app
+neither reads nor changes the flags `ignore_user_time_overlap` and `ignore_employee_time_overlap` of the Projects
+Settings that govern this check.
 
 What ERPNext needs to bill a Timesheet (a rate from the Activity Cost or the Activity Type, an item, a price list,
 a fiscal year) is ERPNext's own matter and is checked by ERPNext when the invoice is made.
@@ -512,21 +628,103 @@ a fiscal year) is ERPNext's own matter and is checked by ERPNext when the invoic
 bench --site <site> uninstall-app stempelwerk
 ```
 
-What goes: the app's DocTypes with their records (the settings with the Kimai address and the token, the mappings,
-the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet, Customer, Project and
-Activity Type and what Customize Form keeps about them, the two pages, the workspace, sidebar and dock entry, the copies Frappe
+What goes: the app's DocTypes with their records (the connections with their addresses and tokens, the releases, the
+mappings, the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet and what Customize Form
+keeps about them, the three pages, the workspace, sidebar and dock entry, the copies Frappe
 keeps of deleted records of the app, versions, comments and shares on them, the counters of the fetch log's naming
 series, the users' saved settings of the app's views, and the two scheduled jobs (`after_uninstall` in
 `stempelwerk/install.py`). The sync log and the notes are named by hashes and leave no counter behind.
 
 What stays: the Timesheets, Customers, Projects and Activity Types, which are ERPNext documents, and the database
-columns of the app's fields with their values, the Kimai IDs and the ticks of "Sync to Kimai" among them, because
-Frappe keeps the column of a deleted custom field. No form, report or API shows those fields any more. The export
-marks in Kimai stay as they are, and deleting a Timesheet afterwards no longer takes one back. The customers,
-projects and activities the sync created in Kimai stay there as they are, shown or hidden; with the app gone,
-nothing follows a change in ERPNext any more, and a note that was still waiting is lost with its table.
+columns of the app's fields with their values, the Kimai IDs among them, and on a site that came from version 0.3.0 the
+ticks of the former field "Sync to Kimai", because Frappe keeps the column of a deleted custom field. No form, report or
+API shows those fields any more. The export marks in Kimai stay as they are, and deleting a Timesheet afterwards no
+longer takes one back. The customers, projects and activities the sync created in Kimai stay there as they are, shown or
+hidden; with the app gone, nothing follows a change in ERPNext any more, and a note that was still waiting is lost with
+its table.
 
 A CI job checks both lists on a site, before and after the removal ([development.md](development.md#ci)).
+
+## Coming from version 0.3.0
+
+Version 0.3.0 had one set of settings for the whole site. `bench migrate` turns them into the Kimai Connection of one
+company and hands it everything the app has written so far. A CI job fills a site with the code of 0.3.0, migrates it,
+migrates it again without a change, and then fetches and syncs once more: no Timesheet twice, none removed, nothing
+hidden in Kimai ([development.md](development.md#ci)). The migration has not run on a site with real data.
+
+### Step by step
+
+1. **Back up the site** with its files and its configuration: `bench --site <site> backup --with-files`. Keep
+   `site_config.json` too: it holds the `encryption_key`, without which the stored API token cannot be read.
+2. **Stop what works in the background,** so that no fetch and no sync runs into the migration:
+   `bench --site <site> scheduler pause`, let running jobs end, and stop the workers. A job of 0.3.0 that still waits in
+   the queue fails once afterwards and does no harm; the next scheduled one takes its place.
+3. **Get the new code,** then `bench --site <site> migrate` and `bench build --app stempelwerk`. Without the build the
+   pages keep the old bundles, which do not know the companies.
+4. **Read what the migration says.** It prints what the connection holds now, in numbers, and writes what a person has
+   to look at to the Error Log under "Stempelwerk migration to 0.4.0" ([below](#what-it-reports)).
+5. **Look at the connection** (Settings in the sidebar) and use "Check Connection". Then start the workers and
+   `bench --site <site> scheduler resume`.
+
+### What is carried over
+
+One patch does it all in one transaction (`stempelwerk/patches/v0_4/connections.py`,
+`stempelwerk/tests/test_migration.py`). At its end it counts: when a single Timesheet, mapping, note, log or the token
+was left behind, or a record would be hidden by the next sync, it raises, `bench migrate` stops and the site holds what
+0.3.0 left. It is listed in the hook `never_skip_patches`, so `--skip-failing` does not pass it over either
+(`frappe/modules/patch_handler.py:226-239` at v16.68.0). Run again, it changes nothing.
+
+| In 0.3.0 | Afterwards |
+|---|---|
+| Stempelwerk Settings | The Kimai Connection of the company the settings name, or of the default company of the site when they name none, with every value and switch. A company the settings name that no longer exists is not replaced by another one. |
+| The API token | Moved: stored for the connection, read back, and only then deleted from the old settings. |
+| Imported Timesheets | Get Provider, "Imported for" and Entry Key. Nothing else changes, not even the time of the last change. |
+| Mappings, notes, fetch and sync logs | Belong to the connection. The mappings keep their names. |
+| The modes Off, Released only and All | A kind that was Released only or All is switched on, one that was Off stays off. There is no mode "All" any more. |
+| The field "Sync to Kimai" on a record | The field goes; its column stays in the database, unseen. A [release](sync.md#releasing-records) takes its place. |
+
+The releases are written so that Kimai stays as it is and nothing new goes there
+(`stempelwerk/patches/v0_4/releases.py`, `stempelwerk/tests/test_migration_releases.py`):
+
+| The kind was | Released afterwards |
+|---|---|
+| All | Every record that is mapped or waits to be sent. A record that never went to Kimai is not released, and from now on neither is a new one. |
+| Released only | Every ticked record, and each customer that is in Kimai only because a released project took it along. |
+| Off | The records the sync sent before and Kimai still shows, so that nothing disappears once the kind is switched on. |
+
+A project gets a release only when it belongs to the company of the connection.
+
+### What it reports
+
+- **Mapped or released projects of other companies.** Version 0.3.0 took the company of a Timesheet from its project; a
+  connection imports for one company. New time on such a project becomes unmapped, and so does a draft whose entry is
+  still open in Kimai, at the first fetch, when it moves to the company of the connection. The sync leaves these
+  projects as they are in Kimai. The way out is a second connection with the same address for the company they belong to
+  ([above](#several-companies-in-one-kimai)). A submitted Timesheet is not changed.
+- **Mapped employees of other companies.** Their time becomes unmapped in the same way.
+- **Records Kimai still shows although their release was taken back in 0.3.0.** The sync leaves them as they are; hide
+  them in Kimai, or release them.
+
+### When the site names no company
+
+When neither the settings nor the Global Defaults name a company that exists, there is nobody to belong to. The patch
+then changes nothing, says so in the Error Log, and `bench migrate` goes on. While Timesheets or mappings of 0.3.0 wait
+like that, the app exchanges nothing with Kimai at all: a fetch ends as `migration_pending`, and the sync, "Check
+Connection" and the release of an export mark are refused with the same sentence (`migration_pending` in
+`stempelwerk/kimai/site.py`). Set the default company in the Global Defaults, make no Kimai Connection by hand, and run:
+
+```sh
+bench --site <site> execute stempelwerk.patches.v0_4.connections.execute
+```
+
+### The way back
+
+There is no patch back to 0.3.0. Restore the backup from step 1, with the old code and the same `encryption_key`. What
+the app changed in Kimai since, marks and sent records, is not undone by that.
+
+Starting anew instead, by importing everything from Kimai again, works only after the imported Timesheets are deleted:
+deleting one takes its export mark back, so the next fetch reads its entry again
+([above](#deleting-an-imported-timesheet)). An entry that is marked in Kimai without a Timesheet is not read.
 
 ## Coming from version 0.1.0
 
@@ -543,7 +741,7 @@ takes away what belonged to the invoicing:
 | The Print Format "Activity Report" | Deleted (`remove_orphaned_print_formats` in `stempelwerk/install.py`). The PDFs already attached to invoices are files of those invoices and stay. |
 | The fields of the app on Sales Invoice ("Rounding Rule", "Activity Report File") and on Sales Invoice Item ("Billed Timesheets"), and the field "Exclusion Reason" on Timesheet | The custom fields are deleted (`remove_unregistered_fields`). Their database columns and values stay, as after an uninstall, but nothing shows them. |
 | The setting "Default invoice item" | The field is gone from the form; a stored value is no longer read. |
-| The two switches under "Actions in Kimai" and the three under "Master data sync" | Written as ticked on a site whose settings were saved before they existed (`ensure_switches`). The three modes of the master data sync are not written and read as Off. |
+| The settings | Become the Kimai Connection of their company, as [above](#coming-from-version-030). The switches that did not exist yet are ticked in it, and the three kinds of the master data sync are off. |
 
 What stays untouched: every Timesheet and every Sales Invoice, drafts included. An invoice draft 0.1.0 created is an
 ordinary ERPNext draft from then on.
