@@ -335,7 +335,16 @@ export function form(desk, { doctype, doc, write = 1, is_new = false, dirty = fa
 		reload_doc() {
 			frm.reloads += 1;
 		},
-		call: (options) => desk.frappe.call(options),
+		// The desk draws the fields anew before it hands on the answer of a method of the document, and hides the field
+		// its name is made of again (frappe/public/js/frappe/form/form.js:826-836 and 2183-2191 at v16.68.0).
+		call: ({ callback, ...options }) =>
+			desk.frappe.call({
+				...options,
+				callback: (r) => {
+					frm.shown.company = false;
+					callback?.(r);
+				},
+			}),
 		shown: {},
 		toggle_display: (field, on) => (frm.shown[field] = on),
 		add_custom_button: (label, action, group) => {

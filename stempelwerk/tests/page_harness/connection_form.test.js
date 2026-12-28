@@ -20,6 +20,16 @@ test("the company stays in sight on a saved connection, where the desk hides the
 	expect(desk({ write: 0 }).frm.shown).toEqual({ company: true });
 });
 
+test("the company stays in sight after every answer of the document, which draws the fields anew", () => {
+	const { answer, buttons, calls, frm } = desk({ doc: { kimai_url: "https://kimai.example.com" } });
+	buttons["Check Connection"]();
+	expect(calls.map(({ method }) => method)).toEqual(["sharing", "check_connection"]);
+	for (const call of calls) {
+		answer(call, undefined);
+		expect(frm.shown).toEqual({ company: true });
+	}
+});
+
 test("only a System Manager is offered the sync, and who may only read is offered nothing", () => {
 	const manager = desk({ roles: ["Accounts Manager"] });
 	expect(Object.keys(manager.buttons)).toEqual(["Check Connection"]);
