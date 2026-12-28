@@ -11,12 +11,12 @@ from unittest.mock import patch
 
 import frappe
 
-from stempelwerk.sync import fields, run
+from stempelwerk.sync import run
 from stempelwerk.tests import site_data
-from stempelwerk.tests.test_sync_switch import CUSTOMERS, OFF, PROJECTS, RELEASED_ONLY, SWITCHES
+from stempelwerk.tests.test_sync_switch import CUSTOMERS, OFF, PROJECTS, RELEASED, RELEASED_ONLY, SWITCHES
 from stempelwerk.tests.test_sync_update import DOCTYPES, LOG, SyncedCase
 
-FIELD = fields.FIELD
+FIELD = RELEASED
 
 
 class DeadNotesCase(SyncedCase):
@@ -24,7 +24,7 @@ class DeadNotesCase(SyncedCase):
 		super().setUp()
 		self.switch(**dict.fromkeys(SWITCHES.values(), RELEASED_ONLY))
 
-	def release(self, kind: str, record: str, released: bool = True) -> None:
+	def mark(self, kind: str, record: str, released: bool = True) -> None:
 		self.set(kind, record, **{FIELD: int(released)})
 
 	def states(self) -> list[tuple[str, str, str, str | None]]:
@@ -42,115 +42,92 @@ class ReleaseTakenAwayBeforeTheRunTest(DeadNotesCase):
 			"Activity": site_data.activity_type("Invented Never Sent Consulting"),
 		}
 		for kind, record in records.items():
-			self.release(kind, record)
+			self.mark(kind, record)
 		self.assertEqual(len(self.notes()), 3)
 		for kind, record in records.items():
-			self.release(kind, record, False)
+			self.mark(kind, record, False)
 		# The save that takes the release away notes nothing and leaves the note of the save before it.
 		self.assertEqual(len(self.notes()), 3)
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual([one[2:] for one in self.outcomes(result)], [("skipped", "not_released")] * 3)
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(frappe.db.count(LOG), 0)
 		with patch.object(run, "run_locked") as locked:
-			run.scheduled()
+			self.scheduled()
 		locked.assert_not_called()
 
 		# Released again, each is noted by that very save and sent.
 		for kind, record in records.items():
-			self.release(kind, record)
+			self.mark(kind, record)
 		self.assertEqual(
 			sorted((note["kind"], note["record"]) for note in self.notes()), sorted(records.items())
 		)
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual([one[2] for one in self.outcomes(sent)], ["created"] * 3)
 		self.assertEqual(self.notes(), [])
 
 	def test_a_record_saved_again_while_the_run_looks_at_its_note_keeps_it(self):
 		customer = site_data.customer("Invented Released Meanwhile Customer Ltd")
-		self.release("Customer", customer)
-		self.release("Customer", customer, False)
-		noted = run._notes()
+		self.mark("Customer", customer)
+		self.mark("Customer", customer, False)
+		noted = run._notes(self.company)
 		# Released again after the run read its notes: the save counts on the note, which then stays.
-		self.release("Customer", customer)
+		self.mark("Customer", customer)
 
 		with patch.object(run, "_notes", side_effect=[noted, []]):
-			run.run()
+			run.run(self.company)
 
 		self.assertEqual(len(self.notes()), 1)
 
 	def test_a_note_of_a_kind_that_is_switched_off_stays_and_waits(self):
 		customer = site_data.customer("Invented Customer Of A Kind Off Ltd")
-		self.release("Customer", customer)
+		self.mark("Customer", customer)
 		self.switch(**{CUSTOMERS: OFF, PROJECTS: RELEASED_ONLY})
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(self.outcomes(result), [("Customer", customer, "skipped", "switched_off")])
 		self.assertEqual(len(self.notes()), 1)
 
 
-class CustomerThatWentAheadTest(DeadNotesCase):
-	def refused_ahead(self) -> tuple[str, str]:
-		"""A customer nobody released whose name Kimai would refuse, and a released project of it: the run refuses
-		the customer ahead of the project and writes a note for it."""
-		customer = site_data.customer("Invented Customer Refused Ahead Ltd")
-		frappe.db.set_value("Customer", customer, "customer_name", "X")
-		project = site_data.project("Invented Project Behind A Refused Customer", customer)
-		self.release("Project", project)
-		first = run.run_locked()
-		# The run looks at the note it wrote for the customer once more before it ends; that says nothing new.
-		self.assertEqual(
-			[(str(kind), record, result, code) for kind, record, result, code in self.outcomes(first)],
-			[
-				("Customer", customer, "failed", "name_too_short"),
-				("Project", project, "failed", "customer_not_synced"),
-				("Customer", customer, "skipped", "refused_unchanged"),
-			],
-		)
+class WaitingProjectTest(DeadNotesCase):
+	def waiting(self) -> tuple[str, str]:
+		"""A customer nobody released and a released project of it, which a run left waiting."""
+		customer = site_data.customer("Invented Customer Awaited Ltd")
+		project = site_data.project("Invented Project That Waits", customer)
+		self.mark("Project", project)
+		first = run.run_locked(self.company)
+		self.assertEqual(self.outcomes(first), [("Project", project, "failed", "customer_not_released")])
 		return customer, project
 
-	def test_the_note_of_the_refused_customer_stays_while_its_project_needs_it_and_says_nothing_again(self):
-		customer, project = self.refused_ahead()
+	def test_the_note_of_the_project_stays_while_it_waits_and_says_nothing_again(self):
+		_, project = self.waiting()
 
-		again = run.run_locked()
+		again = run.run_locked(self.company)
 
 		self.assertEqual({one[2] for one in self.outcomes(again)}, {"skipped"})
-		self.assertEqual(
-			self.states(),
-			[
-				("Customer", customer, "Refused", "name_too_short"),
-				("Project", project, "Refused", "customer_not_synced"),
-			],
-		)
+		self.assertEqual(self.states(), [("Project", project, "Refused", "customer_not_released")])
 		self.assertEqual(frappe.db.count(LOG), 1)
 
-	def test_the_note_goes_once_no_project_needs_the_customer(self):
-		customer, project = self.refused_ahead()
+	def test_the_note_goes_once_the_project_is_not_released_any_more(self):
+		_, project = self.waiting()
 
-		self.release("Project", project, False)
-		result = run.run_locked()
+		self.mark("Project", project, False)
+		result = run.run_locked(self.company)
 
-		self.assertEqual(
-			self.outcomes(result),
-			[
-				("Customer", customer, "skipped", "not_released"),
-				("Project", project, "skipped", "not_released"),
-			],
-		)
+		self.assertEqual(self.outcomes(result), [("Project", project, "skipped", "not_released")])
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(frappe.db.count(LOG), 1)
 
 	def test_the_note_goes_as_well_when_the_project_is_deleted(self):
-		customer, project = self.refused_ahead()
+		_, project = self.waiting()
 
 		frappe.delete_doc(DOCTYPES["Project"], project, force=True, ignore_permissions=True)
-		result = run.run_locked()
+		run.run_locked(self.company)
 
-		self.assertEqual(self.outcomes(result)[0], ("Customer", customer, "skipped", "not_released"))
 		self.assertEqual(self.notes(), [])

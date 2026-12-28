@@ -514,9 +514,14 @@ def _siblings(company: str) -> list[str]:
 	"""The companies whose connections lead to the same instance as the one of `company`, without it."""
 	import frappe
 
+	# A connection that is gone by now has none: this is also asked on the way out of a run that failed, where an
+	# error of its own would hide the one that ended the run.
+	instance = frappe.db.get_value(site.CONNECTION, company, "instance_id")
+	if not instance:
+		return []
 	return frappe.get_all(
 		site.CONNECTION,
-		filters={"instance_id": site.connection(company).instance_id, "name": ["!=", company]},
+		filters={"instance_id": instance, "name": ["!=", company]},
 		pluck="company",
 		order_by="company asc",
 	)

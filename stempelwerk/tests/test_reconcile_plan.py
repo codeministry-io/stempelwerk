@@ -19,7 +19,7 @@ from stempelwerk.sync import reconcile, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import TOKEN
 from stempelwerk.tests.test_reconcile import EVERY_KIND, KINDS, LOG, MAPPING, ReconcileCase
-from stempelwerk.tests.test_sync_switch import NOTE, SETTINGS
+from stempelwerk.tests.test_sync_switch import ALL, CONNECTION, NOTE
 
 SYSTEM_MANAGER = "stempelwerk-system-manager@example.com"
 ACCOUNTS_MANAGER = "stempelwerk-accounts-manager@example.com"
@@ -47,6 +47,10 @@ def user(email: str, role: str) -> None:
 				"roles": [{"role": role}],
 			}
 		).insert(ignore_permissions=True)
+
+
+# What each method answers with, by its name.
+ANSWERS = {method.name: method.answer for method in api_contract.METHODS}
 
 
 class PlanCase(ReconcileCase):
@@ -120,7 +124,7 @@ class PlanTest(PlanCase):
 	def test_the_plan_shows_per_kind_what_it_would_map_create_and_leave_open(self):
 		records = self.some_of_each()
 
-		answer = api.sync_plan()
+		answer = api.sync_plan(self.company)
 
 		self.assertEqual(tuple(answer), ("plan", "writes", "remaining", "kinds"))
 		self.assertEqual(answer["remaining"], 0)
@@ -173,20 +177,20 @@ class PlanTest(PlanCase):
 		self.some_of_each()
 		site, kimai = self.state_of_the_site(), self.state_of_kimai()
 
-		first = api.sync_plan()
-		second = api.sync_plan()
+		first = api.sync_plan(self.company)
+		second = api.sync_plan(self.company)
 
 		self.assertEqual(first, second)
 		self.assertEqual([request.method for request in self.kimai.requests if request.method != "GET"], [])
 		self.assertEqual(self.state_of_kimai(), kimai)
 		self.assertEqual(self.state_of_the_site(), site)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_a_kind_that_is_off_is_shown_as_taking_no_part(self):
 		self.some_of_each()
-		self.switch(sync_activity_types="All")
+		self.switch(sync_activity_types=ALL)
 
-		answer = api.sync_plan()
+		answer = api.sync_plan(self.company)
 
 		self.assertEqual([one["takes_part"] for one in answer["kinds"]], [False, False, True])
 		self.assertEqual(answer["writes"], 2)
@@ -200,8 +204,8 @@ class PlanTest(PlanCase):
 			self.kimai.add_customer(f"Invented Many Foreign Customer {number}")
 
 		with patch.object(api_contract, "MAX_SYNC_ROWS", 3):
-			answer = api.sync_plan()
-			done = api.sync_confirm(plan=answer["plan"])
+			answer = api.sync_plan(self.company)
+			done = api.sync_confirm(self.company, plan=answer["plan"])
 
 		activities, customers = self.kind(answer, "Activity"), self.kind(answer, "Customer")
 		self.assertEqual(
@@ -259,7 +263,7 @@ class PartTest(PlanCase):
 		records = self.many()
 		everything = sorted([*records["known"], *(one for kind in records["new"].values() for one in kind)])
 
-		answer = api.sync_plan()
+		answer = api.sync_plan(self.company)
 
 		customers, projects, activities = answer["kinds"]
 		self.assertEqual(
@@ -287,7 +291,7 @@ class PartTest(PlanCase):
 		self.assertEqual(answer["writes"], sum(len(rows) for rows in listed.values()))
 		self.assertEqual((answer["writes"], answer["remaining"]), (9, len(everything) - 9))
 
-		done = api.sync_confirm(plan=answer["plan"])
+		done = api.sync_confirm(self.company, plan=answer["plan"])
 
 		self.assertEqual(
 			(done["status"], done["mapped"], done["created"], done["failed"], done["stopped"]),
@@ -306,7 +310,7 @@ class PartTest(PlanCase):
 		written, rounds = [], 0
 
 		while True:
-			answer = api.sync_plan()
+			answer = api.sync_plan(self.company)
 			if not answer["writes"]:
 				break
 			listed = [record for rows in self.listed(answer).values() for record in rows]
@@ -317,7 +321,7 @@ class PartTest(PlanCase):
 				self.assertTrue(
 					customer in self.mapped("Customer") or customer in self.listed(answer)["Customer"]
 				)
-			done = api.sync_confirm(plan=answer["plan"])
+			done = api.sync_confirm(self.company, plan=answer["plan"])
 			self.assertEqual((done["status"], done["failed"]), ("done", 0))
 			self.assertEqual(done["mapped"] + done["created"], len(listed))
 			written += listed
@@ -338,7 +342,7 @@ class PartTest(PlanCase):
 		held = self.kimai.add_customer(hostile)
 		self.kimai.add_customer(hostile)
 
-		answer = api.sync_plan()
+		answer = api.sync_plan(self.company)
 
 		rows = self.kind(answer, "Customer")["open"]
 		self.assertEqual((rows[0]["kimai_id"], rows[0]["kimai_name"]), (held, hostile))
@@ -352,17 +356,17 @@ class PartTest(PlanCase):
 		self.kimai.fail_next(ErrorCode.UNREACHABLE)
 
 		with self.assertRaises(frappe.ValidationError) as refused:
-			api.sync_plan()
+			api.sync_plan(self.company)
 
 		self.assertNotIsInstance(refused.exception, frappe.PermissionError)
 		self.assertIn("Kimai", str(refused.exception))
 		self.assertEqual(self.state_of_the_site(), site)
 
 	def test_settings_without_an_address_are_refused_before_kimai_is_asked(self):
-		frappe.db.set_single_value(SETTINGS, "kimai_url", "")
+		frappe.db.set_value("Kimai Connection", self.company, "kimai_url", "")
 
 		with self.assertRaises(frappe.ValidationError):
-			api.sync_plan()
+			api.sync_plan(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 
@@ -370,11 +374,11 @@ class PartTest(PlanCase):
 class ConfirmTest(PlanCase):
 	def test_the_confirmed_run_does_what_the_plan_showed_and_nothing_else(self):
 		records = self.some_of_each()
-		plan = api.sync_plan()
+		plan = api.sync_plan(self.company)
 
-		done = api.sync_confirm(plan=plan["plan"])
+		done = api.sync_confirm(self.company, plan=plan["plan"])
 
-		self.assertEqual(tuple(done), api_contract.METHODS[-2].answer)
+		self.assertEqual(tuple(done), ANSWERS["sync_confirm"])
 		self.assertEqual(
 			(
 				done["status"],
@@ -404,7 +408,7 @@ class ConfirmTest(PlanCase):
 		self.assertEqual(self.sent("POST"), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.sent("PATCH"), {"Customer": 0, "Project": 0, "Activity": 0})
 		# What was left open is open still, and nothing is left to write.
-		after = api.sync_plan()
+		after = api.sync_plan(self.company)
 		self.assertEqual(after["writes"], 0)
 		for kind in KINDS:
 			self.assertEqual(self.kind(after, kind)["open"], self.kind(plan, kind)["open"])
@@ -415,6 +419,7 @@ class ConfirmTest(PlanCase):
 			frappe.get_doc(
 				{
 					"doctype": MAPPING,
+					"company": self.company,
 					"kind": "Customer",
 					"kimai_id": self.kimai.add_customer("Invented By Hand Ltd"),
 					"target": customer,
@@ -426,20 +431,20 @@ class ConfirmTest(PlanCase):
 			"a record of erpnext was added": lambda _: site_data.activity_type("Invented Later Consulting"),
 			"a record was mapped by hand": mapped_by_hand,
 			"creating was switched off": lambda _: self.switch(**EVERY_KIND, sync_create=0),
-			"a kind was switched off": lambda _: self.switch(sync_customers="All", sync_projects="All"),
+			"a kind was switched off": lambda _: self.switch(sync_customers=ALL, sync_projects=ALL),
 		}
 		for number, (label, change) in enumerate(changes.items()):
 			with self.subTest(change=label):
 				self.switch(**EVERY_KIND, sync_create=1)
 				customer = site_data.customer(f"Invented Stale Customer Ltd {number}")
 				site_data.activity_type(f"Invented Stale Consulting {number}")
-				plan = api.sync_plan()
+				plan = api.sync_plan(self.company)
 				self.assertGreater(plan["writes"], 0)
 				change(customer)
 				site, kimai = self.state_of_the_site(), self.state_of_kimai()
 				writes = self.writes()
 
-				done = api.sync_confirm(plan=plan["plan"])
+				done = api.sync_confirm(self.company, plan=plan["plan"])
 
 				self.assertEqual(
 					(done["status"], done["mapped"], done["created"], done["failed"]), ("stale", 0, 0, 0)
@@ -448,13 +453,13 @@ class ConfirmTest(PlanCase):
 				self.assertEqual(self.writes(), writes)
 				self.assertEqual(self.state_of_kimai(), kimai)
 				self.assertEqual(self.state_of_the_site(), site)
-				self.assertNotEqual(api.sync_plan()["plan"], plan["plan"])
-				self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+				self.assertNotEqual(api.sync_plan(self.company)["plan"], plan["plan"])
+				self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_a_customer_mapped_to_another_record_of_kimai_since_the_plan_makes_it_out_of_date(self):
 		"""The plan shows the customer of Kimai a project would be created under. With the customers off their
 		list is not compared, so the row of the project alone says that the mapping of its customer changed."""
-		self.switch(sync_projects="All")
+		self.switch(sync_projects=ALL)
 		first = self.kimai.add_customer("Invented First Home Ltd")
 		second = self.kimai.add_customer("Invented Second Home Ltd")
 		customer = site_data.customer("Invented Moving Customer Ltd")
@@ -462,26 +467,32 @@ class ConfirmTest(PlanCase):
 		def map_to(kimai_id: int) -> None:
 			frappe.db.delete(MAPPING, {"kind": "Customer", "target": customer})
 			frappe.get_doc(
-				{"doctype": MAPPING, "kind": "Customer", "kimai_id": kimai_id, "target": customer}
+				{
+					"doctype": MAPPING,
+					"company": self.company,
+					"kind": "Customer",
+					"kimai_id": kimai_id,
+					"target": customer,
+				}
 			).insert(ignore_permissions=True)
 
 		map_to(first)
 		project = site_data.project("Invented Moving Website", customer)
-		plan = api.sync_plan()
+		plan = api.sync_plan(self.company)
 		(row,) = self.kind(plan, "Project")["create"]
 		self.assertEqual((row["record"], row["kimai_customer"]), (project, first))
 		map_to(second)
 
-		done = api.sync_confirm(plan=plan["plan"])
+		done = api.sync_confirm(self.company, plan=plan["plan"])
 
 		self.assertEqual((done["status"], self.writes(), self.mapped("Project")), ("stale", 0, {}))
-		(row,) = self.kind(api.sync_plan(), "Project")["create"]
+		(row,) = self.kind(api.sync_plan(self.company), "Project")["create"]
 		self.assertEqual(row["kimai_customer"], second)
 
 	def test_a_plan_nobody_made_is_refused_like_one_out_of_date(self):
 		site_data.activity_type("Invented Unplanned Consulting")
 
-		done = api.sync_confirm(plan=A_PLAN)
+		done = api.sync_confirm(self.company, plan=A_PLAN)
 
 		self.assertEqual((done["status"], self.writes(), self.mapped("Activity")), ("stale", 0, {}))
 
@@ -490,18 +501,18 @@ class ConfirmTest(PlanCase):
 		# A value that is no text never reaches the method: Frappe refuses it by the type the method names.
 		for value in (None, "", "yes", A_PLAN.upper(), A_PLAN + "0"):
 			with self.subTest(value=value), self.assertRaises(frappe.ValidationError):
-				api.sync_confirm(plan=value)
+				api.sync_confirm(self.company, plan=value)
 			self.assertEqual(frappe.local.response.pop("refusal"), "bad_plan")
 		self.assertEqual(self.kimai.requests, [])
 
 	def test_while_a_run_holds_the_lock_the_confirmation_says_so_and_writes_nothing(self):
 		site_data.activity_type("Invented Busy Consulting")
-		plan = api.sync_plan()
-		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		plan = api.sync_plan(self.company)
+		lock = frappe.cache.lock(run.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(run._release, lock)
 
-		done = api.sync_confirm(plan=plan["plan"])
+		done = api.sync_confirm(self.company, plan=plan["plan"])
 
 		self.assertEqual((done["status"], done["created"], self.writes()), ("busy", 0, 0))
 		self.assertTrue(done["message"])
@@ -515,8 +526,8 @@ class ConfirmTest(PlanCase):
 		self.kimai.revoke("create_activity")
 
 		with patch.object(api_contract, "MAX_SYNC_ROWS", 1):
-			plan = api.sync_plan()
-			done = api.sync_confirm(plan=plan["plan"])
+			plan = api.sync_plan(self.company)
+			done = api.sync_confirm(self.company, plan=plan["plan"])
 
 		self.assertEqual((done["status"], done["created"], done["failed"]), ("done", 0, 2))
 		self.assertEqual((done["failures_total"], done["failures_more"]), (2, True))
@@ -531,15 +542,15 @@ class ConfirmTest(PlanCase):
 	def test_a_confirmation_that_runs_out_of_time_says_so_and_the_next_plan_offers_the_rest(self):
 		for number in range(3):
 			site_data.activity_type(f"Invented Slow Consulting {number}")
-		plan = api.sync_plan()
+		plan = api.sync_plan(self.company)
 		ticks = iter([0.0, 0.0, 10_000.0, 10_000.0])
 
 		with patch.object(run, "clock", lambda: next(ticks)):
-			done = api.sync_confirm(plan=plan["plan"])
+			done = api.sync_confirm(self.company, plan=plan["plan"])
 
 		self.assertEqual((done["status"], done["created"], done["stopped"]), ("done", 1, "time_budget"))
 		self.assertTrue(done["message"])
-		self.assertEqual(api.sync_plan()["writes"], 2)
+		self.assertEqual(api.sync_plan(self.company)["writes"], 2)
 
 	def test_no_answer_holds_the_token(self):
 		"""The token as the name of a record of Kimai, in the reasons of a refused create and in the text of a
@@ -547,7 +558,7 @@ class ConfirmTest(PlanCase):
 		self.kimai.add_customer(f"Invented {TOKEN} Customer")
 		site_data.customer("Invented Refused With A Token Ltd")
 		site_data.activity_type("Invented Token Consulting")
-		answers = [api.sync_plan()]
+		answers = [api.sync_plan(self.company)]
 		answer = self.kimai.transport()
 		waiting = [
 			{
@@ -568,15 +579,15 @@ class ConfirmTest(PlanCase):
 			)
 
 		with patch.object(kimai_site, "transport", refusing):
-			answers.append(api.sync_confirm(plan=answers[0]["plan"]))
+			answers.append(api.sync_confirm(self.company, plan=answers[0]["plan"]))
 		with (
 			patch.object(kimai_site, "transport", failing),
 			self.assertRaises(frappe.ValidationError) as refused,
 		):
-			api.sync_plan()
+			api.sync_plan(self.company)
 		answers.append(str(refused.exception))
 		with patch("frappe.enqueue", return_value=MagicMock()):
-			answers.append(api.sync_now())
+			answers.append(api.sync_now(self.company))
 
 		self.assertEqual((answers[1]["created"], answers[1]["failures"][0]["code"]), (1, "record_refused"))
 		self.assertEqual(answers[0]["kinds"][0]["open_total"], 1)
@@ -590,10 +601,16 @@ class SyncNowTest(PlanCase):
 			patch("frappe.enqueue", return_value=MagicMock()) as enqueue,
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 		):
-			answer = api.sync_now()
+			answer = api.sync_now(self.company)
 
-		self.assertEqual(answer, {"queued": True, "job": run.JOB_ID, "noted": 0})
-		enqueue.assert_called_once_with(run.JOB_METHOD, queue="short", job_id=run.JOB_ID, deduplicate=True)
+		self.assertEqual(answer, {"queued": True, "job": run.job_id(self.company), "noted": 0})
+		enqueue.assert_called_once_with(
+			run.JOB_METHOD,
+			queue="short",
+			job_id=run.job_id(self.company),
+			deduplicate=True,
+			company=self.company,
+		)
 		self.assertEqual(self.kimai.requests, [])
 
 	def test_sync_now_answers_how_many_records_are_noted_for_kimai(self):
@@ -607,9 +624,9 @@ class SyncNowTest(PlanCase):
 			patch("frappe.enqueue", return_value=MagicMock()),
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 		):
-			answer = api.sync_now()
+			answer = api.sync_now(self.company)
 
-		self.assertEqual(answer, {"queued": True, "job": run.JOB_ID, "noted": 2})
+		self.assertEqual(answer, {"queued": True, "job": run.job_id(self.company), "noted": 2})
 		self.assertEqual((self.kimai.requests, len(self.notes())), ([], 2))
 
 	def test_a_run_that_is_queued_or_running_already_is_not_queued_again(self):
@@ -617,18 +634,22 @@ class SyncNowTest(PlanCase):
 			patch("frappe.enqueue") as enqueue,
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=True),
 		):
-			self.assertEqual(api.sync_now(), {"queued": False, "job": run.JOB_ID, "noted": 0})
+			self.assertEqual(
+				api.sync_now(self.company), {"queued": False, "job": run.job_id(self.company), "noted": 0}
+			)
 		enqueue.assert_not_called()
 		with (
 			patch("frappe.enqueue", return_value=None),
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 		):
-			self.assertEqual(api.sync_now(), {"queued": False, "job": run.JOB_ID, "noted": 0})
+			self.assertEqual(
+				api.sync_now(self.company), {"queued": False, "job": run.job_id(self.company), "noted": 0}
+			)
 
 
 class AccessTest(PlanCase):
 	def call(self, name: str):
-		arguments = {"plan": A_PLAN} if name == "sync_confirm" else {}
+		arguments = {"company": self.company, **({"plan": A_PLAN} if name == "sync_confirm" else {})}
 		with patch("frappe.enqueue", return_value=MagicMock()):
 			return getattr(api, name)(**arguments)
 
@@ -645,8 +666,8 @@ class AccessTest(PlanCase):
 		frappe.set_user(SYSTEM_MANAGER)
 		self.assertNotIn("Accounts Manager", frappe.get_roles())
 
-		plan = api.sync_plan()
-		done = api.sync_confirm(plan=plan["plan"])
+		plan = api.sync_plan(self.company)
+		done = api.sync_confirm(self.company, plan=plan["plan"])
 		queued = self.call("sync_now")
 
 		self.assertEqual(
@@ -656,7 +677,7 @@ class AccessTest(PlanCase):
 	def test_an_accounts_manager_who_may_write_the_settings_reaches_none_of_them(self):
 		site_data.activity_type("Invented Accounts Manager Consulting")
 		frappe.set_user(ACCOUNTS_MANAGER)
-		self.assertTrue(frappe.has_permission(SETTINGS, "write"))
+		self.assertTrue(frappe.has_permission(CONNECTION, "write"))
 		self.assertNotIn("System Manager", frappe.get_roles())
 
 		for name in SYNC_METHODS:
@@ -678,13 +699,13 @@ class AccessTest(PlanCase):
 	def test_the_operations_answer_code_of_the_site_what_the_methods_answer(self):
 		site_data.activity_type("Invented Operated Consulting")
 
-		plan = operations.sync_plan()
-		asked = api.sync_plan()
-		done = operations.sync_confirm(plan["plan"])
+		plan = operations.sync_plan(self.company)
+		asked = api.sync_plan(self.company)
+		done = operations.sync_confirm(self.company, plan["plan"])
 
 		self.assertEqual(plan, asked)
 		self.assertEqual((done["status"], done["created"]), ("done", 1))
-		self.assertEqual(reconcile.plan().writes, 0)
+		self.assertEqual(reconcile.plan(self.company).writes, 0)
 
 
 class FormScriptTest(PlanCase):

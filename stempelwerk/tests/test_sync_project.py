@@ -13,7 +13,7 @@ from unittest.mock import patch
 import frappe
 
 from stempelwerk.mapping import site as mapping_site
-from stempelwerk.sync import fields, run
+from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
 from stempelwerk.tests.test_sync_switch import (
@@ -22,6 +22,7 @@ from stempelwerk.tests.test_sync_switch import (
 	NOTE,
 	OFF,
 	PROJECTS,
+	RELEASED,
 	RELEASED_ONLY,
 	SyncSwitchCase,
 )
@@ -60,9 +61,15 @@ class SyncProjectCase(SyncSwitchCase):
 		return customer, kimai_id
 
 	def map(self, kind: str, kimai_id: int, target: str) -> None:
-		frappe.get_doc({"doctype": MAPPING, "kind": kind, "kimai_id": kimai_id, "target": target}).insert(
-			ignore_permissions=True
-		)
+		frappe.get_doc(
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": kind,
+				"kimai_id": kimai_id,
+				"target": target,
+			}
+		).insert(ignore_permissions=True)
 
 	def project(self, name: str, customer: str | None = None, **values) -> str:
 		"""A new project of ERPNext, saved as a person saves it in the desk; the save notes it."""
@@ -110,7 +117,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		self.assertEqual([(note["kind"], note["record"]) for note in self.notes()], [("Project", name)])
 		self.assertEqual(self.kimai.requests, [])
 
-		result = run.run()
+		result = run.run(self.company)
 
 		(project,) = self.kimai.projects.values()
 		self.assertEqual(
@@ -121,7 +128,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 			self.mappings(),
 			[
 				{
-					"name": f"Project-{project.id}",
+					"name": self.mapping_name("Project", project.id),
 					"kind": "Project",
 					"kimai_id": project.id,
 					"kimai_name": "Invented Synced Project",
@@ -140,7 +147,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		customer, _ = self.mapped_customer("Invented Customer Behind A List Of Projects Ltd")
 		self.project("Invented Project Behind A List", customer)
 
-		run.run()
+		run.run(self.company)
 
 		params = self.kimai.requests[0].params
 		self.assertEqual((params["ignoreDates"], params["visible"]), ("1", "3"))
@@ -150,7 +157,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		customer, kimai_customer = self.mapped_customer("Invented Customer Of Many Projects Ltd")
 		names = [self.project(f"Invented Project Of Many {number}", customer) for number in range(3)]
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(sorted(target for _, target in self.pairs()), sorted(names))
 		self.assertEqual({project.customer for project in self.kimai.projects.values()}, {kimai_customer})
@@ -164,7 +171,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		self.switch(**{CUSTOMERS: OFF, PROJECTS: ALL})
 		name = self.project("Invented Project Under A Mapped Customer While Off", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		(project,) = self.kimai.projects.values()
 		self.assertEqual((project.customer, self.pairs()), (kimai_customer, [(project.id, name)]))
@@ -175,7 +182,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		name = self.project("Invented Project Without Permission", customer)
 		self.kimai.revoke("create_project")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.projects, {})
 		self.assertEqual([note["record"] for note in self.notes()], [name])
@@ -188,7 +195,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		customer, _ = self.mapped_customer("Invented Customer Hidden In Kimai Ltd", visible=False)
 		name = self.project("Invented Project Under A Hidden Customer", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.projects, {})
 		self.assertEqual(self.outcomes(result), [("Project", name, "failed", "record_refused")])
@@ -199,7 +206,7 @@ class SyncProjectWithMappedCustomerTest(SyncProjectCase):
 		self.map("Customer", self.kimai.add_customer("Invented Twice Mapped Customer Second Ltd"), customer)
 		name = self.project("Invented Project Of A Twice Mapped Customer", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.outcomes(result), [("Project", name, "failed", "customer_ambiguous")])
@@ -211,7 +218,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		customer = self.customer("Invented New Customer Of A Project Ltd")
 		name = self.project("Invented Project Of A New Customer", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		(kimai_customer,) = self.kimai.customers.values()
 		(project,) = self.kimai.projects.values()
@@ -228,28 +235,29 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		)
 		self.assertEqual(self.notes(), [])
 
-	def test_an_unreleased_customer_of_a_released_project_goes_along(self):
-		"""With the customers sent as "Released only", the save of an unreleased customer notes nothing. The
-		release of the project carries the customer: it is sent ahead of the project, and stays unreleased."""
+	def test_a_released_project_waits_for_its_unreleased_customer_and_goes_after_the_release(self):
 		self.switch(**{CUSTOMERS: RELEASED_ONLY, PROJECTS: RELEASED_ONLY})
 		customer = self.customer("Invented Unreleased Customer Of A Released Project Ltd")
-		name = self.project("Invented Released Project", customer, **{fields.FIELD: 1})
+		name = self.project("Invented Released Project", customer, **{RELEASED: 1})
 		self.assertEqual([(note["kind"], note["record"]) for note in self.notes()], [("Project", name)])
 
-		result = run.run()
+		waiting = run.run(self.company)
+
+		self.assertEqual(self.outcomes(waiting), [("Project", name, "failed", "customer_not_released")])
+		self.assertEqual(self.sent(), [])
+		self.assertIn("not released", waiting.outcomes[0].text)
+
+		self.give_release("Customer", customer)
+		result = run.run(self.company)
 
 		(kimai_customer,) = self.kimai.customers.values()
 		(project,) = self.kimai.projects.values()
-		self.assertEqual(kimai_customer.name, "Invented Unreleased Customer Of A Released Project Ltd")
 		self.assertEqual(project.customer, kimai_customer.id)
-		self.assertEqual(self.pairs("Customer"), [(kimai_customer.id, customer)])
-		self.assertEqual(self.pairs(), [(project.id, name)])
 		self.assertEqual(self.sent(), [CUSTOMER_LIST, CUSTOMER_CREATE, LIST, CREATE])
 		self.assertEqual(
 			self.outcomes(result),
 			[("Customer", customer, "created", None), ("Project", name, "created", None)],
 		)
-		self.assertEqual(frappe.db.get_value("Customer", customer, fields.FIELD), 0)
 		self.assertEqual(self.notes(), [])
 
 	def test_an_unreleased_project_takes_no_customer_along(self):
@@ -257,7 +265,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		customer = self.customer("Invented Unreleased Customer Of An Unreleased Project Ltd")
 		self.project("Invented Unreleased Project", customer)
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual((self.kimai.customers, self.kimai.projects), ({}, {}))
@@ -268,7 +276,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		frappe.db.delete(NOTE, {"kind": "Customer"})
 		name = self.project("Invented Project Of A Known Customer", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		(project,) = self.kimai.projects.values()
 		self.assertEqual(len(self.kimai.customers), 1)
@@ -285,7 +293,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		frappe.db.delete(NOTE, {"kind": "Customer"})
 		names = [self.project(f"Invented Project Of Two {number}", customer) for number in range(2)]
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.customers), 1)
 		self.assertEqual(sorted(target for _, target in self.pairs()), sorted(names))
@@ -297,7 +305,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		frappe.db.delete(NOTE, {"kind": "Customer"})
 		name = self.project("P", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.outcomes(result), [("Project", name, "failed", "name_too_short")])
@@ -311,7 +319,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 			for number in range(2)
 		]
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.sent(), [CUSTOMER_LIST])
 		self.assertEqual(self.kimai.projects, {})
@@ -330,7 +338,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		name = self.project("Invented Project Behind A Refused Customer", customer)
 		self.kimai.revoke("create_customer")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.sent(), [CUSTOMER_LIST, CUSTOMER_CREATE])
 		self.assertEqual(
@@ -349,7 +357,7 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		frappe.db.set_value("Customer", customer, "disabled", 1)
 		frappe.db.delete(NOTE, {"kind": "Customer"})
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.outcomes(result), [("Project", name, "failed", "customer_disabled")])
@@ -361,19 +369,19 @@ class SyncProjectCustomerFirstTest(SyncProjectCase):
 		name = self.project("Invented Project Of A Stopped Run", customer)
 		real = mapping_site.write_synced
 
-		def failing(kind, kimai_id, kimai_name, target):
+		def failing(company, kind, kimai_id, kimai_name, target):
 			if kind == "Project":
 				raise RuntimeError("invented crash")
-			return real(kind, kimai_id, kimai_name, target)
+			return real(company, kind, kimai_id, kimai_name, target)
 
 		with patch.object(mapping_site, "write_synced", side_effect=failing):
-			first = run.run()
+			first = run.run(self.company)
 		# What the site wrote for the note went with it, the mapping of the customer among it; Kimai keeps both.
 		self.assertEqual(self.outcomes(first), [("Project", name, "failed", "unexpected_error")])
 		self.assertEqual((self.pairs("Customer"), self.pairs()), ([], []))
 		self.assertEqual((len(self.kimai.customers), len(self.kimai.projects)), (1, 1))
 
-		second = run.run()
+		second = run.run(self.company)
 
 		(kimai_customer,) = self.kimai.customers
 		(project,) = self.kimai.projects
@@ -393,7 +401,7 @@ class SyncProjectCustomersOffTest(SyncProjectCase):
 		frappe.db.delete(NOTE)
 		name = self.project("Invented Project While Customers Are Off", customer)
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual((self.kimai.customers, self.kimai.projects), ({}, {}))
@@ -410,7 +418,7 @@ class SyncProjectCustomersOffTest(SyncProjectCase):
 		self.assertTrue(log.details[0].text.strip())
 
 		self.switch(**{CUSTOMERS: RELEASED_ONLY, PROJECTS: ALL})
-		later = run.run()
+		later = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(later),
@@ -422,7 +430,7 @@ class SyncProjectWithoutCustomerTest(SyncProjectCase):
 	def test_a_project_without_a_customer_is_not_sent_and_reported_with_that_reason(self):
 		name = self.project("Invented Project Without A Customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.kimai.projects, {})
@@ -439,13 +447,13 @@ class SyncProjectWithoutCustomerTest(SyncProjectCase):
 
 	def test_it_is_reported_once_and_not_again_while_it_has_no_customer(self):
 		name = self.project("Invented Project Reported Once")
-		run.run_locked()
+		run.run_locked(self.company)
 		self.assertEqual(
 			[(note["record"], note["state"], note["error_code"]) for note in self.notes()],
 			[(name, "Refused", "project_without_customer")],
 		)
 
-		again = run.run_locked()
+		again = run.run_locked(self.company)
 
 		self.assertEqual([one for one in again.outcomes if one.result == "failed"], [])
 		self.assertEqual(len(self.logs()), 1)
@@ -453,7 +461,7 @@ class SyncProjectWithoutCustomerTest(SyncProjectCase):
 
 		# Saved without a customer still, nothing has changed: it is not reported a second time.
 		self.touch("Project", name)
-		third = run.run_locked()
+		third = run.run_locked(self.company)
 
 		self.assertEqual([one for one in third.outcomes if one.result == "failed"], [])
 		self.assertEqual(len(self.logs()), 1)
@@ -464,13 +472,13 @@ class SyncProjectWithoutCustomerTest(SyncProjectCase):
 
 	def test_once_it_has_a_customer_it_is_sent(self):
 		name = self.project("Invented Project That Gets A Customer")
-		run.run()
+		run.run(self.company)
 		customer, kimai_customer = self.mapped_customer("Invented Customer Given Later Ltd")
 		doc = frappe.get_doc("Project", name)
 		doc.customer = customer
 		doc.save(ignore_permissions=True)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		(project,) = self.kimai.projects.values()
 		self.assertEqual((project.customer, self.pairs()), (kimai_customer, [(project.id, name)]))
@@ -482,7 +490,7 @@ class SyncProjectWithoutCustomerTest(SyncProjectCase):
 		lone = self.project("Invented Lone Project A")
 		good = self.project("Invented Project B With A Customer", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual([target for _, target in self.pairs()], [good])
 		self.assertEqual(
@@ -497,7 +505,7 @@ class SyncProjectAdoptedTest(SyncProjectCase):
 		existing = self.kimai.add_project("Invented Known Project ", customer=kimai_customer, number="P-0007")
 		name = self.project("Invented Known Project", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.projects), 1)
 		self.assertEqual(self.pairs(), [(existing, name)])
@@ -512,7 +520,7 @@ class SyncProjectAdoptedTest(SyncProjectCase):
 		)
 		name = self.project("Invented Hidden Known Project", customer)
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(self.pairs(), [(existing, name)])
 
@@ -522,7 +530,7 @@ class SyncProjectAdoptedTest(SyncProjectCase):
 		foreign = self.kimai.add_project("Invented Twice Named Project", customer=other_customer)
 		name = self.project("Invented Twice Named Project", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.projects), 2)
 		created = max(self.kimai.projects)
@@ -539,7 +547,7 @@ class SyncProjectAdoptedTest(SyncProjectCase):
 		right = self.kimai.add_project("Invented Shared Project Name", customer=kimai_customer)
 		name = self.project("Invented Shared Project Name", customer)
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(self.pairs(), [(right, name)])
 		self.assertEqual(len(self.kimai.projects), 2)
@@ -550,7 +558,7 @@ class SyncProjectAdoptedTest(SyncProjectCase):
 			self.kimai.add_project("Invented Ambiguous Project", customer=kimai_customer)
 		name = self.project("Invented Ambiguous Project", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.projects), 2)
 		self.assertEqual(self.mappings(), [])
@@ -564,7 +572,7 @@ class SyncProjectAdoptedTest(SyncProjectCase):
 		self.map("Project", taken, owner)
 		name = self.project("Invented Taken Project", customer)
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(len(self.kimai.projects), 2)
 		self.assertEqual(self.pairs(), [(taken, owner), (max(self.kimai.projects), name)])
@@ -573,6 +581,6 @@ class SyncProjectAdoptedTest(SyncProjectCase):
 		customer = self.customer("Invented Customer Of A Never Deleted Project Ltd")
 		self.project("Invented Never Deleted Project", customer)
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual({method for method, _ in self.sent()}, {"GET", "POST"})

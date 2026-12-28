@@ -1,9 +1,8 @@
-"""Where only the released records of a kind go to Kimai, the visibility of a record that has its mapping follows
-its field "Sync to Kimai": unticked, the record is hidden in Kimai and stays mapped, and ticked again it is shown
-again. Where every record of the kind goes the field says nothing, and with the kind off nothing is sent.
+"""The visibility in Kimai of a record that has its mapping follows its release for the connection: taken back, the
+record is hidden in Kimai and stays mapped, and released again it is shown again. With the kind off nothing is sent.
 
-A customer that went to Kimai along with a released project, without being released itself, is not hidden while a
-project that Kimai shows belongs to it. All data is invented."""
+The release of a customer is its own: a released project neither brings its customer to Kimai nor keeps one shown
+whose release was taken back. All data is invented."""
 
 import frappe
 
@@ -11,10 +10,10 @@ from stempelwerk import api
 from stempelwerk.sync import hooks as sync_hooks
 from stempelwerk.sync import run
 from stempelwerk.tests import site_data
-from stempelwerk.tests.test_sync_switch import ALL, OFF, RELEASED_ONLY, SWITCHES
+from stempelwerk.tests.test_sync_switch import OFF, RELEASED, RELEASED_ONLY, SWITCHES
 from stempelwerk.tests.test_sync_update import DOCTYPES, MAPPING, SyncedCase
 
-FIELD = "stempelwerk_sync_to_kimai"
+FIELD = RELEASED
 
 
 class ReleaseCase(SyncedCase):
@@ -33,7 +32,7 @@ class ReleaseCase(SyncedCase):
 		}
 		for kind, record in records.items():
 			self.set(kind, record, **{FIELD: 1})
-		self.assertEqual([one.result for one in run.run().outcomes], ["created"] * 3)
+		self.assertEqual([one.result for one in run.run(self.company).outcomes], ["created"] * 3)
 		self.kimai.requests.clear()
 		return records
 
@@ -51,7 +50,7 @@ class ReleaseRemovedTest(ReleaseCase):
 
 		for kind in ("Activity", "Project", "Customer"):
 			self.set(kind, records[kind], **{FIELD: 0})
-		hidden = run.run()
+		hidden = run.run(self.company)
 
 		self.assertEqual(self.visible(records), [False, False, False])
 		self.assertEqual([one[2:] for one in self.outcomes(hidden)], [("hidden", None)] * 3)
@@ -60,7 +59,7 @@ class ReleaseRemovedTest(ReleaseCase):
 
 		for kind, record in records.items():
 			self.set(kind, record, **{FIELD: 1})
-		shown = run.run()
+		shown = run.run(self.company)
 
 		self.assertEqual(self.visible(records), [True, True, True])
 		self.assertEqual([one[2:] for one in self.outcomes(shown)], [("updated", None)] * 3)
@@ -71,17 +70,17 @@ class ReleaseRemovedTest(ReleaseCase):
 	def test_a_record_hidden_for_its_release_is_not_hidden_again_and_its_name_still_follows(self):
 		records = self.released("Unreleased Once")
 		self.set("Activity", records["Activity"], **{FIELD: 0})
-		run.run()
+		run.run(self.company)
 		self.kimai.requests.clear()
 
 		self.touch("Activity Type", records["Activity"])
-		again = run.run()
+		again = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.outcomes(again), [("Activity", records["Activity"], "skipped", "unchanged")])
 
 		activity = self.rename("Activity", records["Activity"], "Invented Unreleased Once Renamed")
-		run.run()
+		run.run(self.company)
 
 		held = self.held("Activity", activity)
 		self.assertEqual((held.name, held.visible), ("Invented Unreleased Once Renamed", False))
@@ -89,21 +88,9 @@ class ReleaseRemovedTest(ReleaseCase):
 	def test_a_released_record_out_of_use_stays_hidden(self):
 		records = self.released("Released Out Of Use")
 		self.set("Activity", records["Activity"], disabled=1)
-		run.run()
+		run.run(self.company)
 
 		self.assertFalse(self.held("Activity", records["Activity"]).visible)
-
-	def test_where_every_record_goes_the_field_says_nothing(self):
-		records = self.synced("All Ignores The Field")
-
-		for kind, record in records.items():
-			self.set(kind, record, **{FIELD: 1})
-			self.set(kind, record, **{FIELD: 0})
-		result = run.run()
-
-		self.assertEqual(self.visible(records), [True, True, True])
-		self.assertEqual({one[2:] for one in self.outcomes(result)}, {("skipped", "unchanged")})
-		self.assertEqual(self.kimai.requests, [])
 
 	def test_with_the_kind_off_a_release_taken_away_sends_nothing(self):
 		records = self.released("Unreleased While Off")
@@ -111,34 +98,41 @@ class ReleaseRemovedTest(ReleaseCase):
 
 		for kind, record in records.items():
 			self.set(kind, record, **{FIELD: 0})
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.outcomes(result), [])
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.visible(records), [True, True, True])
 
-	def test_a_mode_widened_to_all_shows_a_record_hidden_for_its_release_at_its_next_save(self):
-		records = self.released("Unreleased Then All")
+	def test_a_kind_switched_off_and_on_again_shows_no_record_hidden_for_its_release(self):
+		records = self.released("Unreleased Then On Again")
 		self.set("Activity", records["Activity"], **{FIELD: 0})
-		run.run()
-		self.modes(ALL)
+		run.run(self.company)
+		self.modes(OFF)
+		self.modes(RELEASED_ONLY)
 
 		self.touch("Activity Type", records["Activity"])
-		run.run()
+		run.run(self.company)
 
-		self.assertTrue(self.held("Activity", records["Activity"]).visible)
+		self.assertFalse(self.held("Activity", records["Activity"]).visible)
 
 	def test_a_record_mapped_by_hand_that_was_never_released_is_left_alone(self):
 		self.modes(RELEASED_ONLY)
 		kimai_id = self.kimai.add_activity("Invented Mapped By Hand Only")
 		activity = site_data.activity_type("Invented Mapped By Hand Consulting")
 		frappe.get_doc(
-			{"doctype": MAPPING, "kind": "Activity", "kimai_id": kimai_id, "target": activity}
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Activity",
+				"kimai_id": kimai_id,
+				"target": activity,
+			}
 		).insert(ignore_permissions=True)
 
 		self.touch("Activity Type", activity)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.outcomes(result), [])
@@ -151,107 +145,62 @@ class ReleaseRemovedTest(ReleaseCase):
 		self.set("Activity", records["Activity"], **{FIELD: 0})
 
 		frappe.delete_doc(DOCTYPES["Activity"], records["Activity"], ignore_permissions=True)
-		run.run()
+		run.run(self.company)
 
 		self.assertFalse(self.kimai.activities[kimai_id].visible)
 		self.assertFalse(frappe.db.exists(MAPPING, {"kind": "Activity", "kimai_id": kimai_id}))
 		self.assertNotIn("DELETE", self.methods())
 
 
-class CustomerAlongTest(ReleaseCase):
-	def along(self, label: str) -> dict[str, str]:
-		"""A released project whose customer is not released: the customer went to Kimai along with it."""
-		self.modes(RELEASED_ONLY)
-		customer = site_data.customer(f"Invented {label} Customer Ltd")
-		project = site_data.project(f"Invented {label} Project", customer)
-		self.set("Project", project, **{FIELD: 1})
-		run.run()
-		records = {"Customer": customer, "Project": project}
-		self.assertEqual(self.visible(records), [True, True])
-		self.kimai.requests.clear()
-		return records
-
-	def test_a_customer_that_went_along_is_not_hidden_while_a_released_project_kimai_shows_needs_it(self):
-		records = self.along("Along Needed")
-
-		self.touch("Customer", records["Customer"])
-		result = run.run()
-
-		self.assertEqual(self.visible(records), [True, True])
-		self.assertEqual(self.outcomes(result), [("Customer", records["Customer"], "skipped", "unchanged")])
-		self.assertEqual(self.kimai.requests, [])
-
-	def test_a_released_customer_whose_release_is_taken_away_stays_shown_for_its_released_project(self):
-		records = self.released("Unreleased Needed")
+class CustomerOfAProjectTest(ReleaseCase):
+	def test_a_customer_whose_release_is_taken_back_is_hidden_though_a_released_project_is_under_it(self):
+		records = self.released("Unreleased Above")
 
 		self.set("Customer", records["Customer"], **{FIELD: 0})
-		run.run()
+		result = run.run(self.company)
+
+		self.assertEqual(self.outcomes(result), [("Customer", records["Customer"], "hidden", None)])
+		self.assertEqual(self.visible(records), [False, True, True])
+
+	def test_what_becomes_of_a_project_leaves_its_released_customer_shown(self):
+		records = self.released("Left By Its Project")
+		other = site_data.customer("Invented Left By Its Project Next Customer Ltd")
+		self.set("Customer", other, **{FIELD: 1})
+		run.run(self.company)
+
+		for values in (
+			{FIELD: 0},
+			{FIELD: 1},
+			{"status": "Completed"},
+			{"status": "Open"},
+			{"customer": other},
+		):
+			with self.subTest(values=values):
+				self.set("Project", records["Project"], **values)
+				run.run(self.company)
+				self.assertTrue(self.held("Customer", records["Customer"]).visible)
+		frappe.delete_doc("Project", records["Project"], ignore_permissions=True)
+		run.run(self.company)
 
 		self.assertTrue(self.held("Customer", records["Customer"]).visible)
-		self.assertEqual(self.kimai.requests, [])
-
-	def test_the_customer_is_hidden_once_no_project_needs_it_and_shown_when_one_does_again(self):
-		records = self.along("Along No Longer Needed")
-		steps = [
-			({FIELD: 0}, False),
-			({FIELD: 1}, True),
-			({"status": "Completed"}, False),
-			({"status": "Open"}, True),
-		]
-
-		for values, needed in steps:
-			with self.subTest(values=values):
-				# Saving the project alone is what a person does; its customer is looked at with it.
-				self.set("Project", records["Project"], **values)
-				run.run()
-				self.assertEqual(self.visible(records), [needed, needed])
-		self.assertEqual(self.count()["Customer"], 1)
-		self.assertEqual(self.methods(), {"PATCH"})
-
-	def test_the_customer_is_hidden_when_its_last_released_project_is_deleted_or_moved_away(self):
-		records = self.along("Along Left")
-		other = site_data.customer("Invented Along Left Next Customer Ltd")
-
-		self.set("Project", records["Project"], customer=other)
-		run.run()
-
-		self.assertFalse(self.held("Customer", records["Customer"]).visible)
-		self.assertEqual(
-			(self.held("Customer", other).visible, self.held("Project", records["Project"]).visible),
-			(True, True),
-		)
-
-		frappe.delete_doc("Project", records["Project"], ignore_permissions=True)
-		run.run()
-
-		self.assertFalse(self.held("Customer", other).visible)
+		self.assertTrue(self.held("Customer", other).visible)
 
 	def test_a_customer_out_of_use_is_hidden_though_a_released_project_needs_it(self):
-		records = self.along("Along Disabled")
+		records = self.released("Disabled Above")
 
 		self.set("Customer", records["Customer"], disabled=1)
-		run.run()
+		run.run(self.company)
 
-		self.assertEqual(self.visible(records), [False, True])
+		self.assertEqual(self.visible(records), [False, True, True])
 
-	def test_while_projects_are_off_a_mapped_project_in_use_keeps_its_customer_shown(self):
+	def test_the_customer_follows_its_release_while_projects_are_off(self):
 		records = self.released("Projects Off")
 		self.modes(RELEASED_ONLY, **{SWITCHES["Project"]: OFF})
 
 		self.set("Customer", records["Customer"], **{FIELD: 0})
-		run.run()
+		run.run(self.company)
 
-		self.assertTrue(self.held("Customer", records["Customer"]).visible)
-
-	def test_where_every_project_goes_a_project_in_use_keeps_its_unreleased_customer_shown(self):
-		records = self.released("Projects All")
-		self.modes(RELEASED_ONLY, **{SWITCHES["Project"]: ALL})
-		self.set("Project", records["Project"], **{FIELD: 0})
-
-		self.set("Customer", records["Customer"], **{FIELD: 0})
-		run.run()
-
-		self.assertEqual(self.visible(records), [True, True, True])
+		self.assertEqual(self.visible(records), [False, True, True])
 
 
 class MappedToAnotherRecordTest(ReleaseCase):
@@ -268,9 +217,9 @@ class MappedToAnotherRecordTest(ReleaseCase):
 			# Nobody wants the customer in Kimai any more, and a run hides it there.
 			for kind in ("Project", "Customer"):
 				self.set(kind, records[kind], **{FIELD: 0})
-			run.run()
+			run.run(self.company)
 			self.assertFalse(self.kimai.customers[kimai_id].visible)
-		self.assertTrue(sync_hooks.synced("Customer", records["Customer"]))
+		self.assertTrue(sync_hooks.synced(self.company, "Customer", records["Customer"]))
 		self.assertEqual(
 			frappe.db.get_value(MAPPING, {"kind": "Customer", "kimai_id": kimai_id}, "hidden_in_kimai"),
 			int(hidden),
@@ -291,10 +240,10 @@ class MappedToAnotherRecordTest(ReleaseCase):
 			),
 			(None, int(hidden)),
 		)
-		self.assertFalse(sync_hooks.synced("Customer", other))
+		self.assertFalse(sync_hooks.synced(self.company, "Customer", other))
 		self.assertEqual(self.notes(), [])
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.kimai.requests, [])
 		held = self.kimai.customers[kimai_id]
@@ -308,7 +257,7 @@ class MappedToAnotherRecordTest(ReleaseCase):
 		)
 
 	def on_the_page(self, kimai_id: int, other: str) -> None:
-		api.map(kind="Customer", kimai_id=str(kimai_id), target=other)
+		api.map(company=self.company, kind="Customer", kimai_id=str(kimai_id), target=other)
 
 	def by_a_save(self, kimai_id: int, other: str) -> None:
 		row = frappe.get_doc(MAPPING, {"kind": "Customer", "kimai_id": kimai_id})
@@ -339,7 +288,8 @@ class MappedToAnotherRecordTest(ReleaseCase):
 		project = site_data.project("Invented Hidden Then Needed Next Project", other)
 
 		self.set("Project", project, **{FIELD: 1})
-		result = run.run()
+		self.give_release("Customer", other)
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -365,4 +315,4 @@ class MappedToAnotherRecordTest(ReleaseCase):
 		self.assertEqual(
 			frappe.db.get_value(MAPPING, row.name, ["sent_fingerprint", "hidden_in_kimai"]), before
 		)
-		self.assertTrue(sync_hooks.synced("Customer", records["Customer"]))
+		self.assertTrue(sync_hooks.synced(self.company, "Customer", records["Customer"]))

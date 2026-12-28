@@ -12,7 +12,7 @@ from stempelwerk.kimai import fetch
 from stempelwerk.sync import run
 from stempelwerk.tests.fake_kimai import DEFAULT_PERMISSIONS, SYNC_PERMISSIONS
 from stempelwerk.tests.fetch_case import FetchCase
-from stempelwerk.tests.test_sync_switch import ALL, NOTE
+from stempelwerk.tests.test_sync_switch import NOTE
 from stempelwerk.timesheet_fields import MISSING_PART, STATE
 
 MAPPING = "Kimai Mapping"
@@ -47,34 +47,42 @@ class QueueTimeoutPassesTest(FetchCase):
 			"Customer", self.customer, "customer_name"
 		)
 		frappe.db.delete(NOTE)
-		self.settings(sync_customers=ALL)
+		self.settings(sync_customers=1)
+		frappe.get_doc(
+			{
+				"doctype": "Stempelwerk Release",
+				"company": self.company,
+				"reference_doctype": "Customer",
+				"reference_name": self.customer,
+			}
+		).insert(ignore_permissions=True)
 		frappe.get_doc("Customer", self.customer).save(ignore_permissions=True)
 
 		with (
 			patch.object(fetch, "write_resolution", side_effect=TIMEOUT),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.job()
+			run.job(self.company)
 
 		# What the note wrote is taken back with the timeout: no mapping, the Timesheet as it was, the note kept.
-		self.assertFalse(frappe.db.exists(MAPPING, f"Customer-{self.kimai_customer}"))
+		self.assertFalse(frappe.db.exists(MAPPING, self.mapping_name("Customer", self.kimai_customer)))
 		waiting = self.timesheet(entry)
 		self.assertEqual((waiting.get(STATE), waiting.get(MISSING_PART)), ("Unmapped", "Customer"))
 		self.assertEqual(frappe.db.count(NOTE), 1)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 		(log,) = frappe.get_all(LOG, fields=["status", "error_code"])
 		self.assertEqual((log.status, log.error_code), ("Failed", "job_timeout"))
 
 	def test_the_timeout_while_the_record_of_a_broken_run_is_written_is_not_left_to_the_error_log(self):
 		with patch.object(run, "_store", side_effect=TIMEOUT), self.assertRaises(JobTimeoutException):
-			run._broken(datetime.now(UTC), [], "unexpected_error")
+			run._broken(self.company, datetime.now(UTC), [], "unexpected_error")
 
 	def test_a_record_of_a_broken_run_that_cannot_be_written_for_another_reason_raises_nothing(self):
 		with (
 			patch.object(run, "_store", side_effect=RuntimeError("invented")),
 			patch.object(run, "_log_error"),
 		):
-			run._broken(datetime.now(UTC), [], "unexpected_error")
+			run._broken(self.company, datetime.now(UTC), [], "unexpected_error")
 
 	def test_the_timeout_while_the_lock_is_freed_is_not_swallowed(self):
 		with self.assertRaises(JobTimeoutException):

@@ -19,7 +19,7 @@ from stempelwerk.kimai.client import KimaiClient, Request
 from stempelwerk.sync import reconcile, run
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 from stempelwerk.tests.test_reconcile import out_of_use
-from stempelwerk.tests.test_sync_switch import ALL, SWITCHES, SyncSwitchCase
+from stempelwerk.tests.test_sync_switch import ALL, RELEASED_ONLY, SWITCHES, SyncSwitchCase
 
 APP = Path(client_module.__file__).resolve().parents[1]
 MASTER_DATA = ("customers", "projects", "activities")
@@ -245,7 +245,7 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 			doctype: self.record(doctype, f"Invented {doctype} Changed In Kimai") for doctype in SWITCHES
 		}
 		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
-		self.assertEqual(run.run().created, 3)
+		self.assertEqual(run.run(self.company).created, 3)
 		before = (len(self.kimai.customers), len(self.kimai.projects), len(self.kimai.activities))
 
 		frappe.db.set_value("Customer", names["Customer"], "customer_name", "Invented Changed Customer Name")
@@ -255,7 +255,7 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 		frappe.rename_doc(
 			"Activity Type", names["Activity Type"], "Invented Renamed Activity Never Deleted", force=True
 		)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(result.updated, 3)
 		self.assertEqual(deletes(self.kimai), {})
@@ -271,7 +271,7 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 		self.addCleanup(frappe.cache.delete_value, run.LOCK)
 		names = {doctype: self.record(doctype, f"Invented {doctype} Hidden In Kimai") for doctype in SWITCHES}
 		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
-		self.assertEqual(run.run().created, 3)
+		self.assertEqual(run.run(self.company).created, 3)
 		out_of_use = {"Customer": ("disabled", 1, 0), "Project": ("status", "Cancelled", "Open")}
 		out_of_use["Activity Type"] = out_of_use["Customer"]
 
@@ -280,7 +280,7 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 			for doctype, name in names.items():
 				frappe.db.set_value(doctype, name, out_of_use[doctype][0], out_of_use[doctype][step])
 				self.touch(doctype, name)
-			result = run.run()
+			result = run.run(self.company)
 			counted.append((result.hidden, result.updated))
 
 		self.assertEqual(counted, [(3, 0), (0, 3)])
@@ -298,11 +298,11 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 			doctype: self.record(doctype, f"Invented {doctype} Deleted In ERPNext") for doctype in SWITCHES
 		}
 		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
-		self.assertEqual(run.run().created, 3)
+		self.assertEqual(run.run(self.company).created, 3)
 
 		for doctype in ("Activity Type", "Project", "Customer"):
 			frappe.delete_doc(doctype, names[doctype], ignore_permissions=True)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(result.hidden, 3)
 		self.assertEqual(deletes(self.kimai), {})
@@ -325,17 +325,17 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 				switches = {**dict.fromkeys(actions, 1), **({off: 0} if off else {})}
 				self.switch(**dict.fromkeys(SWITCHES.values(), ALL), **switches)
 				self.assertEqual(
-					frappe.db.get_single_value("Stempelwerk Settings", off or "sync_hide"), int(not off)
+					frappe.db.get_value("Kimai Connection", self.company, off or "sync_hide"), int(not off)
 				)
 				label = f"Invented Without {off or 'Nothing Off'}"
 				kept = site_data_activity(f"{label} Kept Consulting")
 				gone = site_data_activity(f"{label} Gone Consulting")
-				run.run()
+				run.run(self.company)
 				frappe.db.set_value("Activity Type", kept, "disabled", 1)
 				self.touch("Activity Type", kept)
 				if frappe.db.exists("Kimai Mapping", {"kind": "Activity", "target": gone}):
 					frappe.delete_doc("Activity Type", gone, ignore_permissions=True)
-				run.run()
+				run.run(self.company)
 
 		self.assertEqual(deletes(self.kimai), {})
 		self.assertEqual({request.method for request in self.kimai.requests}, {"GET", "POST", "PATCH"})
@@ -344,12 +344,12 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 		self.kimai.permissions |= SYNC_PERMISSIONS | {"delete_customer", "delete_project", "delete_activity"}
 		frappe.db.delete("Kimai Mapping", {"kind": ["in", ["Customer", "Project", "Activity"]]})
 		self.addCleanup(frappe.cache.delete_value, run.LOCK)
-		self.switch(**dict.fromkeys(SWITCHES.values(), "Released only"))
+		self.switch(**dict.fromkeys(SWITCHES.values(), RELEASED_ONLY))
 		activity = site_data_activity("Invented Release Taken Away Consulting")
 		for released in (1, 0, 1, 0):
-			frappe.db.set_value("Activity Type", activity, "stempelwerk_sync_to_kimai", released)
+			(self.give_release if released else self.take_release)("Activity Type", activity)
 			self.touch("Activity Type", activity)
-			run.run()
+			run.run(self.company)
 
 		self.assertEqual([record.visible for record in self.kimai.activities.values()], [False])
 		self.assertEqual(deletes(self.kimai), {})
@@ -374,7 +374,7 @@ class SyncNeverDeletesTest(SyncSwitchCase):
 		frappe.db.set_value("Project", names["Project"], "customer", names["Customer"])
 
 		for _ in range(2):
-			result = reconcile.carry_out()
+			result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created), (0, 0))
 		self.assertEqual(deletes(self.kimai), {})

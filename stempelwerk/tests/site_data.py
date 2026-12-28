@@ -64,6 +64,18 @@ def second_company() -> str:
 	return company(SECOND_COMPANY, SECOND_ABBREVIATION)
 
 
+def connection(company: str, **values):
+	"""The Kimai connection of a company, made when it is missing, off unless named and never asked by a test."""
+	doc = (
+		frappe.get_doc("Kimai Connection", company)
+		if frappe.db.exists("Kimai Connection", company)
+		else frappe.new_doc("Kimai Connection", company=company)
+	)
+	doc.update({"enabled": 0, "kimai_url": "https://kimai.example.com", "fetch_interval": "Hourly", **values})
+	doc.save(ignore_permissions=True)
+	return doc
+
+
 def _company(name: str) -> None:
 	"""The company a record is made for, one of the two test companies."""
 	if name == SECOND_COMPANY:

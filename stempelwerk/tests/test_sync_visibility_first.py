@@ -20,8 +20,8 @@ class VisibilityFirstTest(ActionsCase):
 		name = self.held("Customer", customer).name
 
 		self.set("Customer", customer, customer_name=BAD_NAME, disabled=1)
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -43,10 +43,10 @@ class VisibilityFirstTest(ActionsCase):
 		records = self.synced("Bad Name Shown")
 		customer = records["Customer"]
 		self.set("Customer", customer, disabled=1)
-		run.run()
+		run.run(self.company)
 
 		self.set("Customer", customer, customer_name=BAD_NAME, disabled=0)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -62,8 +62,8 @@ class VisibilityFirstTest(ActionsCase):
 		project = records["Project"]
 
 		self.set("Project", project, customer=None, status="Completed")
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -84,8 +84,8 @@ class VisibilityFirstTest(ActionsCase):
 		before = self.held("Project", project).customer
 
 		self.set("Project", project, customer=other, is_active="No")
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -101,7 +101,7 @@ class VisibilityFirstTest(ActionsCase):
 		self.actions(**{HIDE: 0})
 
 		self.set("Customer", customer, customer_name=BAD_NAME, disabled=1)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result), [("Customer", customer, "failed", "name_forbidden_character")]
@@ -115,7 +115,7 @@ class VisibilityFirstTest(ActionsCase):
 		self.kimai.revoke("edit_customer")
 
 		self.set("Customer", customer, customer_name=BAD_NAME, disabled=1)
-		first = run.run()
+		first = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Customer", customer, "failed", "permission_missing")])
 		self.assertEqual(
@@ -124,7 +124,7 @@ class VisibilityFirstTest(ActionsCase):
 		)
 
 		self.kimai.grant("edit_customer")
-		second = run.run()
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(second),
@@ -140,7 +140,7 @@ class VisibilityFirstTest(ActionsCase):
 		customer = records["Customer"]
 
 		self.set("Customer", customer, customer_name=BAD_NAME)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result), [("Customer", customer, "failed", "name_forbidden_character")]

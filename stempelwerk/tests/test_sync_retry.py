@@ -17,7 +17,7 @@ import frappe
 from stempelwerk import hooks
 from stempelwerk.kimai import site
 from stempelwerk.kimai.client import ErrorCode, TransportError
-from stempelwerk.sync import fields, rules, run
+from stempelwerk.sync import rules, run
 from stempelwerk.tests import fake_kimai, site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
 from stempelwerk.tests.test_sync_switch import (
@@ -27,6 +27,7 @@ from stempelwerk.tests.test_sync_switch import (
 	NOTE,
 	OFF,
 	PROJECTS,
+	RELEASED,
 	RELEASED_ONLY,
 	SWITCHES,
 	SyncSwitchCase,
@@ -67,7 +68,15 @@ class SyncRetryCase(SyncSwitchCase):
 
 	def map(self, kind: str, kimai_id: int, target: str) -> str:
 		return (
-			frappe.get_doc({"doctype": MAPPING, "kind": kind, "kimai_id": kimai_id, "target": target})
+			frappe.get_doc(
+				{
+					"doctype": MAPPING,
+					"company": self.company,
+					"kind": kind,
+					"kimai_id": kimai_id,
+					"target": target,
+				}
+			)
 			.insert(ignore_permissions=True)
 			.name
 		)
@@ -185,7 +194,7 @@ class CaughtUpTest(SyncRetryCase):
 		records = self.one_of_each("Caught Up")
 		self.kimai.fail_next(ErrorCode.UNREACHABLE)
 
-		run.scheduled()
+		self.scheduled()
 
 		(log,) = self.logs()
 		self.assertEqual((log.status, log.error_code, log.records_failed), ("Failed", "unreachable", 1))
@@ -203,7 +212,7 @@ class CaughtUpTest(SyncRetryCase):
 		)
 		self.assertEqual(self.held_in_kimai(), {"Customer": 0, "Project": 0, "Activity": 0})
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.notes(), [])
@@ -219,13 +228,13 @@ class CaughtUpTest(SyncRetryCase):
 				record = self.make(kind, f"Invented {kind} Behind A Server Error")
 				self.fail_the_next_create(lambda fake: fake.answer_next(500))
 
-				first = run.run_locked()
+				first = run.run_locked(self.company)
 
 				self.assertEqual(self.failed(first), [(kind, record, "server_error")])
 				self.assertEqual(self.states(), [(kind, record, "Pending", "server_error")])
 				self.assertEqual(self.creates(kind), 1)
 
-				second = run.run_locked()
+				second = run.run_locked(self.company)
 
 				self.assertEqual(self.failed(second), [])
 				self.assertEqual(second.created, 1)
@@ -237,14 +246,14 @@ class CaughtUpTest(SyncRetryCase):
 		self.kimai.revoke("create_customer")
 
 		for _ in range(2):
-			result = run.run_locked()
+			result = run.run_locked(self.company)
 			self.assertEqual(self.failed(result), [("Customer", record, "permission_missing")])
 		self.assertEqual(self.creates("Customer"), 2)
 		self.assertEqual(self.states(), [("Customer", record, "Pending", "permission_missing")])
 		self.assertEqual(len(self.logs()), 2)
 
 		self.kimai.grant("create_customer")
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai()["Customer"], 1)
 		self.assertEqual(self.notes(), [])
@@ -260,7 +269,7 @@ class OpenInTheLogTest(SyncRetryCase):
 		self.make("Customer", "Invented Customer That Goes Through Ltd")
 		refused = self.make("Customer", "X")
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		(log,) = self.logs()
 		self.assertEqual((log.records_created, log.records_failed, log.records_open), (1, 1, 1))
@@ -278,19 +287,19 @@ class ScheduledTest(SyncRetryCase):
 	def test_the_scheduled_run_sends_what_is_noted_and_writes_its_record(self):
 		self.one_of_each("Scheduled")
 
-		self.assertIsNone(run.scheduled())
+		self.assertIsNone(self.scheduled())
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		(log,) = self.logs()
 		self.assertEqual((log.status, log.records_created), ("Success", 3))
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_with_every_kind_switched_off_the_scheduled_run_does_nothing(self):
 		self.one_of_each("Scheduled While Off")
 		self.switch()
 
 		with patch.object(run, "run") as worked:
-			run.scheduled()
+			self.scheduled()
 
 		worked.assert_not_called()
 		self.assertEqual(self.kimai.requests, [])
@@ -299,7 +308,7 @@ class ScheduledTest(SyncRetryCase):
 
 	def test_without_a_note_the_scheduled_run_does_nothing(self):
 		with patch.object(run, "run") as worked:
-			run.scheduled()
+			self.scheduled()
 
 		worked.assert_not_called()
 		self.assertEqual(self.kimai.requests, [])
@@ -307,11 +316,11 @@ class ScheduledTest(SyncRetryCase):
 
 	def test_a_scheduled_run_that_finds_the_lock_held_does_nothing(self):
 		self.one_of_each("Scheduled Behind A Lock")
-		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		lock = frappe.cache.lock(run.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(lambda: lock.locked() and lock.release())
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.logs(), [])
@@ -323,7 +332,7 @@ class RefusedByTheNameRuleTest(SyncRetryCase):
 	def reported_once_and_sent_after_a_change(self, kind: str) -> None:
 		record = self.make(kind, "X")
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(first), [(kind, record, "name_too_short")])
 		(log,) = self.logs()
@@ -335,9 +344,9 @@ class RefusedByTheNameRuleTest(SyncRetryCase):
 		self.assertRegex(refused["sent_fingerprint"], r"\A[0-9a-f]{64}\Z")
 
 		# Neither a later run nor a save that changes nothing reports it again.
-		run.run_locked()
+		run.run_locked(self.company)
 		self.touch(DOCTYPES[kind], record)
-		again = run.run_locked()
+		again = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(again), [])
 		self.assertEqual(len(self.logs()), 1)
@@ -346,7 +355,7 @@ class RefusedByTheNameRuleTest(SyncRetryCase):
 
 		# Another name that does not fit is another refusal, reported anew.
 		record = self.rename(kind, record, "Y")
-		changed = run.run_locked()
+		changed = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(changed), [(kind, record, "name_too_short")])
 		self.assertEqual(len(self.logs()), 2)
@@ -354,7 +363,7 @@ class RefusedByTheNameRuleTest(SyncRetryCase):
 		self.assertEqual(self.kimai.requests, [])
 
 		record = self.rename(kind, record, f"Invented {kind} With A Fitting Name")
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual((sent.created, self.failed(sent)), (1, []))
 		self.assertEqual(self.held_in_kimai()[kind], 1)
@@ -387,7 +396,7 @@ class RefusedByKimaiTest(SyncRetryCase):
 		record = self.make(kind, long_name)
 		customer = self.customer_of_projects[1] if kind == "Project" else None
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(first), [(kind, record, "record_refused")])
 		self.assertEqual((self.creates(kind), len(getattr(self.kimai, STORES[kind]))), (1, 0))
@@ -410,9 +419,9 @@ class RefusedByKimaiTest(SyncRetryCase):
 		self.assertEqual(refused["sent_fingerprint"], sent)
 
 		# Neither a later run nor a save that changes nothing sends it again.
-		run.run_locked()
+		run.run_locked(self.company)
 		self.touch(DOCTYPES[kind], record)
-		again = run.run_locked()
+		again = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(again), [])
 		self.assertEqual(self.creates(kind), 1)
@@ -421,14 +430,14 @@ class RefusedByKimaiTest(SyncRetryCase):
 
 		# A change is sent, and refused anew while it still does not fit.
 		record = self.rename(kind, record, f"Invented {kind} With Another Name Too Long")
-		changed = run.run_locked()
+		changed = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(changed), [(kind, record, "record_refused")])
 		self.assertEqual(self.creates(kind), 2)
 		self.assertEqual(len(self.logs()), 2)
 
 		record = self.rename(kind, record, f"Invented Short {kind}")
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual((sent.created, self.failed(sent)), (1, []))
 		self.assertEqual((self.creates(kind), len(getattr(self.kimai, STORES[kind]))), (3, 1))
@@ -446,7 +455,7 @@ class RefusedByKimaiTest(SyncRetryCase):
 	def test_the_error_log_holds_nothing_of_a_refusal(self):
 		self.make("Customer", "Invented Customer With A Name Kimai Finds Too Long")
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(frappe.get_all(ERROR_LOG), [])
 
@@ -459,13 +468,13 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		"""Two more runs report nothing and leave the log as it is."""
 		logs = len(self.logs())
 		for _ in range(2):
-			self.assertEqual(self.failed(run.run_locked()), [])
+			self.assertEqual(self.failed(run.run_locked(self.company)), [])
 		self.assertEqual(len(self.logs()), logs)
 
 	def test_a_project_without_a_customer_waits_for_its_customer_and_no_other_save(self):
 		name = self.project("Invented Project Waiting For A Customer")
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(first), [("Project", name, "project_without_customer")])
 		self.assertEqual(self.states(), [("Project", name, "Refused", "project_without_customer")])
@@ -477,7 +486,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		doc = frappe.get_doc("Project", name)
 		doc.customer = customer
 		doc.save(ignore_permissions=True)
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual(sent.created, 1)
 		(project,) = self.kimai.projects.values()
@@ -490,7 +499,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		frappe.db.delete(NOTE)
 		name = self.project("Invented Project Behind The Switch", customer)
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(first), [("Project", name, "customer_switched_off")])
 		self.assertEqual(self.states(), [("Project", name, "Refused", "customer_switched_off")])
@@ -499,7 +508,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 
 		# No save of the project and none of the customer: the settings alone change.
 		self.switch(**{CUSTOMERS: RELEASED_ONLY, PROJECTS: ALL})
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual(sent.created, 2)
 		self.assertEqual((len(self.kimai.customers), len(self.kimai.projects)), (1, 1))
@@ -510,12 +519,12 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		self.switch(**{CUSTOMERS: OFF, PROJECTS: ALL})
 		frappe.db.delete(NOTE)
 		name = self.project("Invented Project Of A Customer Mapped Later", customer)
-		run.run_locked()
+		run.run_locked(self.company)
 		self.silent()
 
 		kimai_customer = self.kimai.add_customer("Invented Customer Mapped Later Ltd")
 		self.map("Customer", kimai_customer, customer)
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual(sent.created, 1)
 		(project,) = self.kimai.projects.values()
@@ -531,7 +540,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		frappe.db.set_value("Customer", customer, "disabled", 1)
 		frappe.db.delete(NOTE, {"kind": "Customer"})
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(first), [("Project", name, "customer_disabled")])
 		self.assertEqual(self.states(), [("Project", name, "Refused", "customer_disabled")])
@@ -540,7 +549,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 
 		# Written past the form, so the customer is not noted and the project not saved: the run finds it out.
 		frappe.db.set_value("Customer", customer, "disabled", 0)
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual(sent.created, 2)
 		self.assertEqual(self.notes(), [])
@@ -552,14 +561,14 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		)
 		name = self.project("Invented Project Of A Customer Mapped Twice", customer)
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(first), [("Project", name, "customer_ambiguous")])
 		self.assertEqual(self.states(), [("Project", name, "Refused", "customer_ambiguous")])
 		self.silent()
 
 		frappe.delete_doc(MAPPING, second, ignore_permissions=True, force=True)
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual(sent.created, 1)
 		self.assertEqual(self.notes(), [])
@@ -572,7 +581,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 				first_id, second_id = add(label), add(label)
 				record = self.make(kind, label)
 
-				first = run.run_locked()
+				first = run.run_locked(self.company)
 
 				self.assertEqual(self.failed(first), [(kind, record, "ambiguous_name")])
 				self.assertEqual(self.states(), [(kind, record, "Refused", "ambiguous_name")])
@@ -580,7 +589,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 				self.assertEqual(self.creates(kind), 0)
 
 				getattr(self.kimai, STORES[kind])[second_id].name = f"{label} Renamed In Kimai"
-				sent = run.run_locked()
+				sent = run.run_locked(self.company)
 
 				self.assertEqual((sent.adopted, sent.created), (1, 0))
 				self.assertEqual(
@@ -594,7 +603,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		customer = site_data.customer("X")
 		name = self.project("Invented Project Behind A Badly Named Customer", customer)
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(
 			self.failed(first),
@@ -611,24 +620,25 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		self.assertEqual(self.kimai.requests, [])
 
 		self.rename("Customer", customer, "Invented Customer With A Fitting Name At Last Ltd")
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual((sent.created, self.failed(sent)), (2, []))
 		self.assertEqual(self.notes(), [])
 
-	def test_an_unreleased_customer_that_went_along_and_was_refused_is_not_sent_again_until_it_changes(self):
-		"""The customer has no note of its own while the customers are sent as "Released only"; its refusal is
+	def test_a_released_customer_without_a_note_that_was_refused_is_not_sent_again_until_it_changes(self):
+		"""The customer was released past its save and has no note of its own; its refusal is
 		kept all the same, so the project behind it does not send it again with every run."""
 		limit = patch.object(fake_kimai, "NAME_MAX", STRICT_NAME_MAX)
 		limit.start()
 		self.addCleanup(limit.stop)
 		self.switch(**{CUSTOMERS: RELEASED_ONLY, PROJECTS: RELEASED_ONLY})
-		customer = site_data.customer("Invented Unreleased Customer With A Name Too Long Ltd")
+		customer = site_data.customer("Invented Unnoted Customer With A Name Too Long Ltd")
+		self.give_release("Customer", customer)
 		# A name of the project that fits the shorter limit, so only the customer is refused.
-		name = self.project("Invented Released Work", customer, **{fields.FIELD: 1})
+		name = self.project("Invented Released Work", customer, **{RELEASED: 1})
 		self.assertEqual([(note["kind"], note["record"]) for note in self.notes()], [("Project", name)])
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(
 			self.failed(first),
@@ -639,7 +649,7 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		self.assertEqual(self.creates("Customer"), 1)
 
 		self.rename("Customer", customer, "Invented Short Customer")
-		sent = run.run_locked()
+		sent = run.run_locked(self.company)
 
 		self.assertEqual((sent.created, self.failed(sent)), (2, []))
 		self.assertEqual((self.creates("Customer"), self.creates("Project")), (2, 1))
@@ -649,17 +659,17 @@ class RefusedForWhatItDependsOnTest(SyncRetryCase):
 		self.kimai.add_customer("Invented Customer With A Namesake And An Outage Ltd")
 		self.kimai.add_customer("Invented Customer With A Namesake And An Outage Ltd")
 		record = self.make("Customer", "Invented Customer With A Namesake And An Outage Ltd")
-		run.run_locked()
+		run.run_locked(self.company)
 		self.assertEqual(self.states(), [("Customer", record, "Refused", "ambiguous_name")])
 
 		self.kimai.fail_next(ErrorCode.TIMEOUT)
-		outage = run.run_locked()
+		outage = run.run_locked(self.company)
 
 		# The outage is reported; the note keeps the refusal it holds.
 		self.assertEqual(self.failed(outage), [("Customer", record, "timeout")])
 		self.assertEqual(self.states(), [("Customer", record, "Refused", "ambiguous_name")])
 
-		back = run.run_locked()
+		back = run.run_locked(self.company)
 
 		self.assertEqual(self.failed(back), [])
 		self.assertEqual(self.states(), [("Customer", record, "Refused", "ambiguous_name")])

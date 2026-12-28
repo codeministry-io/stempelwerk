@@ -24,7 +24,7 @@ class LockTimeTest(SyncedCase):
 		work = getattr(target, name)
 
 		def watched(*arguments, **named):
-			seen.append(frappe.cache.execute_command("TTL", run.lock_key()))
+			seen.append(frappe.cache.execute_command("TTL", run.lock_key(self.company)))
 			return work(*arguments, **named)
 
 		with patch.object(target, name, watched):
@@ -35,7 +35,7 @@ class LockTimeTest(SyncedCase):
 	def test_with_the_timeouts_frappe_ships_the_lock_lives_fifteen_minutes(self):
 		site_data.customer("Invented Customer Under A Short Lock Ltd")
 
-		seconds = self.lifetime_seen_by(run, "run", run.run_locked)
+		seconds = self.lifetime_seen_by(run, "run", lambda: run.run_locked(self.company))
 
 		self.assertTrue(rules.LOCK_FLOOR - 5 <= seconds <= rules.LOCK_FLOOR, seconds)
 
@@ -43,15 +43,17 @@ class LockTimeTest(SyncedCase):
 		site_data.customer("Invented Customer Under A Long Lock Ltd")
 
 		with patch(QUEUES, return_value={"short": 300, "default": 3600, "long": 1500}):
-			seconds = self.lifetime_seen_by(run, "run", run.run_locked)
+			seconds = self.lifetime_seen_by(run, "run", lambda: run.run_locked(self.company))
 
 		self.assertGreater(seconds, 3600)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_the_lock_of_a_reconciliation_outlives_a_request_the_site_lets_take_longer(self):
 		site_data.customer("Invented Customer Reconciled Under A Long Lock Ltd")
 
 		with patch.object(reconcile, "request_seconds", return_value=1800.0):
-			seconds = self.lifetime_seen_by(reconcile, "_carry_out", reconcile.carry_out)
+			seconds = self.lifetime_seen_by(
+				reconcile, "_carry_out", lambda: reconcile.carry_out(self.company)
+			)
 
 		self.assertGreater(seconds, 1800)

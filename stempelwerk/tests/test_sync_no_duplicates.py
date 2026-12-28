@@ -21,7 +21,7 @@ from stempelwerk.sync import reconcile, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
 from stempelwerk.tests.test_reconcile import out_of_use
-from stempelwerk.tests.test_sync_switch import ALL, KINDS, NOTE, SWITCHES, SyncSwitchCase
+from stempelwerk.tests.test_sync_switch import ALL, KINDS, NOTE, RELEASED_ONLY, SWITCHES, SyncSwitchCase
 
 MAPPING = "Kimai Mapping"
 LOG = "Kimai Sync Log"
@@ -107,7 +107,7 @@ class SavedTwiceTest(NoDuplicatesCase):
 			self.touch(DOCTYPES[kind], record)
 		self.assertEqual(self.noted(), sorted(records.items()))
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -116,12 +116,12 @@ class SavedTwiceTest(NoDuplicatesCase):
 
 	def test_a_record_saved_again_after_the_run_is_not_created_a_second_time(self):
 		records = self.one_of_each("Saved After The Run")
-		run.run_locked()
+		run.run_locked(self.company)
 
 		for _ in range(2):
 			for kind, record in records.items():
 				self.touch(DOCTYPES[kind], record)
-			run.run_locked()
+			run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -133,7 +133,7 @@ class RunTwiceTest(NoDuplicatesCase):
 		records = self.one_of_each("Run Thrice")
 
 		for _ in range(3):
-			run.run_locked()
+			run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -143,13 +143,13 @@ class RunTwiceTest(NoDuplicatesCase):
 		"""A note for a record that is mapped already, as a save after the run leaves it, or two workers that
 		both read the note before either was done."""
 		records = self.one_of_each("Noted Again")
-		run.run_locked()
+		run.run_locked(self.company)
 		for kind, record in records.items():
 			frappe.get_doc({"doctype": NOTE, "kind": kind, "record": record}).insert(
 				ignore_permissions=True, ignore_if_duplicate=True
 			)
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -158,18 +158,18 @@ class RunTwiceTest(NoDuplicatesCase):
 class TwoRunsAtOnceTest(NoDuplicatesCase):
 	def test_a_run_that_finds_the_lock_held_sends_nothing_and_the_next_one_creates_each_record_once(self):
 		records = self.one_of_each("Behind A Held Lock")
-		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		lock = frappe.cache.lock(run.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(lambda: lock.locked() and lock.release())
 
-		self.assertIsNone(run.run_locked())
-		run.job()
+		self.assertIsNone(run.run_locked(self.company))
+		run.job(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.noted(), sorted(records.items()))
 
 		lock.release()
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -177,15 +177,15 @@ class TwoRunsAtOnceTest(NoDuplicatesCase):
 	def test_a_second_run_that_starts_while_the_first_one_creates_a_record_does_nothing(self):
 		self.one_of_each("Of Two Runs At Once")
 		second: list = []
-		self.during_the_create(lambda kind: second.append(run.run_locked()))
+		self.during_the_create(lambda kind: second.append(run.run_locked(self.company)))
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(second, [None, None, None])
 		self.assertEqual(first.created, 3)
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_a_second_run_in_a_thread_of_its_own_does_nothing_while_the_first_one_creates_a_record(self):
 		"""A worker of its own: another thread with its own connection to the database and to the cache, started
@@ -193,13 +193,18 @@ class TwoRunsAtOnceTest(NoDuplicatesCase):
 		answer a result of its own, an empty one, as it cannot see what this test has not committed."""
 		self.one_of_each("Of Two Workers")
 		site_name = frappe.local.site
+		# The worker cannot see the connection either, which this test has not committed; it knows it from here.
+		known = site.connection(self.company)
+		hook = patch.object(site, "connection", lambda company: known)
+		hook.start()
+		self.addCleanup(hook.stop)
 		answers: list = []
 
 		def worker() -> None:
 			frappe.init(site_name)
 			frappe.connect()
 			try:
-				answers.append(run.run_locked())
+				answers.append(run.run_locked(self.company))
 			except Exception as error:
 				answers.append(error)
 			finally:
@@ -213,7 +218,7 @@ class TwoRunsAtOnceTest(NoDuplicatesCase):
 
 		self.during_the_create(second_worker)
 
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 
 		self.assertEqual(answers, [None, None, None])
 		self.assertEqual(first.created, 3)
@@ -227,10 +232,10 @@ class StoppedBetweenCreateAndMappingTest(NoDuplicatesCase):
 		then, and the site does not get to write its mapping."""
 		real = mapping_site.write_synced
 
-		def write(written_kind, kimai_id, kimai_name, target):
+		def write(company, written_kind, kimai_id, kimai_name, target):
 			if written_kind == kind:
 				raise error
-			return real(written_kind, kimai_id, kimai_name, target)
+			return real(company, written_kind, kimai_id, kimai_name, target)
 
 		return patch.object(mapping_site, "write_synced", side_effect=write)
 
@@ -239,13 +244,13 @@ class StoppedBetweenCreateAndMappingTest(NoDuplicatesCase):
 			with self.subTest(kind=kind):
 				record = self.one_of_each(f"Stopped At The {kind}")[kind]
 				with self.stopping(kind, RuntimeError("invented crash")):
-					run.run_locked()
+					run.run_locked(self.company)
 				before = len(getattr(self.kimai, STORES[kind]))
 				creates = self.creates()[kind]
 				self.assertNotIn(record, self.mapped()[kind])
 				self.assertIn((kind, record), self.noted())
 
-				result = run.run_locked()
+				result = run.run_locked(self.company)
 
 				self.assertEqual(len(getattr(self.kimai, STORES[kind])), before)
 				self.assertEqual(self.creates()[kind], creates)
@@ -261,12 +266,12 @@ class StoppedBetweenCreateAndMappingTest(NoDuplicatesCase):
 				record = self.one_of_each(f"Timed Out At The {kind}")[kind]
 				timeout = JobTimeoutException("Task exceeded maximum timeout value (300 seconds)")
 				with self.stopping(kind, timeout), self.assertRaises(JobTimeoutException):
-					run.job()
+					run.job(self.company)
 				before = len(getattr(self.kimai, STORES[kind]))
 				creates = self.creates()[kind]
 				self.assertNotIn(record, self.mapped()[kind])
 
-				run.job()
+				run.job(self.company)
 
 				self.assertEqual(len(getattr(self.kimai, STORES[kind])), before)
 				self.assertEqual(self.creates()[kind], creates)
@@ -277,8 +282,8 @@ class StoppedBetweenCreateAndMappingTest(NoDuplicatesCase):
 		records = self.one_of_each("Stopped Everywhere")
 		for kind in ROUTES:
 			with self.stopping(kind, RuntimeError("invented crash")):
-				run.run_locked()
-		run.run_locked()
+				run.run_locked(self.company)
+		run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -298,7 +303,7 @@ class SavedDuringTheRunTest(NoDuplicatesCase):
 		records = self.one_of_each("Saved During The Run")
 		self.during_the_create(lambda kind: self.change(kind, records[kind]))
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(result.created, 3)
 		self.assertEqual(self.mapped(), {kind: [record] for kind, record in records.items()})
@@ -307,7 +312,7 @@ class SavedDuringTheRunTest(NoDuplicatesCase):
 			[(kind, record, "Pending") for kind, record in sorted(records.items())],
 		)
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -317,7 +322,7 @@ class SavedDuringTheRunTest(NoDuplicatesCase):
 		for kind, record in records.items():
 			self.change(kind, record)
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
@@ -339,7 +344,7 @@ class SavedDuringTheRunTest(NoDuplicatesCase):
 class ChangedAfterTheCreateTest(NoDuplicatesCase):
 	def test_a_record_changed_and_renamed_after_its_create_stays_one_record_of_kimai(self):
 		records = self.one_of_each("Changed Later")
-		run.run()
+		run.run(self.company)
 		held, created = self.held_in_kimai(), self.creates()
 
 		frappe.db.set_value(
@@ -352,10 +357,10 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 		activity = frappe.rename_doc(
 			"Activity Type", records["Activity"], "Invented Changed Later Consulting Two", force=True
 		)
-		first = run.run()
+		first = run.run(self.company)
 		for kind, record in {**records, "Activity": activity}.items():
 			self.touch(DOCTYPES[kind], record)
-		second = run.run()
+		second = run.run(self.company)
 
 		self.assertEqual(first.updated, 3)
 		self.assertEqual((second.updated, second.created, second.adopted), (0, 0, 0))
@@ -366,7 +371,7 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 
 	def test_a_record_hidden_and_shown_again_stays_one_record_of_kimai(self):
 		records = self.one_of_each("Hidden Later")
-		run.run()
+		run.run(self.company)
 		held, created = self.held_in_kimai(), self.creates()
 		out_of_use = {"Customer": ("disabled", 1, 0), "Project": ("is_active", "No", "Yes")}
 		out_of_use["Activity"] = out_of_use["Customer"]
@@ -376,7 +381,7 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 			for kind, record in records.items():
 				frappe.db.set_value(DOCTYPES[kind], record, out_of_use[kind][0], out_of_use[kind][step])
 				self.touch(DOCTYPES[kind], record)
-			result = run.run()
+			result = run.run(self.company)
 			counted.append((result.hidden, result.updated, result.created, result.adopted))
 
 		self.assertEqual(counted, [(3, 0, 0, 0), (0, 3, 0, 0)])
@@ -386,13 +391,13 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 
 	def test_a_deleted_record_is_hidden_once_and_never_made_anew_in_kimai(self):
 		records = self.one_of_each("Deleted Later")
-		run.run()
+		run.run(self.company)
 		held, created = self.held_in_kimai(), self.creates()
 
 		frappe.delete_doc("Activity Type", records["Activity"], ignore_permissions=True)
 		frappe.delete_doc("Project", records["Project"], ignore_permissions=True)
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual((first.hidden, first.created, second.hidden, second.created), (2, 0, 0, 0))
 		self.assertEqual(self.held_in_kimai(), held)
@@ -404,27 +409,27 @@ class ChangedAfterTheCreateTest(NoDuplicatesCase):
 		self.switch(**dict.fromkeys(SWITCHES.values(), ALL), sync_create=0)
 		self.one_of_each("Created Later")
 		for _ in range(2):
-			run.run()
+			run.run(self.company)
 		self.assertEqual(self.held_in_kimai(), {"Customer": 0, "Project": 0, "Activity": 0})
 
 		self.switch(**dict.fromkeys(SWITCHES.values(), ALL), sync_create=1)
 		for _ in range(2):
-			run.run()
+			run.run(self.company)
 
 		self.assertEqual(self.held_in_kimai(), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.creates(), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.noted(), [])
 
 	def test_a_release_taken_away_and_set_again_leaves_one_record_of_kimai(self):
-		self.switch(**dict.fromkeys(SWITCHES.values(), "Released only"))
+		self.switch(**dict.fromkeys(SWITCHES.values(), RELEASED_ONLY))
 		records = self.one_of_each("Released And Not")
 		doctypes = {"Customer": "Customer", "Project": "Project", "Activity": "Activity Type"}
 		for released in (1, 0, 1, 0, 1):
 			for kind, record in records.items():
-				frappe.db.set_value(doctypes[kind], record, "stempelwerk_sync_to_kimai", released)
+				(self.give_release if released else self.take_release)(doctypes[kind], record)
 				frappe.get_doc(doctypes[kind], record).save(ignore_permissions=True)
 			for _ in range(2):
-				run.run()
+				run.run(self.company)
 
 		self.assertEqual(self.held_in_kimai(), {"Customer": 1, "Project": 1, "Activity": 1})
 		self.assertEqual(self.creates(), {"Customer": 1, "Project": 1, "Activity": 1})
@@ -442,9 +447,9 @@ class ReconciliationTest(NoDuplicatesCase):
 	def test_a_reconciliation_twice_and_a_run_behind_it_create_each_record_once(self):
 		records = self.one_of_each("Reconciled Before The Run")
 
-		reconcile.carry_out()
-		reconcile.carry_out()
-		run.run_locked()
+		reconcile.carry_out(self.company)
+		reconcile.carry_out(self.company)
+		run.run_locked(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)
@@ -453,9 +458,9 @@ class ReconciliationTest(NoDuplicatesCase):
 
 	def test_a_reconciliation_behind_a_run_creates_nothing(self):
 		records = self.one_of_each("Reconciled After The Run")
-		run.run_locked()
+		run.run_locked(self.company)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created), (0, 0))
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
@@ -469,10 +474,10 @@ class ReconciliationTest(NoDuplicatesCase):
 			patch.object(mapping_site, "write_synced", side_effect=timeout),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.job()
+			run.job(self.company)
 		self.assertEqual(self.held_in_kimai()["Customer"], 1)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created), (1, 2))
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
@@ -482,10 +487,10 @@ class ReconciliationTest(NoDuplicatesCase):
 	def test_a_reconciliation_that_stops_before_the_mapping_is_made_good_by_the_next_one(self):
 		records = self.one_of_each("Reconciled And Stopped")
 		with patch.object(mapping_site, "write_synced", side_effect=RuntimeError("invented stop")):
-			reconcile.carry_out()
+			reconcile.carry_out(self.company)
 		self.assertEqual(self.mapped(), {"Customer": [], "Project": [], "Activity": []})
 
-		reconcile.carry_out()
+		reconcile.carry_out(self.company)
 
 		self.assertEqual(self.held_in_kimai(), ONE_OF_EACH)
 		self.assertEqual(self.creates(), ONE_OF_EACH)

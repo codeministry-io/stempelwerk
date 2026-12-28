@@ -21,6 +21,7 @@ from stempelwerk.mapping import site as mapping_site
 from stempelwerk.stempelwerk.doctype.kimai_sync_log import kimai_sync_log as sync_log
 from stempelwerk.sync import run
 from stempelwerk.sync.result import ADOPTED, CREATED, FAILED, HIDDEN, MAX_DETAILS, UPDATED, Outcome, Result
+from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import TOKEN
 from stempelwerk.tests.test_sync_activity import SyncActivityCase
 from stempelwerk.tests.test_sync_customer import ERROR_LOG, SyncCustomerCase
@@ -88,7 +89,7 @@ class SyncLogWrittenTest(SyncLogCase):
 		short = self.customer("Y")
 		before = now_datetime()
 
-		answer = run.run_locked()
+		answer = run.run_locked(self.company)
 
 		doc = self.log()
 		after = now_datetime()
@@ -113,7 +114,7 @@ class SyncLogWrittenTest(SyncLogCase):
 	def test_a_run_that_went_through_is_a_success_without_details(self):
 		self.customer("Invented Logged Success Customer Ltd")
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		doc = self.log()
 		self.assertEqual(
@@ -124,37 +125,37 @@ class SyncLogWrittenTest(SyncLogCase):
 	def test_the_queued_job_writes_the_record(self):
 		self.customer("Invented Logged Customer Of The Job Ltd")
 
-		run.job()
+		run.job(self.company)
 
 		self.assertEqual(self.counters(self.log()), (1, 0, 0, 0, 0))
 
 	def test_every_run_with_something_to_do_has_a_record_of_its_own(self):
 		self.customer("Invented Logged Customer Of The First Run Ltd")
-		run.run_locked()
+		run.run_locked(self.company)
 		self.customer("Invented Logged Customer Of The Second Run Ltd")
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual([self.counters(doc) for doc in self.logs()], [(1, 0, 0, 0, 0)] * 2)
 
 	def test_a_run_with_nothing_to_do_leaves_no_record(self):
-		run.run_locked()
+		run.run_locked(self.company)
 		self.assertEqual(self.logs(), [])
 
 		# A note the run passes over, since its kind was switched off after the save, is nothing done either.
 		self.customer("Invented Logged Customer Switched Off Ltd")
 		self.switch()
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(self.logs(), [])
 		self.assertEqual(len(self.notes()), 1)
 
 	def test_a_run_that_does_not_get_the_lock_leaves_no_record(self):
 		self.customer("Invented Logged Customer Behind A Lock Ltd")
-		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		lock = frappe.cache.lock(run.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(lambda: lock.locked() and lock.release())
 
-		self.assertIsNone(run.run_locked())
+		self.assertIsNone(run.run_locked(self.company))
 
 		self.assertEqual(self.logs(), [])
 
@@ -162,7 +163,7 @@ class SyncLogWrittenTest(SyncLogCase):
 		self.customer("Invented Logged Customer Of A Plain User Ltd")
 		frappe.set_user(reader())
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		frappe.set_user("Administrator")
 		self.assertEqual(self.counters(self.log()), (1, 0, 0, 0, 0))
@@ -172,7 +173,7 @@ class SyncLogWrittenTest(SyncLogCase):
 		customer = self.customer("Z")
 		activity = SyncActivityCase.activity_type(self, "Q")
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		self.assertEqual(
 			self.details(self.log()),
@@ -185,7 +186,7 @@ class SyncLogFailureTest(SyncLogCase):
 		name = self.customer("Invented Logged Customer Without Permission Ltd")
 		self.kimai.revoke("create_customer")
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		doc = self.log()
 		self.assertEqual((doc.status, self.counters(doc)), ("Partial", (0, 0, 0, 0, 1)))
@@ -202,7 +203,7 @@ class SyncLogFailedRunTest(SyncLogCase):
 		]
 		self.kimai.token = "another-invented-token-that-kimai-knows-instead"
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		doc = self.log()
 		self.assertEqual((doc.status, doc.error_code), ("Failed", "token_refused"))
@@ -213,9 +214,9 @@ class SyncLogFailedRunTest(SyncLogCase):
 
 	def test_settings_without_an_address_fail_the_run_as_a_whole(self):
 		self.customer("Invented Logged Customer Without An Address Ltd")
-		frappe.db.set_single_value("Stempelwerk Settings", "kimai_url", "")
+		frappe.db.set_value("Kimai Connection", self.company, "kimai_url", "")
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		doc = self.log()
 		self.assertEqual((doc.status, doc.error_code), ("Failed", "not_configured"))
@@ -231,7 +232,7 @@ class SyncLogFailedRunTest(SyncLogCase):
 			patch.object(fetch, "job_timeout", return_value=100),
 			patch.object(run, "clock", side_effect=lambda: next(readings)),
 		):
-			run.run_locked()
+			run.run_locked(self.company)
 
 		doc = self.log()
 		self.assertEqual((doc.status, doc.error_code), ("Partial", "time_budget"))
@@ -242,7 +243,7 @@ class SyncLogFailedRunTest(SyncLogCase):
 		name = self.customer("Invented Logged Customer Of A Crash Ltd")
 
 		with patch.object(mapping_site, "write_synced", side_effect=RuntimeError("invented crash")):
-			run.run_locked()
+			run.run_locked(self.company)
 
 		doc = self.log()
 		self.assertEqual((doc.status, self.counters(doc)), ("Partial", (0, 0, 0, 0, 1)))
@@ -253,33 +254,34 @@ class SyncLogFailedRunTest(SyncLogCase):
 	def test_a_run_that_raises_leaves_a_failed_record_and_frees_the_lock(self):
 		self.customer("Invented Logged Customer Of A Raising Run Ltd")
 
+		self.committed()
 		with (
 			patch.object(run, "_notes", side_effect=RuntimeError("invented crash of the run")),
 			self.assertRaises(RuntimeError),
 		):
-			run.run_locked()
+			run.run_locked(self.company)
 
 		doc = self.log()
 		self.assertEqual((doc.status, doc.error_code), ("Failed", "unexpected_error"))
 		self.assertTrue(doc.error_message.strip())
 		self.assertNotIn("invented crash", doc.error_message)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_a_run_the_queue_stops_leaves_a_failed_record_with_what_it_did_and_frees_the_lock(self):
 		good = self.customer("Invented Logged Customer A Before The Timeout Ltd")
 		late = self.customer("Invented Logged Customer B At The Timeout Ltd")
 		real = mapping_site.write_synced
 
-		def timing_out(kind, kimai_id, kimai_name, target):
+		def timing_out(company, kind, kimai_id, kimai_name, target):
 			if target == late:
 				raise JobTimeoutException("Task exceeded maximum timeout value (300 seconds)")
-			return real(kind, kimai_id, kimai_name, target)
+			return real(company, kind, kimai_id, kimai_name, target)
 
 		with (
 			patch.object(mapping_site, "write_synced", side_effect=timing_out),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.job()
+			run.job(self.company)
 
 		doc = self.log()
 		self.assertEqual((doc.status, doc.error_code), ("Failed", "job_timeout"))
@@ -288,17 +290,17 @@ class SyncLogFailedRunTest(SyncLogCase):
 		self.assertTrue(doc.finished)
 		self.assertEqual([mapping["target"] for mapping in self.mappings()], [good])
 		self.assertEqual([note["record"] for note in self.notes()], [late])
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_a_log_that_cannot_be_written_does_not_keep_the_lock_or_undo_the_run(self):
 		name = self.customer("Invented Logged Customer Of An Unwritten Log Ltd")
 
 		with patch.object(sync_log, "store", side_effect=RuntimeError("invented: no log")):
-			answer = run.run_locked()
+			answer = run.run_locked(self.company)
 
 		self.assertEqual(answer.created, 1)
 		self.assertEqual([mapping["target"] for mapping in self.mappings()], [name])
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 		self.assertTrue(any("invented: no log" in log for log in self.error_logs()))
 
 
@@ -306,9 +308,9 @@ class SyncLogTokenTest(SyncLogCase):
 	def test_no_record_of_a_failed_run_holds_the_token(self):
 		self.customer("Invented Logged Customer Of A Failing Run Ltd")
 		self.kimai.answer_next(302, {}, {"location": f"/login?token={TOKEN}"})
-		run.run_locked()
+		run.run_locked(self.company)
 		self.kimai.answer_next(200, [{"id": TOKEN, "name": TOKEN, "visible": TOKEN}])
-		run.run_locked()
+		run.run_locked(self.company)
 
 		docs = self.logs()
 
@@ -333,7 +335,8 @@ class SyncLogTokenTest(SyncLogCase):
 					),
 					stopped="server_error",
 					stopped_text=f"Kimai refused Bearer {TOKEN}",
-				)
+				),
+				self.company,
 			),
 		)
 
@@ -346,13 +349,16 @@ class SyncLogTokenTest(SyncLogCase):
 			self.assertTrue(row.text and row.record)
 
 	def test_without_a_configured_token_the_texts_are_stored_as_given(self):
-		frappe.db.set_single_value("Stempelwerk Settings", "api_token", None)
-		frappe.db.delete("__Auth", {"doctype": "Stempelwerk Settings", "fieldname": "api_token"})
+		frappe.db.set_value("Kimai Connection", self.company, "api_token", None)
+		frappe.db.delete(
+			"__Auth", {"doctype": "Kimai Connection", "name": self.company, "fieldname": "api_token"}
+		)
 
 		doc = frappe.get_doc(
 			DOCTYPE,
 			sync_log.store(
-				result(outcomes=(Outcome("Customer", "Invented", FAILED, "name_blank", "no name"),))
+				result(outcomes=(Outcome("Customer", "Invented", FAILED, "name_blank", "no name"),)),
+				self.company,
 			),
 		)
 
@@ -361,7 +367,7 @@ class SyncLogTokenTest(SyncLogCase):
 
 class SyncLogStoredTest(SyncLogCase):
 	def stored(self, given: Result):
-		return frappe.get_doc(DOCTYPE, sync_log.store(given))
+		return frappe.get_doc(DOCTYPE, sync_log.store(given, self.company))
 
 	def test_a_result_is_stored_field_by_field(self):
 		outcomes = (
@@ -401,11 +407,13 @@ class SyncLogStoredTest(SyncLogCase):
 	def test_retention_deletes_old_records_and_their_details_only(self):
 		now = now_datetime().astimezone(ZoneInfo(get_system_timezone()))
 		failed = (Outcome("Customer", "Invented Old", FAILED, "name_blank", "No name."),)
-		kept = sync_log.store(result(now - timedelta(days=sync_log.RETENTION_DAYS - 1)))
-		old = sync_log.store(result(now - timedelta(days=sync_log.RETENTION_DAYS + 3), outcomes=failed))
+		kept = sync_log.store(result(now - timedelta(days=sync_log.RETENTION_DAYS - 1)), self.company)
+		old = sync_log.store(
+			result(now - timedelta(days=sync_log.RETENTION_DAYS + 3), outcomes=failed), self.company
+		)
 		self.assertTrue(frappe.db.exists(DETAIL, {"parent": old}))
 
-		newest = sync_log.store(result(now - timedelta(minutes=5)))
+		newest = sync_log.store(result(now - timedelta(minutes=5)), self.company)
 
 		self.assertFalse(frappe.db.exists(DOCTYPE, old))
 		self.assertFalse(frappe.db.exists(DETAIL, {"parent": old}))
@@ -415,6 +423,11 @@ class SyncLogStoredTest(SyncLogCase):
 
 
 class SyncLogDocTypeTest(IntegrationTestCase):
+	def setUp(self):
+		super().setUp()
+		self.company = site_data.company()
+		site_data.connection(self.company)
+
 	def tearDown(self):
 		frappe.set_user("Administrator")
 		frappe.db.rollback()
@@ -492,7 +505,7 @@ class SyncLogDocTypeTest(IntegrationTestCase):
 			doc.insert(ignore_permissions=True)
 
 	def test_a_stored_record_is_never_changed_not_even_past_the_permissions(self):
-		name = sync_log.store(result(outcomes=(Outcome("Customer", "Invented", CREATED),)))
+		name = sync_log.store(result(outcomes=(Outcome("Customer", "Invented", CREATED),)), self.company)
 		doc = frappe.get_doc(DOCTYPE, name)
 		doc.records_created = 99
 		with self.assertRaises(frappe.PermissionError):
@@ -505,9 +518,12 @@ class SyncLogDocTypeTest(IntegrationTestCase):
 
 	def test_a_result_without_its_times_is_not_stored(self):
 		with self.assertRaises(ValueError):
-			sync_log.store(Result(outcomes=(Outcome("Customer", "Invented", CREATED),)))
+			sync_log.store(Result(outcomes=(Outcome("Customer", "Invented", CREATED),)), self.company)
 
 	def test_the_error_log_is_left_alone_by_a_stored_record(self):
 		before = frappe.db.count(ERROR_LOG)
-		sync_log.store(result(outcomes=(Outcome("Customer", "Invented", FAILED, "name_blank", "No name."),)))
+		sync_log.store(
+			result(outcomes=(Outcome("Customer", "Invented", FAILED, "name_blank", "No name."),)),
+			self.company,
+		)
 		self.assertEqual(frappe.db.count(ERROR_LOG), before)

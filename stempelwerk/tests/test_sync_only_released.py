@@ -1,6 +1,6 @@
-"""Where only the released records of a kind go to Kimai, a record nobody released never arrives there: its save
-notes nothing, a run sends nothing for it, and the reconciliation neither maps it nor creates it, whatever Kimai
-holds under its name. The one exception is the customer of a released project, which goes along with it.
+"""A record nobody released for a connection never arrives in its Kimai: its save notes nothing, a run sends nothing
+for it, and the reconciliation neither maps it nor creates it, whatever Kimai holds under its name. The customer of
+a released project is no exception: the project waits for the release of its customer and says so.
 
 What is read are the records and the requests of the fake Kimai and the Kimai Mappings of the site. All data is
 invented."""
@@ -50,7 +50,7 @@ class SaveTest(OnlyReleasedCase):
 		for kind, record in records.items():
 			self.touch(DOCTYPES[kind], record)
 		self.rename("Activity", records["Activity"], "Invented Never Released Renamed")
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.outcomes(result), [])
@@ -70,9 +70,9 @@ class RunTest(OnlyReleasedCase):
 		self.assertEqual(len(self.notes()), 3)
 		# The release is taken away past the save, as it stands when a run reads the record after its note.
 		for kind, record in records.items():
-			frappe.db.set_value(DOCTYPES[kind], record, FIELD, 0, update_modified=False)
+			self.take_release(DOCTYPES[kind], record)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual({one[2:] for one in self.outcomes(result)}, {("skipped", "not_released")})
 		self.assertEqual(self.notes(), [])
@@ -80,69 +80,73 @@ class RunTest(OnlyReleasedCase):
 		self.assertEqual(self.count(), {"Customer": 1, "Project": 0, "Activity": 1})
 		self.assertEqual([self.targets(kind) for kind in records], [set(), set(), set()])
 
-	def test_the_customer_of_a_released_project_goes_along_and_no_other_unreleased_customer_does(self):
-		records = self.unreleased("Along")
-		lone = site_data.customer("Invented Lone Customer Ltd")
+	def test_a_released_project_waits_for_the_release_of_its_customer_and_goes_once_it_is_there(self):
+		records = self.unreleased("Waiting")
 		self.set("Project", records["Project"], **{FIELD: 1})
 
-		run.run()
+		waiting = run.run(self.company)
+
+		self.assertEqual(
+			self.outcomes(waiting), [("Project", records["Project"], "failed", "customer_not_released")]
+		)
+		self.assertEqual(self.kimai.requests, [])
+		self.assertEqual([self.targets(kind) for kind in records], [set(), set(), set()])
+
+		self.set("Customer", records["Customer"], **{FIELD: 1})
+		run.run(self.company)
 
 		self.assertEqual(self.targets("Customer"), {records["Customer"]})
 		self.assertEqual(self.targets("Project"), {records["Project"]})
-		self.assertEqual(self.targets("Activity"), set())
 		self.assertEqual(self.count(), {"Customer": 1, "Project": 1, "Activity": 0})
-		self.assertNotIn(lone, self.targets("Customer"))
+		self.assertEqual(self.notes(), [])
 
-	def test_a_project_whose_release_was_taken_away_takes_no_unreleased_customer_along_when_it_moves(self):
+	def test_a_project_that_moves_to_an_unreleased_customer_stays_where_it_is_until_the_release(self):
 		records = self.released("Moved Unreleased")
-		self.set("Project", records["Project"], **{FIELD: 0})
-		run.run()
 		before = self.count()
 		was_under = self.held("Project", records["Project"]).customer
 		other = site_data.customer("Invented Moved Unreleased Next Customer Ltd")
 
 		self.set("Project", records["Project"], customer=other)
-		run.run()
+		result = run.run(self.company)
 
+		self.assertEqual(
+			self.outcomes(result), [("Project", records["Project"], "failed", "customer_not_released")]
+		)
 		self.assertEqual(self.count(), before)
 		self.assertNotIn(other, self.targets("Customer"))
 		self.assertEqual(self.held("Project", records["Project"]).customer, was_under)
 
-		# Released again, the project takes its customer along as any released project does.
-		self.set("Project", records["Project"], **{FIELD: 1})
-		run.run()
+		self.set("Customer", other, **{FIELD: 1})
+		run.run(self.company)
 
-		self.assertIn(other, self.targets("Customer"))
 		held = self.held("Project", records["Project"])
 		self.assertEqual((held.customer, held.visible), (self.kimai_id("Customer", other), True))
 
 
-class RefusedThenMappedTest(OnlyReleasedCase):
-	def test_a_refused_customer_that_a_person_maps_by_hand_loses_its_note_and_its_project_is_sent(self):
-		"""The customer nobody released went ahead of its released project and was refused for its name, which
-		left a note on it. The person maps it by hand instead: nothing is left to send for the customer, so its
-		note goes, and nothing waits any more once the project is in Kimai."""
-		records = self.unreleased("Refused Then Mapped")
+class WaitingThenMappedTest(OnlyReleasedCase):
+	def test_a_waiting_project_is_sent_once_a_person_maps_its_customer_by_hand(self):
+		"""The customer nobody released keeps its released project waiting. The person maps the customer by hand
+		instead of releasing it: the project goes under that customer of Kimai, and nothing waits any more."""
+		records = self.unreleased("Waiting Then Mapped")
 		customer, project = records["Customer"], records["Project"]
-		frappe.db.set_value("Customer", customer, "customer_name", "X")
 		self.set("Project", project, **{FIELD: 1})
-		run.run()
-		self.assertEqual(
-			[(note["kind"], note["state"]) for note in self.notes()],
-			[("Customer", "Refused"), ("Project", "Refused")],
-		)
+		run.run(self.company)
+		self.assertEqual([(note["kind"], note["state"]) for note in self.notes()], [("Project", "Refused")])
 		kimai_id = self.kimai.add_customer("Invented Customer Kimai Holds Already Ltd")
 		frappe.get_doc(
-			{"doctype": MAPPING, "kind": "Customer", "kimai_id": kimai_id, "target": customer}
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": kimai_id,
+				"target": customer,
+			}
 		).insert(ignore_permissions=True)
 		self.kimai.requests.clear()
 
-		result = run.run()
+		result = run.run(self.company)
 
-		self.assertEqual(
-			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
-			[("Customer", customer, "skipped", "not_released"), ("Project", project, "created", None)],
-		)
+		self.assertEqual(self.outcomes(result), [("Project", project, "created", None)])
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.writes(), [("POST", "/api/projects")])
 		# The customer of Kimai is the person's choice and keeps its name: the sync never sent this customer.
@@ -158,10 +162,10 @@ class ReconcileTest(OnlyReleasedCase):
 		known = self.kimai.add_customer("Invented Let In Customer Ltd")
 		let_in = self.unreleased("Let In")
 		for kind, record in let_in.items():
-			frappe.db.set_value(DOCTYPES[kind], record, FIELD, 1, update_modified=False)
+			self.give_release(DOCTYPES[kind], record)
 
-		plan = reconcile.plan()
-		result = reconcile.carry_out()
+		plan = reconcile.plan(self.company)
+		result = reconcile.carry_out(self.company)
 
 		listed = {row.record for one in plan.kinds for row in (*one.map, *one.create, *one.open)}
 		self.assertEqual(listed & set(kept_out.values()), set())
@@ -173,16 +177,12 @@ class ReconcileTest(OnlyReleasedCase):
 		self.assertEqual({method for method, _route in self.writes()}, {"POST"})
 		self.assertEqual(len(self.writes()), 2)
 
-	def test_the_reconciliation_takes_the_customer_of_a_released_project_along_and_no_other(self):
-		records = self.unreleased("Reconciled Along")
-		lone = site_data.customer("Invented Reconciled Lone Customer Ltd")
-		frappe.db.set_value("Project", records["Project"], FIELD, 1, update_modified=False)
+	def test_the_reconciliation_leaves_a_released_project_open_whose_customer_is_not_released(self):
+		records = self.unreleased("Reconciled Waiting")
+		self.give_release("Project", records["Project"])
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
-		self.assertEqual((result.created, result.failed), (2, 0))
-		self.assertEqual(self.targets("Customer"), {records["Customer"]})
-		self.assertEqual(self.targets("Project"), {records["Project"]})
-		self.assertEqual(self.targets("Activity"), set())
-		self.assertNotIn(lone, self.targets("Customer"))
-		self.assertEqual(self.count(), {"Customer": 1, "Project": 1, "Activity": 0})
+		self.assertEqual((result.mapped, result.created), (0, 0))
+		self.assertEqual([self.targets(kind) for kind in records], [set(), set(), set()])
+		self.assertEqual(self.writes(), [])

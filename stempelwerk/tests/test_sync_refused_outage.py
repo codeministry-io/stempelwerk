@@ -24,16 +24,16 @@ class RefusedThroughAnOutageTest(SyncedCase):
 		for _number in range(2):
 			self.kimai.add_customer(NAME)
 		customer = site_data.customer(NAME)
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 		(refused,) = self.notes()
 		self.assertEqual((refused["state"], refused["error_code"]), ("Refused", "ambiguous_name"))
 
 		self.kimai.fail_next()
-		down = run.run_locked()
+		down = run.run_locked(self.company)
 
 		self.assertEqual(self.notes(), [refused])
 
-		back = run.run_locked()
+		back = run.run_locked(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Customer", customer, "failed", "ambiguous_name")])
 		self.assertEqual(self.outcomes(down), [("Customer", customer, "failed", "unreachable")])
@@ -44,7 +44,7 @@ class RefusedThroughAnOutageTest(SyncedCase):
 		customer = site_data.customer("Invented Customer Sent Into An Outage Ltd")
 		self.kimai.fail_next()
 
-		down = run.run_locked()
+		down = run.run_locked(self.company)
 
 		self.assertEqual(self.outcomes(down), [("Customer", customer, "failed", "unreachable")])
 		self.assertEqual(

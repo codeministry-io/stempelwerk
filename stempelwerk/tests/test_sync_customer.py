@@ -68,7 +68,7 @@ class SyncCustomerCreatedTest(SyncCustomerCase):
 		self.assertEqual([note["record"] for note in self.notes()], [name])
 		self.assertEqual(self.kimai.requests, [])
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai_names(), ["Invented Synced Customer Ltd"])
 		(kimai_id,) = self.kimai.customers
@@ -76,7 +76,7 @@ class SyncCustomerCreatedTest(SyncCustomerCase):
 			self.mappings(),
 			[
 				{
-					"name": f"Customer-{kimai_id}",
+					"name": self.mapping_name("Customer", kimai_id),
 					"kind": "Customer",
 					"kimai_id": kimai_id,
 					"kimai_name": "Invented Synced Customer Ltd",
@@ -93,7 +93,7 @@ class SyncCustomerCreatedTest(SyncCustomerCase):
 	def test_the_customer_arrives_visible_and_with_nothing_but_what_kimai_fills_in_itself(self):
 		self.customer("  Invented Padded Customer Ltd ")
 
-		run.run()
+		run.run(self.company)
 
 		(customer,) = self.kimai.customers.values()
 		# The fake Kimai refuses loudly every field of the form it does not model, so the name and visible are all
@@ -105,7 +105,7 @@ class SyncCustomerCreatedTest(SyncCustomerCase):
 	def test_several_customers_are_created_in_one_run_with_one_read_of_the_list(self):
 		names = [self.customer(f"Invented Customer Of Many {number}") for number in range(3)]
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(sorted(self.kimai_names()), sorted(names))
 		self.assertEqual(sorted(mapping["target"] for mapping in self.mappings()), sorted(names))
@@ -116,10 +116,10 @@ class SyncCustomerCreatedTest(SyncCustomerCase):
 
 	def test_a_second_run_sends_nothing(self):
 		self.customer("Invented Customer Synced Once Ltd")
-		run.run()
+		run.run(self.company)
 		self.kimai.requests.clear()
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual((result.created, result.adopted, result.failed), (0, 0, 0))
@@ -132,7 +132,7 @@ class SyncCustomerCreatedTest(SyncCustomerCase):
 		second = frappe.copy_doc(frappe.get_doc("Customer", first)).insert(ignore_permissions=True).name
 		self.assertNotEqual(first, second)
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(self.kimai_names(), ["Invented Twin Customer Ltd"] * 2)
 		self.assertEqual(sorted(mapping["target"] for mapping in self.mappings()), sorted([first, second]))
@@ -140,7 +140,7 @@ class SyncCustomerCreatedTest(SyncCustomerCase):
 	def test_no_request_of_a_run_deletes_anything(self):
 		self.customer("Invented Never Deleted Customer Ltd")
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual({method for method, _ in self.sent()}, {"GET", "POST"})
 
@@ -151,7 +151,7 @@ class SyncCustomerAdoptedTest(SyncCustomerCase):
 		self.kimai.add_customer("Invented Other Customer Ltd")
 		name = self.customer("Invented Known Customer Ltd")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.customers), 2)
 		self.assertEqual(
@@ -166,7 +166,7 @@ class SyncCustomerAdoptedTest(SyncCustomerCase):
 		existing = self.kimai.add_customer("Invented Hidden Known Customer Ltd", visible=False)
 		name = self.customer("Invented Hidden Known Customer Ltd")
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(
 			[(mapping["kimai_id"], mapping["target"]) for mapping in self.mappings()], [(existing, name)]
@@ -178,7 +178,7 @@ class SyncCustomerAdoptedTest(SyncCustomerCase):
 		self.kimai.add_customer("Invented  Exact Customer Ltd")
 		self.customer("Invented Exact Customer Ltd")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.customers), 3)
 		self.assertEqual(result.created, 1)
@@ -188,13 +188,19 @@ class SyncCustomerAdoptedTest(SyncCustomerCase):
 		other = self.customer("Invented Owner Of The Taken Customer Ltd")
 		self.switch()
 		frappe.db.delete(NOTE)
-		frappe.get_doc({"doctype": MAPPING, "kind": "Customer", "kimai_id": taken, "target": other}).insert(
-			ignore_permissions=True
-		)
+		frappe.get_doc(
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": taken,
+				"target": other,
+			}
+		).insert(ignore_permissions=True)
 		self.switch(**{CUSTOMERS: ALL})
 		name = self.customer("Invented Taken Customer Ltd")
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(len(self.kimai.customers), 2)
 		created = max(self.kimai.customers)
@@ -208,7 +214,7 @@ class SyncCustomerAdoptedTest(SyncCustomerCase):
 		self.kimai.add_customer("Invented Ambiguous Customer Ltd")
 		name = self.customer("Invented Ambiguous Customer Ltd")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.customers), 2)
 		self.assertEqual(self.mappings(), [])
@@ -220,13 +226,13 @@ class SyncCustomerAdoptedTest(SyncCustomerCase):
 	def test_a_run_that_stopped_between_the_create_and_the_mapping_leaves_no_second_customer(self):
 		name = self.customer("Invented Customer Of A Stopped Run Ltd")
 		with patch.object(mapping_site, "write_synced", side_effect=RuntimeError("invented crash")):
-			first = run.run()
+			first = run.run(self.company)
 		self.assertEqual(len(self.kimai.customers), 1)
 		self.assertEqual(self.mappings(), [])
 		self.assertEqual([note["record"] for note in self.notes()], [name])
 		self.assertEqual(first.failed, 1)
 
-		second = run.run()
+		second = run.run(self.company)
 
 		(kimai_id,) = self.kimai.customers
 		self.assertEqual(
@@ -242,7 +248,7 @@ class SyncCustomerLeftTest(SyncCustomerCase):
 		name = self.customer("Invented Customer Switched Off Later Ltd")
 		self.switch()
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual([note["record"] for note in self.notes()], [name])
@@ -253,7 +259,7 @@ class SyncCustomerLeftTest(SyncCustomerCase):
 		name = self.customer("Invented Customer Deleted Before The Run Ltd")
 		frappe.delete_doc("Customer", name, ignore_permissions=True, force=True)
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.notes(), [])
@@ -261,7 +267,7 @@ class SyncCustomerLeftTest(SyncCustomerCase):
 	def test_a_disabled_customer_is_not_created_in_kimai(self):
 		self.customer("Invented Disabled Customer Ltd", disabled=True)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.kimai.customers, {})
@@ -271,7 +277,7 @@ class SyncCustomerLeftTest(SyncCustomerCase):
 	def test_a_name_kimai_would_refuse_is_not_sent_and_stays_noted(self):
 		name = self.customer("X")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual([note["record"] for note in self.notes()], [name])
@@ -283,7 +289,7 @@ class SyncCustomerLeftTest(SyncCustomerCase):
 		customer = self.customer("Invented Customer Beside Other Kinds Ltd")
 		site_data.project("Invented Project Without A Customer Beside A Customer")
 
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(self.kimai_names(), [customer])
 		self.assertEqual(sorted(note["kind"] for note in self.notes()), ["Project"])
@@ -295,7 +301,7 @@ class SyncCustomerFailureTest(SyncCustomerCase):
 		names = [self.customer(f"Invented Customer Behind A Refused Token {number}") for number in range(3)]
 		self.kimai.token = "another-invented-token-that-kimai-knows-instead"
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.sent(), [("GET", "/api/customers")])
 		self.assertEqual(result.stopped, ErrorCode.TOKEN_REFUSED.value)
@@ -307,7 +313,7 @@ class SyncCustomerFailureTest(SyncCustomerCase):
 			self.customer(f"Invented Customer Behind A Silent Kimai {number}")
 		self.kimai.fail_next(ErrorCode.TIMEOUT)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(len(self.kimai.requests), 1)
 		self.assertEqual(result.stopped, ErrorCode.TIMEOUT.value)
@@ -317,7 +323,7 @@ class SyncCustomerFailureTest(SyncCustomerCase):
 		names = [self.customer(f"Invented Customer Without Permission {number}") for number in range(2)]
 		self.kimai.revoke("create_customer")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.sent().count(("POST", "/api/customers")), 2)
 		self.assertEqual(self.kimai.customers, {})
@@ -332,11 +338,11 @@ class SyncCustomerFailureTest(SyncCustomerCase):
 	def test_no_text_and_no_error_log_of_a_failed_run_holds_the_token(self):
 		self.customer("Invented Customer Of A Failing Run Ltd")
 		self.kimai.answer_next(302, {}, {"location": f"/login?token={TOKEN}"})
-		redirected = run.run()
+		redirected = run.run(self.company)
 		self.kimai.answer_next(200, [{"id": TOKEN, "name": TOKEN, "visible": TOKEN}])
-		foreign = run.run()
+		foreign = run.run(self.company)
 		with patch.object(mapping_site, "write_synced", side_effect=RuntimeError("invented crash")):
-			crashed = run.run()
+			crashed = run.run(self.company)
 
 		logs = self.error_logs()
 
@@ -351,9 +357,9 @@ class SyncCustomerFailureTest(SyncCustomerCase):
 
 	def test_settings_without_a_token_end_the_run_before_any_request(self):
 		name = self.customer("Invented Customer Without A Token Ltd")
-		frappe.db.set_single_value("Stempelwerk Settings", "kimai_url", "")
+		frappe.db.set_value("Kimai Connection", self.company, "kimai_url", "")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(result.stopped, "not_configured")
@@ -364,13 +370,13 @@ class SyncCustomerFailureTest(SyncCustomerCase):
 		bad = self.customer("Invented Customer B That Fails Ltd")
 		real = mapping_site.write_synced
 
-		def failing(kind, kimai_id, kimai_name, target):
+		def failing(company, kind, kimai_id, kimai_name, target):
 			if target == bad:
 				raise RuntimeError("invented crash")
-			return real(kind, kimai_id, kimai_name, target)
+			return real(company, kind, kimai_id, kimai_name, target)
 
 		with patch.object(mapping_site, "write_synced", side_effect=failing):
-			result = run.run()
+			result = run.run(self.company)
 
 		self.assertEqual([mapping["target"] for mapping in self.mappings()], [good])
 		self.assertEqual([note["record"] for note in self.notes()], [bad])
@@ -388,7 +394,7 @@ class SyncCustomerBudgetTest(SyncCustomerCase):
 			patch.object(fetch, "job_timeout", return_value=100),
 			patch.object(run, "clock", side_effect=lambda: next(readings)),
 		):
-			result = run.run()
+			result = run.run(self.company)
 
 		self.assertEqual(self.sent().count(("POST", "/api/customers")), 2)
 		self.assertEqual(result.stopped, "time_budget")
@@ -403,7 +409,7 @@ class SyncCustomerBudgetTest(SyncCustomerCase):
 			patch.object(fetch, "job_timeout", return_value=10) as timeout,
 			patch.object(run, "clock", side_effect=lambda: next(readings)),
 		):
-			result = run.run()
+			result = run.run(self.company)
 
 		timeout.assert_called_once_with()
 		self.assertEqual(self.kimai.requests, [])
@@ -417,7 +423,7 @@ class SyncCustomerBudgetTest(SyncCustomerCase):
 			patch.object(mapping_site, "write_synced", side_effect=timeout),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.run()
+			run.run(self.company)
 
 		# The run ended at the first customer instead of going on to the second.
 		self.assertEqual(self.sent().count(("POST", "/api/customers")), 1)
@@ -433,9 +439,9 @@ class SyncCustomerBudgetTest(SyncCustomerCase):
 			patch.object(run.site, "transport", timing_out),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.job()
+			run.job(self.company)
 
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 
 class SyncCustomerLockTest(SyncCustomerCase):
@@ -447,69 +453,71 @@ class SyncCustomerLockTest(SyncCustomerCase):
 
 	def test_a_run_while_another_one_holds_the_lock_does_nothing(self):
 		name = self.customer("Invented Customer Behind A Lock Ltd")
-		self.held(run.lock_key())
+		self.held(run.lock_key(self.company))
 
-		self.assertIsNone(run.run_locked())
+		self.assertIsNone(run.run_locked(self.company))
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual([note["record"] for note in self.notes()], [name])
 
 	def test_the_lock_is_the_syncs_own_and_a_running_fetch_does_not_hold_it_up(self):
 		self.customer("Invented Customer Beside A Fetch Ltd")
-		self.assertNotEqual(run.lock_key(), fetch.lock_key())
-		self.held(fetch.lock_key())
+		self.assertNotEqual(run.lock_key(self.company), fetch.lock_key(self.company))
+		self.held(fetch.lock_key(self.company))
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(result.created, 1)
 
 	def test_the_lock_is_free_after_a_run(self):
 		self.customer("Invented Customer Of A Finished Run Ltd")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(result.created, 1)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
-		self.assertEqual(run.run_locked().created, 0)
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
+		self.assertEqual(run.run_locked(self.company).created, 0)
 
 	def test_the_lock_is_free_after_a_run_that_failed(self):
 		self.customer("Invented Customer Of A Failed Run Ltd")
 		self.kimai.token = "another-invented-token-that-kimai-knows-instead"
 
-		self.assertEqual(run.run_locked().stopped, ErrorCode.TOKEN_REFUSED.value)
+		self.assertEqual(run.run_locked(self.company).stopped, ErrorCode.TOKEN_REFUSED.value)
 
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_the_lock_is_free_after_a_run_that_raised(self):
 		self.customer("Invented Customer Of A Raising Run Ltd")
 
+		self.committed()
 		with (
 			patch.object(run, "run", side_effect=RuntimeError("invented crash")),
 			self.assertRaises(RuntimeError),
 		):
-			run.run_locked()
+			run.run_locked(self.company)
 
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_the_lock_is_free_after_the_queue_stopped_the_job(self):
 		self.customer("Invented Customer Of A Stopped Job Ltd")
 		timeout = JobTimeoutException("Task exceeded maximum timeout value (300 seconds)")
 
+		self.committed()
 		with (
 			patch.object(mapping_site, "write_synced", side_effect=timeout),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.job()
+			run.job(self.company)
 
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_the_job_is_one_run_under_the_lock(self):
 		name = self.customer("Invented Customer Of The Job Ltd")
 
-		run.job()
+		run.job(self.company)
 
 		self.assertEqual([mapping["target"] for mapping in self.mappings()], [name])
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 
 class SyncCustomerQueuedTest(SyncCustomerCase):
@@ -542,7 +550,15 @@ class SyncCustomerQueuedTest(SyncCustomerCase):
 		(queued,) = self.commit_callbacks()
 
 		self.assertEqual(queued.args, (run.JOB_METHOD,))
-		self.assertEqual(queued.kwargs, {"queue": "short", "job_id": run.JOB_ID, "deduplicate": True})
+		self.assertEqual(
+			queued.kwargs,
+			{
+				"queue": "short",
+				"job_id": run.job_id(self.company),
+				"deduplicate": True,
+				"company": self.company,
+			},
+		)
 		self.assertEqual(frappe.get_attr(run.JOB_METHOD), run.job)
 
 	def test_several_saves_of_one_transaction_queue_the_run_once(self):
@@ -603,14 +619,23 @@ class SyncCustomerTimesheetTest(FetchCase):
 			"Customer", self.customer, "customer_name"
 		)
 		frappe.db.delete(NOTE)
-		self.settings(sync_customers=ALL)
+		self.settings(sync_customers=1)
+		frappe.get_doc(
+			{
+				"doctype": "Stempelwerk Release",
+				"company": self.company,
+				"reference_doctype": "Customer",
+				"reference_name": self.customer,
+			}
+		).insert(ignore_permissions=True)
 		frappe.get_doc("Customer", self.customer).save(ignore_permissions=True)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(result.adopted, 1)
 		self.assertEqual(
-			frappe.db.get_value(MAPPING, f"Customer-{self.kimai_customer}", "target"), self.customer
+			frappe.db.get_value(MAPPING, self.mapping_name("Customer", self.kimai_customer), "target"),
+			self.customer,
 		)
 		resolved = self.timesheet(entry)
 		self.assertEqual((resolved.get(STATE), resolved.get(MISSING_PART) or ""), ("Mapped", ""))
