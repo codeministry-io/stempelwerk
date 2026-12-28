@@ -48,6 +48,14 @@ _SYNC_EVENTS = {
 	"on_trash": "stempelwerk.sync.hooks.on_trash",
 }
 _CONNECTION = "stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection"
+# The release for Kimai in the lists and forms of the three kinds of master data. Frappe adds these scripts to the ones
+# of ERPNext (frappe/desk/form/meta.py at v16.61.0); release.js comes first, the others use it.
+_RELEASE = "public/js/release/release.js"
+_RELEASE_LIST = [_RELEASE, "public/js/release/list.js"]
+_RELEASE_FORM = [_RELEASE, "public/js/release/record.js"]
+doctype_list_js = {"Customer": _RELEASE_LIST, "Project": _RELEASE_LIST, "Activity Type": _RELEASE_LIST}
+doctype_js = {"Customer": _RELEASE_FORM, "Project": _RELEASE_FORM, "Activity Type": _RELEASE_FORM}
+
 doc_events = {
 	"Company": {
 		"before_rename": f"{_CONNECTION}.company_merging",

@@ -1,0 +1,63 @@
+/* The card of the page "About Stempelwerk". The desk puts this file into the document with the page (load_assets in
+   frappe/core/doctype/page/page.py at v16.68.0), so every rule names the block the page script builds. */
+
+.stempelwerk-about {
+	max-width: 720px;
+	margin: var(--margin-md);
+	padding: var(--padding-lg);
+	border: 1px solid var(--border-color);
+	border-radius: var(--border-radius-lg);
+	background: var(--card-bg);
+	color: var(--text-color);
+}
+
+.stempelwerk-about h2 {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 8px;
+	font-size: var(--text-lg);
+	font-weight: 600;
+}
+
+.stempelwerk-about h2 svg {
+	flex: none;
+}
+
+.stempelwerk-about p {
+	margin: 0 0 8px;
+}
+
+.stempelwerk-about ul {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 18px;
+	margin: var(--margin-md) 0 0;
+	padding: var(--padding-md) 0 0;
+	border-top: 1px solid var(--border-color);
+	list-style: none;
+}
+
+.stempelwerk-about a {
+	font-weight: 600;
+}
+
+/* On a phone the card takes the whole width and each link is a row a finger can hit. */
+@media (max-width: 767px) {
+	.stempelwerk-about {
+		max-width: none;
+		margin: var(--margin-md) 0;
+	}
+
+	.stempelwerk-about ul {
+		flex-direction: column;
+		gap: 0;
+	}
+
+	.stempelwerk-about a {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		min-height: 44px;
+	}
+}

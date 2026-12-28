@@ -75,7 +75,7 @@
   {
    "fieldname": "enabled",
    "fieldtype": "Check",
-   "label": "Fetch time entries from Kimai",
+   "label": "Enabled",
    "default": "0",
    "description": "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.",
    "in_list_view": 1
@@ -317,5 +317,6 @@
  "sort_field": "creation",
  "sort_order": "DESC",
  "states": [],
- "track_changes": 1
+ "track_changes": 1,
+ "title_field": "company"
 }

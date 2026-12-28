@@ -12,7 +12,7 @@
  "is_hidden": 0,
  "label": "Stempelwerk",
  "links": [],
- "modified": "2026-12-20 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Stempelwerk",
@@ -56,7 +56,7 @@
    "color": "Grey",
    "doc_view": "",
    "label": "Settings",
-   "link_to": "Stempelwerk Settings",
+   "link_to": "Kimai Connection",
    "type": "DocType"
   }
  ],

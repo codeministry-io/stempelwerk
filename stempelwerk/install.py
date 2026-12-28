@@ -64,6 +64,7 @@ SINGLES = (SETTINGS,)
 WORKSPACE = "Stempelwerk"
 PAGE = "stempelwerk-import"
 DASHBOARD_PAGE = "stempelwerk-dashboard"
+ABOUT_PAGE = "stempelwerk-about"
 # The stock DocTypes whose records name a DocType of the app in a link to DocType, with the field of that link: the
 # copy of a deleted document, the changes of a tracked one, comments and shares on a record, and what Customize Form
 # and Role Permissions Manager keep for a DocType. None of them names the module, so bench uninstall-app leaves them
@@ -253,7 +254,7 @@ def user_settings_keys() -> tuple[str, ...]:
 	"""The keys under which Frappe keeps a user's settings of the app: those of a list or report of each DocType,
 	and those of each page under the page's name. The pages save none today; their keys are taken all the same, so
 	that nothing of a later version stays."""
-	return (*DOCTYPES, PAGE, DASHBOARD_PAGE)
+	return (*DOCTYPES, PAGE, DASHBOARD_PAGE, ABOUT_PAGE)
 
 
 def remove_user_settings():
