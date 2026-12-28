@@ -16,6 +16,7 @@ from unittest import mock
 
 import frappe
 from frappe.tests import IntegrationTestCase
+from frappe.utils.password import get_decrypted_password, set_encrypted_password
 
 from stempelwerk import install
 from stempelwerk.tests import ci
@@ -430,6 +431,23 @@ class InstallTest(IntegrationTestCase):
 		for (doctype, named), name in made.items():
 			with self.subTest(doctype=doctype, named=named):
 				self.assertEqual(bool(frappe.db.exists(doctype, name)), named == CONTROL)
+
+	def test_removal_takes_the_encrypted_token_of_every_connection(self):
+		"""Frappe deletes the passwords of a single DocType only, so the token of a connection would stay on the site."""
+		names = ("Invented Company One", "Invented Company Two")
+		for doctype in (install.CONNECTION, CONTROL):
+			for name in names:
+				set_encrypted_password(doctype, name, "invented-token-of-a-connection", "api_token")
+
+		self.uninstall()
+
+		held = {
+			(doctype, name): get_decrypted_password(doctype, name, "api_token", raise_exception=False)
+			for doctype in (install.CONNECTION, CONTROL)
+			for name in names
+		}
+		self.assertEqual([held[install.CONNECTION, name] for name in names], [None, None])
+		self.assertEqual([held[CONTROL, name] for name in names], ["invented-token-of-a-connection"] * 2)
 
 	def test_removal_takes_the_property_setters_of_a_registered_field_that_frappe_deleted_first(self):
 		"""Deleting a custom field as a document takes its Property Setters (on_trash in custom_field.py at
