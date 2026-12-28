@@ -218,5 +218,7 @@ class MovedProjectTest(ReleaseCase):
 		doc.update({"company": self.b.company, "cost_center": None})
 		doc.save()
 		after = self.timesheet(self.a, entry)
-		self.assertEqual((after.get(STATE), after.get(MISSING_PART)), ("Unmapped", "Project of other Company"))
+		self.assertEqual(
+			(after.get(STATE), after.get(MISSING_PART)), ("Unmapped", "Project of other Company")
+		)
 		self.assertFalse(after.parent_project)

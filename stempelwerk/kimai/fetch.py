@@ -803,7 +803,7 @@ class _Writer:
 		if _submitted(row):
 			self._check_submitted(entry.id, row, draft)
 			return
-		if row is None and self._held_elsewhere(entry.id):
+		if row is None and not self._free_of_others(entry.id):
 			self._refuse(entry.id, fetch_rules.Problem.HELD_ELSEWHERE)
 			return
 		outcome = self._save(entry.id, row, draft)
@@ -812,14 +812,37 @@ class _Writer:
 			if draft.state is State.UNMAPPED:
 				self.tally["unmapped"] += 1
 
-	def _held_elsewhere(self, entry_id: int) -> bool:
-		"""Whether another connection to the same Kimai has the Timesheet of an entry: its customer was in that list
-		before. The key is unique on the site, so ERPNext would refuse a second one without saying why."""
+	def _free_of_others(self, entry_id: int) -> bool:
+		"""Whether no other connection to the same Kimai has the Timesheet of an entry: its customer was in that list
+		before. The key is unique on the site, so ERPNext would refuse a second one without saying why. The next run
+		of the other connection removes its draft (`remove_vanished`); where it no longer fetches, this one does."""
 		import frappe
 
-		from stempelwerk.timesheet_fields import ENTRY_KEY
+		from stempelwerk.kimai import site
+		from stempelwerk.timesheet_events import FETCH_REMOVES
+		from stempelwerk.timesheet_fields import COMPANY, ENTRY_KEY
 
-		return bool(frappe.db.exists("Timesheet", {ENTRY_KEY: entry_key(KIMAI, self.instance_id, entry_id)}))
+		held = frappe.db.get_value(
+			"Timesheet",
+			{ENTRY_KEY: entry_key(KIMAI, self.instance_id, entry_id)},
+			["name", "docstatus", COMPANY],
+			as_dict=True,
+		)
+		if not held:
+			return True
+		if held.docstatus != 0 or held[COMPANY] in {row.company for row in site.connections(enabled=True)}:
+			return False
+		frappe.db.savepoint(_SAVEPOINT)
+		try:
+			frappe.delete_doc("Timesheet", held.name, ignore_permissions=True, flags={FETCH_REMOVES: True})
+		except site.queue_timeout():
+			raise
+		except Exception:
+			frappe.db.rollback(save_point=_SAVEPOINT)
+			frappe.clear_messages()
+			return False
+		frappe.db.release_savepoint(_SAVEPOINT)
+		return True
 
 	def _check_submitted(self, entry_id: int, row, draft):
 		"""ERPNext lets no one edit or delete a submitted Timesheet (frappe/model/document.py:3318,
@@ -951,7 +974,13 @@ class _Writer:
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
 		fetched = {entry.id for entry in collected.entries} - foreign
-		unmarked = {kimai_id: row for kimai_id, row in self.existing.items() if not _marked(row)}
+		# An entry of another connection was read as open just now, so a flag or the time of a mark on its Timesheet
+		# says nothing about its absence.
+		unmarked = {
+			kimai_id: row
+			for kimai_id, row in self.existing.items()
+			if not _marked(row) or parse_kimai_id(kimai_id) in foreign
+		}
 		submitted = {kimai_id: row for kimai_id, row in unmarked.items() if _submitted(row)}
 		for kimai_id in fetch_rules.vanished(submitted, fetched, clean=collected.clean):
 			entry_id = parse_kimai_id(kimai_id)

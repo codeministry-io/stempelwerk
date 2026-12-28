@@ -134,6 +134,12 @@ def shared_customers(company: str) -> tuple[frozenset[int] | None, frozenset[int
 	return (customers_of([company]), customers_of(others)) if others else (None, frozenset())
 
 
+def customers_named_elsewhere(company: str) -> frozenset[int]:
+	"""The customers of a shared Kimai that stand in the list of another connection and not in the one of this company."""
+	own, others = shared_customers(company)
+	return frozenset() if own is None else others - own
+
+
 def switch(company: str | None, fieldname: str) -> bool:
 	"""Whether a switch of the section "Actions in Kimai" is on in the connection of a company, as last saved
 	(settings_rules.SWITCHES). Without a connection it is on, as it ships: what the switch guards then asks for the

@@ -456,7 +456,7 @@ def note_drift(company: str) -> int:
 				DOCTYPE, filters={"company": company, "kind": kind.value, "action": UPSERT}, pluck="record"
 			)
 		)
-		elsewhere = _customers_named_elsewhere(company) if kind is rules.Kind.CUSTOMER else ()
+		elsewhere = site.customers_named_elsewhere(company) if kind is rules.Kind.CUSTOMER else ()
 		for mapping in mappings:
 			values = records.get(mapping.target)
 			if not values or mapping.target in waiting or mapping.kimai_id in elsewhere:
@@ -493,7 +493,7 @@ def _held_elsewhere(company: str, kind: str, kimai_id: int) -> bool:
 	other. A mapping the other made by hand counts as well: whoever books on it would lose it."""
 	import frappe
 
-	if kind == rules.Kind.CUSTOMER and kimai_id in _customers_named_elsewhere(company):
+	if kind == rules.Kind.CUSTOMER and kimai_id in site.customers_named_elsewhere(company):
 		return True
 	for other in site.siblings(company):
 		target = frappe.db.get_value(
@@ -515,13 +515,6 @@ def _held_elsewhere(company: str, kind: str, kimai_id: int) -> bool:
 	return False
 
 
-def _customers_named_elsewhere(company: str) -> frozenset[int]:
-	"""The customers of a shared Kimai that stand in the list of another connection and not in this one. That
-	connection alone decides what Kimai shows of them; two that did would undo each other's change at every run."""
-	own, others = site.shared_customers(company)
-	return frozenset() if own is None else others - own
-
-
 def _customers_elsewhere(company: str) -> set[int]:
 	"""The customers of a shared Kimai that belong to another connection: the ones it names, and the ones it maps
 	while this connection does not name them. Each company keeps a customer of its own there, also for the same
@@ -540,7 +533,7 @@ def _customers_elsewhere(company: str) -> set[int]:
 
 
 def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
-	"""Name a customer this connection created or took over in a shared Kimai as one of its own, so that its time
+	"""Name a customer this connection created or took over in a shared Kimai, or while it has a list, as one of its own, so that its time
 	entries are imported here and by no other company. The connection counts as changed, so a form a person has open
 	cannot save the customer away unseen."""
 	import frappe
@@ -549,8 +542,9 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 		SYNC_WRITES,
 	)
 
-	own, _others = site.shared_customers(company)
-	if own is None or kimai_id in own:
+	own = site.customers_of([company])
+	if kimai_id in own or not (own or site.siblings(company)):
+		# Alone with its Kimai a connection needs no list; one it has must be whole when a second one joins.
 		return
 	row = frappe.get_doc(
 		{
@@ -947,7 +941,11 @@ def _work(state: _State, note) -> Outcome:
 		# a Kimai Mapping refuses a disabled target. Taking it into use again is a save, which notes it again.
 		_forget_note(note)
 		return outcome(SKIPPED, RECORD_DISABLED)
-	if note.kind == rules.Kind.CUSTOMER and _customers_named_elsewhere(state.company).intersection(mapped):
+	# The connection that names a customer alone decides what Kimai shows of it; two that did would undo each other's
+	# change at every run.
+	if note.kind == rules.Kind.CUSTOMER and site.customers_named_elsewhere(state.company).intersection(
+		mapped
+	):
 		_forget_note(note)
 		return outcome(SKIPPED, MAPPED_AGAIN)
 	if mapped:

@@ -127,6 +127,8 @@ def moved(doc, method=None) -> None:
 	project where it was sent."""
 	import frappe
 
+	from stempelwerk.kimai import site
+
 	before = doc.get_doc_before_save()
 	if before is None or before.company == doc.company:
 		return
@@ -141,6 +143,8 @@ def moved(doc, method=None) -> None:
 	)
 	for row in stale:
 		frappe.delete_doc(_DOCTYPE, row.name, ignore_permissions=True, delete_permanently=True)
+	# No fetch reads the entry of a draft again once it is marked in Kimai, so the draft says so now.
+	_resolve_again(site.connections(), KINDS[doc.doctype], doc.name)
 	if stale:
 		frappe.msgprint(
 			frappe._(
@@ -160,7 +164,6 @@ def restricted(doc, method=None) -> None:
 
 	from stempelwerk import company_restriction
 	from stempelwerk.kimai import site
-	from stempelwerk.mapping import site as mapping_site
 
 	before = doc.get_doc_before_save()
 	allowed = company_restriction.allowed_by(doc)
@@ -181,15 +184,7 @@ def restricted(doc, method=None) -> None:
 	)
 	for row in stale:
 		frappe.delete_doc(_DOCTYPE, row.name, ignore_permissions=True, delete_permanently=True)
-	kind = KINDS[doc.doctype]
-	for connection in site.connections():
-		for kimai_id in frappe.get_all(
-			mapping_site.DOCTYPE,
-			filters={"company": connection.company, "kind": kind, "target": doc.name},
-			pluck="kimai_id",
-			order_by="kimai_id asc",
-		):
-			mapping_site.apply_mapping(connection.company, kind, kimai_id)
+	_resolve_again(site.connections(), KINDS[doc.doctype], doc.name)
 	if stale:
 		frappe.msgprint(
 			frappe._(
@@ -198,6 +193,22 @@ def restricted(doc, method=None) -> None:
 			indicator="orange",
 			alert=True,
 		)
+
+
+def _resolve_again(connections: list, kind: str, record: str) -> None:
+	"""Resolve the open drafts of each connection that a mapping to this record decides once more."""
+	import frappe
+
+	from stempelwerk.mapping import site as mapping_site
+
+	for connection in connections:
+		for kimai_id in frappe.get_all(
+			mapping_site.DOCTYPE,
+			filters={"company": connection.company, "kind": kind, "target": record},
+			pluck="kimai_id",
+			order_by="kimai_id asc",
+		):
+			mapping_site.apply_mapping(connection.company, kind, kimai_id)
 
 
 _DOCTYPE = "Stempelwerk Release"

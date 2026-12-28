@@ -21,6 +21,9 @@ Once the app is uninstalled, the hook is gone with it, and the marks stay as the
 FETCH_REMOVES = "stempelwerk_fetch_removes"
 # The flag on a Timesheet the app itself writes. Set by server code only as well.
 APP_WRITES = "stempelwerk_app_writes"
+# The flag Frappe sets on a document it restores from the Deleted Documents, which hold what the database held (restore
+# in frappe/core/doctype/deleted_document/deleted_document.py at v16.68.0; for a System Manager only).
+RESTORES = "from_restore"
 
 
 def keep_own_fields(doc, method=None):
@@ -35,8 +38,12 @@ def keep_own_fields(doc, method=None):
 		return
 	import frappe
 
-	from stempelwerk.timesheet_fields import NAMES, SECTION
+	from stempelwerk.timesheet_fields import ENTRY_KEY, NAMES, SECTION
 
+	if doc.flags.get(RESTORES) and doc.get(ENTRY_KEY):
+		# A deleted Timesheet that comes back is the one of its entry again, or refused by the unique key when the
+		# entry was imported anew. One of version 0.3.0 has no key and would wait for a migration that is over.
+		return
 	fields = [name for name in NAMES if name != SECTION]
 	stored = None if doc.is_new() else frappe.db.get_value("Timesheet", doc.name, fields, as_dict=True)
 	doc.update(stored or dict.fromkeys(fields))

@@ -93,6 +93,19 @@ has_permission = {
 	"Kimai Sync Item": "stempelwerk.companies.has_permission",
 	"Stempelwerk Release": "stempelwerk.companies.has_permission",
 }
+# ERPNext's deletion of all transactions of a company takes every DocType with a link to it and deletes the rows by SQL,
+# past `on_trash` (get_doctypes_to_be_ignored in
+# erpnext/setup/doctype/transaction_deletion_record/transaction_deletion_record.py at v16.64.1). A connection, its
+# mappings and releases are settings and no transactions.
+company_data_to_be_ignored = [
+	"Kimai Connection",
+	"Kimai Mapping",
+	"Kimai Fetch Log",
+	"Kimai Sync Log",
+	"Kimai Sync Item",
+	"Stempelwerk Release",
+]
+
 permission_query_conditions = {
 	"Kimai Connection": "stempelwerk.companies.query_conditions",
 	"Kimai Mapping": "stempelwerk.companies.query_conditions",

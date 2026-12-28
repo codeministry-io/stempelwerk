@@ -10,10 +10,11 @@ from frappe.model.document import Document
 from frappe.model.rename_doc import rename_doc
 from frappe.utils import escape_html
 
-from stempelwerk import keys
+from stempelwerk import companies, keys
 from stempelwerk.kimai import messages, site
 from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
 from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check, is_kept_token
+from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import HIDE
 from stempelwerk.stempelwerk.doctype.stempelwerk_release import stempelwerk_release
 from stempelwerk.sync import hooks
 from stempelwerk.timesheet_fields import (
@@ -127,7 +128,7 @@ class KimaiConnection(Document):
 		and without one no run would look at the record before its next save."""
 		before = self.get_doc_before_save()
 		for doctype, fieldname in SYNC_SWITCHES.items():
-			if before and self.get(fieldname) and not before.get(fieldname):
+			if self.get(fieldname) and not (before and before.get(fieldname)):
 				hooks.note_released(self.name, doctype)
 
 	def on_trash(self):
@@ -156,6 +157,9 @@ class KimaiConnection(Document):
 					"This connection has imported Timesheets or mappings of its Kimai, so it cannot lead to another one. If the same Kimai has a new address, choose Move to a new Kimai address in the menu."
 				)
 			)
+		if before:
+			# The same holds for the ids in the notes that wait to hide a deleted record there.
+			frappe.db.delete("Kimai Sync Item", {"company": self.name, "action": HIDE})
 		if before and self.kimai_customers:
 			# Every Kimai counts its customers from 1, so the ids of the former one name others here.
 			former = {row.kimai_customer_id for row in before.kimai_customers}
@@ -320,6 +324,15 @@ class KimaiConnection(Document):
 		if not api_token.strip() or not api_token.strip("*"):
 			frappe.throw(
 				_("Enter the API token again: the stored one is only used for the address it was saved with.")
+			)
+		if not all(companies.may_see(other) for other in site.siblings(doc.name)):
+			# The connections to one Kimai trust each other's ids. At a server of someone's own this one would speak
+			# for the entries, the customers and the sync of the other companies.
+			frappe.throw(
+				_(
+					"Another company uses this Kimai too. Only someone who may see all of its connections can move one of them."
+				),
+				frappe.PermissionError,
 			)
 		doc._check_same_kimai(kimai_url, api_token)
 		doc.update({"kimai_url": kimai_url, "api_token": api_token})

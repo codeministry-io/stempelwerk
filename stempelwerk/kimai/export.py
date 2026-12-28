@@ -72,12 +72,16 @@ def catch_up(client, company: str, *, deadline: float | None = None) -> tuple[ex
 	`settle`.
 
 	With the mark switched off nothing is tried and Kimai is not asked (`settle`): the flags stay as they are, and
-	the first fetch after the mark is switched on again catches them up."""
+	the first fetch after the mark is switched on again catches them up.
+
+	A Timesheet whose Kimai customer another connection names by now is left out: its entry goes to that company, and
+	a mark would take it out of what that one reads."""
 	import frappe
 
-	from stempelwerk.timesheet_fields import COMPANY, EXPORT_PENDING, KIMAI_ID, PROVIDER
+	from stempelwerk.kimai import site
+	from stempelwerk.timesheet_fields import COMPANY, EXPORT_PENDING, KIMAI_ID, PROVIDER, REFERENCES
 
-	names = frappe.get_all(
+	rows = frappe.get_all(
 		"Timesheet",
 		filters={
 			PROVIDER: KIMAI,
@@ -86,10 +90,22 @@ def catch_up(client, company: str, *, deadline: float | None = None) -> tuple[ex
 			KIMAI_ID: ["is", "set"],
 			"docstatus": ["<", 2],
 		},
-		pluck="name",
+		fields=["name", REFERENCES],
 		order_by="name asc",
 	)
+	foreign = site.customers_named_elsewhere(company)
+	names = [row.name for row in rows if not (foreign and _customer_of(row[REFERENCES]) in foreign)]
 	return settle(names, client, company, deadline=deadline, resume=True)
+
+
+def _customer_of(references: str | None) -> int | None:
+	"""The Kimai customer the stored references of a Timesheet name, or None when they cannot be read."""
+	from stempelwerk.timesheet_fields import ReferencesError, load_references
+
+	try:
+		return load_references(references).customer.id
+	except ReferencesError:
+		return None
 
 
 def settle(
