@@ -159,13 +159,15 @@ another connection exists, never whose it is.
 - **A customer that moves from one list to the other** takes its open entries along. The next fetch of the connection it
   left removes their drafts, and the next fetch of the other one imports them for its company. When the other one
   fetches first, the entry still has its old Timesheet, so it is reported as not saved and imported by a later run; it
-  is never stored twice. A submitted Timesheet stays with the company it was submitted for and is marked stale.
+  is never stored twice. A submitted Timesheet stays with the company it was submitted for and is marked stale; the
+  fetch log of that company names it as `stale_moved`, the one of the other company as `held_elsewhere`, on every run
+  until the entry is marked as exported in Kimai.
 - **The master data sync** enters a customer it creates or takes over in the list of its own connection by itself; what
   else it does in a shared Kimai is in [sync.md](sync.md#one-kimai-for-several-companies).
 
 While a connection has its Kimai for itself, the list is neither shown nor read, and every entry is its own. So before
 you add the second connection to a Kimai, know which customers belong to the first: from the moment the second one is
-saved, the first imports only what its list names.
+saved, the first imports only what its list names. Whoever saves the second one is told when the first lists no customer.
 
 ### What protects the data
 
@@ -174,6 +176,11 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
 
 - It **cannot be deleted.** Switch fetching and the sync off instead. A connection that never imported or mapped
   anything can be deleted and takes its releases and waiting notes along.
+- **Timesheets of a former installation** keep their fields when the app is removed. A new connection of their company is
+  saved only with the address and a token of a Kimai that knows a customer one of them names, by id and name, and goes
+  on with their keys; another Kimai would overwrite them, since the ids are the same there
+  (`_instance_of_former_installation`, `stempelwerk/tests/test_connection_upkeep.py`). Where that Kimai is shared, make
+  this connection before the others.
 - Its address **cannot be changed to another Kimai or emptied** by a save. A different Kimai needs a connection, and so
   a company, of its own. A connection that holds data but no address, as after a migration of settings without one,
   takes an address under the checks of the move below.
@@ -545,8 +552,8 @@ whoever may write it. "Reconcile master data with Kimai" and "Sync master data n
 Manager alone, although the Accounts Manager may write the connection.
 
 Releasing a record and withdrawing a release, in a list, on a record or over the API, need one of the four roles of the
-pages and the right to change that very record; the rights on Stempelwerk Release itself count only for someone who
-opens that DocType ([sync.md](sync.md#releasing-records)).
+pages and the right to change that very record. Someone who makes or deletes a Stempelwerk Release in its own list needs
+the rights on that DocType and the right to change the record as well ([sync.md](sync.md#releasing-records)).
 
 **Which companies a user sees** follows from ERPNext's own User Permission on Company (`stempelwerk/companies.py`,
 `stempelwerk/tests/test_company_permissions.py`). A user without one sees every connection. A user with one sees and

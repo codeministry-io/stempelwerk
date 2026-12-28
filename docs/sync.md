@@ -65,7 +65,8 @@ release everything, tick everything in the list.
 
 **Releasing** notes the record and queues a run. While the kind is switched off the release is kept and nothing is
 noted or sent. Switching the kind on later notes every record released for it by then.
-**Withdrawing** hides a record the sync sent before; its mapping stays, and releasing it again shows it again. A record
+**Withdrawing** hides a record the sync sent before; its mapping stays, and releasing it again shows it again. Until then
+nothing else of the record goes to Kimai, no new name and no other customer (`_visibility_only` in `run.py`). A record
 that was never sent, one a person only mapped by hand among them, is left as it is in Kimai.
 
 **A project that changes its company** loses its release, with a message, because it was given for another one. The save
@@ -404,6 +405,7 @@ was never sent, the app does nothing else here, and a row holds the delete up ([
 Two connections may lead to the same Kimai ([app.md](app.md#several-companies-in-one-kimai)). The sync of one then keeps
 off what belongs to the other:
 
+- **A customer another connection names** is neither shown, hidden nor renamed by this one, also while it maps it still.
 - **Customers belong to one connection.** A Kimai customer that another connection lists or maps is never taken over, by
   the run or by the reconciliation, and the reconciliation does not list it either. A customer of ERPNext that both
   companies release therefore becomes two customers of the same name in Kimai, one for each

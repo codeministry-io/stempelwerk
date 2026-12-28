@@ -73,6 +73,8 @@ company is set and the migration was run again. The steps are in `docs/app.md` u
 - A connection that has Timesheets or mappings can be neither deleted nor led to another Kimai.
 - The fields of the app on Timesheet are written by the app alone. A value sent with a Timesheet over the API or a Data
   Import is not taken.
+- A record whose release was withdrawn is hidden in Kimai and nothing else of it is sent there. Until now a later change
+  of its name still went there.
 - Permissions a site had set for the Stempelwerk Settings are carried over to the Kimai Connections and reported.
 - The assumptions about the Kimai API are checked against Kimai 2.77.0. CI runs Frappe v16.68.0 and ERPNext v16.64.1.
 
