@@ -1,18 +1,22 @@
 """What Stempelwerk states about itself, checked without a bench: the facts must agree with the package metadata,
-the short about lines must stay honest when the version cannot be read, and the block of the settings must hold the
-version, the licence, the three sentences and five links, each to a place that exists, and nothing else."""
+the short about lines must stay honest when the version cannot be read, and the block of the page "About Stempelwerk"
+must hold the version, the licence, the three sentences and five links, each to a place that exists, and nothing else.
+The page itself is checked as its files describe it; test_about_page.py asks a site for it."""
 
+import json
 import re
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from stempelwerk import __version__, about
+from stempelwerk import __version__, about, api_contract
 
 ROOT = Path(__file__).resolve().parents[2]
 PYPROJECT = ROOT / "pyproject.toml"
 SPRITE = ROOT / "stempelwerk" / "public" / "icons" / "module-icons.svg"
+MODULE = ROOT / "stempelwerk" / "stempelwerk"
+PAGE = MODULE / "page" / "stempelwerk_about" / "stempelwerk_about.json"
 
 
 def project() -> dict:
@@ -60,7 +64,7 @@ def test_lines_without_a_version_say_so_instead_of_showing_a_bare_title(version)
 	assert about.lines(version)[0] == "Stempelwerk (version unknown)"
 
 
-# What the settings form shows in its tab "About Stempelwerk", as the texts and the links it is sent
+# What the page "About Stempelwerk" shows, as the texts and the links it is sent
 
 FILES = f"{about.REPOSITORY}/blob/main/"
 
@@ -94,7 +98,7 @@ def test_the_block_names_the_installed_version_the_licence_the_warranty_and_the_
 
 
 def test_the_block_is_texts_and_addresses_and_nothing_else():
-	# The form writes each of them as text (show_about in stempelwerk_settings.js), so nothing here is markup.
+	# The page writes each of them as text (stempelwerk_about.js), so nothing here is markup.
 	block = about.block(same)
 	assert list(block) == ["mark", "title", "sentences", "links", "new_tab"]
 	assert all(list(link) == ["label", "address"] for link in block["links"])
@@ -197,3 +201,41 @@ def test_the_block_names_no_channel_and_no_provider():
 	said = str(about.block(same)).lower()
 	for word in ("community", "matrix", "discord", "support", "gmbh", "sponsor", "mailto:", "?ref="):
 		assert word not in said, word
+
+
+# The page as its files describe it
+
+
+def test_the_page_lies_where_frappe_imports_it_from():
+	page = json.loads(PAGE.read_text(encoding="utf-8"))
+	assert PAGE.parent.name == PAGE.stem == page["name"].replace("-", "_")
+	assert (page["doctype"], page["page_name"], page["title"]) == ("Page", page["name"], "About Stempelwerk")
+	assert (page["module"], page["standard"]) == ("Stempelwerk", "Yes")
+	assert sorted(path.name for path in PAGE.parent.iterdir() if path.name != "__pycache__") == [
+		"__init__.py",
+		"stempelwerk_about.css",
+		"stempelwerk_about.js",
+		"stempelwerk_about.json",
+		"stempelwerk_about.py",
+	]
+
+
+def test_everyone_who_sees_the_list_of_the_connections_may_open_the_page_it_leads_to():
+	roles = {row["role"] for row in json.loads(PAGE.read_text(encoding="utf-8"))["roles"]}
+	assert roles == {*api_contract.PAGE_ROLES, "System Manager"}
+	connection = MODULE / "doctype" / "kimai_connection" / "kimai_connection.json"
+	readers = {row["role"] for row in json.loads(connection.read_text(encoding="utf-8"))["permissions"]}
+	assert readers <= roles
+
+
+def test_the_card_is_720_pixels_wide_at_most_and_its_links_are_rows_of_44_on_a_phone():
+	css = PAGE.with_suffix(".css").read_text(encoding="utf-8")
+	wide, phone = css.split("@media (max-width: 767px)")
+	assert "max-width: 720px;" in wide
+	assert "max-width: none;" in phone and "min-height: 44px;" in phone and "flex-direction: column;" in phone
+	# The colours are those of the desk, so the card follows its theme.
+	assert not re.search(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|url\(", css)
+	assert all(
+		selector.startswith(".stempelwerk-about")
+		for selector in re.findall(r"^\t?([.#\w][^{};:]*) \{$", css, re.M)
+	)

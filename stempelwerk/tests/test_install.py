@@ -157,7 +157,7 @@ class InstallTest(IntegrationTestCase):
 		# The sidebar leads to the same three; test_site_navigation.py asks who sees which.
 		self.assertEqual(
 			[(row.type, row.link_to) for row in workspace.shortcuts],
-			[("Page", "stempelwerk-dashboard"), ("Page", install.PAGE), ("DocType", install.SETTINGS)],
+			[("Page", "stempelwerk-dashboard"), ("Page", install.PAGE), ("DocType", install.CONNECTION)],
 		)
 		self.assertEqual(sorted(row.role for row in workspace.roles), sorted(api_contract.PAGE_ROLES))
 		sidebar = frappe.get_doc("Sidebar", install.SIDEBAR)

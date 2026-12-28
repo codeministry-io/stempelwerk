@@ -587,7 +587,7 @@ def test_the_bundle_lets_go_of_the_store_when_the_page_goes():
 MENU = [
 	("Page", "stempelwerk-dashboard", "Dashboard"),
 	("Page", PAGE_NAME, PAGE_TITLE),
-	("DocType", "Stempelwerk Settings", "Settings"),
+	("DocType", "Kimai Connection", "Settings"),
 ]
 
 

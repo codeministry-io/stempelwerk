@@ -1,34 +1,67 @@
-// The form script of the Stempelwerk Settings on a stand-in desk, for the tests of the dialog of the reconciliation.
-// The script is no module: Frappe loads it as it is, and it reaches the desk through the globals `frappe`, `__` and
-// `document`. Here it runs with stand-ins for the three, which keep what the script asks of them: the calls to the
-// server, the dialog it opens, its two buttons and the nodes it builds. A node has a text and children and nothing
-// that reads markup, so whatever the script shows, it wrote as text.
+// The scripts the desk loads as they are, on a stand-in desk: the form and the list of the Kimai Connection, the page
+// about the app and the release of records (stempelwerk/public/js/release). None of them is a module: Frappe runs
+// each in a function of its own, and it reaches the desk through the globals `frappe`, `__`, `document` and `window`.
+// Here they run with stand-ins, which keep what a script asks of them: the calls to the server, the dialogs it opens,
+// the buttons it adds and the nodes it builds. A node has a text, children and attributes and nothing that reads
+// markup, so whatever a script shows in one, it wrote as text.
 import { readFileSync } from "node:fs";
 
-const SCRIPT = new URL("../../stempelwerk/doctype/stempelwerk_settings/stempelwerk_settings.js", import.meta.url);
+const APP = new URL("../../", import.meta.url);
+const CONNECTION = "stempelwerk/doctype/kimai_connection/";
+export const FORM = `${CONNECTION}kimai_connection.js`;
+export const LIST = `${CONNECTION}kimai_connection_list.js`;
+export const ABOUT = "stempelwerk/page/stempelwerk_about/stempelwerk_about.js";
+export const RELEASE = "public/js/release/release.js";
+export const RELEASE_LIST = "public/js/release/list.js";
+export const RELEASE_RECORD = "public/js/release/record.js";
 
 class Node {
-	constructor(tag) {
+	constructor(tag, text = "") {
 		this.tag = tag;
 		this.children = [];
-		this.textContent = "";
+		this.textContent = text;
 		this.className = "";
 		this.attributes = {};
+		this.listeners = {};
 		this.parent = null;
+		this.hidden = false;
 	}
 
 	appendChild(child) {
+		child.remove();
 		child.parent = this;
 		this.children.push(child);
 		return child;
 	}
 
+	// A text among the nodes becomes a node of its own, as in a document.
 	append(...nodes) {
-		for (const node of nodes) this.appendChild(node);
+		for (const node of nodes) this.appendChild(typeof node === "string" ? new Node("#text", node) : node);
+	}
+
+	prepend(node) {
+		node.remove();
+		node.parent = this;
+		this.children.unshift(node);
+	}
+
+	after(node) {
+		node.remove();
+		node.parent = this.parent;
+		this.parent.children.splice(this.parent.children.indexOf(this) + 1, 0, node);
 	}
 
 	setAttribute(name, value) {
 		this.attributes[name] = value;
+	}
+
+	addEventListener(name, listener) {
+		this.listeners[name] = listener;
+	}
+
+	/** Let an event happen at the node, as a person causes it. */
+	fire(name) {
+		return this.listeners[name]({ target: this, preventDefault() {} });
 	}
 
 	// Every node under this one with the tag, in the order of the document.
@@ -38,16 +71,23 @@ class Node {
 
 	replaceChildren(...nodes) {
 		this.children = [];
-		for (const node of nodes) this.appendChild(node);
+		this.append(...nodes);
 	}
 
 	remove() {
 		if (this.parent) this.parent.children = this.parent.children.filter((child) => child !== this);
+		this.parent = null;
 	}
 
 	// Every text under the node, in the order of the document, one line per node that has one.
 	get lines() {
+		if (this.hidden) return [];
 		return [this.textContent, ...this.children.flatMap((child) => child.lines)].filter(Boolean);
+	}
+
+	/** The whole text as one line, as it reads. */
+	get text() {
+		return this.textContent + this.children.map((child) => child.text).join("");
 	}
 }
 
@@ -61,28 +101,42 @@ class Button {
 	}
 }
 
-/**
- * Load the form script on a new stand-in desk and call its `refresh` as the desk does, for a System Manager unless
- * `write` says the user may only read. `onload` is what the controller sent with the document (`__onload`).
- */
-export function desk({ write = 1, onload } = {}) {
+const wrapped = (node) => ({ get: () => node });
+
+/** Let every answer that is there reach whoever waits for it. */
+export const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** The scripts named, run on a new stand-in desk for a user with these roles and rights. */
+export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager"], can_write = true, can_read = true } = {}) {
 	const calls = [];
 	const dialogs = [];
 	const alerts = [];
-	const buttons = {};
+	const messages = [];
+	const confirms = [];
+	const routes = [];
+	const lists = [];
 	const handlers = {};
-	const about = new Node("div");
 
 	class Dialog {
 		constructor(options) {
 			this.options = options;
-			this.fields_dict = { body: { wrapper: new Node("div") } };
+			this.open = false;
+			this.fields_dict = {};
+			for (const df of options.fields ?? []) {
+				this.fields_dict[df.fieldname] = { df, wrapper: new Node("div"), value: df.default ?? "" };
+			}
 			this.primary = new Button();
 			this.secondary = new Button();
 			dialogs.push(this);
 		}
 
-		show() {}
+		show() {
+			this.open = true;
+		}
+
+		hide() {
+			this.open = false;
+		}
 
 		get_primary_btn() {
 			return this.primary;
@@ -92,54 +146,228 @@ export function desk({ write = 1, onload } = {}) {
 			return this.secondary;
 		}
 
+		get_value(fieldname) {
+			return this.fields_dict[fieldname].value;
+		}
+
+		/** Set a field, as a person or a script does; the desk tells the field about both. */
+		set_value(fieldname, value) {
+			const field = this.fields_dict[fieldname];
+			field.value = value;
+			field.df.onchange?.();
+		}
+
+		/** Press the primary button: the desk calls the action only once every required field has a value. */
+		press() {
+			const fields = Object.entries(this.fields_dict).filter(([, { df }]) => df.fieldtype !== "HTML");
+			if (fields.some(([, { df, value }]) => df.reqd && !value)) return null;
+			return this.options.primary_action(Object.fromEntries(fields.map(([name, { value }]) => [name, value])));
+		}
+
 		get lines() {
-			return this.fields_dict.body.wrapper.lines;
+			return Object.values(this.fields_dict).flatMap((field) => field.wrapper.lines);
 		}
 	}
 
+	class Section {
+		constructor(parent, df) {
+			this.df = df;
+			this.node = new Node("section");
+			this.content = new Node("div");
+			this.node.append(this.content);
+			parent.get(0).append(this.node);
+			this.wrapper = wrapped(this.node);
+			this.body = wrapped(this.content);
+			this.visible = true;
+		}
+
+		show() {
+			this.visible = true;
+		}
+
+		hide() {
+			this.visible = false;
+		}
+	}
+
+	function call(options) {
+		let settle;
+		const promise = new Promise((resolve, reject) => {
+			settle = { resolve, reject };
+		});
+		// A script that asks through callbacks leaves the promise alone, which is no fault of it.
+		promise.catch(() => {});
+		calls.push(Object.assign(options, { settle }));
+		return promise;
+	}
+
+	const window = {};
 	const frappe = {
-		ui: { form: { on: (_doctype, events) => Object.assign(handlers, events) }, Dialog },
-		user: { has_role: () => true },
-		call: (options) => calls.push(options),
+		provide(path) {
+			let place = window;
+			for (const part of path.split(".")) place = place[part] ??= {};
+		},
+		ui: {
+			form: {
+				on: (doctype, events) => {
+					for (const [name, handler] of Object.entries(events)) ((handlers[doctype] ??= {})[name] ??= []).push(handler);
+				},
+				Section,
+			},
+			Dialog,
+			badge: ({ label, theme }) => {
+				const badge = new Node("span", label);
+				badge.theme = theme;
+				return wrapped(badge);
+			},
+			// The element the desk hands a page, and the frame it draws in it.
+			make_wrapper: () => new Node("div"),
+			make_app_page: ({ parent, title }) => {
+				parent.page = { title, main: wrapped(parent) };
+			},
+		},
+		pages: { "stempelwerk-about": {} },
+		listview_settings: {},
+		route_options: null,
+		user: { has_role: (named) => [named].flat().some((role) => roles.includes(role)) || undefined },
+		model: { can_write: () => can_write, can_read: () => can_read },
+		utils: {
+			escape_html: (text) =>
+				String(text).replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]),
+			get_form_link: (doctype, name) =>
+				`/desk/${doctype.toLowerCase().replace(/ /g, "-")}/${encodeURIComponent(name)}`,
+		},
+		db: {
+			get_list: (doctype, options) => {
+				let answer;
+				const promise = new Promise((resolve) => {
+					answer = resolve;
+				});
+				lists.push({ doctype, ...options, answer });
+				return promise;
+			},
+		},
+		is_mobile: () => false,
+		call,
+		confirm: (message, confirmed) => confirms.push({ message, confirmed }),
+		msgprint: (message) => messages.push(message),
 		show_alert: (alert) => alerts.push(alert),
+		set_route: (...route) => routes.push({ route, options: frappe.route_options }),
 	};
-	const document = { createElement: (tag) => new Node(tag), createElementNS: (_space, tag) => new Node(tag) };
-	new Function("frappe", "document", "__", readFileSync(SCRIPT, "utf8"))(frappe, document, globalThis.__);
-	const frm = {
-		perm: [{ write }],
-		doc: onload === undefined ? {} : { __onload: onload },
-		// The field of the tab "About Stempelwerk" with its element, as a control of the desk holds it.
-		fields_dict: { about_html: { wrapper: about } },
-		is_dirty: () => false,
-		is_new: () => false,
-		add_custom_button: (label, action) => {
-			buttons[label] = action;
-		},
+	const document = {
+		createElement: (tag) => new Node(tag),
+		createElementNS: (_space, tag) => new Node(tag),
+		createTextNode: (text) => new Node("#text", text),
 	};
-	handlers.refresh(frm);
+	const load = (script) =>
+		new Function("frappe", "document", "window", "__", readFileSync(new URL(script, APP), "utf8"))(
+			frappe,
+			document,
+			window,
+			globalThis.__
+		);
+	for (const script of scripts) load(script);
 	return {
-		/** The element of the field in the tab "About Stempelwerk", with what the script put into it. */
-		about,
-		/** Refresh the form again with what the server sent this time, as the desk does after a save. */
-		refresh(sent) {
-			frm.doc = sent === undefined ? {} : { __onload: sent };
-			handlers.refresh(frm);
-		},
+		frappe,
+		window,
+		/** Run a script once more, as the desk does for the next DocType it is attached to. */
+		load,
+		handlers,
 		calls,
 		dialogs,
 		alerts,
-		buttons,
+		messages,
+		confirms,
+		routes,
+		lists,
 		/** Answer a call as the server does: `message` is what the method returned. */
-		answer(call, message) {
-			call.callback?.({ message });
-			call.always?.({ message });
+		answer(asked, message) {
+			asked.callback?.({ message });
+			asked.always?.({ message });
+			asked.settle.resolve({ message });
+			return settled();
 		},
 		/** Let a call fail as a refused or broken request does. */
-		fail(call) {
-			call.error?.();
-			call.always?.();
+		fail(asked) {
+			asked.error?.();
+			asked.always?.();
+			asked.settle.reject(new Error("refused"));
+			return settled();
 		},
 	};
+}
+
+/** A form of the desk with what the scripts ask of one. `anchor` names a field the form has. */
+export function form(desk, { doctype, doc, write = 1, is_new = false, dirty = false, anchor } = {}) {
+	const buttons = {};
+	const groups = {};
+	const menu = {};
+	const headlines = [];
+	const hidden = {};
+	const page = new Node("div");
+	const anchored = new Node("section");
+	page.append(anchored, new Node("footer"));
+	const frm = {
+		doctype,
+		doc: { doctype, ...doc },
+		perm: [{ write }],
+		fields_dict: { kimai_customers: { wrapper: new Node("div") } },
+		layout: { wrapper: wrapped(page) },
+		dashboard: { set_headline: (html, color, permanent) => headlines.push({ html, color, permanent }) },
+		page: {
+			add_menu_item: (label, action) => {
+				menu[label] = action;
+			},
+		},
+		dirtied: dirty,
+		saves: 0,
+		reloads: 0,
+		is_dirty: () => frm.dirtied,
+		is_new: () => is_new,
+		dirty() {
+			frm.dirtied = true;
+		},
+		save() {
+			frm.saves += 1;
+			frm.dirtied = false;
+			return Promise.resolve();
+		},
+		reload_doc() {
+			frm.reloads += 1;
+		},
+		call: (options) => desk.frappe.call(options),
+		add_custom_button: (label, action, group) => {
+			buttons[label] = action;
+			groups[label] = group;
+		},
+		set_df_property: (fieldname, property, value) => {
+			if (property === "hidden") hidden[fieldname] = Boolean(value);
+		},
+		clear_table: (fieldname) => {
+			frm.doc[fieldname] = [];
+		},
+		add_child: (fieldname, values) => {
+			frm.doc[fieldname].push(values);
+			return values;
+		},
+		refresh_field() {},
+	};
+	if (anchor) frm.fields_dict[anchor] = { section: { wrapper: wrapped(anchored) } };
+	const refresh = () => {
+		for (const handler of desk.handlers[doctype].refresh) handler(frm);
+	};
+	refresh();
+	return { frm, page, buttons, groups, menu, headlines, hidden, refresh };
+}
+
+/**
+ * The form of a saved Kimai Connection on a new stand-in desk, refreshed as the desk does, for a System Manager unless
+ * `write` says the user may only read.
+ */
+export function desk({ write = 1, roles, can_read, doc, ...state } = {}) {
+	const loaded = stand_in([FORM], { roles, can_read });
+	const values = { name: "Invented Ltd", company: "Invented Ltd", kimai_customers: [], ...doc };
+	return { ...loaded, ...form(loaded, { doctype: "Kimai Connection", doc: values, write, ...state }) };
 }
 
 /** A row of a plan in the shape of the contract (`keys.sync_row` of contract.json). */
@@ -167,4 +395,16 @@ export function kind(name, lists = {}, more = {}) {
 		answer[`${part}_more`] = (more[part] ?? 0) > 0;
 	}
 	return answer;
+}
+
+/** An answer of `releases` in the shape of the contract: connections as [company, sync, hides] or a company alone. */
+export function releases(record_type, connections, records) {
+	return {
+		record_type,
+		connections: connections.map((one) => {
+			const [company, sync = true, hides = 0] = [one].flat();
+			return { company, sync, hides };
+		}),
+		records: records.map((one) => ({ record: "R-1", company: null, released: [], waiting_for: null, ...one })),
+	};
 }

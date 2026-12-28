@@ -15,8 +15,9 @@ from stempelwerk import api_contract, install
 USER = "stempelwerk-navigation@example.com"
 DASHBOARD = ("Page", "stempelwerk-dashboard")
 IMPORT = ("Page", install.PAGE)
-SETTINGS = ("DocType", install.SETTINGS)
-# The roles of the pages that may not read the settings (permissions of stempelwerk_settings.json).
+# "Settings" leads to the list of the connections, with a single one as well.
+SETTINGS = ("DocType", install.CONNECTION)
+# The roles of the pages that may not read the connections (permissions of kimai_connection.json).
 WITHOUT_SETTINGS = ("Accounts User", "Projects Manager", "Projects User")
 
 
@@ -58,7 +59,7 @@ class SiteNavigationTest(IntegrationTestCase):
 			with self.subTest(role=role):
 				items = self.sidebar_of(role)
 
-				self.assertFalse(frappe.has_permission(install.SETTINGS, "read"))
+				self.assertFalse(frappe.has_permission(install.CONNECTION, "read"))
 				self.assertEqual(items, [DASHBOARD, IMPORT])
 
 	def test_the_roles_asked_here_are_all_the_roles_of_the_pages(self):
