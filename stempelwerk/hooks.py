@@ -93,6 +93,14 @@ has_permission = {
 	"Kimai Sync Item": "stempelwerk.companies.has_permission",
 	"Stempelwerk Release": "stempelwerk.companies.has_permission",
 }
+permission_query_conditions = {
+	"Kimai Connection": "stempelwerk.companies.query_conditions",
+	"Kimai Mapping": "stempelwerk.companies.query_conditions",
+	"Kimai Fetch Log": "stempelwerk.companies.query_conditions",
+	"Kimai Sync Log": "stempelwerk.companies.query_conditions",
+	"Kimai Sync Item": "stempelwerk.companies.query_conditions",
+	"Stempelwerk Release": "stempelwerk.companies.query_conditions",
+}
 
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext
 # (_run_before_test_hooks in frappe/testing/environment.py at v16.61.0), and a fresh test site has no Company. The

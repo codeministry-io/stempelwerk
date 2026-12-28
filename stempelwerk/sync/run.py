@@ -537,10 +537,14 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	cannot save the customer away unseen."""
 	import frappe
 
+	from stempelwerk.stempelwerk.doctype.kimai_connection_customer.kimai_connection_customer import (
+		SYNC_WRITES,
+	)
+
 	own, _others = site.shared_customers(company)
 	if own is None or kimai_id in own:
 		return
-	frappe.get_doc(
+	row = frappe.get_doc(
 		{
 			"doctype": site.CONNECTION_CUSTOMER,
 			"parenttype": site.CONNECTION,
@@ -550,7 +554,9 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 			"kimai_customer_id": kimai_id,
 			"kimai_customer_name": kimai_name[:140],
 		}
-	).insert(ignore_permissions=True)
+	)
+	row.flags[SYNC_WRITES] = True
+	row.insert(ignore_permissions=True)
 	frappe.db.set_value(site.CONNECTION, company, "modified", frappe.utils.now())
 
 
