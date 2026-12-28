@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import frappe
 import frappe.client
+from frappe.api import v2
 from frappe.desk.form.save import savedocs
 
 from stempelwerk import api, api_contract
@@ -211,6 +212,29 @@ class CompanyPermissionsTest(ReleaseCase):
 			self.assertEqual(frappe.db.count(doctype), before)
 		mine = {"doctype": "Kimai Mapping", "company": self.a.company, **new["Kimai Mapping"]}
 		frappe.client.insert({**mine, "target": self.a.activity_type})
+
+	def test_no_name_of_a_new_connection_makes_it_one_of_the_other_company(self):
+		"""A connection is named by its company, and Frappe sets the company to the name while it saves. The second
+		version of the REST API takes a name from the request, so the company that was asked about must be the name."""
+		frappe.set_user("Administrator")
+		frappe.db.delete("Kimai Mapping", {"company": self.other})
+		frappe.db.delete("Timesheet", {"stempelwerk_company": self.other})
+		frappe.delete_doc("Kimai Connection", self.other)
+		frappe.set_user(USER)
+		for name, company in ((self.other, self.a.company), (self.other, self.other), (self.other, None)):
+			frappe.local.form_dict = frappe._dict(
+				name=name,
+				company=company,
+				enabled=0,
+				kimai_url="https://elsewhere.example.com",
+				api_token="invented",
+			)
+			with (
+				self.subTest(company=company),
+				self.assertRaises((frappe.PermissionError, frappe.ValidationError)),
+			):
+				v2.create_doc("Kimai Connection")
+			self.assertFalse(frappe.db.exists("Kimai Connection", self.other))
 
 	def row_of_the_other_connection(self) -> str:
 		row = frappe.get_doc(

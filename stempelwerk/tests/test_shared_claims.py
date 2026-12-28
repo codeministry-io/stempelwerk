@@ -114,3 +114,14 @@ class SharedClaimsTest(SharedKimaiCase):
 		# By way of the connection a row goes, as a person takes it off the list.
 		frappe.client.delete(ROW, own)
 		self.assertEqual(site.customers_of([self.a.company]), frozenset())
+
+	def test_who_joins_a_kimai_learns_that_the_other_connection_lists_no_customers(self):
+		"""From here on the first connection imports only what its list names, and it has none yet."""
+		self.join(api_token=self.b.token)
+		(said,) = [one.message for one in frappe.message_log if "imports nothing" in one.message]
+		self.assertNotIn(self.b.company, said)
+		frappe.clear_messages()
+		self.change(self.b, kimai_customers=self.rows(self.b.kimai_customer))
+		frappe.delete_doc(DOCTYPE, self.a.company)
+		self.join(api_token=self.b.token)
+		self.assertEqual([one for one in frappe.message_log if "imports nothing" in one.message], [])

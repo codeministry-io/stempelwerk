@@ -3,7 +3,7 @@ in its own list, and neither the sync nor the reconciliation takes over the one 
 
 import frappe
 
-from stempelwerk.sync import reconcile
+from stempelwerk.sync import reconcile, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.shared_connections import SharedKimaiCase
 
@@ -81,3 +81,21 @@ class SharedCustomersTest(SharedKimaiCase):
 		self.note(self.a)
 		self.sync(self.a)
 		self.assertTrue(self.kimai.customers[mine].visible)
+
+	def test_a_customer_named_by_the_other_connection_is_no_longer_shown_or_hidden_by_this_one(self):
+		self.note(self.a)
+		self.sync(self.a)
+		((mine,), _) = self.own()
+		self.change(self.a, kimai_customers=self.rows(self.a.kimai_customer))
+		self.change(self.b, kimai_customers=self.rows(self.b.kimai_customer, mine))
+		self.map(self.b, "Customer", mine, self.customer)
+		frappe.db.delete("Kimai Sync Item")
+		doc = frappe.get_doc("Customer", self.customer)
+		doc.disabled = 1
+		doc.save()
+		for _round in range(3):
+			for side in (self.b, self.a):
+				run.note_drift(side.company)
+				self.sync(side)
+			self.assertFalse(self.kimai.customers[mine].visible)
+		self.assertEqual(frappe.db.count("Kimai Sync Item", {"company": self.a.company}), 0)

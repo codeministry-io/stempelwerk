@@ -68,3 +68,19 @@ class SharedNoDuplicatesTest(SharedKimaiCase):
 
 		self.assertEqual(self.holders(entry), [self.a.company])
 		self.assertTrue(self.timesheet(self.a, entry).get(STALE))
+
+	def test_the_log_of_both_says_why_an_entry_of_a_submitted_timesheet_stays_where_it_is(self):
+		self.without_marks()
+		entry = self.a.entry()
+		self.fetch()
+		self.timesheet(self.a, entry).submit()
+		self.change(self.a, kimai_customers=[])
+		self.change(self.b, kimai_customers=self.rows(self.b.kimai_customer, self.a.kimai_customer))
+
+		former, new = self.fetch()
+
+		for result, code in ((former, "stale_moved"), (new, "held_elsewhere")):
+			(detail,) = [one for one in result.details if one.entry_id == entry]
+			self.assertIn(code, detail.text)
+			for side in self.sides:
+				self.assertNotIn(side.company, detail.text)

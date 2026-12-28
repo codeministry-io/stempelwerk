@@ -12,7 +12,7 @@ from stempelwerk.sync import hooks, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.migration_case import CONNECTION, SETTINGS, TOKEN, URL, MigrationCase
 from stempelwerk.tests.release_case import NOTE, RELEASE, ReleaseCase
-from stempelwerk.timesheet_fields import COMPANY
+from stempelwerk.timesheet_fields import COMPANY, ENTRY_KEY
 
 
 class ConnectionUpkeepTest(ReleaseCase):
@@ -85,6 +85,57 @@ class ConnectionUpkeepTest(ReleaseCase):
 			for callback in callbacks:
 				callback()
 		self.assertIn(((self.a.company, "default"), {}), [tuple(call) for call in enqueue.call_args_list])
+
+	def reinstalled(self):
+		"""The app was removed and installed again: its DocTypes are empty, the Timesheets kept their fields."""
+		for doctype in ("Kimai Mapping", RELEASE, "Kimai Connection Customer", CONNECTION):
+			frappe.db.delete(doctype)
+		frappe.clear_cache()
+
+	def test_timesheets_of_a_former_installation_are_found_again_in_their_own_kimai(self):
+		entry = self.a.entry()
+		self.fetch(self.a)
+		name = self.timesheet(self.a, entry).name
+		key = frappe.db.get_value("Timesheet", name, ENTRY_KEY)
+		self.reinstalled()
+		self.connect(self.a)
+		(result,) = self.fetch(self.a)
+		self.assertEqual((result.counters.created, result.counters.removed), (0, 0))
+		self.assertEqual(frappe.db.get_value("Timesheet", name, ENTRY_KEY), key)
+		another = self.a.entry()
+		self.fetch(self.a)
+		self.assertEqual(
+			frappe.db.get_value("Timesheet", self.timesheet(self.a, another).name, ENTRY_KEY).rsplit(":", 1)[
+				0
+			],
+			key.rsplit(":", 1)[0],
+		)
+
+	def test_another_kimai_never_overwrites_timesheets_of_a_former_installation(self):
+		"""Every Kimai counts its entries from 1, so the same id is another entry there."""
+		entry = self.a.entry(id=500, description="Invented before")
+		self.b.entry(id=500, description="Invented other entry")
+		self.fetch(self.a)
+		name = self.timesheet(self.a, entry).name
+		before = frappe.get_doc("Timesheet", name).as_dict()
+		self.reinstalled()
+		for values in (
+			{"kimai_url": self.b.url, "api_token": self.b.token},
+			{"kimai_url": None, "api_token": None, "enabled": 0},
+			{"api_token": None, "enabled": 0},
+		):
+			with self.subTest(values=values), self.assertRaises(frappe.ValidationError):
+				self.connect(self.a, **values)
+			self.assertFalse(frappe.db.exists(CONNECTION, self.a.company))
+		self.assertEqual(frappe.get_doc("Timesheet", name).as_dict(), before)
+
+	def test_a_connection_that_came_first_with_another_instance_is_not_mixed_with_them(self):
+		self.a.entry()
+		self.fetch(self.a)
+		self.reinstalled()
+		self.connect(self.b, kimai_url=self.a.url, api_token=self.a.token)
+		with self.assertRaisesRegex(frappe.ValidationError, "former installation"):
+			self.connect(self.a)
 
 
 class RemovedAppTest(MigrationCase):
