@@ -39,6 +39,7 @@ No Frappe import, so it is tested completely without a bench.
 
 import calendar
 import datetime
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -70,7 +71,7 @@ _DAY = r"[1-9][0-9]{3}-[0-9]{2}-[0-9]{2}"
 _DAYS = re.compile(rf"({_DAY})\.\.({_DAY})")
 _PAGE = re.compile(r"[1-9][0-9]{0,4}")
 
-# The methods of the master data sync, which the form of the Stempelwerk Settings calls and the page does not: the
+# The methods of the master data sync, which the form of a Kimai Connection calls and the page does not: the
 # plan of the reconciliation, its confirmation and "Sync now". They are for the one role that administers the site
 # and for no role of the page: the sync writes customers, projects and activities to Kimai and names records of
 # ERPNext whatever the caller may read of those, like the sync log and the notes it works off.
@@ -97,6 +98,8 @@ class Field(StrEnum):
 	STATE = "state"
 	PAGE = "page"
 	PLAN = "plan"
+	RECORD_TYPE = "record_type"
+	RECORDS = "records"
 
 
 class Code(StrEnum):
@@ -113,6 +116,8 @@ class Code(StrEnum):
 	PERIOD_TOO_LONG = "period_too_long"
 	NOT_A_PAGE = "not_a_page"
 	NOT_A_PLAN = "not_a_plan"
+	NOT_A_LIST = "not_a_list"
+	TOO_MANY = "too_many"
 
 
 class Refusal(StrEnum):
@@ -121,12 +126,15 @@ class Refusal(StrEnum):
 
 	BAD_KIND = "bad_kind"
 	BAD_KIMAI_ID = "bad_kimai_id"
+	BAD_COMPANY = "bad_company"
 	BAD_TARGET = "bad_target"
 	BAD_PERIOD = "bad_period"
 	BAD_CUSTOMER = "bad_customer"
 	BAD_STATE = "bad_state"
 	BAD_PAGE = "bad_page"
 	BAD_PLAN = "bad_plan"
+	BAD_RECORD_TYPE = "bad_record_type"
+	BAD_RECORDS = "bad_records"
 	NOT_PERMITTED = "not_permitted"
 
 
@@ -188,6 +196,16 @@ def read_mapping(company: object, kind: object, kimai_id: object, target: object
 	return MappingRequest(named, mapped_kind, number, _text(Field.TARGET, target))
 
 
+def read_company(value: object) -> str:
+	"""The company whose connection a call means: the name of an ERPNext Company."""
+	return _text(Field.COMPANY, value)
+
+
+def read_optional_company(value: object) -> str | None:
+	"""The company a call is limited to, or None for every one the user may see."""
+	return None if _absent(value) else read_company(value)
+
+
 # --- the requests of the overview -------------------------------------------------------------------------------
 
 
@@ -218,20 +236,23 @@ class Period:
 
 @dataclass(frozen=True, slots=True)
 class OverviewRequest:
-	"""What the overview is asked for: a period and, if any, a customer or NO_CUSTOMER."""
+	"""What the overview is asked for: a period and, if any, a customer or NO_CUSTOMER and a company."""
 
 	period: Period
 	customer: str | None
+	company: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class EntriesRequest:
-	"""What a page of entries is asked for: a period, a customer or NO_CUSTOMER if any, a state and the page."""
+	"""What a page of entries is asked for: a period, a customer or NO_CUSTOMER and a company if any, a state
+	and the page."""
 
 	period: Period
 	customer: str | None
 	state: StateFilter
 	page: int
+	company: str | None = None
 
 
 def read_period(value: object) -> Period:
@@ -261,16 +282,21 @@ def _customer(value: object) -> str | None:
 	return None if _absent(value) else _text(Field.CUSTOMER, value)
 
 
-def read_overview(period: object, customer: object = None) -> OverviewRequest:
+def read_overview(period: object, customer: object = None, company: object = None) -> OverviewRequest:
 	"""The request of overview: `period` as read_period reads it; `customer` the name of an ERPNext Customer, or
-	NO_CUSTOMER for the entries without one, or left out for every customer."""
-	return OverviewRequest(read_period(period), _customer(customer))
+	NO_CUSTOMER for the entries without one, or left out for every customer; `company` the company whose
+	connection imported the entries, or left out for every one the user may see."""
+	return OverviewRequest(read_period(period), _customer(customer), read_optional_company(company))
 
 
 def read_entries(
-	period: object, customer: object = None, state: object = None, page: object = None
+	period: object,
+	customer: object = None,
+	state: object = None,
+	page: object = None,
+	company: object = None,
 ) -> EntriesRequest:
-	"""The request of entries: `period` and `customer` as read_overview reads them; `state` a value of StateFilter,
+	"""The request of entries: `period`, `customer` and `company` as read_overview reads them; `state` a value of StateFilter,
 	left out for "all"; `page` a whole number from 1 to MAX_PAGE or its ASCII digits without a leading zero, left
 	out for 1."""
 	days, named = read_period(period), _customer(customer)
@@ -290,7 +316,7 @@ def read_entries(
 			raise ContractError(Code.NOT_A_PAGE, Field.PAGE)
 		if not 1 <= number <= MAX_PAGE:
 			raise ContractError(Code.NOT_A_PAGE, Field.PAGE)
-	return EntriesRequest(days, named, chosen, number)
+	return EntriesRequest(days, named, chosen, number, read_optional_company(company))
 
 
 def read_plan(value: object) -> str:
@@ -300,6 +326,49 @@ def read_plan(value: object) -> str:
 	if not _PLAN.fullmatch(text):
 		raise ContractError(Code.NOT_A_PLAN, Field.PLAN)
 	return text
+
+
+# The DocTypes of ERPNext whose records are released for a connection, and the most records one call names: the most
+# rows a list of the desk shows at once.
+RELEASE_TYPES = ("Customer", "Project", "Activity Type")
+MAX_RECORDS = 2500
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseRequest:
+	"""The records a release is given to or taken from, each once, and the company whose connection it is for."""
+
+	record_type: str
+	records: tuple[str, ...]
+	company: str
+
+
+def read_records(record_type: object, records: object) -> tuple[str, tuple[str, ...]]:
+	"""The records of a call: `record_type` one of RELEASE_TYPES; `records` a list of document names, or the JSON text
+	of one as a form sends it, at least one and at most MAX_RECORDS; a name given twice counts once."""
+	named = _text(Field.RECORD_TYPE, record_type)
+	if named not in RELEASE_TYPES:
+		raise ContractError(Code.UNKNOWN_CHOICE, Field.RECORD_TYPE)
+	if _absent(records):
+		raise ContractError(Code.MISSING, Field.RECORDS)
+	if isinstance(records, str):
+		try:
+			records = json.loads(records)
+		except ValueError:
+			raise ContractError(Code.NOT_A_LIST, Field.RECORDS) from None
+	if not isinstance(records, list):
+		raise ContractError(Code.NOT_A_LIST, Field.RECORDS)
+	if not records:
+		raise ContractError(Code.MISSING, Field.RECORDS)
+	if len(records) > MAX_RECORDS:
+		raise ContractError(Code.TOO_MANY, Field.RECORDS)
+	return named, tuple(dict.fromkeys(_text(Field.RECORDS, name) for name in records))
+
+
+def read_release(record_type: object, records: object, company: object) -> ReleaseRequest:
+	"""The request of release and withdraw: the records as read_records reads them and the company, never left out."""
+	named, names = read_records(record_type, records)
+	return ReleaseRequest(named, names, read_company(company))
 
 
 # --- the answers ------------------------------------------------------------------------------------------------
@@ -369,24 +438,34 @@ METHODS: tuple[Method, ...] = (
 	Method(
 		"fetch_now",
 		"POST",
-		(),
-		("queued", "job"),
-		"Queues a fetch from Kimai unless one is queued or running already; the result follows as FETCH_EVENT.",
+		(Field.COMPANY.value,),
+		("connections",),
+		"Queues a fetch of one company, or of every connection the user may see that is switched on, unless one of it "
+		"is queued or running already: per connection FetchQueued. Each result follows as FETCH_EVENT.",
 		FETCH_EVENT,
 	),
 	Method(
 		"fetch_status",
 		"GET",
-		(),
-		("last_run", "running", "queued", "export_mark"),
-		"The state of the fetch, as FetchStatus: the last run with LAST_RUN_KEYS, or None before the first; whether "
+		(Field.COMPANY.value,),
+		("connections",),
+		"The state of the fetch of one company, or of every connection the user may see, each as FetchStatus: the last run with LAST_RUN_KEYS, or None before the first; whether "
 		"a fetch is running now; whether one waits in the queue; and whether the export mark is switched on.",
 	),
 	Method(
 		"overview",
 		"GET",
-		(Field.PERIOD.value, Field.CUSTOMER.value),
-		("period", "customer", "export_mark", "totals", "missing", "customers", "without_customer"),
+		(Field.PERIOD.value, Field.CUSTOMER.value, Field.COMPANY.value),
+		(
+			"period",
+			"customer",
+			"company",
+			"export_mark",
+			"totals",
+			"missing",
+			"customers",
+			"without_customer",
+		),
 		"The imported entries of a period in numbers, as Overview: the period and the customer as asked; whether "
 		"the export mark is switched on; the entries and hours per state (TOTALS_KEYS) and the unmapped entries per "
 		"missing kind, both for the period and the customer; every customer of the period and the total without one.",
@@ -394,10 +473,11 @@ METHODS: tuple[Method, ...] = (
 	Method(
 		"entries",
 		"GET",
-		(Field.PERIOD.value, Field.CUSTOMER.value, Field.STATE.value, Field.PAGE.value),
+		(Field.PERIOD.value, Field.CUSTOMER.value, Field.STATE.value, Field.PAGE.value, Field.COMPANY.value),
 		(
 			"period",
 			"customer",
+			"company",
 			"state",
 			"page",
 			"page_size",
@@ -423,16 +503,17 @@ METHODS: tuple[Method, ...] = (
 	Method(
 		"setup_status",
 		"GET",
-		(),
-		("enabled", "complete", "ready", "problems", "can_open_settings"),
-		"Whether the import is set up: SetupStatus, each problem a SetupProblem code; never any part of the token.",
+		(Field.COMPANY.value,),
+		("connections", "can_create"),
+		"Whether the import is set up, per connection the user may see as SetupStatus, and whether the user may make "
+		"a connection: each problem a SetupProblem code; never any part of the token.",
 	),
 	Method(
 		"sync_plan",
 		# It changes nothing, but it asks Kimai with the stored token, as the connection check of the settings
 		# does: a link or an image tag must not be able to start that, so it is no GET.
 		"POST",
-		(),
+		(Field.COMPANY.value,),
 		("plan", "writes", "remaining", "kinds"),
 		"What a reconciliation of the master data would do now, as SyncPlan, for SYNC_ROLE alone: the checksum that "
 		"names the plan, how many records a confirmation of it maps or creates, how many more wait for the plan "
@@ -442,7 +523,7 @@ METHODS: tuple[Method, ...] = (
 	Method(
 		"sync_confirm",
 		"POST",
-		(Field.PLAN.value,),
+		(Field.COMPANY.value, Field.PLAN.value),
 		(
 			"status",
 			"mapped",
@@ -462,16 +543,49 @@ METHODS: tuple[Method, ...] = (
 	Method(
 		"sync_now",
 		"POST",
-		(),
+		(Field.COMPANY.value,),
 		("queued", "job", "noted"),
 		"Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone, and "
 		"answers how many records are noted for Kimai: a run works these off, and one that finds none, or nothing "
 		"to do for them, writes no record in the Kimai Sync Log.",
 	),
+	Method(
+		"release",
+		"POST",
+		(Field.RECORD_TYPE.value, Field.RECORDS.value, Field.COMPANY.value),
+		("record_type", "company", "counts", "records", "waiting_for"),
+		"Releases records for the connection of a company, as ReleaseResult: each record judged for itself, with the "
+		"right to change it. A project is released only for its own company and releases no customer.",
+	),
+	Method(
+		"withdraw",
+		"POST",
+		(Field.RECORD_TYPE.value, Field.RECORDS.value, Field.COMPANY.value),
+		("record_type", "company", "counts", "records", "waiting_for"),
+		"Takes the release of records for the connection of a company back, as ReleaseResult. What was sent before is "
+		"hidden in Kimai by the next run; nothing is deleted.",
+	),
+	Method(
+		"releases",
+		# A list may name more records than an address holds, so it is no GET although it only reads.
+		"POST",
+		(Field.RECORD_TYPE.value, Field.RECORDS.value),
+		("record_type", "connections", "records"),
+		"What records are released for, as Releases: the connections the user may see, whether each sends this type "
+		"and how many of the records taking the release back would hide in Kimai, and per record its releases.",
+	),
 )
 
 # The most Timesheets the answer of map names; a mapping that reaches more says so and the page reads the list anew.
 MAX_AFFECTED = 500
+
+# The keys of one connection in the answers of fetch_now, fetch_status and setup_status, and of one connection and one
+# record in the answer of releases.
+FETCH_QUEUED_KEYS = ("company", "queued", "job")
+FETCH_STATUS_KEYS = ("company", "enabled", "last_run", "running", "queued", "export_mark")
+SETUP_KEYS = ("company", "enabled", "complete", "ready", "problems", "can_open_settings")
+RELEASE_CONNECTION_KEYS = ("company", "sync", "hides")
+RELEASE_RECORD_KEYS = ("record", "company", "released", "waiting_for")
 
 # The keys a refused call adds to its error response, beside Frappe's own exc_type and _server_messages.
 REFUSAL_KEYS = ("refusal", "refused")
@@ -493,13 +607,15 @@ def refusal_of(error: BaseException) -> dict:
 
 @dataclass(frozen=True, slots=True)
 class FetchQueued:
-	"""The answer of fetch_now: whether a fetch was queued now, and the id of the job that runs it."""
+	"""One connection in the answer of fetch_now: its company, whether a fetch was queued now, and the id of the job
+	that runs it."""
 
+	company: str
 	queued: bool
 	job: str | None
 
 	def as_json(self) -> dict:
-		return {"queued": self.queued, "job": self.job}
+		return {"company": self.company, "queued": self.queued, "job": self.job}
 
 
 @dataclass(frozen=True, slots=True)
@@ -767,26 +883,110 @@ class SetupProblem(StrEnum):
 	ADDRESS_MISSING = "address_missing"
 	TOKEN_MISSING = "token_missing"  # noqa: S105 -- a code, not a token
 	START_DATE_MISSING = "start_date_missing"
-	COMPANY_MISSING = "company_missing"
 
 
 @dataclass(frozen=True, slots=True)
 class SetupStatus:
-	"""The answer of setup_status: `enabled` for the switch of the fetch, `complete` when every value the import needs
+	"""One connection in the answer of setup_status: its company, `enabled` for the switch of the fetch, `complete` when every value the import needs
 	is there, whether fetching is on or not, `ready` when nothing at all is in the way, the problems in the order of
 	SetupProblem, and whether the user may open the settings, so the page links there only for those who can."""
 
+	company: str
 	problems: frozenset[SetupProblem]
 	can_open_settings: bool
 
 	def as_json(self) -> dict:
 		found = {SetupProblem(problem) for problem in self.problems}
 		return {
+			"company": self.company,
 			"enabled": SetupProblem.DISABLED not in found,
 			"complete": not found - {SetupProblem.DISABLED},
 			"ready": not found,
 			"problems": [problem.value for problem in SetupProblem if problem in found],
 			"can_open_settings": bool(self.can_open_settings),
+		}
+
+
+class ReleaseState(StrEnum):
+	"""What became of one record of release or withdraw. The values are stable; `not_permitted` stands for a record the
+	user may not change and for one that does not exist alike."""
+
+	RELEASED = "released"
+	ALREADY = "already"
+	OTHER_COMPANY = "other_company"
+	NOT_PERMITTED = "not_permitted"
+	WITHDRAWN = "withdrawn"
+	NOT_RELEASED = "not_released"
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseResult:
+	"""The answer of release and withdraw: the request as read, how many records went which way, only counts above
+	zero, the state of each record in the order asked for, and `waiting_for`, the customers the released projects wait
+	for because they are neither in this Kimai nor released for it. None of them was released."""
+
+	request: ReleaseRequest
+	states: Mapping[str, ReleaseState]
+	waiting_for: tuple[str, ...]
+
+	def as_json(self) -> dict:
+		states = [ReleaseState(state) for state in self.states.values()]
+		return {
+			"record_type": self.request.record_type,
+			"company": self.request.company,
+			"counts": {state.value: states.count(state) for state in ReleaseState if state in states},
+			"records": [
+				{"record": name, "state": ReleaseState(state).value} for name, state in self.states.items()
+			],
+			"waiting_for": list(self.waiting_for),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseConnection:
+	"""A connection the user may see: its company, whether it sends released records of the type asked about, and how
+	many of the records taking the release back would hide in Kimai."""
+
+	company: str
+	sync: bool
+	hides: int
+
+	def as_json(self) -> dict:
+		return {"company": self.company, "sync": bool(self.sync), "hides": int(self.hides)}
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseRecord:
+	"""A record the user may read: for a project its company, None when the user sees no connection of it; the
+	companies it is released for, as far as the user may see them; and the customer a released project waits for."""
+
+	record: str
+	company: str | None
+	released: tuple[str, ...]
+	waiting_for: str | None
+
+	def as_json(self) -> dict:
+		return {
+			"record": self.record,
+			"company": self.company,
+			"released": list(self.released),
+			"waiting_for": self.waiting_for,
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class Releases:
+	"""The answer of releases: the connections the user may see and the records, as far as the user may read them."""
+
+	record_type: str
+	connections: tuple[ReleaseConnection, ...]
+	records: tuple[ReleaseRecord, ...]
+
+	def as_json(self) -> dict:
+		return {
+			"record_type": self.record_type,
+			"connections": [one.as_json() for one in self.connections],
+			"records": [one.as_json() for one in self.records],
 		}
 
 
@@ -803,6 +1003,7 @@ ENTRY_KEYS = (
 	"timesheet",
 	"kimai_id",
 	"date",
+	"company",
 	"hours",
 	"description",
 	*PARTS,
@@ -910,6 +1111,7 @@ class Overview:
 		return {
 			"period": self.request.period.as_json(),
 			"customer": self.request.customer,
+			"company": self.request.company,
 			"export_mark": bool(self.export_mark),
 			"totals": self.totals.as_json(),
 			"missing": {kind.value: missing.get(kind, 0) for kind in MappingKind},
@@ -956,7 +1158,7 @@ def _moment(value: datetime.datetime | None) -> str | None:
 @dataclass(frozen=True, slots=True)
 class Entry:
 	"""One imported entry, as a row of the list shows it: the name of its Timesheet, the Kimai id, the day it
-	starts as "YYYY-MM-DD", its hours as a number (the page writes them as h:mm), the description as plain text,
+	starts as "YYYY-MM-DD", the company whose connection imported it, its hours as a number (the page writes them as h:mm), the description as plain text,
 	which the page never renders as markup, the four parts, the state, the kinds without a mapping in the order of
 	MappingKind (each is the `kind` to map, with `kimai.id` of the part of that kind as `kimai_id`), the stale
 	reason or None, the Mark, and when Kimai took the mark as "YYYY-MM-DD HH:MM:SS" in the site's zone, or None."""
@@ -964,6 +1166,7 @@ class Entry:
 	timesheet: str
 	kimai_id: int
 	date: datetime.date
+	company: str | None
 	hours: float
 	description: str
 	customer: Part
@@ -982,6 +1185,7 @@ class Entry:
 			"timesheet": self.timesheet,
 			"kimai_id": int(self.kimai_id),
 			"date": self.date.isoformat(),
+			"company": self.company,
 			"hours": float(self.hours),
 			"description": self.description,
 			**{part: getattr(self, part).as_json() for part in PARTS},
@@ -1023,6 +1227,7 @@ class EntriesPage:
 		return {
 			"period": self.request.period.as_json(),
 			"customer": self.request.customer,
+			"company": self.request.company,
 			"state": StateFilter(self.request.state).value,
 			"page": self.request.page,
 			"page_size": PAGE_SIZE,
@@ -1056,6 +1261,9 @@ def describe() -> dict:
 		"entry_states": [state.value for state in EntryState],
 		"stale_reasons": [reason.value for reason in StaleReason],
 		"marks": [mark.value for mark in Mark],
+		"release_types": list(RELEASE_TYPES),
+		"release_states": [state.value for state in ReleaseState],
+		"max_records": MAX_RECORDS,
 		"run_states": list(RUN_STATES),
 		"kinds": [kind.value for kind in MappingKind],
 		"setup_problems": [problem.value for problem in SetupProblem],
@@ -1076,6 +1284,11 @@ def describe() -> dict:
 			"mark_counts": list(MARK_COUNT_KEYS),
 			"line_counts": list(LINE_COUNT_KEYS),
 			"error": list(ERROR_KEYS),
+			"fetch_queued": list(FETCH_QUEUED_KEYS),
+			"fetch_status": list(FETCH_STATUS_KEYS),
+			"setup": list(SETUP_KEYS),
+			"release_connection": list(RELEASE_CONNECTION_KEYS),
+			"release_record": list(RELEASE_RECORD_KEYS),
 			"sync_kind": list(SYNC_KIND_KEYS),
 			"sync_row": list(SYNC_ROW_KEYS),
 			"sync_failure": list(SYNC_FAILURE_KEYS),

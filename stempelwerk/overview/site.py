@@ -38,13 +38,15 @@ _TITLES = {
 }
 
 
-def export_mark_on() -> bool:
-	"""Whether the export mark is switched on: the answer of stempelwerk.kimai.export.marks_after_import, which
-	reads the switch "Mark entries as exported after import" of the settings. Switched off, the app sets no mark, so
-	the page hides what belongs to it; the marks the Timesheets hold are counted either way."""
+def export_mark_on(company: str | None) -> bool:
+	"""Whether the export mark is switched on for the company of a request, or for any connection the user may see
+	when it names none (stempelwerk.kimai.export.marks_after_import). Switched off, the app sets no mark, so the page
+	hides what belongs to it; the marks the Timesheets hold are counted either way."""
+	from stempelwerk import companies
 	from stempelwerk.kimai import export
 
-	return export.marks_after_import()
+	named = companies.permitted() if company is None else [company]
+	return any(export.marks_after_import(one) for one in named)
 
 
 def overview(request: OverviewRequest) -> Overview:
@@ -56,7 +58,7 @@ def overview(request: OverviewRequest) -> Overview:
 	customers, without_customer = rules.customers(by_customer, labels)
 	return Overview(
 		request=request,
-		export_mark=export_mark_on(),
+		export_mark=export_mark_on(request.company),
 		totals=rules.totals(groups),
 		missing=rules.missing(groups),
 		customers=customers,
@@ -173,6 +175,7 @@ def _rows(where: rules.Where, start: int) -> list[dict]:
 	from frappe.query_builder import Order
 
 	from stempelwerk.timesheet_fields import (
+		COMPANY,
 		EXPORT_PENDING,
 		EXPORTED_AT,
 		KIMAI_ID,
@@ -191,6 +194,7 @@ def _rows(where: rules.Where, start: int) -> list[dict]:
 			sheet.name.as_("timesheet"),
 			sheet[KIMAI_ID].as_("kimai_id"),
 			sheet[rules.START_DATE].as_("date"),
+			sheet[COMPANY].as_("company"),
 			sheet[rules.TOTAL_HOURS].as_("hours"),
 			row.description.as_("description"),
 			sheet[rules.CUSTOMER].as_("customer"),

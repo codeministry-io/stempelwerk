@@ -60,6 +60,7 @@ ROW_KEYS = (
 	"timesheet",
 	"kimai_id",
 	"date",
+	"company",
 	"hours",
 	"description",
 	"customer",
@@ -111,6 +112,11 @@ def _of_customer(customer: str | None) -> tuple[Filter, ...]:
 	return ((CUSTOMER, "=", customer),)
 
 
+def _of_company(company: str | None) -> tuple[Filter, ...]:
+	# The company whose connection imported the entry, which stays when someone changes the one of the Timesheet.
+	return () if company is None else ((fields.COMPANY, "=", company),)
+
+
 # What each state of the filter asks of a Timesheet. Unmapped is everything state_of does not read as mapped: a
 # comparison alone would leave out an empty state, so it is one of two conditions.
 _IN_STATE: Mapping[StateFilter, Where] = MappingProxyType(
@@ -131,21 +137,29 @@ _IN_STATE: Mapping[StateFilter, Where] = MappingProxyType(
 
 
 def customers_where(request: OverviewRequest) -> Where:
-	"""The Timesheets the customers of the filter are counted from: those of the period, whatever customer is
-	chosen."""
-	return Where(_in_period(request.period), ())
+	"""The Timesheets the customers of the filter are counted from: those of the period and the company,
+	whatever customer is chosen."""
+	return Where((*_in_period(request.period), *_of_company(request.company)), ())
 
 
 def overview_where(request: OverviewRequest) -> Where:
 	"""The Timesheets the totals are counted from: those of the period and the customer, in every state."""
-	return Where((*_in_period(request.period), *_of_customer(request.customer)), ())
+	return Where(
+		(*_in_period(request.period), *_of_company(request.company), *_of_customer(request.customer)), ()
+	)
 
 
 def entries_where(request: EntriesRequest) -> Where:
 	"""The Timesheets the list holds on all its pages: those of the period, the customer and the state."""
 	state = _IN_STATE[StateFilter(request.state)]
 	return Where(
-		(*_in_period(request.period), *_of_customer(request.customer), *state.filters), state.or_filters
+		(
+			*_in_period(request.period),
+			*_of_company(request.company),
+			*_of_customer(request.customer),
+			*state.filters,
+		),
+		state.or_filters,
 	)
 
 
@@ -335,6 +349,7 @@ def entry(row: Mapping[str, object], labels: Mapping[MappingKind, Mapping[str, s
 		timesheet=str(row["timesheet"]),
 		kimai_id=_kimai_id(row["kimai_id"]),
 		date=row["date"],  # type: ignore[arg-type]
+		company=row["company"] or None,  # type: ignore[arg-type]
 		hours=float(_hours(row["hours"])),
 		description=str(row["description"] or ""),
 		customer=_part(

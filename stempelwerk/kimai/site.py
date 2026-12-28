@@ -174,5 +174,22 @@ def setup_status(company: str) -> SetupStatus:
 		if not str(value or "").strip():
 			problems.add(problem)
 	return SetupStatus(
-		problems=frozenset(problems), can_open_settings=bool(frappe.has_permission(CONNECTION, "read"))
+		company=company,
+		problems=frozenset(problems),
+		can_open_settings=bool(frappe.has_permission(CONNECTION, "read")),
 	)
+
+
+def setup(company: str | None = None) -> dict:
+	"""The state of every connection the session user may see, or of the one of a company, and whether they may make
+	one, which is all there is to say on a site without any."""
+	import frappe
+
+	from stempelwerk import companies
+
+	return {
+		"connections": [
+			setup_status(name).as_json() for name in companies.permitted() if company in (None, name)
+		],
+		"can_create": bool(frappe.has_permission(CONNECTION, "create")),
+	}

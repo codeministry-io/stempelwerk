@@ -106,7 +106,7 @@ def enqueue(company: str) -> FetchQueued:
 			title=_("Fetch not started"),
 		)
 	if is_job_enqueued(job_id(company)):
-		return FetchQueued(queued=False, job=job_id(company))
+		return FetchQueued(company=company, queued=False, job=job_id(company))
 	# deduplicate repeats the check inside enqueue and answers None when the job arrived in between.
 	queued = frappe.enqueue(
 		JOB_METHOD,
@@ -116,7 +116,24 @@ def enqueue(company: str) -> FetchQueued:
 		company=company,
 		requester=frappe.session.user,
 	)
-	return FetchQueued(queued=queued is not None, job=job_id(company))
+	return FetchQueued(company=company, queued=queued is not None, job=job_id(company))
+
+
+def enqueue_all(company: str | None = None) -> list[FetchQueued]:
+	"""Queue a fetch of one company, or of every connection the session user may see that is switched on. One that is
+	named and switched off is refused with its reason, and so is the call when none is on."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk import companies
+	from stempelwerk.kimai import site
+
+	if company is not None:
+		return [enqueue(company)]
+	on = [one.company for one in site.connections(enabled=True) if one.company in set(companies.permitted())]
+	if not on:
+		frappe.throw(_("Fetching is switched off in every Kimai connection."), title=_("Fetching is off"))
+	return [enqueue(name) for name in on]
 
 
 def status(company: str) -> FetchStatus:

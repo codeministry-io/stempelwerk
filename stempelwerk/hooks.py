@@ -55,7 +55,11 @@ doc_events = {
 	},
 	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},
 	"Customer": _SYNC_EVENTS,
-	"Project": _SYNC_EVENTS,
+	# A project that went to another company loses its release before the save is noted.
+	"Project": {
+		**_SYNC_EVENTS,
+		"on_update": ["stempelwerk.sync.release.moved", "stempelwerk.sync.hooks.on_update"],
+	},
 	"Activity Type": _SYNC_EVENTS,
 }
 
