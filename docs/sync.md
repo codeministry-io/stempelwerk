@@ -70,7 +70,8 @@ nothing else of the record goes to Kimai, no new name and no other customer (`_v
 that was never sent, one a person only mapped by hand among them, is left as it is in Kimai.
 
 **A project that changes its company** loses its release, with a message, because it was given for another one. The save
-hides it in the Kimai it was sent to. Release it anew for the new company.
+hides it in the Kimai it was sent to. Release it anew for the new company. The open drafts of the project become
+unmapped at once, with the reason "Project of other Company".
 
 **A customer that is restricted to other companies** ("Restrict to Companies" in ERPNext) loses its releases for the
 companies left out, with a message, and the save hides it there in the same way. Lifting the restriction gives none back

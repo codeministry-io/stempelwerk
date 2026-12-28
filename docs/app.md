@@ -159,10 +159,12 @@ another connection exists, never whose it is.
 - **A customer that moves from one list to the other** takes its open entries along. The next fetch of the connection it
   left removes their drafts, and the next fetch of the other one imports them for its company. When the other one
   fetches first, the entry still has its old Timesheet, so it is reported as not saved and imported by a later run; it
-  is never stored twice. A submitted Timesheet stays with the company it was submitted for and is marked stale; the
+  is never stored twice. Where the connection it left is switched off, the other one removes that draft itself. A mark
+  that was still pending is not set any more. A submitted Timesheet stays with the company it was submitted for and is marked stale; the
   fetch log of that company names it as `stale_moved`, the one of the other company as `held_elsewhere`, on every run
   until the entry is marked as exported in Kimai.
-- **The master data sync** enters a customer it creates or takes over in the list of its own connection by itself; what
+- **The master data sync** enters a customer it creates or takes over in the list of its own connection by itself, also
+  before the Kimai is shared where the connection has a list already; what
   else it does in a shared Kimai is in [sync.md](sync.md#one-kimai-for-several-companies).
 
 While a connection has its Kimai for itself, the list is neither shown nor read, and every entry is its own. So before
@@ -185,13 +187,17 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   a company, of its own. A connection that holds data but no address, as after a migration of settings without one,
   takes an address under the checks of the move below.
 - A connection without Timesheets and mappings may go to another Kimai. The customers it named before are taken off its
-  list then, because their ids name others there.
+  list then, because their ids name others there, and the notes that wait to hide a deleted record there go as well.
+- **ERPNext's deletion of all transactions of a company** leaves the connection, its mappings, releases and logs alone
+  (`company_data_to_be_ignored` in `stempelwerk/hooks.py`).
 - **"Move to a new Kimai address"** in the menu of the form is the way for the same Kimai at a new address
   (`move_address` in `kimai_connection.py`). It asks for the new address and for the API token, typed anew, and checks
   before it saves anything that the address is allowed and Kimai answers there with this token, that no other connection
   uses the address for a different Kimai, and that this Kimai knows at least one of the mapped customers by its id *and*
   its name. The last check is left out where no customer is mapped with a name or the token may not list customers.
-  Every Timesheet, mapping and release stays; nothing is imported twice.
+  Every Timesheet, mapping and release stays; nothing is imported twice. Where another company uses the same Kimai, only
+  someone who may see all of its connections can move one: they count as one Kimai by their Instance ID, and at a
+  server of someone's own one would speak for the entries and customers of the others.
 
 Whether it is really the same Kimai remains the statement of the person who moves it: a copy of the instance with the
 same customers passes the check.
@@ -610,7 +616,8 @@ Only the app writes these fields. Read only is a property of the form and holds 
 save, submit and cancel of a Timesheet they are taken back to what the database holds, and emptied on a new Timesheet,
 unless the app itself writes (`keep_own_fields` in `stempelwerk/timesheet_events.py`,
 `stempelwerk/tests/test_timesheet_own_fields.py`). They decide whose connection an entry belongs to and whether its mark
-is taken back in Kimai. A Data Import cannot fill them either.
+is taken back in Kimai. A Data Import cannot fill them either. A deleted Timesheet that a System Manager restores gets
+them back, and is refused when its entry was imported again meanwhile.
 
 The last five may change on a submitted Timesheet too: the fetch still sees its entry, and a mark Kimai did not
 take at once is settled by a later fetch.
