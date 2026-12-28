@@ -1,6 +1,5 @@
 Stempelwerk,Stempelwerk
 Stempelwerk Settings,Stempelwerk-Einstellungen
-"Where Stempelwerk fetches time entries from Kimai, how often and from which day on, and which company the Timesheets belong to.","Woher Stempelwerk die Zeiteinträge aus Kimai abruft, wie oft und ab welchem Tag, und zu welchem Unternehmen die Zeiterfassungen gehören."
 Connection to Kimai,Verbindung zu Kimai
 Fetch time entries from Kimai,Zeiteinträge aus Kimai abrufen
 "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.","Wenn angehakt, ruft Stempelwerk abgeschlossene Zeiteinträge im unten gewählten Abstand aus Kimai ab. Lassen Sie den Haken weg, solange Sie diese Einstellungen noch ausfüllen."
@@ -35,7 +34,7 @@ Mapping State,Zuordnungsstand
 Unmapped,Nicht zugeordnet
 Mapped,Zugeordnet
 Stale Reason,Abweichung von Kimai
-"Set on a submitted Timesheet that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. The fetch clears the reason once Kimai matches it again.","Gesetzt auf einer gebuchten Zeiterfassung, die nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
+Set on a submitted Timesheet that no longer matches Kimai. Gone from Kimai: the entry left the open set of Kimai. Changed: the entry or its mapping changed. The fetch clears the reason once Kimai matches it again.,"Gesetzt auf einer gebuchten Zeiterfassung, die nicht mehr zu Kimai passt. Nicht mehr in Kimai: Der Eintrag ist nicht mehr unter den offenen Einträgen in Kimai. Geändert: Der Eintrag oder seine Zuordnung hat sich geändert. Der Abruf entfernt den Grund, sobald es wieder zu Kimai passt."
 Gone from Kimai,Nicht mehr in Kimai
 Changed,Geändert
 Missing Mapping,Fehlende Zuordnung
@@ -43,7 +42,7 @@ Missing Mapping,Fehlende Zuordnung
 Last Seen in Kimai,Zuletzt in Kimai gesehen
 When a fetch from Kimai last returned the entry.,Wann ein Abruf aus Kimai den Eintrag zuletzt geliefert hat.
 Kimai Export Pending,Kimai-Export ausstehend
-"The entry is stored here and still has to be marked as exported in Kimai after the import. The next fetch tries again.","Der Eintrag ist hier gespeichert und muss nach dem Import in Kimai noch als exportiert markiert werden. Der nächste Abruf versucht es erneut."
+The entry is stored here and still has to be marked as exported in Kimai after the import. The next fetch tries again.,Der Eintrag ist hier gespeichert und muss nach dem Import in Kimai noch als exportiert markiert werden. Der nächste Abruf versucht es erneut.
 Exported to Kimai,In Kimai exportiert
 When Kimai took the export mark that Stempelwerk set after the import. Empty while the entry is not marked.,"Wann Kimai die Exportmarkierung angenommen hat, die Stempelwerk nach dem Import gesetzt hat. Leer, solange der Eintrag nicht markiert ist."
 Kimai References,Kimai-Bezüge
@@ -64,7 +63,6 @@ Target,Ziel
 "The record in ERPNext that time booked in Kimai on this customer, project, activity or user is billed to. Several Kimai rows may point at the same record.","Der Datensatz in ERPNext, auf den die in Kimai für diesen Kunden, dieses Projekt, diese Tätigkeit oder diesen Benutzer erfasste Zeit abgerechnet wird. Mehrere Kimai-Zeilen dürfen auf denselben Datensatz zeigen."
 Kimai ID must be a positive whole number without leading zeros.,Die Kimai-ID muss eine positive ganze Zahl ohne führende Nullen sein.
 Choose the record in ERPNext this row points at.,"Wählen Sie den Datensatz in ERPNext, auf den diese Zeile zeigt."
-"This row must be named {0}, after its kind and Kimai ID.",Diese Zeile muss nach ihrer Art und Kimai-ID {0} heißen.
 "Kind must be one of Customer, Project, Activity or User.","Die Art muss Kunde, Projekt, Tätigkeit oder Benutzer sein."
 The kind cannot be changed once the row is saved. Delete the row and make a new one.,Die Art lässt sich nach dem Speichern nicht mehr ändern. Löschen Sie die Zeile und legen Sie eine neue an.
 The Kimai ID cannot be changed once the row is saved. Delete the row and make a new one.,Die Kimai-ID lässt sich nach dem Speichern nicht mehr ändern. Löschen Sie die Zeile und legen Sie eine neue an.
@@ -73,7 +71,7 @@ The Kimai ID cannot be changed once the row is saved. Delete the row and make a 
 {0} {1} is disabled. Choose a record that is in use.,"{0} {1} ist deaktiviert. Wählen Sie einen Datensatz, der in Gebrauch ist."
 The API token is empty or contains spaces or line breaks. Copy it again from your Kimai user profile.,Das API-Token ist leer oder enthält Leerzeichen oder Zeilenumbrüche. Kopieren Sie es erneut aus Ihrem Benutzerprofil in Kimai.
 The Kimai address must start with https://. Plain http:// is accepted only for a Kimai on this machine.,Die Kimai-Adresse muss mit https:// beginnen. Einfaches http:// ist nur für ein Kimai auf diesem Server zulässig.
-Kimai could not be reached at this address. Check the address and that the server is running.,"Kimai ist unter dieser Adresse nicht erreichbar. Prüfen Sie die Adresse und ob der Server läuft."
+Kimai could not be reached at this address. Check the address and that the server is running.,Kimai ist unter dieser Adresse nicht erreichbar. Prüfen Sie die Adresse und ob der Server läuft.
 Kimai did not answer in time. Try again later.,Kimai hat nicht rechtzeitig geantwortet. Versuchen Sie es später erneut.
 The secure connection to Kimai failed. Check that the certificate of the server is valid for this address.,"Die sichere Verbindung zu Kimai ist fehlgeschlagen. Prüfen Sie, ob das Zertifikat des Servers für diese Adresse gültig ist."
 The Kimai address redirects to another address. Enter the address Kimai itself answers at.,"Die Kimai-Adresse leitet auf eine andere Adresse weiter. Geben Sie die Adresse ein, unter der Kimai selbst antwortet."
@@ -89,8 +87,6 @@ The time entry no longer exists in Kimai; it was deleted there after it was fetc
 "The export mark of the time entry was changed in Kimai at the same moment, so it did not end up as wanted. Check the entry in Kimai before trying again.","Die Exportmarkierung des Zeiteintrags wurde im selben Moment in Kimai geändert und steht deshalb nicht wie gewünscht. Prüfen Sie den Eintrag in Kimai, bevor Sie es erneut versuchen."
 Kimai redirected to this address: {0},Kimai hat auf diese Adresse weitergeleitet: {0}
 Kimai answered with HTTP status {0}.,Kimai hat mit dem HTTP-Status {0} geantwortet.
-Enter and save the Kimai address in the Stempelwerk Settings first.,Bitte geben Sie zuerst die Kimai-Adresse in den Stempelwerk-Einstellungen ein und speichern Sie sie.
-Enter and save the API token in the Stempelwerk Settings first.,Bitte geben Sie zuerst das API-Token in den Stempelwerk-Einstellungen ein und speichern Sie es.
 Connected to Kimai {0}.,Verbunden mit Kimai {0}.
 No connection to Kimai,Keine Verbindung zu Kimai
 Check Connection,Verbindung prüfen
@@ -107,7 +103,7 @@ Outcome,Ergebnis
 Success,Erfolg
 Partial,Teilweise
 Failed,Fehlgeschlagen
-"Partial means that some entries could not be read or saved; they are listed below. Failed means that the run ended with an error.","Teilweise heißt, dass einige Einträge nicht gelesen oder gespeichert werden konnten; sie stehen unten. Fehlgeschlagen heißt, dass der Lauf mit einem Fehler endete."
+Partial means that some entries could not be read or saved; they are listed below. Failed means that the run ended with an error.,"Teilweise heißt, dass einige Einträge nicht gelesen oder gespeichert werden konnten; sie stehen unten. Fehlgeschlagen heißt, dass der Lauf mit einem Fehler endete."
 Counts,Zahlen
 Entries Read,Gelesene Einträge
 Open entries Kimai sent in this run.,"Offene Einträge, die Kimai in diesem Lauf geliefert hat."
@@ -160,32 +156,29 @@ Request not accepted,Anfrage nicht angenommen
 The fetch stopped at an unexpected error. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again.,"Der Abruf brach an einem unerwarteten Fehler ab. Zeiterfassungen, die er davor gespeichert hatte, und Exportmarkierungen, die er davor gesetzt hatte, können erhalten geblieben sein; der nächste Abruf liest alles erneut."
 The fetch ran longer than its queue allows and was stopped. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again.,"Der Abruf lief länger, als seine Warteschlange erlaubt, und wurde beendet. Zeiterfassungen, die er davor gespeichert hatte, und Exportmarkierungen, die er davor gesetzt hatte, können erhalten geblieben sein; der nächste Abruf liest alles erneut."
 This text was withheld because it contained the API token.,"Dieser Text wurde zurückgehalten, weil er das API-Token enthielt."
-Fetching from Kimai is switched off in the Stempelwerk Settings.,Der Abruf aus Kimai ist in den Stempelwerk-Einstellungen ausgeschaltet.
-"The Stempelwerk Settings are incomplete: fetching needs the Kimai address, the API token, the start date, the company and the default item.","Die Stempelwerk-Einstellungen sind unvollständig: Der Abruf braucht die Kimai-Adresse, das API-Token, das Startdatum, das Unternehmen und den Standardartikel."
 A Kimai Mapping record breaks the rules of the mapping; correct it before fetching.,Ein Kimai-Zuordnungsdatensatz verstößt gegen die Regeln der Zuordnung; korrigieren Sie ihn vor dem Abruf.
 Fetch not started,Abruf nicht gestartet
 Export Marks Pending,Offene Exportmarkierungen
 "Export Marks Not Set, Entry Changed","Nicht gesetzte Exportmarkierungen, Eintrag geändert"
-"Entries this run did not mark as exported because Kimai showed them changed since their Timesheet was stored. The next fetch reads them again.","Einträge, bei denen dieser Abruf die Exportmarkierung nicht gesetzt hat, weil Kimai sie gegenüber der gespeicherten Zeiterfassung geändert zeigte. Der nächste Abruf liest sie erneut."
+Entries this run did not mark as exported because Kimai showed them changed since their Timesheet was stored. The next fetch reads them again.,"Einträge, bei denen dieser Abruf die Exportmarkierung nicht gesetzt hat, weil Kimai sie gegenüber der gespeicherten Zeiterfassung geändert zeigte. Der nächste Abruf liest sie erneut."
 Export mark,Exportmarkierung
 "Kimai accepted the API token, but its user may not list time entries. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf keine Zeiteinträge auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet."
 "Kimai refused to show a time entry to the user of the API token. Give the role of this user the permissions view_own_timesheet and view_other_timesheet in Kimai, and access to the teams of the people whose entries are billed.","Kimai hat dem Benutzer des API-Tokens einen Zeiteintrag nicht gezeigt. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigungen view_own_timesheet und view_other_timesheet und Zugriff auf die Teams der Personen, deren Einträge abgerechnet werden."
-"Kimai refused to set the export mark of a time entry. Give the role of the user of the API token the permissions edit_export_own_timesheet and edit_export_other_timesheet in Kimai.","Kimai hat es abgelehnt, die Exportmarkierung eines Zeiteintrags zu setzen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigungen edit_export_own_timesheet und edit_export_other_timesheet."
+Kimai refused to set the export mark of a time entry. Give the role of the user of the API token the permissions edit_export_own_timesheet and edit_export_other_timesheet in Kimai.,"Kimai hat es abgelehnt, die Exportmarkierung eines Zeiteintrags zu setzen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigungen edit_export_own_timesheet und edit_export_other_timesheet."
 "Kimai refused to take back the export mark of a time entry, as an exported entry is locked. Give the role of the user of the API token the permission edit_exported_timesheet in Kimai.","Kimai hat es abgelehnt, die Exportmarkierung eines Zeiteintrags zurückzunehmen, weil ein exportierter Eintrag gesperrt ist. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_exported_timesheet."
 The API token may read the time entries of all users (view_other_timesheet).,Das API-Token darf die Zeiteinträge aller Benutzer lesen (view_other_timesheet).
 "The API token sees only the time entries of its own user, so the work of everyone else would never be fetched and billed. Give the role of this user the permission view_other_timesheet in Kimai.","Das API-Token sieht nur die Zeiteinträge seines eigenen Benutzers, die Arbeit aller anderen würde also nie abgerufen und abgerechnet. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung view_other_timesheet."
-"Whether the API token may read the time entries of all users cannot be told: Kimai shows no entry of another user to this token. Make sure the role of its user has the permission view_other_timesheet in Kimai.","Ob das API-Token die Zeiteinträge aller Benutzer lesen darf, lässt sich nicht feststellen: Kimai zeigt diesem Token keinen Eintrag eines anderen Benutzers. Stellen Sie sicher, dass die Rolle seines Benutzers in Kimai die Berechtigung view_other_timesheet hat."
+Whether the API token may read the time entries of all users cannot be told: Kimai shows no entry of another user to this token. Make sure the role of its user has the permission view_other_timesheet in Kimai.,"Ob das API-Token die Zeiteinträge aller Benutzer lesen darf, lässt sich nicht feststellen: Kimai zeigt diesem Token keinen Eintrag eines anderen Benutzers. Stellen Sie sicher, dass die Rolle seines Benutzers in Kimai die Berechtigung view_other_timesheet hat."
 "Whether the API token may set the export mark cannot be told without changing a time entry, so it is not tried. Make sure the role of its user has the permissions edit_export_own_timesheet, edit_export_other_timesheet and edit_exported_timesheet in Kimai.","Ob das API-Token die Exportmarkierung setzen darf, lässt sich nicht feststellen, ohne einen Zeiteintrag zu ändern, daher wird es nicht versucht. Stellen Sie sicher, dass die Rolle seines Benutzers in Kimai die Berechtigungen edit_export_own_timesheet, edit_export_other_timesheet und edit_exported_timesheet hat."
 "All entries read belong to the API token's own Kimai user. If others record time, its role lacks view_other_timesheet.","Alle gelesenen Einträge gehören dem Kimai-Benutzer des API-Tokens. Erfassen andere Zeiten, fehlt seiner Rolle view_other_timesheet."
 Own entries only,Nur eigene Einträge
 Own Entries Only,Nur eigene Einträge
 Kimai Users,Kimai-Benutzer
 The different Kimai users the entries read belong to.,"Die verschiedenen Kimai-Benutzer, denen die gelesenen Einträge gehören."
-"Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is.","Gelesene Einträge, wenn jeder davon dem Kimai-Benutzer des API-Tokens gehörte: Seiner Rolle fehlt vielleicht die Berechtigung view_other_timesheet. Ein Hinweis, der das Ergebnis unverändert lässt."
+Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is.,"Gelesene Einträge, wenn jeder davon dem Kimai-Benutzer des API-Tokens gehörte: Seiner Rolle fehlt vielleicht die Berechtigung view_other_timesheet. Ein Hinweis, der das Ergebnis unverändert lässt."
 "The Kimai address now points to another server. Enter the API token again in the same save, so that the token stored for the old server is never sent to the new one.","Die Kimai-Adresse zeigt jetzt auf einen anderen Server. Geben Sie das API-Token beim selben Speichern erneut ein, damit das für den alten Server gespeicherte Token nie an den neuen gesendet wird."
-"Enter the API token again together with the address: a stored token is only used for the address it was saved with.","Geben Sie das API-Token zusammen mit der Adresse erneut ein: Ein gespeichertes Token wird nur für die Adresse verwendet, mit der es gespeichert wurde."
+Enter the API token again together with the address: a stored token is only used for the address it was saved with.,"Geben Sie das API-Token zusammen mit der Adresse erneut ein: Ein gespeichertes Token wird nur für die Adresse verwendet, mit der es gespeichert wurde."
 The API token contains a character that no Kimai token has. Copy the token from Kimai again.,"Das API-Token enthält ein Zeichen, das kein Kimai-Token hat. Kopieren Sie das Token erneut aus Kimai."
-The Stempelwerk Settings cannot be saved under another name.,Die Stempelwerk-Einstellungen lassen sich nicht unter einem anderen Namen speichern.
 Timesheet not deleted,Zeiterfassung nicht gelöscht
 "The Timesheet was not deleted, because the export mark of its time entry could not be taken back in Kimai. Without the Timesheet, the marked entry would never be fetched again.","Die Zeiterfassung wurde nicht gelöscht, weil die Exportmarkierung ihres Zeiteintrags in Kimai nicht zurückgenommen werden konnte. Ohne die Zeiterfassung würde der markierte Eintrag nie wieder abgerufen."
 A fetch is working on the export mark of this time entry right now. Try again in a moment.,Ein Abruf bearbeitet gerade die Exportmarkierung dieses Zeiteintrags. Versuchen Sie es gleich noch einmal.
@@ -195,7 +188,6 @@ Mark entries as exported after import,Einträge nach dem Import als exportiert m
 Release the mark when a Timesheet is deleted,"Exportmarkierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird"
 "When ticked, Stempelwerk marks a time entry as exported in Kimai once its Timesheet is stored, which locks the entry there. Untick it and Stempelwerk changes no time entry in Kimai: the entries stay open there, and each fetch takes over what changes and removes what is deleted.","Wenn angehakt, markiert Stempelwerk einen Zeiteintrag in Kimai als exportiert, sobald seine Zeiterfassung gespeichert ist; der Eintrag ist dort damit gesperrt. Ohne Haken ändert Stempelwerk keinen Zeiteintrag in Kimai: Die Einträge bleiben dort offen, und jeder Abruf übernimmt, was sich ändert, und entfernt, was gelöscht wird."
 "When ticked, deleting an imported Timesheet first takes the export mark of its time entry back in Kimai, so that the next fetch imports the entry again; while Kimai cannot do that, the Timesheet is not deleted. Untick it to delete without asking Kimai; the entry then stays marked there.","Wenn angehakt, nimmt das Löschen einer importierten Zeiterfassung zuerst die Exportmarkierung ihres Zeiteintrags in Kimai zurück, damit der nächste Abruf den Eintrag erneut importiert; solange Kimai das nicht kann, wird die Zeiterfassung nicht gelöscht. Ohne Haken wird gelöscht, ohne Kimai zu fragen; der Eintrag bleibt dort dann markiert."
-"Marking entries as exported is switched off in the Stempelwerk Settings, so Stempelwerk changes no time entry in Kimai. Switch ""Mark entries as exported after import"" on to take the mark back, or switch ""Release the mark when a Timesheet is deleted"" off to delete the Timesheet and leave its entry marked.","Das Markieren der Einträge als exportiert ist in den Stempelwerk-Einstellungen ausgeschaltet, daher ändert Stempelwerk keinen Zeiteintrag in Kimai. Schalten Sie „Einträge nach dem Import als exportiert markieren“ ein, um die Markierung zurückzunehmen, oder schalten Sie „Markierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird“ aus, um die Zeiterfassung zu löschen und ihren Eintrag markiert zu lassen."
 Import overview,Importübersicht
 The server could not be reached. Try again.,Der Server war nicht erreichbar. Versuchen Sie es erneut.
 You do not have permission to do this.,Dafür fehlt Ihnen die Berechtigung.
@@ -266,14 +258,11 @@ Fetching from Kimai is switched off.,Der Abruf aus Kimai ist ausgeschaltet.
 The address of the Kimai server is missing.,Die Adresse des Kimai-Servers fehlt.
 The API token for Kimai is missing.,Das API-Token für Kimai fehlt.
 The day from which time entries are fetched is missing.,"Der Tag, ab dem Zeiteinträge abgerufen werden, fehlt."
-The company the Timesheets belong to is missing.,"Das Unternehmen, zu dem die Zeiterfassungen gehören, fehlt."
 The period in the address is not one the overview can show. Choose another period.,"Der Zeitraum in der Adresse ist keiner, den die Übersicht zeigen kann. Wählen Sie einen anderen Zeitraum."
 The customer in the address cannot be read. Choose a customer from the filter.,Der Kunde in der Adresse ist nicht lesbar. Wählen Sie einen Kunden im Filter.
 The state in the address is not one the overview knows. Choose a state from the tiles.,"Der Stand in der Adresse ist keiner, den die Übersicht kennt. Wählen Sie einen Stand über die Kacheln."
 This part of the list does not exist. Load the list again.,Diesen Teil der Liste gibt es nicht. Laden Sie die Liste neu.
 Unknown problem: {0},Unbekanntes Problem: {0}
-Open the Stempelwerk Settings,Stempelwerk-Einstellungen öffnen
-Ask an administrator to complete the Stempelwerk Settings.,"Bitten Sie einen Administrator, die Stempelwerk-Einstellungen zu vervollständigen."
 Try again,Erneut versuchen
 As of {0}.,Stand {0}.
 The overview could not be updated.,Die Übersicht konnte nicht aktualisiert werden.
@@ -290,7 +279,7 @@ Nothing was imported for this period. Fetch the latest entries from Kimai or loo
 Fetch now,Jetzt abrufen
 The import overview could not be loaded.,Die Importübersicht konnte nicht geladen werden.
 "Period, customer and fetch","Zeitraum, Kunde und Abruf"
-"The import overview cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.","Die Importübersicht kann noch nicht angezeigt werden, weil ihre Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
+The import overview cannot be shown yet because its interface is not built on this site. Ask your administrator to build the assets of Stempelwerk.,"Die Importübersicht kann noch nicht angezeigt werden, weil ihre Oberfläche auf dieser Site nicht gebaut ist. Bitten Sie Ihren Administrator, die Assets von Stempelwerk zu bauen."
 Activity Type,Tätigkeitsart
 Applies to all entries of the Kimai activity “{0}” and to future fetches.,Gilt für alle Einträge der Kimai-Tätigkeit „{0}“ und für künftige Abrufe.
 Applies to all entries of the Kimai customer “{0}” and to future fetches.,Gilt für alle Einträge des Kimai-Kunden „{0}“ und für künftige Abrufe.
@@ -357,11 +346,11 @@ Master data sync,Stammdaten-Sync
 Projects,Projekte
 Activity types,Tätigkeitsarten
 Off,Aus
-Released only,Nur freigeschaltete
-"Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Kunden aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jeden. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
-"Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Projekte aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jedes. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
-"Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.","Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigeschaltete“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
-"Choose for each kind of master data whether none, the released or all records go to Kimai.","Bitte wählen Sie für jede Art von Stammdaten, ob keine, die freigeschalteten oder alle Datensätze nach Kimai gehen."
+Released only,Nur freigegebene
+Which customers of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Kunden aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jeden. „Nur freigegebene“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+Which projects of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Projekte aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jedes. „Nur freigegebene“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+Which activity types of ERPNext go to Kimai. Off sends nothing. All sends every one. Released only sends those whose field Sync to Kimai is ticked.,"Welche Tätigkeitsarten aus ERPNext nach Kimai gehen. „Aus“ sendet nichts. „Alle“ sendet jede. „Nur freigegebene“ sendet die, bei denen das Feld „Nach Kimai syncen“ angekreuzt ist."
+Choose for each kind of master data whether its released records go to Kimai.,"Bitte wählen Sie für jede Art von Stammdaten, ob ihre freigegebenen Datensätze nach Kimai gehen."
 Enter the Kimai address and the API token before you switch the master data sync on.,"Bitte geben Sie die Kimai-Adresse und das API-Token ein, bevor Sie den Stammdaten-Sync einschalten."
 Kimai Sync Item,Kimai-Sync-Vormerkung
 "A customer, project or activity type of ERPNext that waits to be sent to Kimai. Stempelwerk writes a row when such a record is saved and takes it away once Kimai holds the record; nobody writes these rows by hand.","Ein Kunde, ein Projekt oder eine Tätigkeitsart aus ERPNext, die darauf wartet, an Kimai gesendet zu werden. Stempelwerk schreibt eine Zeile, wenn ein solcher Datensatz gespeichert wird, und entfernt sie, sobald Kimai den Datensatz hat; von Hand schreibt niemand diese Zeilen."
@@ -378,17 +367,13 @@ Refused,Abgelehnt
 Sent Fingerprint,Gesendeter Fingerabdruck
 "A checksum of what was refused, by which Stempelwerk sees whether anything has changed since.","Eine Prüfsumme dessen, was abgelehnt wurde; an ihr erkennt Stempelwerk, ob sich seitdem etwas geändert hat."
 Saves,Speicherungen
-"How often the record was saved again while this row waited. A sync that finds a higher number than it started with leaves the row for the next sync.","Wie oft der Datensatz erneut gespeichert wurde, während diese Zeile wartete. Ein Sync, der eine höhere Zahl vorfindet als zu seinem Beginn, lässt die Zeile für den nächsten Sync stehen."
+How often the record was saved again while this row waited. A sync that finds a higher number than it started with leaves the row for the next sync.,"Wie oft der Datensatz erneut gespeichert wurde, während diese Zeile wartete. Ein Sync, der eine höhere Zahl vorfindet als zu seinem Beginn, lässt die Zeile für den nächsten Sync stehen."
 "Kimai accepted the API token, but its user may not list the customers. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Kunden nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
 Kimai refused to create a customer. Give the role of the user of the API token the permission create_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_customer."
 Kimai refused to change a customer. Give the role of the user of the API token the permission edit_customer in Kimai.,"Kimai hat es abgelehnt, einen Kunden zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_customer."
 "Kimai accepted the API token, but its user may not list the activities. Give the role of this user the permission api_access in Kimai.","Kimai hat das API-Token angenommen, aber sein Benutzer darf die Tätigkeiten nicht auflisten. Geben Sie der Rolle dieses Benutzers in Kimai die Berechtigung api_access."
 Kimai refused to create an activity. Give the role of the user of the API token the permission create_activity in Kimai.,"Kimai hat es abgelehnt, eine Tätigkeit anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_activity."
 Kimai refused to change an activity. Give the role of the user of the API token the permission edit_activity in Kimai.,"Kimai hat es abgelehnt, eine Tätigkeit zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_activity."
-Sync to Kimai,Nach Kimai syncen
-"Releases this customer for Kimai. It counts while the Stempelwerk Settings send customers as Released only; with All every customer is sent, with Off none.","Schaltet diesen Kunden für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Kunden „Nur freigeschaltete“ senden; bei „Alle“ geht jeder Kunde nach Kimai, bei „Aus“ keiner."
-"Releases this project for Kimai. It counts while the Stempelwerk Settings send projects as Released only; with All every project is sent, with Off none.","Schaltet dieses Projekt für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Projekten „Nur freigeschaltete“ senden; bei „Alle“ geht jedes Projekt nach Kimai, bei „Aus“ keines."
-"Releases this activity type for Kimai. It counts while the Stempelwerk Settings send activity types as Released only; with All every activity type is sent, with Off none.","Schaltet diese Tätigkeitsart für Kimai frei. Das Feld zählt, solange die Stempelwerk-Einstellungen bei Tätigkeitsarten „Nur freigeschaltete“ senden; bei „Alle“ geht jede Tätigkeitsart nach Kimai, bei „Aus“ keine."
 Kimai Sync Log,Kimai-Sync-Protokoll
 "One record per run of the master data sync that had something to do: when it ran, how it ended, how many records it created, changed, hid, mapped and failed for, and the reason of each failed record. Stempelwerk writes these records itself; nobody can make or change one.","Ein Datensatz je Lauf des Stammdaten-Syncs, der etwas zu tun hatte: wann er lief, wie er endete, wie viele Datensätze er angelegt, geändert, ausgeblendet und zugeordnet hat, bei wie vielen er gescheitert ist und aus welchem Grund. Stempelwerk schreibt diese Datensätze selbst; niemand kann einen anlegen oder ändern."
 Status,Status
@@ -416,7 +401,6 @@ The name is longer than the 150 characters Kimai allows.,"Der Name ist länger a
 Kimai holds several records of this name that no mapping names yet. Map the right one by hand or rename the others in Kimai.,"Kimai enthält mehrere Datensätze dieses Namens, die noch keine Zuordnung nennt. Ordnen Sie den richtigen von Hand zu oder benennen Sie die anderen in Kimai um."
 An unexpected error stopped this record. The Error Log holds the details.,Ein unerwarteter Fehler hat diesen Datensatz aufgehalten. Die Einzelheiten stehen im Fehlerprotokoll.
 This record could not be sent to Kimai.,Dieser Datensatz konnte nicht an Kimai gesendet werden.
-The Kimai address or the API token is missing in the Stempelwerk Settings.,In den Stempelwerk-Einstellungen fehlt die Kimai-Adresse oder das API-Token.
 The run used up the time of its job and stopped. The records it did not get to stay noted for the next run.,"Der Lauf hat die Zeit seines Jobs aufgebraucht und angehalten. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
 The run took longer than its queue allows and was stopped. The records it did not get to stay noted for the next run.,"Der Lauf dauerte länger, als seine Queue erlaubt, und wurde abgebrochen. Die Datensätze, zu denen er nicht kam, bleiben für den nächsten Lauf vorgemerkt."
 An unexpected error ended the run. The Error Log holds the details.,Ein unerwarteter Fehler hat den Lauf beendet. Die Einzelheiten stehen im Fehlerprotokoll.
@@ -425,9 +409,8 @@ The run of the master data sync ended early.,Der Lauf des Stammdaten-Syncs endet
 Kimai refused to create a project. Give the role of the user of the API token the permission create_project in Kimai.,"Kimai hat es abgelehnt, ein Projekt anzulegen. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung create_project."
 Kimai refused to change a project. Give the role of the user of the API token the permission edit_project in Kimai.,"Kimai hat es abgelehnt, ein Projekt zu ändern. Geben Sie der Rolle des Benutzers des API-Tokens in Kimai die Berechtigung edit_project."
 "The project has no customer, and Kimai has no project without one. It is sent once it has a customer.","Das Projekt hat keinen Kunden, und Kimai kennt kein Projekt ohne Kunden. Es wird gesendet, sobald es einen Kunden hat."
-"The customer of the project is not in Kimai, and the Stempelwerk Settings send no customers. Switch the customers on in the section Master data sync, or map the customer by hand.","Der Kunde des Projekts ist nicht in Kimai, und die Stempelwerk-Einstellungen senden keine Kunden. Schalten Sie die Kunden im Abschnitt Stammdaten-Sync ein, oder ordnen Sie den Kunden von Hand zu."
 "The customer of the project is disabled and not in Kimai, so the project is not sent.","Der Kunde des Projekts ist deaktiviert und nicht in Kimai, deshalb wird das Projekt nicht gesendet."
-"Kimai hides the customer of the project and takes no new project under a hidden customer. The project is sent once Kimai shows the customer again.","Kimai blendet den Kunden des Projekts aus und nimmt unter einem ausgeblendeten Kunden kein neues Projekt an. Das Projekt wird gesendet, sobald Kimai den Kunden wieder einblendet."
+Kimai hides the customer of the project and takes no new project under a hidden customer. The project is sent once Kimai shows the customer again.,"Kimai blendet den Kunden des Projekts aus und nimmt unter einem ausgeblendeten Kunden kein neues Projekt an. Das Projekt wird gesendet, sobald Kimai den Kunden wieder einblendet."
 "The customer of the project could not be sent to Kimai, so the project was not sent either.","Der Kunde des Projekts konnte nicht an Kimai gesendet werden, deshalb wurde auch das Projekt nicht gesendet."
 "Several customers of Kimai are mapped to the customer of the project, so it is open under which of them the project belongs. Create the project in Kimai and map it by hand.","Dem Kunden des Projekts sind mehrere Kimai-Kunden zugeordnet, deshalb ist offen, unter welchen das Projekt gehört. Legen Sie das Projekt in Kimai an und ordnen Sie es von Hand zu."
 "Kimai refused the record, because a value of it does not fit the rules of Kimai. Change the record in ERPNext; it is sent again once it has changed.","Kimai hat den Datensatz abgelehnt, weil einer seiner Werte nicht zu den Regeln von Kimai passt. Ändern Sie den Datensatz in ERPNext; er wird erneut gesendet, sobald er sich geändert hat."
@@ -438,16 +421,15 @@ Still open,Noch offen
 "The record of Kimai this record is mapped to no longer exists there. Nothing was created in its place: remove the mapping, or map the record that stands for it now.","Der Kimai-Datensatz, dem dieser Datensatz zugeordnet ist, existiert dort nicht mehr. An seiner Stelle wurde nichts angelegt: Entfernen Sie die Zuordnung oder ordnen Sie den Datensatz zu, der jetzt dafür steht."
 "Several records of Kimai are mapped to this record, so it is open which of them a change belongs to. None of them was changed.","Diesem Datensatz sind mehrere Kimai-Datensätze zugeordnet, deshalb ist offen, zu welchem eine Änderung gehört. Keiner von ihnen wurde geändert."
 Hidden in Kimai,In Kimai ausgeblendet
-"Whether the master data sync last knew Kimai to hide this record. Stempelwerk sets it when it hides or shows the record there; it says nothing for a row made by hand.","Ob Kimai diesen Datensatz nach dem Wissen des Stammdaten-Syncs zuletzt ausgeblendet hatte. Stempelwerk setzt es, wenn es den Datensatz dort aus- oder einblendet; bei einer von Hand angelegten Zeile sagt es nichts aus."
+Whether the master data sync last knew Kimai to hide this record. Stempelwerk sets it when it hides or shows the record there; it says nothing for a row made by hand.,"Ob Kimai diesen Datensatz nach dem Wissen des Stammdaten-Syncs zuletzt ausgeblendet hatte. Stempelwerk setzt es, wenn es den Datensatz dort aus- oder einblendet; bei einer von Hand angelegten Zeile sagt es nichts aus."
 Create in Kimai,In Kimai anlegen
 Change in Kimai,In Kimai ändern
 Hide and show in Kimai,In Kimai aus- und einblenden
 "Creates a record in Kimai for a record of ERPNext that Kimai does not hold yet. Switched off, nothing is created in Kimai; a record Kimai holds already under the same name is still taken over.","Legt in Kimai einen Datensatz für einen ERPNext-Datensatz an, den Kimai noch nicht hat. Ausgeschaltet wird in Kimai nichts angelegt; ein Datensatz, den Kimai unter demselben Namen schon hat, wird weiterhin übernommen."
 "Sends a changed name, and the changed customer of a project, to the record in Kimai. Switched off, Kimai keeps the name and the customer it has.","Sendet einen geänderten Namen und den geänderten Kunden eines Projekts an den Datensatz in Kimai. Ausgeschaltet behält Kimai den Namen und den Kunden, die es hat."
-"Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai.","Blendet in Kimai einen Datensatz aus, der in ERPNext nicht mehr in Gebrauch, gelöscht oder nicht mehr freigeschaltet ist, und blendet ihn wieder ein, sobald er zurück ist. Ausgeschaltet wird in Kimai nichts aus- oder eingeblendet."
-"Kimai does not hold this record yet, and Create in Kimai is switched off in the Stempelwerk Settings. The record is created once the switch is on.","Kimai hat diesen Datensatz noch nicht, und „In Kimai anlegen“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Der Datensatz wird angelegt, sobald der Schalter eingeschaltet ist."
-"The name, or the customer of the project, is not what Kimai holds, and Change in Kimai is switched off in the Stempelwerk Settings. The change is sent once the switch is on.","Der Name oder der Kunde des Projekts ist nicht der, den Kimai hat, und „In Kimai ändern“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Die Änderung wird gesendet, sobald der Schalter eingeschaltet ist."
-"The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the Stempelwerk Settings. That is done once the switch is on.","Der Datensatz soll in Kimai aus- oder eingeblendet werden, und „In Kimai aus- und einblenden“ ist in den Stempelwerk-Einstellungen ausgeschaltet. Das geschieht, sobald der Schalter eingeschaltet ist."
+"Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai.","Blendet in Kimai einen Datensatz aus, der in ERPNext nicht mehr in Gebrauch, gelöscht oder nicht mehr freigegeben ist, und blendet ihn wieder ein, sobald er zurück ist. Ausgeschaltet wird in Kimai nichts aus- oder eingeblendet."
+"Kimai does not hold this record yet, and Create in Kimai is switched off in the Kimai connection. The record is created once the switch is on.","Kimai hat diesen Datensatz noch nicht, und „In Kimai anlegen“ ist in der Kimai-Verbindung ausgeschaltet. Der Datensatz wird angelegt, sobald der Schalter eingeschaltet ist."
+"The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the Kimai connection. That is done once the switch is on.","Der Datensatz soll in Kimai aus- oder eingeblendet werden, und „In Kimai aus- und einblenden“ ist in der Kimai-Verbindung ausgeschaltet. Das geschieht, sobald der Schalter eingeschaltet ist."
 No record of ERPNext that takes part has this name. The record of Kimai is left as it is; map it by hand if it belongs to a record of ERPNext.,"Kein Datensatz in ERPNext, der am Abgleich teilnimmt, hat diesen Namen. Der Datensatz in Kimai bleibt, wie er ist; ordnen Sie ihn von Hand zu, wenn er zu einem Datensatz in ERPNext gehört."
 "The record of Kimai with this name is mapped to another record already, so nothing was mapped and no second record of the name was created. Rename one of the two, or create the record in Kimai and map it by hand.","Der Datensatz in Kimai mit diesem Namen ist schon einem anderen Datensatz zugeordnet; deshalb wurde nichts zugeordnet und kein zweiter Datensatz dieses Namens angelegt. Benennen Sie einen der beiden um, oder legen Sie den Datensatz in Kimai an und ordnen Sie ihn von Hand zu."
 "Several records of ERPNext have this name, so it is open which of them the record of Kimai belongs to. Map them by hand or rename them.","Mehrere Datensätze in ERPNext haben diesen Namen; es ist offen, zu welchem von ihnen der Datensatz in Kimai gehört. Ordnen Sie sie von Hand zu oder benennen Sie sie um."
@@ -469,13 +451,12 @@ Read again,Neu lesen
 Reading the records of ERPNext and of Kimai …,Die Datensätze von ERPNext und Kimai werden gelesen …
 Reconcile with Kimai,Mit Kimai abgleichen
 Switched off in the section Master data sync; takes no part.,Im Abschnitt Stammdaten-Sync ausgeschaltet; nimmt nicht teil.
-Sync now,Jetzt syncen
 The Kimai Sync Log holds the record of this reconciliation.,Das Kimai-Sync-Protokoll enthält den Datensatz dieses Abgleichs.
 The master data sync uses the saved settings. Save your changes and go on?,Der Stammdaten-Sync nutzt die gespeicherten Einstellungen. Änderungen speichern und fortfahren?
 "The master data sync was queued, but no record waits for Kimai: the run has nothing to do and leaves no record in the Kimai Sync Log.","Der Stammdaten-Sync wurde eingereiht, aber kein Datensatz wartet auf Kimai: Der Lauf hat nichts zu tun und hinterlässt keinen Datensatz im Kimai-Sync-Protokoll."
 "The master data sync was queued. {0} records wait for Kimai; the Kimai Sync Log gets a record of the run if it creates, changes or fails to send any of them.","Der Stammdaten-Sync wurde eingereiht. {0} Datensätze warten auf Kimai; das Kimai-Sync-Protokoll erhält einen Datensatz zu diesem Lauf, wenn er einen davon anlegt, ändert oder nicht senden kann."
 The plan could not be read. The message says why.,Der Plan konnte nicht gelesen werden. Die Meldung nennt den Grund.
-"The records of ERPNext or of Kimai, or the settings, changed since this plan was shown, so nothing was written. Look at the plan as it is now and confirm again.","Die Datensätze von ERPNext oder Kimai oder die Einstellungen haben sich geändert, seit dieser Plan gezeigt wurde; deshalb wurde nichts geschrieben. Sehen Sie sich den Plan an, wie er jetzt ist, und bestätigen Sie erneut."
+"The records of ERPNext or of Kimai, or the connection, changed since this plan was shown, so nothing was written. Look at the plan as it is now and confirm again.","Die Datensätze von ERPNext oder Kimai oder die Verbindung haben sich geändert, seit dieser Plan gezeigt wurde; deshalb wurde nichts geschrieben. Sehen Sie sich den Plan an, wie er jetzt ist, und bestätigen Sie erneut."
 Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschrieben …
 {0} (Kimai ID {1}),{0} (Kimai-ID {1})
 "{0} (Kimai ID {1}, hidden in Kimai)","{0} (Kimai-ID {1}, in Kimai ausgeblendet)"
@@ -540,3 +521,169 @@ Total of all entries · {0},Summe aller Einträge · {0}
 {0} of {1} entries shown,{0} von {1} Einträgen angezeigt
 {0} more entries loaded. {1} of {2} shown.,{0} weitere Einträge geladen. {1} von {2} angezeigt.
 latest first,neueste zuerst
+"The company this connection imports time entries for. Each company has at most one connection to Kimai, and the company cannot be changed later.","Das Unternehmen, für das diese Verbindung Zeiteinträge importiert. Jedes Unternehmen hat höchstens eine Verbindung zu Kimai, und das Unternehmen lässt sich später nicht ändern."
+Sync released customers,Freigegebene Kunden syncen
+Sync released projects,Freigegebene Projekte syncen
+Sync released activity types,Freigegebene Tätigkeitsarten syncen
+"When ticked, the customers released for this connection go to Kimai. Nothing goes there without a release.","Wenn angehakt, gehen die für diese Verbindung freigegebenen Kunden nach Kimai. Ohne Freigabe geht nichts dorthin."
+"When ticked, the projects of this company released for this connection go to Kimai. Nothing goes there without a release.","Wenn angehakt, gehen die für diese Verbindung freigegebenen Projekte dieses Unternehmens nach Kimai. Ohne Freigabe geht nichts dorthin."
+"When ticked, the activity types released for this connection go to Kimai. Nothing goes there without a release.","Wenn angehakt, gehen die für diese Verbindung freigegebenen Tätigkeitsarten nach Kimai. Ohne Freigabe geht nichts dorthin."
+Kimai customers of this company,Kimai-Kunden dieses Unternehmens
+Used only when another connection leads to the same Kimai: this connection then imports the entries of these customers of Kimai and of no other.,"Wird nur gebraucht, wenn eine andere Verbindung zum selben Kimai führt: Diese Verbindung importiert dann die Einträge dieser Kimai-Kunden und keiner anderen."
+Last fetch,Letzter Abruf
+When Stempelwerk last fetched from Kimai for this company.,Wann Stempelwerk zuletzt für dieses Unternehmen aus Kimai abgerufen hat.
+Last outcome,Letztes Ergebnis
+How that fetch ended. The Kimai Fetch Log holds the details.,Wie dieser Abruf ausging. Die Einzelheiten stehen im Kimai-Abrufprotokoll.
+Connection ID,Verbindungs-ID
+Set once by Stempelwerk; it stays when the company is renamed.,"Von Stempelwerk einmal gesetzt; sie bleibt, wenn das Unternehmen umbenannt wird."
+Instance ID,Instanz-ID
+Set by Stempelwerk; the same for every connection that leads to the same Kimai.,"Von Stempelwerk gesetzt; gleich für alle Verbindungen, die zum selben Kimai führen."
+Kimai Connection,Kimai-Verbindung
+"The connection of one company to Kimai: where its time entries come from, how often and from which day on, and which released master data goes there.","Die Verbindung eines Unternehmens zu Kimai: woher seine Zeiteinträge kommen, wie oft und ab welchem Tag, und welche freigegebenen Stammdaten dorthin gehen."
+Kimai Connection Customer,Kunde der Kimai-Verbindung
+A customer of Kimai whose time entries belong to the company of the connection.,"Ein Kunde in Kimai, dessen Zeiteinträge zum Unternehmen der Verbindung gehören."
+Stempelwerk Release,Stempelwerk-Freigabe
+"The release of one customer, project or activity type for the connection of one company. Without it nothing of the record goes to Kimai.","Die Freigabe eines Kunden, eines Projekts oder einer Tätigkeitsart für die Verbindung eines Unternehmens. Ohne sie geht nichts von dem Datensatz nach Kimai."
+The company whose connection the record is released for.,"Das Unternehmen, für dessen Verbindung der Datensatz freigegeben ist."
+Provider,Anbieter
+Release Key,Freigabeschlüssel
+"Where the record comes from, such as Kimai.","Woher der Datensatz kommt, zum Beispiel aus Kimai."
+The company whose connection the row belongs to.,"Das Unternehmen, zu dessen Verbindung die Zeile gehört."
+Mapping Key,Zuordnungsschlüssel
+"Names the connection, the kind and the Kimai ID; no two rows share it.","Nennt die Verbindung, die Art und die Kimai-ID; keine zwei Zeilen haben denselben."
+The company whose connection the run belongs to.,"Das Unternehmen, zu dessen Verbindung der Lauf gehört."
+Imported for,Importiert für
+The company whose connection fetched the time entry.,"Das Unternehmen, dessen Verbindung den Zeiteintrag abgerufen hat."
+Entry Key,Eintragsschlüssel
+"Names the provider, the instance and the ID of the time entry; no two Timesheets share it.","Nennt den Anbieter, die Instanz und die ID des Zeiteintrags; keine zwei Zeiterfassungen haben denselben."
+"Only a customer, a project or an activity type can be released.","Freigeben lassen sich nur ein Kunde, ein Projekt oder eine Tätigkeitsart."
+A Kimai connection is named like its company. Rename the company instead.,Eine Kimai-Verbindung heißt wie ihr Unternehmen. Benennen Sie stattdessen das Unternehmen um.
+Both companies have a Kimai connection. Delete the one of {0} before you merge them.,"Beide Unternehmen haben eine Kimai-Verbindung. Löschen Sie die von {0}, bevor Sie die Unternehmen zusammenführen."
+A Kimai customer stands twice in the list. Remove one of the rows.,Ein Kimai-Kunde steht zweimal in der Liste. Entfernen Sie eine der Zeilen.
+A project can be released only for the connection of its own company.,Ein Projekt lässt sich nur für die Verbindung seines eigenen Unternehmens freigeben.
+Another connection uses this address for a different Kimai.,Eine andere Verbindung nutzt diese Adresse für ein anderes Kimai.
+"Choose the Kimai customers with the button, so that each row names one.","Wählen Sie die Kimai-Kunden über die Schaltfläche aus, damit jede Zeile einen nennt."
+Customer in no connection,Kunde in keiner Verbindung
+Enabled,Aktiviert
+Enter and save the API token in the Kimai connection of {0} first.,Bitte geben Sie zuerst das API-Token in der Kimai-Verbindung von {0} ein und speichern Sie es.
+Enter and save the Kimai address in the Kimai connection of {0} first.,Bitte geben Sie zuerst die Kimai-Adresse in der Kimai-Verbindung von {0} ein und speichern Sie sie.
+Enter the API token again: the stored one is only used for the address it was saved with.,"Geben Sie das API-Token erneut ein: Das gespeicherte wird nur für die Adresse genutzt, mit der es gespeichert wurde."
+Enter the new Kimai address and the API token.,Geben Sie die neue Kimai-Adresse und das API-Token ein.
+Entries in No Connection,Einträge in keiner Verbindung
+"Entries of a Kimai several connections share whose customer none of them names. They were neither imported nor marked; add the customer to a connection, and its next fetch reads them.","Einträge eines Kimai, das mehrere Verbindungen teilen, deren Kunden keine von ihnen nennt. Sie wurden weder importiert noch markiert; nehmen Sie den Kunden in eine Verbindung auf, dann liest ihr nächster Abruf sie."
+Fetching from Kimai is switched off in the Kimai connection of {0}.,Der Abruf aus Kimai ist in der Kimai-Verbindung von {0} ausgeschaltet.
+Fetching from Kimai is switched off in the Kimai connection.,Der Abruf aus Kimai ist in der Kimai-Verbindung ausgeschaltet.
+Fetching is switched off in every Kimai connection.,Der Abruf ist in jeder Kimai-Verbindung ausgeschaltet.
+"Kimai customer {0} is in no connection, {1} entries wait: {2}","Kimai-Kunde {0} ist in keiner Verbindung, {1} Einträge warten: {2}"
+"Marking entries as exported is switched off in the Kimai connection, so Stempelwerk changes no time entry in Kimai. Switch ""Mark entries as exported after import"" on to take the mark back, or switch ""Release the mark when a Timesheet is deleted"" off to delete the Timesheet and leave its entry marked.","Das Markieren der Einträge als exportiert ist in der Kimai-Verbindung ausgeschaltet, daher ändert Stempelwerk keinen Zeiteintrag in Kimai. Schalten Sie „Einträge nach dem Import als exportiert markieren“ ein, um die Markierung zurückzunehmen, oder schalten Sie „Markierung zurücknehmen, wenn eine Zeiterfassung gelöscht wird“ aus, um die Zeiterfassung zu löschen und ihren Eintrag markiert zu lassen."
+Record type,Datensatzart
+Records,Datensätze
+The Kimai address or the API token is missing in the Kimai connection.,In der Kimai-Verbindung fehlt die Kimai-Adresse oder das API-Token.
+"The Kimai at this address knows none of the mapped customers, so it is a different one.","Das Kimai unter dieser Adresse kennt keinen der zugeordneten Kunden, es ist also ein anderes."
+"The Kimai connection is incomplete: fetching needs the Kimai address, the API token and the start date.","Die Kimai-Verbindung ist unvollständig: Der Abruf braucht die Kimai-Adresse, das API-Token und das Startdatum."
+"The Timesheets and mappings of version 0.3.0 belong to no Kimai connection yet, so nothing is exchanged with Kimai. The Error Log of the update says how to finish the migration.","Die Zeiterfassungen und Zuordnungen der Version 0.3.0 gehören noch zu keiner Kimai-Verbindung, deshalb wird mit Kimai nichts ausgetauscht. Wie Sie die Umstellung abschließen, steht im Fehlerprotokoll der Aktualisierung."
+The company cannot be changed once the row is saved. Delete the row and make a new one.,"Das Unternehmen lässt sich nicht mehr ändern, sobald die Zeile gespeichert ist. Löschen Sie die Zeile und legen Sie eine neue an."
+The company whose connection the record goes to; the Connection ID decides.,"Das Unternehmen, zu dessen Verbindung der Datensatz geht; maßgeblich ist die Verbindungs-ID."
+The company {0} has no Kimai connection.,Das Unternehmen {0} hat keine Kimai-Verbindung.
+"The customer of the project is not in Kimai, and this Kimai connection sends no customers. Switch the customers on in the section Master data sync, or map the customer by hand.","Der Kunde des Projekts ist nicht in Kimai, und diese Kimai-Verbindung sendet keine Kunden. Schalten Sie die Kunden im Abschnitt Stammdaten-Sync ein, oder ordnen Sie den Kunden von Hand zu."
+"The customer of the project is not released for this Kimai connection. Release the customer, and the project is sent with it.","Der Kunde des Projekts ist für diese Kimai-Verbindung nicht freigegeben. Geben Sie den Kunden frei, dann wird das Projekt mit ihm gesendet."
+"The name, or the customer of the project, is not what Kimai holds, and Change in Kimai is switched off in the Kimai connection. The change is sent once the switch is on.","Der Name oder der Kunde des Projekts ist nicht der, den Kimai hat, und „In Kimai ändern“ ist in der Kimai-Verbindung ausgeschaltet. Die Änderung wird gesendet, sobald der Schalter eingeschaltet ist."
+"The project belongs to another company now, so its release for Kimai was taken back. Release it for the new company if it should go to Kimai there.","Das Projekt gehört jetzt zu einem anderen Unternehmen, deshalb wurde seine Freigabe für Kimai zurückgenommen. Geben Sie es für das neue Unternehmen frei, wenn es dort nach Kimai gehen soll."
+The time tracking system this connection leads to.,"Das Zeiterfassungssystem, zu dem diese Verbindung führt."
+These Kimai customers already belong to another connection: {0},Diese Kimai-Kunden gehören schon zu einer anderen Verbindung: {0}
+"This connection has imported Timesheets or mappings of its Kimai, so it cannot lead to another one. If the same Kimai has a new address, choose Move to a new Kimai address in the menu.","Diese Verbindung hat importierte Zeiterfassungen oder Zuordnungen ihres Kimai, sie kann deshalb nicht zu einem anderen führen. Hat dasselbe Kimai eine neue Adresse, wählen Sie im Menü „Auf eine neue Kimai-Adresse umziehen“."
+"This connection has imported Timesheets or mappings, so it cannot be deleted. Switch fetching and the master data sync off instead.","Diese Verbindung hat importierte Zeiterfassungen oder Zuordnungen, sie lässt sich deshalb nicht löschen. Schalten Sie stattdessen den Abruf und den Stammdaten-Sync aus."
+"This row must be named {0}, after its connection, kind and Kimai ID.","Diese Zeile muss nach ihrer Verbindung, Art und Kimai-ID {0} heißen."
+{0} holds too many names. Choose fewer at a time.,{0} enthält zu viele Namen. Wählen Sie weniger auf einmal aus.
+{0} must be a list of names.,{0} muss eine Liste von Namen sein.
+{0} {1} belongs to another company than this connection.,{0} {1} gehört zu einem anderen Unternehmen als diese Verbindung.
+Release for Kimai,Für Kimai freigeben
+Withdraw release,Freigabe zurücknehmen
+Released for Kimai,Für Kimai freigegeben
+Change,Ändern
+{0} · released,{0} · freigegeben
+{0} · not released,{0} · nicht freigegeben
+"{0} · released, sync switched off","{0} · freigegeben, Sync ausgeschaltet"
+Not synced: the customer {0} is not released for this connection.,Wird nicht gesynct: Der Kunde {0} ist für diese Verbindung nicht freigegeben.
+There is no Kimai connection of this project's company that you may use.,"Für das Unternehmen dieses Projekts gibt es keine Kimai-Verbindung, die Sie nutzen dürfen."
+Without the release the record is hidden in Kimai with the next run.,Ohne die Freigabe wird der Datensatz beim nächsten Lauf in Kimai ausgeblendet.
+This connection does not send records of this kind at the moment. The release counts once it does.,"Diese Verbindung sendet Datensätze dieser Art derzeit nicht. Die Freigabe gilt, sobald sie es tut."
+None of these records is released for Kimai.,Keiner dieser Datensätze ist für Kimai freigegeben.
+There is no Kimai connection for the companies of these projects that you may use.,"Für die Unternehmen dieser Projekte gibt es keine Kimai-Verbindung, die Sie nutzen dürfen."
+There is no Kimai connection that you may use.,"Es gibt keine Kimai-Verbindung, die Sie nutzen dürfen."
+Hidden in Kimai with the next run: {0},Beim nächsten Lauf in Kimai ausgeblendet: {0}
+Nothing is hidden in Kimai.,In Kimai wird nichts ausgeblendet.
+Released,Freigegeben
+Already released,Schon freigegeben
+Release withdrawn,Freigabe zurückgenommen
+Was not released,War nicht freigegeben
+Belongs to another company,Gehört einem anderen Unternehmen
+Without permission,Ohne Berechtigung
+Waiting for customers that are not released,Warten auf nicht freigegebene Kunden
+Show these customers,Diese Kunden anzeigen
+Another connection uses this Kimai too. Only entries of the customers listed here are imported.,Eine andere Verbindung nutzt dieses Kimai auch. Importiert werden nur Einträge der hier genannten Kunden.
+Choose Kimai customers,Kimai-Kunden auswählen
+Reading the customers of Kimai …,Kunden aus Kimai werden gelesen …
+No Kimai customer matches the search.,Kein Kimai-Kunde passt zur Suche.
+"{0} (Kimai ID {1}, not found in Kimai)","{0} (Kimai-ID {1}, in Kimai nicht gefunden)"
+{0} · another connection,{0} · andere Verbindung
+Move to a new Kimai address,Auf eine neue Kimai-Adresse umziehen
+New Kimai address,Neue Kimai-Adresse
+Current address: {0},Bisherige Adresse: {0}
+Move connection,Verbindung umziehen
+Only for the same Kimai at another address. Everything imported and mapped stays with this connection. A different Kimai needs a connection of its own.,Nur für dasselbe Kimai unter einer anderen Adresse. Alles Importierte und Zugeordnete bleibt bei dieser Verbindung. Ein anderes Kimai braucht eine eigene Verbindung.
+The move uses the saved settings. Save your changes and go on?,Der Umzug nutzt die gespeicherten Einstellungen. Änderungen speichern und fortfahren?
+The connection now uses {0}.,Die Verbindung nutzt jetzt {0}.
+Open the fetch log,Abrufprotokoll öffnen
+Reconcile master data with Kimai,Stammdaten mit Kimai abgleichen
+Sync master data now,Stammdaten jetzt syncen
+Fetched,Abgerufen
+Not fetched yet,Noch nicht abgerufen
+Fetching on,Abruf an
+Fetching off,Abruf aus
+The information about Stempelwerk could not be loaded.,Die Angaben zu Stempelwerk konnten nicht geladen werden.
+"The settings of version 0.3.0, replaced by the Kimai Connection of each company. Nothing reads them any more.","Die Einstellungen der Version 0.3.0, abgelöst durch die Kimai-Verbindung jedes Unternehmens. Sie werden nicht mehr gelesen."
+Fetching is off,Abruf aus
+There is no Kimai connection of this company that you may use.,"Für dieses Unternehmen gibt es keine Kimai-Verbindung, die Sie nutzen dürfen."
+1 connection is not set up completely,1 Verbindung ist nicht vollständig eingerichtet
+1 more connection,1 weitere Verbindung
+All permitted companies,Alle erlaubten Unternehmen
+Ask an administrator to set up a Kimai connection.,"Bitten Sie einen Administrator, eine Kimai-Verbindung einzurichten."
+Choose a company,Unternehmen wählen
+Companies,Unternehmen
+Company: {0},Unternehmen: {0}
+Connections,Verbindungen
+Create a Kimai connection,Kimai-Verbindung anlegen
+Every company has a connection to Kimai of its own.,Jedes Unternehmen hat seine eigene Verbindung zu Kimai.
+Failed: {0},Gescheitert: {0}
+Open the Kimai connections,Kimai-Verbindungen öffnen
+Retry {0},{0} erneut abrufen
+Show fewer,Weniger anzeigen
+State of the connections,Stand der Verbindungen
+The company in the address cannot be read. Choose a company from the filter.,Das Unternehmen in der Adresse ist nicht lesbar. Wählen Sie ein Unternehmen im Filter.
+"There is no Kimai connection, so nothing is fetched.","Es gibt keine Kimai-Verbindung, deshalb wird nichts abgerufen."
+There is no Kimai connection.,Es gibt keine Kimai-Verbindung.
+These connections fetch nothing new until the points are settled:,"Diese Verbindungen rufen nichts Neues ab, bis die Punkte geklärt sind:"
+This company cannot be shown.,Dieses Unternehmen kann nicht angezeigt werden.
+{0} connections are not set up completely,{0} Verbindungen sind nicht vollständig eingerichtet
+{0} has no entries at {1} in this period. The filter by customer was removed.,{0} hat bei {1} in diesem Zeitraum keine Einträge. Der Filter nach Kunde wurde entfernt.
+{0} more connections,{0} weitere Verbindungen
+{0} of {1} connections failed,{0} von {1} Verbindungen gescheitert
+{0}. The overview was updated.,{0}. Die Übersicht wurde aktualisiert.
+Customer {0} is restricted to other companies than this connection.,Der Kunde {0} ist auf andere Unternehmen als das dieser Verbindung beschränkt.
+A customer that is restricted to other companies cannot be released here.,Ein auf andere Unternehmen beschränkter Kunde lässt sich hier nicht freigeben.
+"The customer is restricted to other companies now, so its release for the Kimai of the companies it left was taken back.","Der Kunde ist jetzt auf andere Unternehmen beschränkt, deshalb wurde seine Freigabe für das Kimai der übrigen Unternehmen zurückgenommen."
+Restricted to other companies,Auf andere Unternehmen beschränkt
+{0} · restricted to other companies,{0} · auf andere Unternehmen beschränkt
+These customers are restricted to companies without a Kimai connection that you may use.,"Diese Kunden sind auf Unternehmen beschränkt, für die es keine Kimai-Verbindung gibt, die Sie nutzen dürfen."
+Enter the API token: Stempelwerk asks this Kimai whether it may use it and its customers.,"Geben Sie das API-Token ein: Stempelwerk fragt dieses Kimai, ob es dieses Kimai und seine Kunden verwenden darf."
+Kimai does not show these customers to the API token: {0},Kimai zeigt dem API-Token diese Kunden nicht: {0}
+"The Kimai customers were taken off the list, because they belong to the former Kimai.","Die Kimai-Kunden wurden aus der Liste genommen, weil sie zum bisherigen Kimai gehören."
+The Kimai customers are changed in the Kimai Connection and not on their own.,Die Kimai-Kunden werden in der Kimai-Verbindung geändert und nicht einzeln.
+A Kimai connection is named like its company.,Eine Kimai-Verbindung heißt wie ihr Unternehmen.
+This company still has Timesheets of a former installation from this Kimai. Create its connection before the others to the same Kimai.,Dieses Unternehmen hat noch Zeiterfassungen einer früheren Installation aus diesem Kimai. Legen Sie seine Verbindung vor den anderen zu demselben Kimai an.
+This company still has Timesheets of a former installation. Enter the address and the API token of the Kimai they came from.,"Dieses Unternehmen hat noch Zeiterfassungen einer früheren Installation. Geben Sie die Adresse und das API-Token des Kimai ein, aus dem sie stammen."
+"This company still has Timesheets of a former installation, and this Kimai knows none of their customers, so it is a different one.","Dieses Unternehmen hat noch Zeiterfassungen einer früheren Installation, und dieses Kimai kennt keinen ihrer Kunden. Es ist also ein anderes."
+Another connection to this Kimai lists no Kimai customers yet. It imports nothing from now on until its customers are chosen in it.,"Eine andere Verbindung zu diesem Kimai nennt noch keine Kimai-Kunden. Sie importiert ab jetzt nichts mehr, bis dort ihre Kunden ausgewählt sind."
+This Kimai is shared now,Dieses Kimai wird jetzt geteilt
+Another company uses this Kimai too. Only someone who may see all of its connections can move one of them.,"Ein weiteres Unternehmen nutzt dieses Kimai. Nur wer alle seine Verbindungen sehen darf, kann eine davon umziehen."

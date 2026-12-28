@@ -3,17 +3,17 @@ import { h } from "vue";
 import EntryList from "../../public/js/import/components/EntryList.vue";
 import EntryRow from "../../public/js/import/components/EntryRow.vue";
 import { entry_row } from "../../public/js/import/entry_list.js";
-import { ENTRIES, LIST, OVERVIEW, OVERVIEW_WITHOUT_MARK } from "./fixtures.js";
+import { COMPANY, ENTRIES, LIST, OVERVIEW, OVERVIEW_WITHOUT_MARK } from "./fixtures.js";
 import { count_of, fake_store, render, text_of } from "./render.js";
 
 const LAYOUTS = ["mobile", "tablet", "desktop"];
-const ROUTE = { period: { month: "2026-12" }, customer: null, state: "all" };
+const ROUTE = { period: { month: "2026-12" }, customer: null, state: "all", company: null };
 const [UNMAPPED, PENDING, STALE] = ENTRIES;
 // The totals of the list: they count the entries it counts.
 const TOTALS = { ...OVERVIEW, totals: { ...OVERVIEW.totals, all: { ...OVERVIEW.totals.all, entries: LIST.total } } };
 
-function one(entry, layout, export_mark = true) {
-	const row = entry_row(entry, { export_mark, locale: "de" });
+function one(entry, layout, export_mark = true, name_company = false) {
+	const row = entry_row(entry, { export_mark, locale: "de", name_company });
 	return render(EntryRow, { props: { row, layout, export_mark } });
 }
 
@@ -39,6 +39,14 @@ describe("EntryRow", () => {
 		expect(html.startsWith("<li")).toBe(true);
 		expect(text_of(html)).toBe("J. Brandt · Beispiel AG 2:00 › Shop · Entwicklung Mapped · Mark pending");
 		expect(html).not.toContain("<button");
+	});
+
+	test("among several companies it names its own: in the second line, and small below the customer from 1200 pixels", async () => {
+		expect(text_of(await one(PENDING, "mobile", true, true))).toContain(`Shop · Entwicklung · ${COMPANY} Mapped`);
+		expect(text_of(await one(PENDING, "tablet", true, true))).toContain(`Entwicklung · J. Brandt · ${COMPANY} 2:00`);
+		const html = await one(PENDING, "desktop", true, true);
+		expect(text_of(html)).toContain(`Beispiel AG ${COMPANY} Shop`);
+		expect(count_of(html, 'role="gridcell"')).toBe(10);
 	});
 
 	test("below 768 pixels an unmapped row names what is missing, the Kimai value in italics, and offers to map", async () => {

@@ -229,9 +229,9 @@ def _series(prefix: str) -> Callable[[], list[str]]:
 
 
 def _settings_tabs() -> list[str]:
-	"""The tabs of the settings form, by the name of their field."""
+	"""The tabs of the form of a connection, by the name of their field."""
 	return frappe.get_all(
-		"DocField", filters={"parent": install.SETTINGS, "fieldtype": "Tab Break"}, pluck="fieldname"
+		"DocField", filters={"parent": install.CONNECTION, "fieldtype": "Tab Break"}, pluck="fieldname"
 	)
 
 
@@ -309,15 +309,15 @@ KINDS = (
 	),
 	Kind("records that name the module", _module_records, _expected_module_records),
 	Kind(
-		"tabs of the settings form",
+		"tabs of the form of a connection",
 		_settings_tabs,
-		lambda: ["tab_connection", "tab_timesheets", "tab_master_data_sync", "tab_about"],
+		lambda: ["tab_connection", "tab_timesheets", "tab_master_data_sync"],
 		exact=True,
 	),
 	Kind(
 		"items of the sidebar",
 		_sidebar_items,
-		lambda: ["Page stempelwerk-dashboard", f"Page {install.PAGE}", f"DocType {install.SETTINGS}"],
+		lambda: ["Page stempelwerk-dashboard", f"Page {install.PAGE}", f"DocType {install.CONNECTION}"],
 		exact=True,
 	),
 	Kind("registered custom fields", install.remaining, _registered_names, exact=True),
@@ -339,7 +339,9 @@ KINDS = (
 		lambda: [f"{install.SETTINGS} kimai_url", f"{install.SETTINGS} fetch_interval"],
 		used=True,
 	),
-	Kind("encrypted passwords", _passwords, lambda: [f"{install.SETTINGS} api_token"], exact=True, used=True),
+	Kind(
+		"encrypted passwords", _passwords, lambda: [f"{install.CONNECTION} api_token"], exact=True, used=True
+	),
 	Kind(
 		"user settings",
 		found_user_settings,
@@ -409,23 +411,24 @@ def make_examples():
 
 	frappe.set_user("Administrator")
 
-	# The settings with an address and a token: their values in Singles, the token in __Auth, and at the removal
-	# the copy Frappe keeps when it deletes the single document.
-	settings = frappe.get_doc(install.SETTINGS)
-	settings.update(
-		{
-			"enabled": 0,
-			"kimai_url": "https://kimai.example.com",
-			"api_token": "invented-token-of-the-removal-check",
-			"fetch_interval": "Hourly",
-		}
+	# A connection with an address and a token, which stands in __Auth, and the values of the settings of 0.3.0, which
+	# the migration leaves in Singles; at the removal, the copy Frappe keeps when it deletes the single document.
+	company = site_data.company()
+	site_data.connection(
+		company,
+		enabled=0,
+		kimai_url="https://kimai.example.com",
+		api_token="invented-token-of-the-removal-check",
+		fetch_interval="Hourly",
 	)
-	settings.save(ignore_permissions=True)
+	for name, value in (("kimai_url", "https://kimai.example.com"), ("fetch_interval", "Hourly")):
+		frappe.db.set_single_value(install.SETTINGS, name, value)
 
 	# A mapping that is changed, commented on, shared and customized.
 	mapping = frappe.get_doc(
 		{
 			"doctype": install.MAPPING,
+			"company": company,
 			"kind": "Customer",
 			"kimai_id": EXAMPLE_KIMAI_ID,
 			"kimai_name": "Invented Customer",
@@ -454,17 +457,20 @@ def make_examples():
 
 	# A fetch log record that someone deleted, which leaves a copy and a counter.
 	moment = datetime.now(UTC)
-	log = kimai_fetch_log.store(FetchResult(started=moment, finished=moment))
+	log = kimai_fetch_log.store(FetchResult(started=moment, finished=moment), company)
 	frappe.delete_doc(install.FETCH_LOG, log, ignore_permissions=True)
 
 	# A note of the master data sync that was deleted as a document, which leaves a copy with the name of its record.
-	note = frappe.get_doc({"doctype": install.SYNC_ITEM, "kind": "Customer", "record": EXAMPLE_CUSTOMER})
+	note = frappe.get_doc(
+		{"doctype": install.SYNC_ITEM, "company": company, "kind": "Customer", "record": EXAMPLE_CUSTOMER}
+	)
 	note.insert(ignore_permissions=True)
 	frappe.delete_doc(install.SYNC_ITEM, note.name, ignore_permissions=True)
 
 	# A record of the sync log that someone deleted, which leaves a copy with the names of the records of its run.
 	sync_log = kimai_sync_log.store(
-		Result(outcomes=(Outcome("Customer", EXAMPLE_CUSTOMER, CREATED),), started=moment, finished=moment)
+		Result(outcomes=(Outcome("Customer", EXAMPLE_CUSTOMER, CREATED),), started=moment, finished=moment),
+		company,
 	)
 	frappe.delete_doc(install.SYNC_LOG, sync_log, ignore_permissions=True)
 

@@ -13,6 +13,7 @@
 			<div v-if="sheet" class="stempelwerk-import__sheet-grip" aria-hidden="true"></div>
 			<form v-if="part" class="stempelwerk-import__mapping-form" novalidate @submit.prevent="save">
 				<h3 id="stempelwerk-import-mapping-title" class="stempelwerk-import__mapping-title">{{ __("Map the {0}", [kimai_label(part)]) }}</h3>
+				<p v-if="names_company(state)" class="stempelwerk-import__mapping-scope">{{ __("Company: {0}", [entry.company]) }}</p>
 				<div v-if="kinds.length > 1" class="stempelwerk-import__mapping-kinds" role="group" :aria-label="__('Missing parts')">
 					<button
 						v-for="each in kinds"
@@ -59,6 +60,7 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { FOCUSABLE, trap_index } from "../dialog.js";
 import { LINK_CONTROL_KEY, create_link_control } from "../link_control.js";
+import { names_company } from "../connections.js";
 import { applies_to, doctype_label, form_error, kimai_label, kind_label, mapping_part, mapping_request } from "../mapping_form.js";
 import { STORE_KEY } from "../store.js";
 
@@ -95,6 +97,7 @@ function mount_control() {
 		label: doctype_label(part.value.doctype),
 		fieldname: "stempelwerk_mapping_target",
 		doctype: part.value.doctype,
+		company: part.value.company,
 		on_change: (value) => (target.value = value),
 	});
 	fallback.value = !control;

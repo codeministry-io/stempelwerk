@@ -18,7 +18,7 @@ from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import BASE_URL, TOKEN, FakeKimai
 from stempelwerk.timesheet_fields import KIMAI_ID
 
-SETTINGS = "Stempelwerk Settings"
+CONNECTION = "Kimai Connection"
 START_DATE = "2026-11-01"
 
 
@@ -32,14 +32,15 @@ class FetchCase(IntegrationTestCase):
 		super().setUp()
 		frappe.set_user("Administrator")
 		# The place a stopped round of marking left for the next one is in the cache, which no rollback empties.
-		frappe.cache.delete_value(export.RESUME_KEY)
-		self.addCleanup(frappe.cache.delete_value, export.RESUME_KEY)
+		self.company = site_data.company()
+		resume = export.resume_key(self.company)
+		frappe.cache.delete_value(resume)
+		self.addCleanup(frappe.cache.delete_value, resume)
 		self.kimai = FakeKimai(token=TOKEN)
 		hook = patch.object(site, "transport", self.kimai.transport())
 		hook.start()
 		self.addCleanup(hook.stop)
 
-		self.company = site_data.company()
 		self.customer = site_data.customer(name="Fetch Test Customer")
 		self.project = site_data.project(name="Fetch Test Project", customer=self.customer)
 		self.activity_type = site_data.activity_type(name="Fetch Test Consulting")
@@ -66,7 +67,11 @@ class FetchCase(IntegrationTestCase):
 	# --- fixtures -------------------------------------------------------------------------------------------------
 
 	def settings(self, **values):
-		doc = frappe.get_single(SETTINGS)
+		"""The connection of the test company, made when it is missing."""
+		if frappe.db.exists(CONNECTION, self.company):
+			doc = frappe.get_doc(CONNECTION, self.company)
+		else:
+			doc = frappe.new_doc(CONNECTION, company=self.company)
 		doc.update(
 			{
 				"enabled": 1,
@@ -74,7 +79,6 @@ class FetchCase(IntegrationTestCase):
 				"api_token": TOKEN,
 				"fetch_interval": "Hourly",
 				"start_date": START_DATE,
-				"company": self.company,
 				"require_employee_mapping": 1,
 				"mark_after_import": int(self.marks_after_import),
 				"release_on_delete": 1,
@@ -83,12 +87,16 @@ class FetchCase(IntegrationTestCase):
 		)
 		doc.save(ignore_permissions=True)
 
+	def mapping_name(self, kind: str, kimai_id: int) -> str:
+		return document_name(site.connection(self.company).connection_id, kind, kimai_id)
+
 	def map(self, kind: str, kimai_id: int, target: str):
 		"""The mapping row of a Kimai thing, replacing one a former run of the site may have left."""
 		self.unmap(kind, kimai_id)
 		frappe.get_doc(
 			{
 				"doctype": "Kimai Mapping",
+				"company": self.company,
 				"kind": kind,
 				"kimai_id": kimai_id,
 				"kimai_name": f"Invented {kind}",
@@ -97,7 +105,7 @@ class FetchCase(IntegrationTestCase):
 		).insert(ignore_permissions=True)
 
 	def unmap(self, kind: str, kimai_id: int):
-		name = document_name(kind, kimai_id)
+		name = self.mapping_name(kind, kimai_id)
 		if frappe.db.exists("Kimai Mapping", name):
 			frappe.delete_doc("Kimai Mapping", name, ignore_permissions=True, force=True)
 
@@ -111,7 +119,7 @@ class FetchCase(IntegrationTestCase):
 	# --- reading back ---------------------------------------------------------------------------------------------
 
 	def run_fetch(self):
-		return fetch.run()
+		return fetch.run(self.company)
 
 	def timesheet(self, entry_id: int):
 		name = frappe.db.get_value("Timesheet", {KIMAI_ID: str(entry_id)})

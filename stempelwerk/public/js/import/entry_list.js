@@ -46,8 +46,9 @@ const MARKS = {
 const NO_MARK = { mark_text: "", mark_short: "", mark_hint: "", mark_tone: null };
 
 // What a row shows of an entry, in every width. With the export mark switched off the row says nothing of the
-// mark. The status is always a text; the colour only goes with it.
-export function entry_row(entry, { export_mark, locale }) {
+// mark. The status is always a text; the colour only goes with it. `name_company` says that the list may hold the
+// entries of several companies, so each names its own.
+export function entry_row(entry, { export_mark, locale, name_company = false }) {
 	const unmapped = entry.state === "unmapped";
 	const missing = entry.missing.filter((kind) => MISSING[kind]);
 	// The value of Kimai the first missing kind waits for, as the line under an unmapped entry names it.
@@ -61,6 +62,7 @@ export function entry_row(entry, { export_mark, locale }) {
 		open_label: __("Open Timesheet {0}", [entry.timesheet]),
 		// Kimai is a name and the number is the entry's: nothing here to translate.
 		kimai: `Kimai ${entry.kimai_id}`,
+		company: name_company ? entry.company || "" : "",
 		date: entry.date,
 		day: day_text(entry.date, locale),
 		duration: clock(entry.hours),
@@ -85,7 +87,7 @@ export function entry_row(entry, { export_mark, locale }) {
 
 // The entries of the list under their days, in the order they come, each day with the server's total of all its
 // matching entries, those on a later page included.
-export function day_groups(list, { export_mark, locale, numbers }) {
+export function day_groups(list, { export_mark, locale, numbers, name_company }) {
 	if (!list) return [];
 	const totals = new Map(list.days.map((day) => [day.date, day]));
 	const groups = new Map();
@@ -99,7 +101,7 @@ export function day_groups(list, { export_mark, locale, numbers }) {
 				rows: [],
 			});
 		}
-		groups.get(entry.date).rows.push(entry_row(entry, { export_mark, locale }));
+		groups.get(entry.date).rows.push(entry_row(entry, { export_mark, locale, name_company }));
 	}
 	return [...groups.values()];
 }

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { reactive } from "vue";
 import {
 	ANNOUNCED_FOR,
 	FETCH_POLL_EVERY,
@@ -12,6 +13,8 @@ import {
 } from "../../public/js/import/store.js";
 
 const TODAY = { month: "2026-12" };
+const NORTH = "Muster Nord GmbH";
+const SOUTH = "Muster Süd GmbH";
 const NOW = new Date(2026, 11, 2, 8, 12);
 
 function total(entries, hours) {
@@ -22,6 +25,7 @@ function overview(overrides = {}) {
 	return {
 		period: { value: "2026-12", first: "2026-12-01", last: "2026-12-31" },
 		customer: null,
+		company: null,
 		export_mark: true,
 		totals: {
 			all: total(3, 4.5),
@@ -51,7 +55,7 @@ const NOTHING = overview({
 });
 
 function entry(number, date = "2026-12-01", overrides = {}) {
-	return { timesheet: `TS-${number}`, kimai_id: number, date, hours: 1.5, state: "mapped", missing: [], ...overrides };
+	return { timesheet: `TS-${number}`, kimai_id: number, date, company: NORTH, hours: 1.5, state: "mapped", missing: [], ...overrides };
 }
 
 function page(number, entries, { total: all = entries.length, days } = {}) {
@@ -71,6 +75,20 @@ const ok = (value) => ({ ok: true, value });
 const failed = (message, extra = {}) => ({ ok: false, error: { message, type: null, refusal: null, refused: null, ...extra } });
 const STALE = { ok: false, stale: true };
 
+// The state of one connection as the server says it, from the facts a test names; that of the only connection where it
+// names no company.
+function connection(facts) {
+	return { company: NORTH, enabled: true, last_run: null, running: false, queued: false, export_mark: true, ...facts };
+}
+
+// The answer of fetch_status with one connection in the facts a test names; one with `connections` stays as it is.
+function told(answer) {
+	return answer.ok && !(answer.value && answer.value.connections) ? ok({ connections: [connection(answer.value)] }) : answer;
+}
+
+const only = (state) => (state.connections ? state.connections[0] : undefined);
+const last_run = (state) => (only(state) ? only(state).last_run : undefined);
+
 // A stand-in for the API module: every call is noted, and answered by the function the test sets for its method.
 function fake_api(answers = {}) {
 	const calls = [];
@@ -78,15 +96,16 @@ function fake_api(answers = {}) {
 	const defaults = {
 		overview: () => ok(overview()),
 		entries: (values) => ok(page(values.page, [entry(values.page)])),
-		setup_status: () => ok({ enabled: true, complete: true, ready: true, problems: [], can_open_settings: true }),
+		setup_status: () => ok({ connections: [{ company: NORTH, enabled: true, complete: true, ready: true, problems: [], can_open_settings: true }], can_create: true }),
 		fetch_status: () => ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }),
-		fetch_now: () => ok({ queued: true, job: "job-1" }),
+		fetch_now: ({ company }) => ok({ connections: [{ company: company || NORTH, queued: true, job: "job-1" }] }),
 		map: () => ok({ mapping: "Project-21", mapped: 0, unmapped: 0, not_saved: 0, affected: [], affected_total: 0, affected_more: false }),
 	};
 	for (const name of Object.keys(defaults)) {
 		api[name] = async (values) => {
 			calls.push([name, values]);
-			return (answers[name] || defaults[name])(values || {});
+			const answer = await (answers[name] || defaults[name])(values || {});
+			return name === "fetch_status" ? told(answer) : answer;
 		};
 	}
 	return api;
@@ -106,6 +125,9 @@ function make(answers, { search = "", options = {} } = {}) {
 		stop_every: () => {},
 		...options,
 	});
+	const on_fetch = store.on_fetch;
+	// The event of the only connection, unless a test names another; an event without a word stays one.
+	store.on_fetch = (payload) => on_fetch(payload && { company: NORTH, ...payload });
 	return { api, store, written, state: store.state, start: () => store.start(search) };
 }
 
@@ -145,13 +167,13 @@ describe("starting", () => {
 	test("before the first answer the page is loading and shows nothing", () => {
 		const { state } = make();
 		expect(state).toMatchObject({
-			route: { period: null, customer: null, state: "all" },
+			route: { period: null, customer: null, state: "all", company: null },
 			status: "loading",
 			loading: false,
 			overview: null,
 			list: null,
 			setup: null,
-			fetch: undefined,
+			connections: null,
 			fetching: false,
 			form: null,
 			announcement: "",
@@ -162,10 +184,10 @@ describe("starting", () => {
 	test("an address without a period opens the running month and says so in the address", async () => {
 		const { api, state, written, start } = make();
 		await start();
-		expect(state.route).toEqual({ period: TODAY, customer: null, state: "all" });
+		expect(state.route).toEqual({ period: TODAY, customer: null, state: "all", company: null });
 		expect(written).toEqual([["period=2026-12", "replace"]]);
-		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: null }]);
-		expect(sent(api, "entries")).toEqual([{ period: TODAY, customer: null, state: "all", page: 1 }]);
+		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: null, company: null }]);
+		expect(sent(api, "entries")).toEqual([{ period: TODAY, customer: null, company: null, state: "all", page: 1 }]);
 		expect(sent(api, "setup_status")).toHaveLength(1);
 		expect(sent(api, "fetch_status")).toHaveLength(1);
 	});
@@ -175,7 +197,7 @@ describe("starting", () => {
 		await start();
 		expect(written).toEqual([]);
 		expect(sent(api, "entries")).toEqual([
-			{ period: { month: "2026-11" }, customer: "CUST-0001", state: "unmapped", page: 1 },
+			{ period: { month: "2026-11" }, customer: "CUST-0001", company: null, state: "unmapped", page: 1 },
 		]);
 		expect(state.status).toBe("ready");
 	});
@@ -185,8 +207,8 @@ describe("starting", () => {
 		await start();
 		expect(state.overview).toEqual(overview());
 		expect(state.list).toEqual({ ...page(1, [entry(1)]), page_size: undefined });
-		expect(state.setup.ready).toBe(true);
-		expect(state.fetch).toEqual({ name: "FETCH-1", status: "success" });
+		expect(state.setup.connections[0].ready).toBe(true);
+		expect(last_run(state)).toEqual({ name: "FETCH-1", status: "success" });
 		expect(state).toMatchObject({ status: "ready", loading: false, list_loading: false, error: null, loaded_at: NOW });
 	});
 
@@ -200,10 +222,10 @@ describe("starting", () => {
 	test("the first run of the fetch may be missing", async () => {
 		const { state, start } = make({ fetch_status: () => ok({ last_run: null }) });
 		await start();
-		expect(state.fetch).toBeNull();
-		const other = make({ fetch_status: () => ok(null) });
+		expect(last_run(state)).toBeNull();
+		const other = make({ fetch_status: () => ok({}) });
 		await other.start();
-		expect(other.state.fetch).toBeNull();
+		expect(last_run(other.state)).toBeNull();
 	});
 });
 
@@ -254,7 +276,7 @@ describe("failures", () => {
 		expect(state.setup).toBeNull();
 		expect(state.setup_error).toEqual({ message: "Not permitted.", type: "PermissionError" });
 		expect(state.fetch_read_error).toBe("No status.");
-		expect(state.fetch).toBeUndefined();
+		expect(last_run(state)).toBeUndefined();
 	});
 
 	test("an answer a newer request has overtaken changes nothing", async () => {
@@ -266,7 +288,7 @@ describe("failures", () => {
 		});
 		await start();
 		expect(state).toMatchObject({ status: "loading", overview: null, list: null, setup: null, setup_error: null });
-		expect(state.fetch).toBeUndefined();
+		expect(last_run(state)).toBeUndefined();
 	});
 });
 
@@ -289,8 +311,8 @@ describe("moving", () => {
 		api.calls.length = 0;
 		await store.set_customer("CUST-0001");
 		expect(written.at(-1)).toEqual(["period=2026-12&customer=CUST-0001", "replace"]);
-		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: "CUST-0001" }]);
-		expect(sent(api, "entries")).toEqual([{ period: TODAY, customer: "CUST-0001", state: "all", page: 1 }]);
+		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: "CUST-0001", company: null }]);
+		expect(sent(api, "entries")).toEqual([{ period: TODAY, customer: "CUST-0001", company: null, state: "all", page: 1 }]);
 	});
 
 	test("a state asks for the entries only: the totals never follow it", async () => {
@@ -299,7 +321,7 @@ describe("moving", () => {
 		api.calls.length = 0;
 		await store.toggle_state("unmapped");
 		expect(written.at(-1)).toEqual(["period=2026-12&state=unmapped", "replace"]);
-		expect(api.calls).toEqual([["entries", { period: TODAY, customer: null, state: "unmapped", page: 1 }]]);
+		expect(api.calls).toEqual([["entries", { period: TODAY, customer: null, company: null, state: "unmapped", page: 1 }]]);
 		await store.toggle_state("unmapped");
 		expect(state.route.state).toBe("all");
 		await store.set_state("mark_set");
@@ -310,7 +332,7 @@ describe("moving", () => {
 		const { store, state, start } = make({}, { search: "?period=2026-12&customer=CUST-0001&state=mapped" });
 		await start();
 		await store.reset_filters();
-		expect(state.route).toEqual({ period: TODAY, customer: null, state: "all" });
+		expect(state.route).toEqual({ period: TODAY, customer: null, state: "all", company: null });
 	});
 
 	test("a change that changes nothing asks nothing and writes nothing", async () => {
@@ -346,7 +368,7 @@ describe("moving", () => {
 		api.calls.length = 0;
 		written.length = 0;
 		await store.apply_query("?period=2026-11&state=mapped");
-		expect(state.route).toEqual({ period: { month: "2026-11" }, customer: null, state: "mapped" });
+		expect(state.route).toEqual({ period: { month: "2026-11" }, customer: null, state: "mapped", company: null });
 		expect(written).toEqual([]);
 		expect(api.calls.map(([name]) => name).sort()).toEqual(["entries", "overview"]);
 		api.calls.length = 0;
@@ -378,6 +400,160 @@ describe("moving", () => {
 	});
 });
 
+describe("the company", () => {
+	const MINE = { customer: "CUST-0001", label: "Muster GmbH", entries: 1, hours: 1, unmapped: 0 };
+	// The overview of each company: the first has the customer, the second has not and has nothing without one.
+	const by_company = ({ company }) => ok(overview({ company, customers: company === SOUTH ? [{ ...MINE, customer: "CUST-0009", label: "Probe KG" }] : [MINE] }));
+
+	test("goes with every read, keeps period and state, and is a change of the same view", async () => {
+		const { api, store, state, written, start } = make({ overview: by_company }, { search: "?period=2026-11&state=mapped" });
+		await start();
+		api.calls.length = 0;
+		await store.set_company(NORTH);
+		expect(state.route).toEqual({ period: { month: "2026-11" }, customer: null, state: "mapped", company: NORTH });
+		expect(sent(api, "overview")).toEqual([{ period: { month: "2026-11" }, customer: null, company: NORTH }]);
+		expect(sent(api, "entries")[0].company).toBe(NORTH);
+		expect(written.at(-1)).toEqual(["period=2026-11&state=mapped&company=Muster+Nord+GmbH", "replace"]);
+		api.calls.length = 0;
+		await store.set_company(NORTH);
+		expect(api.calls).toEqual([]);
+	});
+
+	test("a customer the new company knows stays", async () => {
+		const { store, state, start } = make({ overview: by_company }, { search: "?period=2026-12&customer=CUST-0001" });
+		await start();
+		await store.set_company(NORTH);
+		expect([state.route.customer, state.announcement]).toEqual(["CUST-0001", ""]);
+	});
+
+	test("a customer the new company does not know is let go, and that is said", async () => {
+		const { api, store, state, written, start } = make({ overview: by_company }, { search: "?period=2026-12&customer=CUST-0001&state=mapped" });
+		await start();
+		api.calls.length = 0;
+		await store.set_company(SOUTH);
+		expect(state.route).toEqual({ period: TODAY, customer: null, state: "mapped", company: SOUTH });
+		expect(sent(api, "overview").map((values) => values.customer)).toEqual(["CUST-0001", null]);
+		expect(written.at(-1)).toEqual(["period=2026-12&state=mapped&company=Muster+S%C3%BCd+GmbH", "replace"]);
+		expect(state.announcement).toBe(`Muster GmbH has no entries at ${SOUTH} in this period. The filter by customer was removed.`);
+	});
+
+	test("the same on the state as the page holds it, where Vue hands out its own copies", async () => {
+		const { store, state, start } = make({ overview: by_company }, { search: "?period=2026-12&customer=CUST-0001", options: { reactive } });
+		await start();
+		await store.set_company(SOUTH);
+		expect([state.route.customer, state.announcement.startsWith("Muster GmbH has no entries")]).toEqual([null, true]);
+		await store.fetch_now(SOUTH);
+		await store.on_fetch({ company: SOUTH, last_run: null });
+		expect(state.connections.map((one) => one.company)).toEqual([NORTH, SOUTH]);
+	});
+
+	test("so is the filter of the entries without a customer where there are none", async () => {
+		const { store, state, start } = make({ overview: by_company }, { search: "?period=2026-12&customer=%3Cnone%3E" });
+		await start();
+		await store.set_company(SOUTH);
+		expect(state.route.customer).toBeNull();
+		expect(state.announcement).toContain("Without customer has no entries at");
+		const kept = make({ overview: ({ company }) => ok(overview({ company, without_customer: total(1, 1) })) }, { search: "?period=2026-12&customer=%3Cnone%3E" });
+		await kept.start();
+		await kept.store.set_company(SOUTH);
+		expect(kept.state.route.customer).toBe("<none>");
+	});
+
+	test("a customer unknown to the page is named as the address has it", async () => {
+		const { store, state, start } = make({ overview: by_company }, { search: "?period=2026-12&customer=CUST-0404" });
+		await start();
+		await store.set_company(SOUTH);
+		expect(state.announcement).toStartWith("CUST-0404 has no entries at");
+	});
+
+	test("nothing is let go for all companies, on an answer that failed, or once the page has moved on", async () => {
+		const all = make({ overview: by_company }, { search: `?period=2026-12&customer=CUST-0009&company=${NORTH}` });
+		await all.start();
+		await all.store.set_company(null);
+		expect(all.state.route).toMatchObject({ customer: "CUST-0009", company: null });
+
+		const { api, store, state, start } = make({ overview: by_company }, { search: "?period=2026-12&customer=CUST-0001" });
+		await start();
+		api.answers.overview = () => failed("Lost.");
+		await store.set_company(SOUTH);
+		expect(state.route.customer).toBe("CUST-0001");
+		api.answers.overview = by_company;
+		const first = store.set_company(NORTH);
+		const second = store.set_state("mapped");
+		await Promise.all([first, second]);
+		expect(state.route).toMatchObject({ customer: "CUST-0001", company: NORTH, state: "mapped" });
+	});
+
+	test("the rows find their place whichever of setup and state of the fetches answers last", async () => {
+		const setup = deferred();
+		const run = { name: "FETCH-1", finished: "2026-12-02 08:00:14", status: "success" };
+		const { state, start } = make({
+			setup_status: () => setup.promise,
+			fetch_status: () => ok({ connections: [connection({ last_run: run }), connection({ company: SOUTH, last_run: run })] }),
+		});
+		const started = start();
+		for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
+		expect(state.order.map((row) => row.company)).toEqual([NORTH, SOUTH]);
+		const one = { enabled: true, can_open_settings: true };
+		setup.resolve(ok({ connections: [{ ...one, company: NORTH, ready: true, problems: [] }, { ...one, company: SOUTH, ready: false, problems: ["token_missing"] }], can_create: true }));
+		await started;
+		expect(state.order.map((row) => row.company)).toEqual([SOUTH, NORTH]);
+	});
+
+	test("one fetch for the choice, and one for a row that failed", async () => {
+		const { api, store, state, start } = make({ fetch_status: () => ok({ connections: [connection(), connection({ company: SOUTH })] }) });
+		await start();
+		await store.fetch_now(SOUTH);
+		expect([sent(api, "fetch_now"), state.asked, state.fetching]).toEqual([[{ company: SOUTH }], [SOUTH], true]);
+		await store.on_fetch({ company: SOUTH, last_run: null, running: false, queued: false });
+		await store.set_company(NORTH);
+		await store.fetch_now();
+		expect(sent(api, "fetch_now").at(-1)).toEqual({ company: NORTH });
+	});
+
+	test("several fetches found ended by one reading are said in one sentence", async () => {
+		const ticks = [];
+		const both = (facts, run) => ok({ connections: [NORTH, SOUTH].map((company) => connection({ company, ...facts, last_run: run(company) })) });
+		const { api, store, state, start } = make({ fetch_status: () => both({ running: true }, () => null) }, { options: { every: (run) => ticks.push(run) } });
+		await start();
+		expect(state.fetching).toBe(true);
+		const fine = { name: "FETCH-2", status: "success", counts: { read: 1 } };
+		api.answers.fetch_status = () => both({}, (company) => (company === SOUTH ? { ...fine, status: "failed" } : fine));
+		await ticks[0]();
+		expect(state.announcement).toBe("1 of 2 connections failed. The overview was updated.");
+		await store.fetch_now();
+		api.answers.fetch_status = () => both({ running: true }, () => fine);
+		await store.read_fetch();
+		api.answers.fetch_status = () => both({}, () => fine);
+		await ticks.at(-1)();
+		expect(state.announcement).toBe("The fetch has finished. The overview was updated.");
+	});
+
+	test("a reading while a click is on its way ends nothing", async () => {
+		const ticks = [];
+		const held = deferred();
+		const { api, store, state, start } = make(
+			{ fetch_status: () => ok({ connections: [connection({ running: true }), connection({ company: SOUTH })] }), fetch_now: () => held.promise },
+			{ options: { every: (run) => ticks.push(run) } }
+		);
+		await start();
+		const asked = store.fetch_now(SOUTH);
+		api.calls.length = 0;
+		await ticks[0]();
+		expect(api.calls).toEqual([]);
+		held.resolve(ok({ connections: [{ company: SOUTH, queued: true, job: "job-2" }] }));
+		await asked;
+		expect(state.asked).toEqual([SOUTH]);
+	});
+
+	test("an event of a connection the page does not know yet adds it", async () => {
+		const { store, state, start } = make();
+		await start();
+		await store.on_fetch({ company: SOUTH, enabled: true, last_run: null, running: false, queued: false, export_mark: true });
+		expect(state.connections.map((one) => one.company)).toEqual([NORTH, SOUTH]);
+	});
+});
+
 describe("more entries", () => {
 	function paged() {
 		return make({
@@ -402,7 +578,7 @@ describe("more entries", () => {
 		await start();
 		expect(state.list).toMatchObject({ page: 1, total: 250, remaining: 150, more: true });
 		expect(await store.load_more()).toBe(true);
-		expect(sent(api, "entries").at(-1)).toEqual({ period: TODAY, customer: null, state: "all", page: 2 });
+		expect(sent(api, "entries").at(-1)).toEqual({ period: TODAY, customer: null, company: null, state: "all", page: 2 });
 		expect(state.list).toMatchObject({ page: 2, total: 250, remaining: 50, more: true });
 		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-1", "TS-11", "TS-2", "TS-12"]);
 		expect(state.list.days.map((day) => day.date)).toEqual(["2026-12-02", "2026-12-01"]);
@@ -530,7 +706,7 @@ describe("a state of the fetch that cannot be read", () => {
 		await start();
 		expect(state.fetch_read_error).toBe("No status.");
 		expect(state.fetch_error).toBeNull();
-		expect(state.fetch).toBeUndefined();
+		expect(last_run(state)).toBeUndefined();
 		api.calls.length = 0;
 		await store.read_fetch();
 		expect(state.fetch_read_error).toBe("No status.");
@@ -539,7 +715,7 @@ describe("a state of the fetch that cannot be read", () => {
 		expect(sent(api, "fetch_status")).toHaveLength(2);
 		expect(sent(api, "fetch_now")).toEqual([]);
 		expect(state.fetch_read_error).toBeNull();
-		expect(state.fetch).toEqual({ name: "FETCH-3", status: "success" });
+		expect(last_run(state)).toEqual({ name: "FETCH-3", status: "success" });
 		expect(state.fetching).toBe(false);
 	});
 
@@ -580,7 +756,7 @@ describe("fetching", () => {
 		await start();
 		const asked = store.fetch_now();
 		await store.on_fetch({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false });
-		held.resolve(ok({ queued: true, job: "job-2" }));
+		held.resolve(ok({ connections: [{ company: NORTH, queued: true, job: "job-2" }] }));
 		expect(await asked).toBe(true);
 		expect(state.fetching).toBe(true);
 	});
@@ -591,7 +767,7 @@ describe("fetching", () => {
 		await start();
 		const asked = store.fetch_now();
 		store.stop();
-		held.resolve(ok({ queued: true, job: "job-2" }));
+		held.resolve(ok({ connections: [{ company: NORTH, queued: true, job: "job-2" }] }));
 		await asked;
 		expect(state.fetching).toBe(false);
 	});
@@ -603,7 +779,7 @@ describe("fetching", () => {
 		expect(await store.fetch_now()).toBe(false);
 		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
 		await started;
-		expect([state.fetch.name, state.fetch_mark, state.fetching, state.fetch_error]).toEqual(["FETCH-1", true, false, "Switched off."]);
+		expect([last_run(state).name, only(state).export_mark, state.fetching, state.fetch_error]).toEqual(["FETCH-1", true, false, "Switched off."]);
 	});
 
 	test("an answer asked for before the click does not replace the run an event named since", async () => {
@@ -616,7 +792,7 @@ describe("fetching", () => {
 		await store.on_fetch({ last_run: { name: "FETCH-2", status: "success" }, running: false, queued: false });
 		held.resolve(ok({ last_run: { name: "FETCH-1", status: "success" }, running: false, queued: false, export_mark: true }));
 		await back;
-		expect(state.fetch.name).toBe("FETCH-2");
+		expect(last_run(state).name).toBe("FETCH-2");
 	});
 
 	test("a fetch the server refuses says why and is over", async () => {
@@ -639,7 +815,7 @@ describe("fetching", () => {
 		await store.on_fetch({ last_run: run, running: false, queued: false, export_mark: true });
 		expect(state.fetching).toBe(false);
 		expect(state.fetch_error).toBeNull();
-		expect(state.fetch).toEqual(run);
+		expect(last_run(state)).toEqual(run);
 		expect(sent(api, "overview")).toHaveLength(1);
 		expect(sent(api, "entries").map((values) => [values.state, values.page])).toEqual([
 			["mapped", 1],
@@ -664,13 +840,13 @@ describe("fetching", () => {
 
 	test("the state of the fetch says whether the export mark is on, before and after a run", async () => {
 		const { store, state, start } = make({ fetch_status: () => ok({ last_run: null, running: false, queued: false, export_mark: false }) });
-		expect(state.fetch_mark).toBeNull();
+		expect(state.connections).toBeNull();
 		await start();
-		expect(state.fetch_mark).toBe(false);
+		expect(only(state).export_mark).toBe(false);
 		await store.on_fetch({ last_run: null, running: false, queued: false, export_mark: true });
-		expect(state.fetch_mark).toBe(true);
+		expect(only(state).export_mark).toBe(true);
 		await store.on_fetch({ last_run: null });
-		expect(state.fetch_mark).toBe(true);
+		expect(only(state).export_mark).toBe(true);
 	});
 
 	test("a run that ended while another fetch still waits leaves the fetch under way", async () => {
@@ -719,9 +895,9 @@ describe("fetching", () => {
 		const { store, state, start } = make();
 		await start();
 		await store.on_fetch(undefined);
-		expect(state.fetch).toEqual({ name: "FETCH-1", status: "success" });
+		expect(last_run(state)).toEqual({ name: "FETCH-1", status: "success" });
 		await store.on_fetch({ last_run: null });
-		expect(state.fetch).toBeNull();
+		expect(last_run(state)).toBeNull();
 	});
 
 	test("reloading several pages stops at the page that fails and keeps the list", async () => {
@@ -923,7 +1099,7 @@ describe("a fetch whose result never arrives", () => {
 		api.answers.fetch_status = () => ok(IDLE);
 		await time.tick();
 		expect(state.fetching).toBe(false);
-		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(last_run(state)).toEqual(IDLE.last_run);
 		expect(sent(api, "overview")).toHaveLength(1);
 		expect(sent(api, "entries")).toHaveLength(1);
 		expect(state.announcement).toBe("The fetch has finished: 4 read. The overview was updated.");
@@ -964,7 +1140,7 @@ describe("a fetch whose result never arrives", () => {
 		api.calls.length = 0;
 		held.resolve(ok({ last_run: { name: "FETCH-OLD", status: "success" }, running: false, queued: false, export_mark: true }));
 		await tick;
-		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(last_run(state)).toEqual(IDLE.last_run);
 		expect(api.calls).toEqual([]);
 	});
 
@@ -1053,7 +1229,7 @@ describe("a fetch whose result never arrives", () => {
 		expect(sent(api, "fetch_now")).toEqual([]);
 		expect(sent(api, "overview")).toHaveLength(1);
 		expect(sent(api, "entries")).toHaveLength(1);
-		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(last_run(state)).toEqual(IDLE.last_run);
 		expect(state.overview.customer).toBe("after");
 		expect(state.list.entries).toEqual([entry(1), entry(7)]);
 		expect(state.fresh).toEqual(["TS-7"]);
@@ -1076,7 +1252,7 @@ describe("a fetch whose result never arrives", () => {
 		await time.tick();
 		expect(sent(api, "overview")).toHaveLength(1);
 		expect(sent(api, "entries")).toHaveLength(1);
-		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(last_run(state)).toEqual(IDLE.last_run);
 	});
 
 	test("a result the event brought after the reading gave up is not taken a second time", async () => {
@@ -1099,7 +1275,7 @@ describe("a fetch whose result never arrives", () => {
 		held.resolve(ok(IDLE));
 		await reading;
 		expect(api.calls).toEqual([]);
-		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(last_run(state)).toEqual(IDLE.last_run);
 	});
 
 	test("a state that could not be read with no fetch followed is read again alone: nothing else is loaded", async () => {
@@ -1109,7 +1285,7 @@ describe("a fetch whose result never arrives", () => {
 		api.answers.fetch_status = () => ok(IDLE);
 		await store.read_fetch();
 		expect(api.calls.map(([name]) => name)).toEqual(["fetch_status"]);
-		expect(state.fetch).toEqual(IDLE.last_run);
+		expect(last_run(state)).toEqual(IDLE.last_run);
 	});
 
 	test("the page that goes lets go of the interval, and nothing is set after it", async () => {
@@ -1127,7 +1303,7 @@ describe("a fetch whose result never arrives", () => {
 });
 
 describe("saving a mapping", () => {
-	const REQUEST = { kind: "Project", kimai_id: 21, target: "PROJ-0001" };
+	const REQUEST = { company: NORTH, kind: "Project", kimai_id: 21, target: "PROJ-0001" };
 	const WAITING = { state: "unmapped", missing: ["Project"], project: { value: null, label: null, kimai: { id: 21, name: "Website" } } };
 	const rows = () => [entry(1, "2026-12-02", WAITING), entry(2, "2026-12-02", WAITING), entry(3, "2026-12-01")];
 	const result = (overrides = {}) => ({
@@ -1316,16 +1492,16 @@ describe("the entry that held the focus", () => {
 		expect(state.focus_request).toEqual({ key: "TS-2" });
 		hold.resolve();
 		await resumed;
-		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: null }]);
+		expect(sent(api, "overview")).toEqual([{ period: TODAY, customer: null, company: null }]);
 		expect(sent(api, "entries").map((values) => values.page)).toEqual([1, 2]);
-		expect(sent(api, "entries")[0]).toEqual({ period: TODAY, customer: null, state: "mapped", page: 1 });
+		expect(sent(api, "entries")[0]).toEqual({ period: TODAY, customer: null, company: null, state: "mapped", page: 1 });
 		expect(sent(api, "fetch_status")).toHaveLength(1);
 		expect(sent(api, "setup_status")).toEqual([]);
 		expect(state.list.entries.map((each) => each.timesheet)).toEqual(["TS-21", "TS-22"]);
 		expect(state.list.page).toBe(2);
 		expect(state.overview.customers).toEqual([]);
-		expect(state.fetch).toEqual({ name: "FETCH-2", status: "success" });
-		expect(state.fetch_mark).toBe(false);
+		expect(last_run(state)).toEqual({ name: "FETCH-2", status: "success" });
+		expect(only(state).export_mark).toBe(false);
 		expect(state.active_entry).toBe("TS-2");
 	});
 

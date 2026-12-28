@@ -2,8 +2,9 @@
 
 Stempelwerk is a Frappe app that keeps time tracked in [Kimai](https://www.kimai.org) in ERPNext 16. It fetches
 finished time entries through Kimai's REST API, keeps each one as an ERPNext Timesheet, marks it as exported in
-Kimai, and shows what it imported on a page of its own. Billing the Timesheets stays with ERPNext. Switched on, it
-also keeps the customers, projects and activity types of ERPNext in Kimai, so the time booked there arrives
+Kimai, and shows what it imported on a page of its own. Billing the Timesheets stays with ERPNext. Each company
+has a Kimai connection of its own; several may share one Kimai. Switched on, the app also keeps the released customers,
+projects and activity types of ERPNext in Kimai, so the time booked there arrives
 mapped.
 
 This site is the documentation of the app: the pages below and three diagrams, each drawn from the code and
@@ -11,15 +12,15 @@ linked to the lines it stands for.
 
 ## Documentation
 
-- [The app](app.md): installing, every setting with the switches for Kimai, the token, the schedule, the export
-  mark, deleting a Timesheet, the fetch log, mappings, roles, the fields on Timesheet and on Customer, Project and
-  Activity Type, removing the app and what changes for a site that ran version 0.1.0.
+- [The app](app.md): installing, the Kimai Connection of each company with every setting, several companies in one
+  Kimai, the token, the schedule, the export mark, deleting a Timesheet, the fetch log, mappings, roles, the fields on
+  Timesheet, removing the app, and [the migration from version 0.3.0](app.md#coming-from-version-030).
 - [The master data sync](sync.md): what goes from ERPNext to Kimai for a customer, a project and an activity type
-  and what never does, the modes and switches, the way from a save to Kimai, hiding and showing, the
+  and what never does, releasing records, the switches, the way from a save to Kimai, hiding and showing, the
   reconciliation with a Kimai that holds records already, the sync log, every reason code and the known limits.
 - [The import overview](overview.md): the page, its calls, states and filters, who may read, fetch and map, and the
   way from a Timesheet to an invoice with ERPNext's own means.
-- [Kimai](kimai.md): every assumption about the Kimai API with its source in Kimai 2.74.0, and the permissions the
+- [Kimai](kimai.md): every assumption about the Kimai API with its source in Kimai 2.77.0, and the permissions the
   role of the token's user needs for the import and for the master data sync.
 - [Development](development.md): the layers, the checks and the rebuilt Kimai of the tests.
 

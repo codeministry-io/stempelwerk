@@ -11,6 +11,7 @@ import {
 	has_filters,
 	history_mode,
 	is_no_customer,
+	parse_company,
 	parse_customer,
 	parse_period,
 	parse_query,
@@ -18,6 +19,7 @@ import {
 	reset_filters,
 	same_route,
 	serialise,
+	set_company,
 	set_customer,
 	set_state,
 	shift_period,
@@ -27,7 +29,7 @@ import {
 import contract from "./contract.json";
 
 function route(overrides = {}) {
-	return { period: { month: "2026-12" }, customer: null, state: "all", ...overrides };
+	return { period: { month: "2026-12" }, customer: null, state: "all", company: null, ...overrides };
 }
 
 describe("the contract", () => {
@@ -36,8 +38,8 @@ describe("the contract", () => {
 		expect(NO_CUSTOMER).toBe(contract.no_customer);
 		expect(MAX_NAME).toBe(contract.max_name);
 		expect(MAX_PERIOD_DAYS).toBe(contract.max_period_days);
-		expect(QUERY_KEYS).toEqual(["period", "customer", "state"]);
-		expect(contract.methods.find((method) => method.name === "entries").arguments).toEqual([...QUERY_KEYS, "page"]);
+		expect(QUERY_KEYS).toEqual(["period", "customer", "state", "company"]);
+		expect(contract.methods.find((method) => method.name === "entries").arguments).toEqual(["period", "customer", "state", "page", "company"]);
 		expect(contract.period_forms).toEqual(["YYYY-MM", "YYYY-MM-DD..YYYY-MM-DD"]);
 	});
 });
@@ -152,31 +154,33 @@ describe("the customer", () => {
 
 describe("the address", () => {
 	test("an empty address is every customer and every state, the period still to be named", () => {
-		expect(parse_query("")).toEqual({ period: null, customer: null, state: "all" });
-		expect(parse_query(undefined)).toEqual({ period: null, customer: null, state: "all" });
+		expect(parse_query("")).toEqual({ period: null, customer: null, state: "all", company: null });
+		expect(parse_query(undefined)).toEqual({ period: null, customer: null, state: "all", company: null });
 	});
 
 	test("period, customer and state are read with or without the question mark", () => {
-		const expected = { period: { month: "2026-12" }, customer: "Muster GmbH", state: "unmapped" };
+		const expected = { period: { month: "2026-12" }, customer: "Muster GmbH", state: "unmapped", company: null };
 		expect(parse_query("?period=2026-12&customer=Muster+GmbH&state=unmapped")).toEqual(expected);
 		expect(parse_query("period=2026-12&customer=Muster%20GmbH&state=unmapped")).toEqual(expected);
 		expect(parse_query("?customer=%3Cnone%3E&state=mark_pending")).toEqual({
 			period: null,
 			customer: "<none>",
 			state: "mark_pending",
+			company: null,
 		});
 	});
 
 	test("a value that is none of the accepted forms falls back to its default", () => {
-		expect(parse_query("?period=december&customer=+&state=ready")).toEqual({ period: null, customer: null, state: "all" });
-		expect(parse_query("?state=Mapped")).toEqual({ period: null, customer: null, state: "all" });
+		expect(parse_query("?period=december&customer=+&state=ready")).toEqual({ period: null, customer: null, state: "all", company: null });
+		expect(parse_query("?state=Mapped")).toEqual({ period: null, customer: null, state: "all", company: null });
 	});
 
 	test("a key given twice is ambiguous and counts as missing", () => {
-		expect(parse_query("?period=2026-11&period=2026-12&state=mapped&state=unmapped&customer=A&customer=B")).toEqual({
+		expect(parse_query("?period=2026-11&period=2026-12&state=mapped&state=unmapped&customer=A&customer=B&company=C&company=D")).toEqual({
 			period: null,
 			customer: null,
 			state: "all",
+			company: null,
 		});
 	});
 
@@ -193,6 +197,16 @@ describe("the address", () => {
 		expect(serialise(route({ period: { first: "2026-12-01", last: "2026-12-14" } }))).toBe(
 			"period=2026-12-01..2026-12-14"
 		);
+	});
+
+	test("the company is a key of its own, left out for all of them, and changes the same view", () => {
+		expect(serialise(route({ company: "A & B KG", state: "mapped" }))).toBe("period=2026-12&state=mapped&company=A+%26+B+KG");
+		expect(parse_query("?period=2026-12&state=mapped&company=A+%26+B+KG")).toEqual(route({ company: "A & B KG", state: "mapped" }));
+		expect(parse_query("?period=2026-12&company=+")).toEqual(route());
+		expect(parse_company("x".repeat(141))).toBeNull();
+		// The value that stands for no customer names no company.
+		expect(parse_company(NO_CUSTOMER)).toBeNull();
+		expect(history_mode(route(), route({ company: "B" }))).toBe("replace");
 	});
 
 	test("what is written is read back unchanged", () => {
@@ -247,6 +261,19 @@ describe("changes", () => {
 		expect(has_filters(route({ state: "mapped" }))).toBe(true);
 		expect(reset_filters(route({ customer: "A", state: "mapped" }))).toEqual(route());
 	});
+
+	test("resetting the filters lifts the company too, which is a filter like the others", () => {
+		expect(has_filters(route({ company: "Muster Nord GmbH" }))).toBe(true);
+		expect(reset_filters(route({ company: "Muster Nord GmbH", state: "mapped" }))).toEqual(route());
+	});
+
+	test("a company is chosen by name, all by null, and period, customer and state stay", () => {
+		const before = route({ customer: "A", state: "unmapped" });
+		expect(set_company(before, " Muster Nord GmbH ")).toEqual({ ...before, company: "Muster Nord GmbH" });
+		expect(set_company(route({ company: "B", state: "mapped" }), null)).toEqual(route({ state: "mapped" }));
+		expect(set_company(before, "  ")).toBe(before);
+		expect(change_period(route({ company: "B" }), { month: "2026-11" }).company).toBe("B");
+	});
 });
 
 // The desk's router copies every query parameter of the address into the global frappe.route_options whenever it
@@ -255,8 +282,8 @@ describe("changes", () => {
 // its filters or defaults.
 describe("the desk's route options", () => {
 	test("the page's own keys leave them when they hold what the address holds", () => {
-		const options = { period: "2026-12", customer: "CUST-0001", state: "unmapped" };
-		expect(forget_route_options(options, "?period=2026-12&customer=CUST-0001&state=unmapped")).toBe(options);
+		const options = { period: "2026-12", customer: "CUST-0001", state: "unmapped", company: "Muster Nord GmbH" };
+		expect(forget_route_options(options, "?period=2026-12&customer=CUST-0001&state=unmapped&company=Muster+Nord+GmbH")).toBe(options);
 		expect(options).toEqual({});
 	});
 

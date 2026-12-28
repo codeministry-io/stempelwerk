@@ -4,13 +4,21 @@ No bench and no socket: the fake is plugged into `KimaiClient` as its transport.
 Kimai 2.74.0 the fake claims to give; the Kimai source lines behind each one are named in fake_kimai.py.
 """
 
+import dataclasses
 import json
 import urllib.parse
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from stempelwerk.kimai.client import ErrorCode, KimaiClient, KimaiError, Request, TimesheetQuery
+from stempelwerk.kimai.client import (
+	ErrorCode,
+	KimaiClient,
+	KimaiError,
+	Request,
+	TimesheetQuery,
+	TransportError,
+)
 from stempelwerk.kimai.records import parse_entry, parse_page
 from stempelwerk.tests.fake_kimai import (
 	BASE_URL,
@@ -19,7 +27,9 @@ from stempelwerk.tests.fake_kimai import (
 	SYNC_PERMISSIONS,
 	TOKEN,
 	FakeKimai,
+	FakeKimaiNetwork,
 	LoggedRequest,
+	NetworkRequest,
 )
 
 PLUS_ONE = timezone(timedelta(hours=1))
@@ -1100,3 +1110,248 @@ def test_an_entry_shows_whether_its_project_customer_and_activity_are_visible():
 		shown["project"]["customer"]["visible"],
 		shown["activity"]["visible"],
 	) == (True, True, True)
+
+
+# --- ids a test chooses -------------------------------------------------------------------------------------------
+
+
+def test_a_builder_takes_the_id_a_test_chooses_and_counts_on_from_it():
+	fake = FakeKimai()
+
+	assert (fake.add_user("jane.doe", id=7), fake.add_user("next.user")) == (7, 8)
+	assert (fake.add_customer("Example Bakery Ltd", id=7), fake.add_customer("Next Customer")) == (7, 100)
+	assert (fake.add_project("Shop", customer=7, id=700), fake.add_project("Next Project")) == (700, 701)
+	assert (fake.add_activity("Design", id=700), fake.add_activity("Next Activity")) == (700, 701)
+	assert (fake.add_entry(id=7), fake.add_entry(id=2_000_000), fake.add_entry()) == (7, 2_000_000, 2_000_001)
+	assert fake.add_customer("Lower again", id=8) == 8
+
+
+def test_an_id_that_is_taken_or_no_id_is_refused_by_the_builder():
+	fake = FakeKimai()
+	fake.add_customer("Example Bakery Ltd", id=7)
+
+	with pytest.raises(ValueError, match="customer 7 exists already"):
+		fake.add_customer("Another Example Ltd", id=7)
+	with pytest.raises(ValueError, match="positive"):
+		fake.add_customer("Another Example Ltd", id=0)
+	assert fake.customer(7).name == "Example Bakery Ltd"
+
+
+def test_the_default_begin_follows_the_order_of_creation_whatever_the_ids():
+	fake = FakeKimai()
+	ids = [fake.add_entry(), fake.add_entry(id=2_000_000), fake.add_entry(id=7)]
+
+	assert [fake.entry(entry).begin for entry in ids] == [
+		datetime(2026, 11, 2, hour, 0, tzinfo=PLUS_ONE) for hour in (8, 10, 12)
+	]
+
+
+# --- one address of its own ---------------------------------------------------------------------------------------
+
+NORTH_URL = "https://north.example.com"
+SOUTH_URL = "https://south.example.com:8443/kimai"
+NORTH_TOKEN = "invented-north-token-51c7"
+SOUTH_TOKEN = "invented-south-token-9e02"
+
+
+def client_at(transport, address: str, token: str) -> KimaiClient:
+	"""The real client as a connection builds it: from an address and a token, not from the instance."""
+	return KimaiClient(address, token, transport=transport)
+
+
+@pytest.mark.parametrize(
+	"asked",
+	[
+		"https://other.example.com:8443/kimai",
+		"https://south.example.com/kimai",
+		"https://south.example.com:8443",
+		"https://south.example.com:8443/kimai2",
+		"https://south.example.com:8443/Kimai",
+		"http://south.example.com:8443/kimai",
+	],
+)
+def test_an_instance_answers_only_under_its_own_host_port_and_prefix(asked):
+	fake = FakeKimai(token=SOUTH_TOKEN, base_url=SOUTH_URL)
+
+	assert client_at(fake.transport(), SOUTH_URL, SOUTH_TOKEN).version().version_id == 27400
+	error = failure(client_at(fake.transport(), asked, SOUTH_TOKEN).version)
+
+	assert error.code is ErrorCode.UNREACHABLE
+	assert fake.requests == [LoggedRequest("GET", "/api/version")]
+
+
+@pytest.mark.parametrize(
+	("own", "asked"),
+	[
+		("https://north.example.com/", "https://north.example.com"),
+		("https://north.example.com/kimai/api/", "https://north.example.com/kimai"),
+		("https://north.example.com", "https://NORTH.example.com:443/"),
+		("https://North.example.com:443", "https://north.example.com"),
+		("http://localhost", "http://localhost:80"),
+	],
+)
+def test_the_same_address_written_differently_reaches_the_same_instance(own, asked):
+	fake = FakeKimai(base_url=own)
+	network = FakeKimaiNetwork(fake)
+
+	assert client_at(fake.transport(), asked, TOKEN).version().version_id == 27400
+	assert client_at(network.transport(), asked, TOKEN).version().version_id == 27400
+	assert network.requests == [NetworkRequest(fake.address, "GET", "/api/version", TOKEN)]
+
+
+# --- several instances behind one transport -----------------------------------------------------------------------
+
+
+def two_instances() -> tuple[FakeKimai, FakeKimai, FakeKimaiNetwork]:
+	north = FakeKimai(token=NORTH_TOKEN, base_url=NORTH_URL)
+	south = FakeKimai(token=SOUTH_TOKEN, base_url=SOUTH_URL)
+	return north, south, FakeKimaiNetwork(north, south)
+
+
+def test_the_network_keeps_identical_ids_of_two_instances_apart():
+	north, south, network = two_instances()
+	for fake, name in ((north, "North"), (south, "South")):
+		user = fake.add_user(f"{name.lower()}.worker", id=7)
+		customer = fake.add_customer(f"{name} Example Ltd", id=7)
+		project = fake.add_project(f"{name} Project", customer=customer, id=7)
+		activity = fake.add_activity(f"{name} Work", id=7)
+		fake.add_entry(user=user, project=project, activity=activity, description=f"{name} entry", id=7)
+
+	def read(address, token):
+		(page,) = client_at(network.transport(), address, token).timesheet_pages()
+		(entry,) = parse_page(page.entries).entries
+		assert {entry.id, entry.user.id, entry.project.customer.id, entry.project.id, entry.activity.id} == {
+			7
+		}
+		return (
+			entry.user.username,
+			entry.project.customer.name,
+			entry.project.name,
+			entry.activity.name,
+			entry.description,
+		)
+
+	assert read(NORTH_URL, NORTH_TOKEN) == (
+		"north.worker",
+		"North Example Ltd",
+		"North Project",
+		"North Work",
+		"North entry",
+	)
+	assert read(SOUTH_URL, SOUTH_TOKEN) == (
+		"south.worker",
+		"South Example Ltd",
+		"South Project",
+		"South Work",
+		"South entry",
+	)
+
+	client_at(network.transport(), SOUTH_URL, SOUTH_TOKEN).set_exported(7, True)
+	assert (north.entry(7).exported, south.entry(7).exported) == (False, True)
+
+
+def test_instances_count_their_automatic_ids_each_on_their_own():
+	north, south, _ = two_instances()
+	assert north.add_entry() == south.add_entry()
+	assert north.add_customer("North Example Ltd") == south.add_customer("South Example Ltd")
+
+
+def test_one_host_can_serve_an_instance_at_its_root_and_one_below_a_prefix():
+	root = FakeKimai(token=NORTH_TOKEN, base_url="https://www.example.com")
+	below = FakeKimai(token=SOUTH_TOKEN, base_url="https://www.example.com/kimai")
+	network = FakeKimaiNetwork(root, below)
+
+	client_at(network.transport(), root.base_url, NORTH_TOKEN).version()
+	client_at(network.transport(), below.base_url, SOUTH_TOKEN).me()
+
+	assert root.requests == [LoggedRequest("GET", "/api/version")]
+	assert below.requests == [LoggedRequest("GET", "/api/users/me")]
+
+
+def test_the_network_records_every_request_in_order_with_its_address_and_token():
+	north, south, network = two_instances()
+	entry = south.add_entry()
+	transport = network.transport()
+
+	client_at(transport, SOUTH_URL + "/", SOUTH_TOKEN).set_exported(entry, True)
+	client_at(transport, NORTH_URL, NORTH_TOKEN).version()
+	# The token of the other instance: refused, and recorded as it was sent.
+	assert failure(client_at(transport, NORTH_URL, SOUTH_TOKEN).version).code is ErrorCode.TOKEN_REFUSED
+	assert (
+		failure(client_at(transport, "https://Nowhere.example.com/k/", NORTH_TOKEN).version).code
+		is ErrorCode.UNREACHABLE
+	)
+
+	assert network.requests == [
+		NetworkRequest(SOUTH_URL, "GET", f"/api/timesheets/{entry}", SOUTH_TOKEN),
+		NetworkRequest(SOUTH_URL, "PATCH", f"/api/timesheets/{entry}/export", SOUTH_TOKEN),
+		NetworkRequest(NORTH_URL, "GET", "/api/version", NORTH_TOKEN),
+		NetworkRequest(NORTH_URL, "GET", "/api/version", SOUTH_TOKEN),
+		NetworkRequest("https://nowhere.example.com/k", "GET", "/api/version", NORTH_TOKEN),
+	]
+	assert (len(north.requests), len(south.requests)) == (2, 2)
+	with pytest.raises(dataclasses.FrozenInstanceError):
+		network.requests[0].token = "changed"
+
+
+@pytest.mark.parametrize(
+	("headers", "token"),
+	[
+		({}, None),
+		({"Authorization": "Basic aW52ZW50ZWQ="}, None),
+		({"authorization": f"Bearer {NORTH_TOKEN}"}, NORTH_TOKEN),
+	],
+)
+def test_the_recorded_token_is_the_bearer_token_that_was_sent_or_none(headers, token):
+	_, _, network = two_instances()
+	network.transport()(Request(method="GET", url=f"{NORTH_URL}/api/ping", headers=headers))
+	assert [request.token for request in network.requests] == [token]
+
+
+def test_an_address_outside_the_api_is_recorded_and_answered_by_nobody():
+	_, _, network = two_instances()
+	with pytest.raises(TransportError) as caught:
+		network.transport()(Request(method="GET", url=f"{NORTH_URL}/login", headers={}))
+	assert caught.value.code is ErrorCode.UNREACHABLE
+	assert network.requests == [NetworkRequest(NORTH_URL, "GET", "/login", None)]
+
+
+def test_an_instance_that_is_down_is_unreachable_until_it_is_up_again():
+	north, _, network = two_instances()
+	# Taken before the outage: a client that exists already sees it as well.
+	at_north = client_at(network.transport(), NORTH_URL, NORTH_TOKEN)
+	at_south = client_at(network.transport(), SOUTH_URL, SOUTH_TOKEN)
+
+	network.down(north)
+	network.down(north)
+	assert failure(at_north.version).code is ErrorCode.UNREACHABLE
+	assert at_south.version().version_id == 27400
+	assert north.requests == []
+
+	network.up(north)
+	network.up(north)
+	assert at_north.version().version_id == 27400
+	assert [(request.base_url, request.token) for request in network.requests] == [
+		(NORTH_URL, NORTH_TOKEN),
+		(SOUTH_URL, SOUTH_TOKEN),
+		(NORTH_URL, NORTH_TOKEN),
+	]
+
+
+def test_an_instance_that_moves_is_found_under_its_new_address_alone():
+	north, _, network = two_instances()
+	north.base_url = "https://moved.example.com"
+
+	assert client_at(network.transport(), north.base_url, NORTH_TOKEN).version().version_id == 27400
+	assert (
+		failure(client_at(network.transport(), NORTH_URL, NORTH_TOKEN).version).code is ErrorCode.UNREACHABLE
+	)
+
+
+def test_the_network_refuses_two_instances_at_one_address_and_a_stranger():
+	north, _, network = two_instances()
+	with pytest.raises(ValueError, match="share the address"):
+		FakeKimaiNetwork(north, FakeKimai(base_url="https://NORTH.example.com:443/"))
+	for change in (network.down, network.up):
+		with pytest.raises(ValueError, match="not in this network"):
+			change(FakeKimai(base_url=NORTH_URL))

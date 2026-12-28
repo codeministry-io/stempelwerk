@@ -1,4 +1,4 @@
-"""Creating, changing and hiding in Kimai are switched on and off one by one in the Stempelwerk Settings, and an
+"""Creating, changing and hiding in Kimai are switched on and off one by one in a Kimai Connection, and an
 action that is switched off sends no call of its kind to Kimai.
 
 The three actions, as the fake Kimai sees them: a create is a POST; taking over a record Kimai holds already sends
@@ -12,12 +12,12 @@ from unittest.mock import patch
 
 import frappe
 
-from stempelwerk import install, settings_rules
+from stempelwerk import settings_rules
 from stempelwerk.kimai import site
 from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.test_sync_delete import DeletedCase
-from stempelwerk.tests.test_sync_switch import SETTINGS, SWITCHES
+from stempelwerk.tests.test_sync_switch import ALL, CONNECTION, SWITCHES
 from stempelwerk.tests.test_sync_update import DOCTYPES
 
 CREATE, UPDATE, HIDE = "sync_create", "sync_update", "sync_hide"
@@ -27,7 +27,7 @@ ACTIONS = (CREATE, UPDATE, HIDE)
 class ActionsCase(DeletedCase):
 	def actions(self, **switches) -> None:
 		"""Every kind on and every action on unless named, saved as the form saves them."""
-		self.switch(**{**dict.fromkeys(SWITCHES.values(), "All"), **dict.fromkeys(ACTIONS, 1), **switches})
+		self.switch(**{**dict.fromkeys(SWITCHES.values(), ALL), **dict.fromkeys(ACTIONS, 1), **switches})
 
 	def bodies(self) -> list[dict]:
 		"""The bodies of the requests that change something, collected from now on."""
@@ -53,7 +53,7 @@ class ActionsCase(DeletedCase):
 
 class ActionSwitchesTest(ActionsCase):
 	def test_the_section_holds_a_switch_per_action_and_each_ships_switched_on(self):
-		meta = frappe.get_meta(SETTINGS)
+		meta = frappe.get_meta(CONNECTION)
 		names = [field.fieldname for field in meta.fields]
 		section = names.index("section_master_data_sync")
 
@@ -80,25 +80,19 @@ class ActionSwitchesTest(ActionsCase):
 		)
 		self.assertEqual(settings_rules.SYNC_ACTIONS, ACTIONS)
 
-	def test_an_action_nobody_ever_saved_is_on_and_a_migrate_ticks_it_in_settings_saved_before(self):
-		self.actions()
-		for action in ACTIONS:
-			with self.subTest(action=action):
-				self.forget(action)
-				self.assertTrue(site.sync_action(action))
+	def test_an_action_nobody_ever_saved_is_on_and_a_saved_one_is_read_as_it_was_saved(self):
+		other = site_data.second_company()
+		self.assertEqual([site.sync_action(other, action) for action in ACTIONS], [True] * 3)
+		# A Kimai of its own: one that is shared asks for a token.
+		site_data.connection(other, kimai_url="https://kimai-other.example.com")
+		self.assertEqual([site.sync_action(other, action) for action in ACTIONS], [True] * 3)
 
-		install.ensure_switches()
-
-		for action in ACTIONS:
-			with self.subTest(action=action):
-				self.assertEqual(site._stored(action), "1")
 		self.actions(**dict.fromkeys(ACTIONS, 0))
-		install.ensure_switches()
-		self.assertEqual([site.sync_action(action) for action in ACTIONS], [False, False, False])
+		self.assertEqual([site.sync_action(self.company, action) for action in ACTIONS], [False] * 3)
 
 	def test_only_an_action_can_be_asked(self):
 		with self.assertRaises(ValueError):
-			site.sync_action("sync_customers")
+			site.sync_action(self.company, "sync_customers")
 
 
 class CreateOffTest(ActionsCase):
@@ -111,8 +105,8 @@ class CreateOffTest(ActionsCase):
 			"Activity": site_data.activity_type("Invented Uncreated Consulting"),
 		}
 
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(self.posts(), 0)
 		self.assertEqual(self.count(), {"Customer": 0, "Project": 0, "Activity": 0})
@@ -129,7 +123,7 @@ class CreateOffTest(ActionsCase):
 		self.assertEqual([note["state"] for note in self.notes()], ["Refused"] * 3)
 
 		self.actions()
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual([one[2] for one in self.outcomes(third)], ["created"] * 3)
 		self.assertEqual(self.notes(), [])
@@ -139,7 +133,7 @@ class CreateOffTest(ActionsCase):
 		kimai_id = self.kimai.add_activity("Invented Known Before Consulting")
 		activity = site_data.activity_type("Invented Known Before Consulting")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.outcomes(result), [("Activity", activity, "adopted", None)])
 		self.assertEqual(self.kimai_id("Activity", activity), kimai_id)
@@ -150,7 +144,7 @@ class CreateOffTest(ActionsCase):
 		self.actions(**{CREATE: 0})
 
 		self.set("Customer", records["Customer"], customer_name="Invented Create Off Renamed Ltd", disabled=1)
-		result = run.run()
+		result = run.run(self.company)
 
 		held = self.held("Customer", records["Customer"])
 		self.assertEqual((held.name, held.visible), ("Invented Create Off Renamed Ltd", False))
@@ -165,8 +159,8 @@ class UpdateOffTest(ActionsCase):
 		self.set("Customer", records["Customer"], customer_name="Invented Update Off Renamed Ltd")
 		self.set("Project", records["Project"], project_name="Invented Update Off Renamed Project")
 		activity = self.rename("Activity", records["Activity"], "Invented Update Off Renamed Consulting")
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual({one[2:] for one in self.outcomes(first)}, {("failed", "update_switched_off")})
@@ -176,7 +170,7 @@ class UpdateOffTest(ActionsCase):
 		self.assertEqual(self.held("Customer", records["Customer"]).name, "Invented Update Off Customer Ltd")
 
 		self.actions()
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual([one[2] for one in self.outcomes(third)], ["updated"] * 3)
 		self.assertEqual(self.held("Activity", activity).name, "Invented Update Off Renamed Consulting")
@@ -185,13 +179,13 @@ class UpdateOffTest(ActionsCase):
 	def test_with_update_off_a_move_of_a_project_to_another_customer_is_not_sent(self):
 		records = self.synced("Update Off Moved")
 		other = site_data.customer("Invented Update Off Next Customer Ltd")
-		run.run()
+		run.run(self.company)
 		before = self.held("Project", records["Project"]).customer
 		self.actions(**{UPDATE: 0})
 		self.kimai.requests.clear()
 
 		self.set("Project", records["Project"], customer=other)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result), [("Project", records["Project"], "failed", "update_switched_off")]
@@ -207,8 +201,8 @@ class UpdateOffTest(ActionsCase):
 		self.set(
 			"Customer", records["Customer"], customer_name="Invented Update Off Both Renamed", disabled=1
 		)
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(bodies, [{"visible": False}])
 		held = self.held("Customer", records["Customer"])
@@ -226,7 +220,7 @@ class UpdateOffTest(ActionsCase):
 		self.assertEqual([note["state"] for note in self.notes()], ["Refused"])
 
 		self.actions()
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual(bodies[1:], [{"name": "Invented Update Off Both Renamed"}])
 		self.assertEqual(self.outcomes(third), [("Customer", records["Customer"], "updated", None)])
@@ -237,15 +231,15 @@ class HideOffTest(ActionsCase):
 	def test_with_hide_off_no_record_is_hidden_or_shown_and_each_is_reported_once_until_it_is_on(self):
 		records = self.synced("Hide Off")
 		self.set("Activity", records["Activity"], disabled=1)
-		run.run()
+		run.run(self.company)
 		self.actions(**{HIDE: 0})
 		self.kimai.requests.clear()
 
 		self.set("Customer", records["Customer"], disabled=1)
 		self.set("Project", records["Project"], status="Completed")
 		self.set("Activity", records["Activity"], disabled=0)
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual({one[2:] for one in self.outcomes(first)}, {("failed", "hide_switched_off")})
@@ -257,7 +251,7 @@ class HideOffTest(ActionsCase):
 		)
 
 		self.actions()
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual([one[2] for one in self.outcomes(third)], ["hidden", "hidden", "updated"])
 		self.assertEqual(
@@ -274,7 +268,7 @@ class HideOffTest(ActionsCase):
 		self.set(
 			"Project", records["Project"], project_name="Invented Hide Off Both Project Two", is_active="No"
 		)
-		first = run.run()
+		first = run.run(self.company)
 
 		self.assertEqual(
 			bodies,
@@ -289,7 +283,7 @@ class HideOffTest(ActionsCase):
 			[one[2:] for one in self.outcomes(first)],
 			[("updated", None), ("failed", "hide_switched_off")] * 2,
 		)
-		self.assertEqual(self.outcomes(run.run())[0][2:], ("skipped", "refused_unchanged"))
+		self.assertEqual(self.outcomes(run.run(self.company))[0][2:], ("skipped", "refused_unchanged"))
 
 	def test_with_hide_off_a_deleted_record_is_not_hidden_and_its_note_waits(self):
 		records = self.synced("Hide Off Deleted")
@@ -297,8 +291,8 @@ class HideOffTest(ActionsCase):
 		self.actions(**{HIDE: 0})
 
 		self.delete("Activity", records["Activity"])
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(
@@ -310,7 +304,7 @@ class HideOffTest(ActionsCase):
 		self.assertEqual(len(self.hide_notes()), 1)
 
 		self.actions()
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual(self.outcomes(third), [("Activity", records["Activity"], "hidden", None)])
 		self.assertFalse(self.kimai.activities[kimai_id].visible)
@@ -324,7 +318,7 @@ class EveryActionOffTest(ActionsCase):
 		self.set("Customer", records["Customer"], customer_name="Invented All Off Renamed Ltd", disabled=1)
 		self.delete("Activity", records["Activity"])
 		new = site_data.activity_type("Invented All Off New Consulting")
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual({request.method for request in self.kimai.requests}, {"GET"})
 		self.assertEqual(

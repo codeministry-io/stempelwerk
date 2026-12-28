@@ -19,7 +19,13 @@ class HandMappedTest(ActionsCase):
 		customer = site_data.customer(name)
 		kimai_id = self.kimai.add_customer(in_kimai, visible=visible)
 		frappe.get_doc(
-			{"doctype": MAPPING, "kind": "Customer", "kimai_id": kimai_id, "target": customer}
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": kimai_id,
+				"target": customer,
+			}
 		).insert(ignore_permissions=True)
 		frappe.db.delete(NOTE)
 		self.kimai.requests.clear()
@@ -32,9 +38,9 @@ class HandMappedTest(ActionsCase):
 		)
 
 		self.touch("Customer", customer)
-		first = run.run()
+		first = run.run(self.company)
 		self.touch("Customer", customer)
-		second = run.run()
+		second = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Customer", customer, "updated", None)])
 		self.assertEqual(self.outcomes(second), [("Customer", customer, "skipped", "unchanged")])
@@ -50,7 +56,7 @@ class HandMappedTest(ActionsCase):
 		)
 
 		self.touch("Customer", customer)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -68,7 +74,7 @@ class HandMappedTest(ActionsCase):
 		)
 
 		self.touch("Customer", customer)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.outcomes(result), [("Customer", customer, "updated", None)])
 		self.assertTrue(self.kimai.customers[kimai_id].visible)

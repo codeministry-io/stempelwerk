@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import CompanyFilter from "../../public/js/import/components/CompanyFilter.vue";
 import CustomerFilter from "../../public/js/import/components/CustomerFilter.vue";
 import StateTotals from "../../public/js/import/components/StateTotals.vue";
-import { OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK } from "./fixtures.js";
+import { COMPANIES, OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK, SETUP_THREE } from "./fixtures.js";
 import { count_of, fake_store, render, text_of } from "./render.js";
 
 const LAYOUTS = ["mobile", "tablet", "desktop"];
@@ -43,7 +44,7 @@ describe("StateTotals", () => {
 	});
 
 	test("the state of the route is the pressed tile", async () => {
-		const html = await totals("tablet", { route: { period: { month: "2026-12" }, customer: null, state: "mark_pending" } });
+		const html = await totals("tablet", { route: { period: { month: "2026-12" }, customer: null, state: "mark_pending", company: null } });
 		expect(html).toMatch(/<button[^>]*data-state="mark_pending"[^>]*aria-pressed="true"/);
 	});
 
@@ -73,11 +74,57 @@ describe("StateTotals", () => {
 	});
 });
 
+function company(layout, chosen = null, state = {}) {
+	const store = fake_store({ setup: SETUP_THREE, route: { period: { month: "2026-12" }, customer: null, state: "all", company: chosen }, ...state });
+	return render(CompanyFilter, { props: { layout, store } });
+}
+
+describe("CompanyFilter", () => {
+	test("is a button that opens a listbox with all permitted companies first, closed at first", async () => {
+		const html = await company("tablet");
+		expect(html).toContain('aria-haspopup="dialog"');
+		expect(html).toContain('aria-expanded="false"');
+		expect(html).toContain(">Company: All<");
+		expect(html).toContain('role="listbox"');
+		expect(count_of(html, 'role="option"')).toBe(4);
+		expect(count_of(html, 'aria-selected="true"')).toBe(1);
+		expect(text_of(html)).toContain(["All permitted companies", ...COMPANIES].join(" "));
+		expect(html).toMatch(/role="dialog"[^>]*style="display:none;"|style="display:none;"[^>]*role="dialog"/);
+	});
+
+	test("below 768 pixels the dialog is a modal bottom sheet, from there a popover", async () => {
+		const mobile = await company("mobile");
+		expect(mobile).toContain("stempelwerk-company__sheet");
+		expect(mobile).toContain('aria-modal="true"');
+		for (const layout of ["tablet", "desktop"]) {
+			expect(await company(layout)).toContain("stempelwerk-company__popover");
+			expect(await company(layout)).not.toContain("aria-modal");
+		}
+	});
+
+	test("a chosen company is a chip with a button to remove it", async () => {
+		const html = await company("tablet", COMPANIES[1]);
+		expect(html).toContain(`>Company: ${COMPANIES[1]}<`);
+		expect(html).toMatch(/<button[^>]*aria-label="Remove filter Company"/);
+		expect(await company("tablet")).not.toContain("Remove filter");
+	});
+
+	test("is not there for a user who sees one company", async () => {
+		const html = await company("desktop", null, { setup: { ...SETUP_THREE, connections: SETUP_THREE.connections.slice(0, 1) } });
+		expect(html).not.toContain("<button");
+	});
+
+	test("a name is text, never markup", async () => {
+		const html = await company("tablet", "<img src=x>");
+		expect(html).not.toContain("<img");
+	});
+});
+
 function filter(layout, state = {}) {
 	return render(CustomerFilter, { store: fake_store({ overview: OVERVIEW, ...state }), props: { layout } });
 }
 
-const CHOSEN = { route: { period: { month: "2026-12" }, customer: "CUST-0001", state: "all" } };
+const CHOSEN = { route: { period: { month: "2026-12" }, customer: "CUST-0001", state: "all", company: null } };
 
 describe("CustomerFilter", () => {
 	test("is a button that opens a dialog, closed at first", async () => {

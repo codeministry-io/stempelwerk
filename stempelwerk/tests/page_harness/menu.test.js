@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { FETCH_LOG_ROUTE } from "../../public/js/import/fetch_status.js";
 import { menu_items } from "../../public/js/import/menu.js";
 import { SETTINGS_ROUTE } from "../../public/js/import/states.js";
+import { COMPANIES, COMPANY, setup_connection, setup_of } from "./fixtures.js";
 
-const MAY = { enabled: true, complete: true, ready: true, problems: [], can_open_settings: true };
-const MAY_NOT = { ...MAY, can_open_settings: false };
+const MAY = setup_of([setup_connection(COMPANY, [], false), setup_connection(COMPANIES[1])], false);
+const MAY_NOT = setup_of([setup_connection(COMPANY, [], false)], false);
 
 function keys(state) {
 	return menu_items(state).map((item) => item.key);
@@ -16,7 +17,7 @@ describe("the items of the page in the menu of the desk's page head", () => {
 			{ key: "shortcuts", label: "Keyboard shortcuts", href: null },
 			{ key: "mappings", label: "Mappings", href: "/desk/kimai-mapping" },
 			{ key: "fetch_log", label: "Fetch log", href: FETCH_LOG_ROUTE },
-			{ key: "settings", label: "Stempelwerk Settings", href: SETTINGS_ROUTE },
+			{ key: "settings", label: "Settings", href: SETTINGS_ROUTE },
 		]);
 	});
 
@@ -32,6 +33,10 @@ describe("the items of the page in the menu of the desk's page head", () => {
 	test("no settings for a user who may not open them, and none before the server has said so", () => {
 		expect(keys({ can_read_fetch_log: true, setup: MAY_NOT })).toEqual(["shortcuts", "fetch_log"]);
 		expect(keys({ can_read_fetch_log: true, setup: null })).toEqual(["shortcuts", "fetch_log"]);
+	});
+
+	test("the settings for whoever may make the first connection", () => {
+		expect(keys({ setup: setup_of([], true) })).toEqual(["shortcuts", "settings"]);
 	});
 
 	test("the shortcuts alone for a user who may open none of the others", () => {

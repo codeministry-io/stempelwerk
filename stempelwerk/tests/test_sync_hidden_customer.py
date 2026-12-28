@@ -28,7 +28,7 @@ class HiddenCustomerCase(ActionsCase):
 		"""A customer the sync sent and hid in Kimai because it was disabled, with its project and no note left."""
 		records = self.synced(label)
 		self.set("Customer", records["Customer"], disabled=1)
-		run.run()
+		run.run(self.company)
 		self.assertFalse(self.held("Customer", records["Customer"]).visible)
 		self.kimai.requests.clear()
 		return records
@@ -47,7 +47,7 @@ class TakenOverHiddenTest(HiddenCustomerCase):
 		}
 		before = self.count()
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual([one[2:] for one in self.outcomes(result)], [("adopted", None)] * 3)
 		for kind, record in records.items():
@@ -64,7 +64,7 @@ class TakenOverHiddenTest(HiddenCustomerCase):
 		customer = site_data.customer("Invented Made Anew Customer Ltd")
 		project = site_data.project("Invented Project Of A Customer Made Anew", customer)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -80,9 +80,9 @@ class TakenOverHiddenTest(HiddenCustomerCase):
 		self.kimai.add_customer("Invented Taken Over Hide Off Ltd", visible=False)
 		customer = site_data.customer("Invented Taken Over Hide Off Ltd")
 
-		first = run.run()
-		second = run.run()
-		third = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
+		third = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Customer", customer, "adopted", None)])
 		self.assertEqual(self.outcomes(second), [("Customer", customer, "failed", "hide_switched_off")])
@@ -91,7 +91,7 @@ class TakenOverHiddenTest(HiddenCustomerCase):
 		self.assertEqual(self.changes(), 0)
 
 		self.actions()
-		fourth = run.run()
+		fourth = run.run(self.company)
 
 		self.assertEqual(self.outcomes(fourth), [("Customer", customer, "updated", None)])
 		self.assertTrue(self.held("Customer", customer).visible)
@@ -106,7 +106,7 @@ class ProjectOfAHiddenCustomerTest(HiddenCustomerCase):
 		frappe.db.set_value("Customer", customer, "disabled", 0)
 
 		project = site_data.project("Invented Project Of A Customer Shown First", customer)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -126,8 +126,8 @@ class ProjectOfAHiddenCustomerTest(HiddenCustomerCase):
 		self.set("Customer", customer, disabled=0)
 		project = site_data.project("Invented Project Of A Customer Not Shown", customer)
 
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -150,7 +150,7 @@ class ProjectOfAHiddenCustomerTest(HiddenCustomerCase):
 		)
 
 		self.kimai.grant("edit_customer")
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(third),
@@ -166,8 +166,8 @@ class ProjectOfAHiddenCustomerTest(HiddenCustomerCase):
 		self.set("Customer", customer, disabled=0)
 		project = site_data.project("Invented Project Of A Customer Hide Off", customer)
 
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -180,7 +180,7 @@ class ProjectOfAHiddenCustomerTest(HiddenCustomerCase):
 		self.assertEqual(self.methods(), {"GET"})
 
 		self.actions()
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(third),
@@ -201,7 +201,7 @@ class ProjectOfAHiddenCustomerTest(HiddenCustomerCase):
 		frappe.db.delete(NOTE)
 
 		project = site_data.project("Invented Project Kimai Has Already", customer)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.outcomes(result), [("Project", project, "adopted", None)])
 		self.assertEqual(self.kimai_id("Project", project), kimai_project)
@@ -211,16 +211,16 @@ class MovedUnderAHiddenCustomerTest(HiddenCustomerCase):
 	def test_a_move_kimai_refused_under_a_hidden_customer_is_sent_again_once_the_customer_is_shown(self):
 		records = self.synced("Moved Later")
 		other = site_data.customer("Invented Hidden Target Customer Ltd")
-		run.run()
+		run.run(self.company)
 		self.set("Customer", other, disabled=1)
-		run.run()
+		run.run(self.company)
 		self.actions(**{HIDE: 0})
 		self.set("Customer", other, disabled=0)
 		self.kimai.requests.clear()
 
 		self.set("Project", records["Project"], customer=other)
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -233,7 +233,7 @@ class MovedUnderAHiddenCustomerTest(HiddenCustomerCase):
 		self.assertEqual(self.sent(), [("PATCH", "/api/projects/{id}")])
 
 		self.actions()
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(third),
@@ -245,13 +245,13 @@ class MovedUnderAHiddenCustomerTest(HiddenCustomerCase):
 	def test_a_project_kimai_refused_is_due_again_when_the_mapping_of_its_customer_says_something_else(self):
 		records = self.synced("Hidden By Hand")
 		other = site_data.customer("Invented Customer Hidden By Hand Ltd")
-		run.run()
+		run.run(self.company)
 		in_kimai = self.kimai.customers[self.kimai_id("Customer", other)]
 		in_kimai.visible = False
 
 		self.set("Project", records["Project"], customer=other)
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Project", records["Project"], "failed", "record_refused")])
 		self.assertEqual(
@@ -261,7 +261,7 @@ class MovedUnderAHiddenCustomerTest(HiddenCustomerCase):
 		# A person shows the customer in Kimai again, which the app cannot see, and the customer changes in ERPNext.
 		in_kimai.visible = True
 		self.set("Customer", other, customer_name="Invented Customer Shown By Hand Ltd")
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(third),

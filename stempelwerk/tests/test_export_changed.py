@@ -66,7 +66,7 @@ class ExportChangedTest(SwitchCase):
 		# Counted on its own, and no failure: the entry is in the open set, where the next fetch reads it.
 		self.assertEqual((result.counters.export_changed, result.counters.export_caught_up), (1, 0))
 		self.assertEqual(result.outcome, Outcome.SUCCESS)
-		record = frappe.get_doc("Kimai Fetch Log", store(result))
+		record = frappe.get_doc("Kimai Fetch Log", store(result, self.company))
 		self.assertEqual((record.outcome, record.entries_marked, record.exports_changed), ("Success", 1, 1))
 		self.assertEqual(
 			[(row.entry_id, row.reason, row.text.split(":")[0]) for row in record.details],

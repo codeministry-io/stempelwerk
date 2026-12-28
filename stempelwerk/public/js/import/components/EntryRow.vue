@@ -22,6 +22,7 @@
 			<span aria-hidden="true"> · </span>
 			<i v-if="row.activity.from_kimai">{{ row.activity.text }} (Kimai)</i>
 			<span v-else>{{ row.activity.text }}</span>
+			<template v-if="row.company"><span aria-hidden="true"> · </span><span>{{ row.company }}</span></template>
 		</p>
 		<p class="stempelwerk-import__entry-state">
 			<span class="indicator" :class="row.state_tone" aria-hidden="true"></span>
@@ -55,6 +56,7 @@
 				<span :class="part_class(row.activity)">{{ row.activity.text }}</span>
 				<span aria-hidden="true"> · </span>
 				<span :class="part_class(row.user)">{{ row.user.text }}</span>
+				<template v-if="row.company"><span aria-hidden="true"> · </span><span>{{ row.company }}</span></template>
 			</span>
 			<span v-if="row.can_map" class="stempelwerk-import__entry-missing">
 				<span class="stempelwerk-import__line" :title="[row.missing_text, row.kimai_value].filter(Boolean).join(' · ')">
@@ -98,11 +100,12 @@
 		<span role="gridcell" class="stempelwerk-import__cell" :title="row.user.text">
 			<span class="stempelwerk-import__line" :class="part_class(row.user)">{{ row.user.text }}</span>
 		</span>
-		<span role="gridcell" class="stempelwerk-import__cell" :title="row.customer.text">
-			<span class="stempelwerk-import__line" :class="{ 'stempelwerk-import__line--pill': row.customer.from_kimai }">
+		<span role="gridcell" class="stempelwerk-import__cell" :class="{ 'stempelwerk-import__cell--stacked': row.company }">
+			<span class="stempelwerk-import__line" :class="{ 'stempelwerk-import__line--pill': row.customer.from_kimai }" :title="row.customer.text">
 				<span :class="part_class(row.customer)">{{ row.customer.text }}</span>
 				<span v-if="row.customer.from_kimai" class="indicator-pill gray stempelwerk-import__pill">Kimai</span>
 			</span>
+			<span v-if="row.company" class="stempelwerk-import__line stempelwerk-import__muted" :title="row.company">{{ row.company }}</span>
 		</span>
 		<span role="gridcell" class="stempelwerk-import__cell stempelwerk-import__cell--stacked">
 			<span class="stempelwerk-import__line" :class="{ 'stempelwerk-import__line--pill': row.project.from_kimai }" :title="row.project.text">

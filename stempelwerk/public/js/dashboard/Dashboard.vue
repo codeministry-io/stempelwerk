@@ -23,7 +23,8 @@
 
 			<FirstSteps v-if="view === 'first_steps'" />
 			<template v-else>
-				<StatusBlock />
+				<div v-if="choice" class="stempelwerk-dashboard__choice"><CompanyFilter :store="store" :layout="layout" scope="dashboard" /></div>
+				<StatusBlock :layout="layout" />
 				<div class="stempelwerk-dashboard__tiles" role="group" :aria-label="__('Figures of the import')">
 					<FigureTile v-for="tile in figures" :key="tile.key" :tile="tile" />
 				</div>
@@ -34,10 +35,12 @@
 
 <script setup>
 // The shell of the dashboard: its live region, the one notice for what could not be loaded, and below it either the
-// first steps or the status of the import with the four tiles. What is shown is decided in dashboard.js; which width
+// first steps or the choice of the company, the status of the import and the four tiles. What is shown is decided in dashboard.js; which width
 // it has follows the page's own element, with the steps of the import overview (layout.js). The shell also fills the
 // head of the desk's page: the way to the import overview as its primary action and the menu (menu.js).
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import CompanyFilter from "../import/components/CompanyFilter.vue";
+import { chooses_company } from "../import/connections.js";
 import { desk_locale, desk_numbers } from "../import/format.js";
 import { layout_for, watch_width } from "../import/layout.js";
 import { motion_properties, watch_reduced_motion } from "../import/motion.js";
@@ -64,6 +67,7 @@ const reduced = ref(false);
 const stops = [];
 
 const view = computed(() => dashboard_view(state));
+const choice = computed(() => chooses_company(state));
 const notice = computed(() => load_notice(state));
 const figures = computed(() => tiles(state, { numbers: desk_numbers(), locale: desk_locale() }));
 
@@ -216,6 +220,11 @@ html .stempelwerk-dashboard .indicator.blue::before {
 	border-radius: var(--border-radius-lg);
 }
 
+.stempelwerk-dashboard__choice {
+	display: flex;
+	min-width: 0;
+}
+
 .stempelwerk-dashboard__notice {
 	display: flex;
 	align-items: center;
@@ -223,7 +232,12 @@ html .stempelwerk-dashboard .indicator.blue::before {
 	padding: var(--padding-md);
 }
 
-.stempelwerk-dashboard--mobile .stempelwerk-dashboard__notice {
+.stempelwerk-dashboard--mobile .stempelwerk-dashboard__choice {
+	display: flex;
+	min-width: 0;
+}
+
+.stempelwerk-dashboard__notice {
 	flex-wrap: wrap;
 }
 

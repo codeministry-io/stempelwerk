@@ -15,7 +15,7 @@ import frappe
 
 from stempelwerk.kimai import site
 from stempelwerk.kimai.client import WRITES, Call, ErrorCode, KimaiError
-from stempelwerk.sync import fields, run
+from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
 from stempelwerk.tests.test_sync_switch import (
@@ -23,6 +23,7 @@ from stempelwerk.tests.test_sync_switch import (
 	CUSTOMERS,
 	NOTE,
 	PROJECTS,
+	RELEASED,
 	RELEASED_ONLY,
 	SWITCHES,
 	SyncSwitchCase,
@@ -76,6 +77,7 @@ class SyncPermissionsCase(SyncSwitchCase):
 			frappe.get_doc(
 				{
 					"doctype": MAPPING,
+					"company": self.company,
 					"kind": "Customer",
 					"kimai_id": self.kimai.add_customer(
 						"Invented Customer Of Projects Without Permission Ltd"
@@ -122,7 +124,7 @@ class RefusedCreateTest(SyncPermissionsCase):
 				record = self.make(kind, f"Invented {kind} Without The Permission")
 				self.kimai.revoke(permission)
 
-				run.run_locked()
+				run.run_locked(self.company)
 
 				self.kimai.grant(permission)
 				(log,) = self.logs()
@@ -145,7 +147,7 @@ class RefusedCreateTest(SyncPermissionsCase):
 		name = self.project("Invented Project Behind It", customer)
 		self.kimai.revoke("create_customer")
 
-		run.run_locked()
+		run.run_locked(self.company)
 
 		(log,) = self.logs()
 		self.assertEqual(
@@ -166,7 +168,7 @@ class RefusedListTest(SyncPermissionsCase):
 				self.kimai.requests.clear()
 				self.kimai.revoke("api_access")
 
-				run.run_locked()
+				run.run_locked(self.company)
 
 				self.kimai.grant("api_access")
 				self.assertEqual(
@@ -207,7 +209,7 @@ class EveryCallTest(SyncPermissionsCase):
 						self.assertNotIn(other, text)
 
 	def test_the_403_of_each_change_reaches_the_sentence_with_its_permission(self):
-		client = site.client()
+		client = site.client(self.company)
 		customer = self.kimai.add_customer("Invented Kept Customer Ltd")
 		project = self.kimai.add_project("Invented Kept Project", customer=customer)
 		activity = self.kimai.add_activity("Invented Kept Work")
@@ -239,7 +241,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		activity = self.make("Activity", "Invented Work Behind Refused Customers")
 		self.kimai.revoke("create_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		# The three refusals, no fourth request for a customer, and the kinds whose permissions exist are reached.
 		self.assertEqual([self.creates(kind) for kind in ROUTES], [3, 1, 1])
@@ -263,10 +265,10 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.assertEqual([row.record for row in log.details], names[:3])
 		self.assertIn("create_customer", log.details[0].text)
 		self.assertEqual(log.records_open, 5)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 		self.kimai.grant("create_customer")
-		later = run.run_locked()
+		later = run.run_locked(self.company)
 
 		self.assertEqual((later.created, later.stopped), (5, None))
 		self.assertEqual(self.notes(), [])
@@ -281,7 +283,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		"""Customers a run sent to Kimai while the token held every permission, each with its Kimai id. The
 		requests of that run are forgotten."""
 		records = [self.make("Customer", f"Invented Customer {word} Kimai Holds Ltd") for word in words]
-		self.assertEqual(run.run_locked().created, len(records))
+		self.assertEqual(run.run_locked(self.company).created, len(records))
 		frappe.db.delete(LOG)
 		self.kimai.requests.clear()
 		return {
@@ -305,7 +307,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.save(renamed, customer_name="Invented Customer With A New Name Ltd")
 		self.kimai.revoke("create_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual((self.creates("Customer"), self.changes()), (3, 3))
 		self.assertEqual(
@@ -342,7 +344,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.kimai.revoke("create_customer")
 		self.kimai.revoke("edit_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual((self.creates("Customer"), self.changes()), (3, 3))
 		self.assertEqual(
@@ -363,7 +365,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 
 		self.kimai.grant("create_customer")
 		self.kimai.grant("edit_customer")
-		later = run.run_locked()
+		later = run.run_locked(self.company)
 
 		self.assertEqual((later.created, later.updated, later.hidden, later.stopped), (5, 4, 1, None))
 		self.assertEqual(self.notes(), [])
@@ -374,7 +376,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		activity = self.make("Activity", "Invented Work Behind Two Refusals")
 		self.kimai.revoke("create_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual((result.failed, result.created, result.stopped), (2, 1, None))
 		self.assertEqual(frappe.db.get_value(MAPPING, {"kind": "Activity"}, "target"), activity)
@@ -387,7 +389,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.make("Customer", "Invented Customer C Kimai Holds")
 		self.kimai.revoke("create_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual((result.failed, result.adopted, result.stopped), (4, 1, None))
 		self.assertEqual(self.creates("Customer"), 4)
@@ -402,7 +404,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 			self.make("Customer", name)
 		self.kimai.revoke("create_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual((result.failed, result.stopped), (5, None))
 		self.assertEqual(self.creates("Customer"), 4)
@@ -412,12 +414,12 @@ class ThreeInARowTest(SyncPermissionsCase):
 		request, which says nothing about the permission: the count goes on past it."""
 		self.make("Customer", "Invented Customer C")
 		frappe.db.set_value("Customer", "Invented Customer C", "customer_name", "X")
-		run.run_locked()
+		run.run_locked(self.company)
 		for letter in "ABDE":
 			self.make("Customer", f"Invented Customer {letter} Without Permission")
 		self.kimai.revoke("create_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(
 			[(one.result, one.code) for one in result.outcomes],
@@ -436,7 +438,7 @@ class ThreeInARowTest(SyncPermissionsCase):
 		self.kimai.revoke("create_customer")
 		self.kimai.revoke("create_activity")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual((result.failed, result.stopped), (4, None))
 		self.assertEqual([self.creates(kind) for kind in ROUTES], [2, 0, 2])
@@ -449,12 +451,14 @@ class ThreeInARowTest(SyncPermissionsCase):
 		projects = []
 		for number in range(4):
 			customer = site_data.customer(f"Invented Customer Ahead Of Project {number} Ltd")
+			# Released past its save, so the project is the first to ask for it.
+			self.give_release("Customer", customer)
 			projects.append(
-				self.project(f"Invented Project Behind Customer {number}", customer, **{fields.FIELD: 1})
+				self.project(f"Invented Project Behind Customer {number}", customer, **{RELEASED: 1})
 			)
 		self.kimai.revoke("create_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertIsNone(result.stopped)
 		self.assertEqual([self.creates(kind) for kind in ROUTES], [3, 0, 0])
@@ -475,7 +479,7 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 	def hidden(self, *words: str) -> list[str]:
 		"""Customers in use that a run sent to Kimai and that Kimai hides since, as their mappings say."""
 		customers = [site_data.customer(f"Invented Customer {word} Kimai Hides Ltd") for word in words]
-		self.assertEqual(run.run_locked().created, len(customers))
+		self.assertEqual(run.run_locked(self.company).created, len(customers))
 		for customer in customers:
 			row = frappe.db.get_value(MAPPING, {"kind": "Customer", "target": customer}, ["name", "kimai_id"])
 			frappe.db.set_value(MAPPING, row[0], "hidden_in_kimai", 1)
@@ -495,7 +499,7 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 		self.kimai.requests.clear()
 		self.kimai.revoke("edit_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(self.shows(), 1)
 		self.assertEqual(
@@ -511,7 +515,7 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 		self.kimai.requests.clear()
 		self.kimai.revoke("edit_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(self.shows(), 3)
 		self.assertEqual(
@@ -521,7 +525,7 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 		self.assertIsNone(result.stopped)
 
 		self.kimai.grant("edit_customer")
-		later = run.run_locked()
+		later = run.run_locked(self.company)
 
 		self.assertEqual((later.updated, later.created, later.stopped), (4, 4, None))
 		self.assertEqual(self.notes(), [])
@@ -545,7 +549,7 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 			self.project(f"Invented Project Under A Customer Kimai Will Hide {number}", customer)
 			for number, customer in enumerate(customers)
 		]
-		self.assertEqual(run.run_locked().created, 11)
+		self.assertEqual(run.run_locked(self.company).created, 11)
 		for customer in customers:
 			row = frappe.db.get_value(MAPPING, {"kind": "Customer", "target": customer}, ["name", "kimai_id"])
 			frappe.db.set_value(MAPPING, row[0], "hidden_in_kimai", 1)
@@ -559,7 +563,7 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 		self.kimai.revoke("edit_project")
 		self.kimai.revoke("edit_customer")
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(
 			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
@@ -574,7 +578,7 @@ class RefusedShowOfACustomerTest(SyncPermissionsCase):
 
 		self.kimai.grant("edit_project")
 		self.kimai.grant("edit_customer")
-		later = run.run_locked()
+		later = run.run_locked(self.company)
 
 		self.assertEqual((later.updated, later.stopped), (11, None))
 		self.assertEqual(self.notes(), [])

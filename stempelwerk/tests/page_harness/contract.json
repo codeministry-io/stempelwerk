@@ -53,6 +53,21 @@
 		"pending",
 		"none"
 	],
+	"release_types": [
+		"Customer",
+		"Project",
+		"Activity Type"
+	],
+	"release_states": [
+		"released",
+		"already",
+		"other_company",
+		"restricted",
+		"not_permitted",
+		"withdrawn",
+		"not_released"
+	],
+	"max_records": 2500,
 	"run_states": [
 		"success",
 		"partial",
@@ -68,8 +83,7 @@
 		"disabled",
 		"address_missing",
 		"token_missing",
-		"start_date_missing",
-		"company_missing"
+		"start_date_missing"
 	],
 	"codes": [
 		"missing",
@@ -82,17 +96,22 @@
 		"period_reversed",
 		"period_too_long",
 		"not_a_page",
-		"not_a_plan"
+		"not_a_plan",
+		"not_a_list",
+		"too_many"
 	],
 	"refusals": [
 		"bad_kind",
 		"bad_kimai_id",
+		"bad_company",
 		"bad_target",
 		"bad_period",
 		"bad_customer",
 		"bad_state",
 		"bad_page",
 		"bad_plan",
+		"bad_record_type",
+		"bad_records",
 		"not_permitted"
 	],
 	"keys": {
@@ -124,6 +143,7 @@
 			"timesheet",
 			"kimai_id",
 			"date",
+			"company",
 			"hours",
 			"description",
 			"customer",
@@ -179,7 +199,8 @@
 			"export_pending",
 			"export_changed",
 			"users",
-			"own_only"
+			"own_only",
+			"undistributed"
 		],
 		"mark_counts": [
 			"marked",
@@ -197,6 +218,39 @@
 		"error": [
 			"code",
 			"message"
+		],
+		"fetch_queued": [
+			"company",
+			"queued",
+			"job"
+		],
+		"fetch_status": [
+			"company",
+			"enabled",
+			"last_run",
+			"running",
+			"queued",
+			"export_mark"
+		],
+		"setup": [
+			"company",
+			"enabled",
+			"complete",
+			"ready",
+			"problems",
+			"can_open_settings"
+		],
+		"release_connection": [
+			"company",
+			"sync",
+			"hides"
+		],
+		"release_record": [
+			"record",
+			"company",
+			"released",
+			"waiting_for",
+			"unavailable"
 		],
 		"sync_kind": [
 			"kind",
@@ -232,37 +286,39 @@
 		{
 			"name": "fetch_now",
 			"verb": "POST",
-			"arguments": [],
+			"arguments": [
+				"company"
+			],
 			"answer": [
-				"queued",
-				"job"
+				"connections"
 			],
 			"realtime": "stempelwerk_fetch",
-			"doc": "Queues a fetch from Kimai unless one is queued or running already; the result follows as FETCH_EVENT."
+			"doc": "Queues a fetch of one company, or of every connection the user may see that is switched on, unless one of it is queued or running already: per connection FetchQueued. Each result follows as FETCH_EVENT."
 		},
 		{
 			"name": "fetch_status",
 			"verb": "GET",
-			"arguments": [],
+			"arguments": [
+				"company"
+			],
 			"answer": [
-				"last_run",
-				"running",
-				"queued",
-				"export_mark"
+				"connections"
 			],
 			"realtime": null,
-			"doc": "The state of the fetch, as FetchStatus: the last run with LAST_RUN_KEYS, or None before the first; whether a fetch is running now; whether one waits in the queue; and whether the export mark is switched on."
+			"doc": "The state of the fetch of one company, or of every connection the user may see, each as FetchStatus: the last run with LAST_RUN_KEYS, or None before the first; whether a fetch is running now; whether one waits in the queue; and whether the export mark is switched on."
 		},
 		{
 			"name": "overview",
 			"verb": "GET",
 			"arguments": [
 				"period",
-				"customer"
+				"customer",
+				"company"
 			],
 			"answer": [
 				"period",
 				"customer",
+				"company",
 				"export_mark",
 				"totals",
 				"missing",
@@ -279,11 +335,13 @@
 				"period",
 				"customer",
 				"state",
-				"page"
+				"page",
+				"company"
 			],
 			"answer": [
 				"period",
 				"customer",
+				"company",
 				"state",
 				"page",
 				"page_size",
@@ -300,6 +358,7 @@
 			"name": "map",
 			"verb": "POST",
 			"arguments": [
+				"company",
 				"kind",
 				"kimai_id",
 				"target"
@@ -319,21 +378,22 @@
 		{
 			"name": "setup_status",
 			"verb": "GET",
-			"arguments": [],
+			"arguments": [
+				"company"
+			],
 			"answer": [
-				"enabled",
-				"complete",
-				"ready",
-				"problems",
-				"can_open_settings"
+				"connections",
+				"can_create"
 			],
 			"realtime": null,
-			"doc": "Whether the import is set up: SetupStatus, each problem a SetupProblem code; never any part of the token."
+			"doc": "Whether the import is set up, per connection the user may see as SetupStatus, and whether the user may make a connection: each problem a SetupProblem code; never any part of the token."
 		},
 		{
 			"name": "sync_plan",
 			"verb": "POST",
-			"arguments": [],
+			"arguments": [
+				"company"
+			],
 			"answer": [
 				"plan",
 				"writes",
@@ -347,6 +407,7 @@
 			"name": "sync_confirm",
 			"verb": "POST",
 			"arguments": [
+				"company",
 				"plan"
 			],
 			"answer": [
@@ -366,7 +427,9 @@
 		{
 			"name": "sync_now",
 			"verb": "POST",
-			"arguments": [],
+			"arguments": [
+				"company"
+			],
 			"answer": [
 				"queued",
 				"job",
@@ -374,6 +437,57 @@
 			],
 			"realtime": null,
 			"doc": "Queues a run of the master data sync unless one is queued or running already, for SYNC_ROLE alone, and answers how many records are noted for Kimai: a run works these off, and one that finds none, or nothing to do for them, writes no record in the Kimai Sync Log."
+		},
+		{
+			"name": "release",
+			"verb": "POST",
+			"arguments": [
+				"record_type",
+				"records",
+				"company"
+			],
+			"answer": [
+				"record_type",
+				"company",
+				"counts",
+				"records",
+				"waiting_for"
+			],
+			"realtime": null,
+			"doc": "Releases records for the connection of a company, as ReleaseResult: each record judged for itself, with the right to change it. A project is released only for its own company and releases no customer."
+		},
+		{
+			"name": "withdraw",
+			"verb": "POST",
+			"arguments": [
+				"record_type",
+				"records",
+				"company"
+			],
+			"answer": [
+				"record_type",
+				"company",
+				"counts",
+				"records",
+				"waiting_for"
+			],
+			"realtime": null,
+			"doc": "Takes the release of records for the connection of a company back, as ReleaseResult. What was sent before is hidden in Kimai by the next run; nothing is deleted."
+		},
+		{
+			"name": "releases",
+			"verb": "POST",
+			"arguments": [
+				"record_type",
+				"records"
+			],
+			"answer": [
+				"record_type",
+				"connections",
+				"records"
+			],
+			"realtime": null,
+			"doc": "What records are released for, as Releases: the connections the user may see, whether each sends this type and how many of the records taking the release back would hide in Kimai, and per record its releases."
 		}
 	]
 }

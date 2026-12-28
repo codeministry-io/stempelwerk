@@ -25,7 +25,8 @@ DOCTYPE = "Timesheet"
 AFTER = "amended_from"
 
 SECTION = "stempelwerk_section"
-# The Kimai id is the only unique field. Evidence for its type, Frappe v16.61.0:
+# The key of the entry is the only unique field: a Kimai id alone may come from two instances. Evidence for the type
+# of both, Frappe v16.61.0:
 # - frappe/database/schema.py, DbColumn.get_definition: Int is one of NOT_NULL_TYPES and gets NOT NULL DEFAULT 0,
 #   so every Timesheet without a Kimai id would hold 0 and the second of them would break the unique index.
 # - The same function makes a Data column nullable without a default, with UNIQUE when the field is unique.
@@ -35,6 +36,12 @@ SECTION = "stempelwerk_section"
 #   empty Kimai id, and two Timesheets with the same Kimai id are refused by the database itself.
 # The id is therefore stored as its decimal text; kimai_id_value and parse_kimai_id are the only ways in and out.
 KIMAI_ID = "stempelwerk_kimai_id"
+# Where the entry came from: the provider, such as Kimai, and the company whose connection fetched it. A person may
+# change the company of a draft; this one stays what the fetch knew.
+PROVIDER = "stempelwerk_provider"
+COMPANY = "stempelwerk_company"
+# The provider, the instance and the id of the entry in one text (stempelwerk.keys.entry_key), unique in the table.
+ENTRY_KEY = "stempelwerk_entry_key"
 STATE = "stempelwerk_state"
 # The machine-readable reason of mapping.rules.missing_reason, such as "Project,User".
 MISSING_PART = "stempelwerk_missing_part"
@@ -90,7 +97,34 @@ _FIELDS = (
 		"fieldtype": "Data",
 		"label": "Kimai ID",
 		"description": "The ID of the time entry in Kimai. Empty on a Timesheet that does not come from Kimai.",
+		# Written out: a site set up by an older version holds a 1, which a missing value would leave as it is.
+		"unique": 0,
+		**_COMMON,
+	},
+	{
+		"fieldname": PROVIDER,
+		"fieldtype": "Data",
+		"label": "Provider",
+		"description": "Where the record comes from, such as Kimai.",
+		**_COMMON,
+	},
+	{
+		"fieldname": COMPANY,
+		"fieldtype": "Link",
+		"label": "Imported for",
+		"description": "The company whose connection fetched the time entry.",
+		"options": "Company",
+		# A reader limited to one company is limited by the company of the Timesheet itself, which a person may change.
+		"ignore_user_permissions": 1,
+		**_COMMON,
+	},
+	{
+		"fieldname": ENTRY_KEY,
+		"fieldtype": "Data",
+		"label": "Entry Key",
+		"description": "Names the provider, the instance and the ID of the time entry; no two Timesheets share it.",
 		"unique": 1,
+		"hidden": 1,
 		**_COMMON,
 	},
 	{

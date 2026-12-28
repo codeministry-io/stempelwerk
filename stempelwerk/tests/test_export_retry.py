@@ -17,9 +17,9 @@ class ExportRetryTest(MarkCase):
 	def logged_fetch(self):
 		"""One run as the scheduler makes it, and the record it left in the fetch log."""
 		# The lock of a run is released when its transaction ends, which in a test is the end of the test.
-		frappe.cache.delete(fetch.lock_key())
-		self.addCleanup(frappe.cache.delete, fetch.lock_key())
-		name = fetch.fetch_and_log()
+		frappe.cache.delete(fetch.lock_key(self.company))
+		self.addCleanup(frappe.cache.delete, fetch.lock_key(self.company))
+		name = fetch.fetch_and_log(self.company)
 		self.assertIsNotNone(name)
 		return frappe.get_doc(FETCH_LOG, name)
 

@@ -3,14 +3,14 @@
   "diagram_type": "sequence",
   "meta": {
     "title": "One fetch: from Kimai's open entries to the export mark",
-    "subtitle": "What a run does in order: the catch-up of pending marks, the read, the stored and committed Timesheets, and only then the mark in Kimai, with the failure that the next run catches up",
+    "subtitle": "What a run of one connection does in order: the catch-up of pending marks, the read, the stored and committed Timesheets, and only then the mark in Kimai, with the failure that the next run catches up",
     "locale": "en",
     "output": "docs/import-sequence.html",
     "quality_profile": "showcase",
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "0a1fd7082ac95622b5873bd3a5a80f28e5d44293"
+      "revision": "8395b2bc37fed0792894fce77a6774cacf83bc9a"
     }
   },
   "participants": [
@@ -28,14 +28,14 @@
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 73,
-          "end_line": 102,
+          "line": 88,
+          "end_line": 119,
           "label": "enqueue"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 175,
-          "end_line": 194,
+          "line": 220,
+          "end_line": 243,
           "label": "scheduled"
         }
       ]
@@ -48,14 +48,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 216,
-          "end_line": 242,
+          "line": 267,
+          "end_line": 292,
           "label": "fetch_and_log"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 441,
-          "end_line": 546,
+          "line": 510,
+          "end_line": 633,
           "label": "_run"
         }
       ]
@@ -68,14 +68,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 751,
-          "end_line": 801,
+          "line": 856,
+          "end_line": 913,
           "label": "_save"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 579,
-          "end_line": 595,
+          "line": 667,
+          "end_line": 682,
           "label": "_commit_stored"
         }
       ]
@@ -88,14 +88,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 68,
-          "end_line": 135,
+          "line": 69,
+          "end_line": 141,
           "label": "catch_up and settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 344,
-          "end_line": 390,
+          "line": 360,
+          "end_line": 405,
           "label": "_settle_one"
         }
       ]
@@ -128,8 +128,8 @@
       "sources": [
         {
           "path": "docs/kimai.md",
-          "line": 147,
-          "end_line": 187,
+          "line": 184,
+          "end_line": 223,
           "label": "the export toggle"
         }
       ]
@@ -165,14 +165,14 @@
       "y": 210,
       "label": "fetch_and_log",
       "variant": "emphasis",
-      "note": "One run at a time, under a lock in the cache."
+      "note": "One run at a time per connection, under a lock."
     },
     {
       "id": "catch-up",
       "from": "fetch",
       "to": "export",
       "y": 280,
-      "label": "export.catch_up(client)",
+      "label": "export.catch_up(client, company)",
       "variant": "default",
       "note": "Every Timesheet still flagged pending, before anything is read."
     },
@@ -221,7 +221,7 @@
       "from": "fetch",
       "to": "db",
       "y": 620,
-      "label": "one draft per entry, flagged pending",
+      "label": "one draft per own entry, flagged pending",
       "variant": "emphasis",
       "note": "Each in a savepoint of its own; an unmapped entry is stored with its reason."
     },
@@ -248,7 +248,7 @@
       "from": "fetch",
       "to": "export",
       "y": 890,
-      "label": "export.settle(stored)",
+      "label": "export.settle(stored, company)",
       "variant": "default",
       "note": "Nothing is asked while the mark is switched off."
     },
@@ -358,8 +358,9 @@
     },
     {
       "dot": "orange",
-      "title": "The switches",
+      "title": "The connection decides",
       "items": [
+        "Companies that share a Kimai split the entries by its customers: a run stores only its own",
         "Mark switched off: no catch-up, no mark, no request that changes an entry",
         "The entries then stay in the open set and every fetch follows them there",
         "Deleting a Timesheet takes its mark back the same way: read first, toggle only if needed"
@@ -371,7 +372,7 @@
       "items": [
         "busy: another round asks Kimai about the entry",
         "locked: the flag could not be written while a person saved the Timesheet",
-        "changed: Kimai shows the entry differently than it was stored; the next fetch reads it again",
+        "An entry edited in Kimai since it was stored is not left pending: its flag is cleared, and the next read picks it up",
         "A round ends early at a refused token, at three missing permissions in a row and at its share of the job's time",
         "An entry that is gone in Kimai is settled and reported"
       ]

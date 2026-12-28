@@ -15,7 +15,6 @@ from collections.abc import Mapping
 import frappe
 
 from stempelwerk import timesheet_fields
-from stempelwerk.sync import fields as sync_fields
 
 APP = "stempelwerk"
 MODULE = "Stempelwerk"
@@ -25,6 +24,10 @@ PREFIX = "stempelwerk_"
 SIDEBAR = "Stempelwerk"
 # The single DocType of the settings, which holds the Kimai address and the API token.
 SETTINGS = "Stempelwerk Settings"
+# The connection of each company to Kimai with its child table, and the releases of records for a connection.
+CONNECTION = "Kimai Connection"
+CONNECTION_CUSTOMER = "Kimai Connection Customer"
+RELEASE = "Stempelwerk Release"
 # The log of the fetch runs and its child table of details.
 FETCH_LOG = "Kimai Fetch Log"
 FETCH_LOG_DETAIL = "Kimai Fetch Log Detail"
@@ -41,7 +44,18 @@ SYNC_LOG = "Kimai Sync Log"
 SYNC_LOG_DETAIL = "Kimai Sync Log Detail"
 # Every DocType of the app. The records that other DocTypes keep about them name them, not the module, so the
 # removal needs the names after Frappe has deleted the DocTypes; a bench test compares the list with the module.
-DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, SYNC_ITEM, SYNC_LOG, SYNC_LOG_DETAIL)
+DOCTYPES = (
+	SETTINGS,
+	CONNECTION,
+	CONNECTION_CUSTOMER,
+	RELEASE,
+	MAPPING,
+	FETCH_LOG,
+	FETCH_LOG_DETAIL,
+	SYNC_ITEM,
+	SYNC_LOG,
+	SYNC_LOG_DETAIL,
+)
 # The DocTypes among them that keep their values in the table Singles instead of a table of their own.
 SINGLES = (SETTINGS,)
 # The workspace of the module and its two pages, "Import overview" and "Dashboard". Frappe removes them with the
@@ -49,6 +63,7 @@ SINGLES = (SETTINGS,)
 WORKSPACE = "Stempelwerk"
 PAGE = "stempelwerk-import"
 DASHBOARD_PAGE = "stempelwerk-dashboard"
+ABOUT_PAGE = "stempelwerk-about"
 # The stock DocTypes whose records name a DocType of the app in a link to DocType, with the field of that link: the
 # copy of a deleted document, the changes of a tracked one, comments and shares on a record, and what Customize Form
 # and Role Permissions Manager keep for a DocType. None of them names the module, so bench uninstall-app leaves them
@@ -68,18 +83,19 @@ TRACES = (
 # so they are tested without a bench.
 CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {
 	timesheet_fields.DOCTYPE: timesheet_fields.FIELDS,
-	# The check field "Sync to Kimai" on Customer, Project and Activity Type.
-	**sync_fields.FIELDS,
 }
 
 
 def after_install():
 	ensure_fields()
+	# Imported here, as the migration takes its names from this module.
+	from stempelwerk.patches.v0_4 import connections
+
+	connections.report_leftovers()
 
 
 def after_migrate():
 	ensure_fields()
-	ensure_switches()
 	remove_unregistered_fields()
 	remove_orphaned_print_formats()
 
@@ -88,6 +104,7 @@ def after_uninstall():
 	remove_fields()
 	remove_menu()
 	remove_traces()
+	remove_secrets()
 	remove_fetch_log_traces()
 	remove_user_settings()
 	remove_scheduled_jobs()
@@ -113,28 +130,6 @@ def ensure_fields():
 		},
 		update=True,
 	)
-
-
-def ensure_switches():
-	"""Tick the switches of the settings that hold no value on a site whose settings were saved before the switch
-	existed, so that the form shows them as the app reads them: on (settings_rules.switch_on). The form would
-	otherwise show such a switch unticked, and the next save of anything else would switch it off.
-
-	A switch someone saved, ticked or not, has its row and is left alone. Settings that were never saved are left
-	alone as well: Frappe then fills the form with the defaults of every field (Document.load_from_db,
-	frappe/model/document.py:497-502 at v16.61.0), and one row here would end that. Nothing else of the settings is
-	written, not even their modified time."""
-	from stempelwerk import settings_rules
-
-	# The table has no creation time to order by, which get_all would add.
-	stored = {
-		row[0] for row in frappe.db.sql("select `field` from `tabSingles` where `doctype` = %s", SETTINGS)
-	}
-	if not stored:
-		return
-	for fieldname in (*settings_rules.SWITCHES, *settings_rules.SYNC_ACTIONS):
-		if fieldname not in stored:
-			frappe.db.set_single_value(SETTINGS, fieldname, 1, update_modified=False)
 
 
 def remove_fields():
@@ -211,6 +206,12 @@ def remove_traces():
 		frappe.db.delete(doctype, {fieldname: ["in", DOCTYPES]})
 
 
+def remove_secrets():
+	"""Delete the encrypted API token of every connection. Frappe deletes the stored passwords of a single DocType only
+	(frappe/installer.py:541 at v16.68.0) and drops the table of any other, which leaves its passwords in __Auth."""
+	frappe.db.delete("__Auth", {"doctype": ["in", DOCTYPES]})
+
+
 def remove_deleted_copies():
 	"""Delete the copies Frappe keeps of deleted documents of the app, the first of the TRACES. bench uninstall-app
 	deletes the single document of a single DocType without delete_permanently, so a Deleted Document with its
@@ -238,7 +239,7 @@ def user_settings_keys() -> tuple[str, ...]:
 	"""The keys under which Frappe keeps a user's settings of the app: those of a list or report of each DocType,
 	and those of each page under the page's name. The pages save none today; their keys are taken all the same, so
 	that nothing of a later version stays."""
-	return (*DOCTYPES, PAGE, DASHBOARD_PAGE)
+	return (*DOCTYPES, PAGE, DASHBOARD_PAGE, ABOUT_PAGE)
 
 
 def remove_user_settings():

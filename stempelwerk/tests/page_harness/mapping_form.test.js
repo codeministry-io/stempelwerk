@@ -27,12 +27,12 @@ describe("the part a mapping is for", () => {
 	});
 
 	test("a missing kind is named by the Kimai value of the entry", () => {
-		expect(mapping_part(MISSES_PROJECT, "Project")).toEqual({ kind: "Project", doctype: "Project", kimai_id: 21, kimai_name: "Website Relaunch" });
-		expect(mapping_part(MISSES_ALL, "User")).toEqual({ kind: "User", doctype: "Employee", kimai_id: 33, kimai_name: "extern" });
+		expect(mapping_part(MISSES_PROJECT, "Project")).toEqual({ company: "Muster Nord GmbH", kind: "Project", doctype: "Project", kimai_id: 21, kimai_name: "Website Relaunch" });
+		expect(mapping_part(MISSES_ALL, "User")).toEqual({ company: "Muster Nord GmbH", kind: "User", doctype: "Employee", kimai_id: 33, kimai_name: "extern" });
 	});
 
 	test("a kind the server could not read stays without an id", () => {
-		expect(mapping_part(MISSES_ALL, "Project")).toEqual({ kind: "Project", doctype: "Project", kimai_id: null, kimai_name: "" });
+		expect(mapping_part(MISSES_ALL, "Project")).toEqual({ company: "Muster Nord GmbH", kind: "Project", doctype: "Project", kimai_id: null, kimai_name: "" });
 	});
 
 	test("a kind the entry does not miss, an unknown kind and no entry give no part", () => {
@@ -58,11 +58,11 @@ describe("the texts of the form", () => {
 });
 
 describe("the request of a mapping", () => {
-	const part = { kind: "Project", doctype: "Project", kimai_id: 21, kimai_name: "Website Relaunch" };
+	const part = { company: "Muster Nord GmbH", kind: "Project", doctype: "Project", kimai_id: 21, kimai_name: "Website Relaunch" };
 
 	test("carries exactly the arguments of the contract", () => {
 		const request = mapping_request(part, " PROJ-0001 ");
-		expect(request).toEqual({ ok: true, value: { kind: "Project", kimai_id: 21, target: "PROJ-0001" } });
+		expect(request).toEqual({ ok: true, value: { company: "Muster Nord GmbH", kind: "Project", kimai_id: 21, target: "PROJ-0001" } });
 		expect(Object.keys(request.value)).toEqual(contract.methods.find((method) => method.name === "map").arguments);
 	});
 
@@ -70,6 +70,10 @@ describe("the request of a mapping", () => {
 		for (const target of ["", "   ", null, undefined]) {
 			expect(mapping_request(part, target)).toEqual({ ok: false, error: "Choose a value for Project." });
 		}
+	});
+
+	test("is not sent without the company of the entry, whose connection the mapping belongs to", () => {
+		expect(mapping_request({ ...part, company: null }, "PROJ-0001").ok).toBe(false);
 	});
 
 	test("is not sent for a Kimai value without an id: nothing is mapped on a guess", () => {
@@ -187,6 +191,12 @@ describe("the Link control of the desk", () => {
 		link.focus();
 		link.destroy();
 		expect([frappe.control.focused, frappe.control.removed]).toEqual([1, 1]);
+	});
+
+	test("asks the server for the records the company may use", () => {
+		const frappe = desk();
+		create_link_control("parent", { label: "Customer", fieldname: "target", doctype: "Customer", company: "North Ltd", on_change: () => {} }, frappe);
+		expect(frappe.made[0].df.get_query()).toEqual({ query: "stempelwerk.search.targets", filters: { company: "North Ltd" } });
 	});
 
 	test("takes a value to start with, and is null outside the desk", () => {

@@ -4,7 +4,8 @@ A hook writes the note in the transaction that saves the record (stempelwerk.syn
 there. The note names its record as plain text and holds no link, so it never stands in the way of renaming or
 deleting the record.
 
-There is one note per kind and record, and the database itself holds that: the name of a note is a checksum of both,
+There is one note per connection, kind and record, and the database itself holds that: the name of a note is a
+checksum of the three,
 and the name is the primary key of the table. The record's own name cannot be part of it as it is, since a name in
 ERPNext may be as long as the key may be (140 characters, the length of the column `name`).
 
@@ -32,17 +33,17 @@ PENDING = "Pending"
 REFUSED = "Refused"
 
 
-def name_of(kind: str, record: str) -> str:
-	"""The name of the note of a record: the same for the same kind and record, so a second note of the same record
-	meets the first one's primary key. The line break separates the two parts; no kind holds one."""
-	return hashlib.sha256(f"{kind}\n{record}".encode()).hexdigest()[:40]
+def name_of(connection_id: str, kind: str, record: str) -> str:
+	"""The name of the note of a record: the same for the same connection, kind and record, so a second note of the same record
+	meets the first one's primary key. The line break separates the parts; neither an id nor a kind holds one."""
+	return hashlib.sha256(f"{connection_id}\n{kind}\n{record}".encode()).hexdigest()[:40]
 
 
-def hide_name_of(kind: str, kimai_id: int) -> str:
-	"""The name of the note that asks to hide a record of Kimai: the same for the same kind and Kimai id, so a
+def hide_name_of(connection_id: str, kind: str, kimai_id: int) -> str:
+	"""The name of the note that asks to hide a record of Kimai: the same for the same connection, kind and Kimai id, so a
 	record of Kimai is noted to be hidden once. It is not the name of the note of a record of ERPNext: the record
 	this note is about is deleted, and one made later under its name has a note of its own."""
-	return hashlib.sha256(f"{kind}\n{HIDE}\n{int(kimai_id)}".encode()).hexdigest()[:40]
+	return hashlib.sha256(f"{connection_id}\n{kind}\n{HIDE}\n{int(kimai_id)}".encode()).hexdigest()[:40]
 
 
 class KimaiSyncItem(Document):
@@ -56,9 +57,12 @@ class KimaiSyncItem(Document):
 
 		action: DF.Literal["Upsert", "Hide"]
 		changes: DF.Int
+		company: DF.Link | None
+		connection_id: DF.Data | None
 		error_code: DF.Data | None
 		kimai_id: DF.Int
 		kind: DF.Literal["Customer", "Project", "Activity"]
+		provider: DF.Data | None
 		record: DF.Data
 		sent_fingerprint: DF.Data | None
 		state: DF.Literal["Pending", "Refused"]
@@ -66,6 +70,6 @@ class KimaiSyncItem(Document):
 
 	def autoname(self):
 		if self.action == HIDE:
-			self.name = hide_name_of(self.kind, self.kimai_id)
+			self.name = hide_name_of(self.connection_id, self.kind, self.kimai_id)
 		else:
-			self.name = name_of(self.kind, self.record)
+			self.name = name_of(self.connection_id, self.kind, self.record)

@@ -41,15 +41,18 @@ PAGE_LAYER = f"{PACKAGE}.api"
 # The operations and the parameters of each. A request is the value the contract reads the arguments of the page
 # into (stempelwerk.api_contract), so a caller without the page builds it with the same reader.
 OPERATIONS = {
-	"fetch_now": (),
-	"fetch_status": (),
+	"fetch_now": ("company",),
+	"fetch_status": ("company",),
 	"overview": ("request",),
 	"entries": ("request",),
 	"map": ("request",),
-	"setup_status": (),
-	"sync_plan": (),
-	"sync_confirm": ("plan",),
-	"sync_now": (),
+	"setup_status": ("company",),
+	"sync_plan": ("company",),
+	"sync_confirm": ("company", "plan"),
+	"sync_now": ("company",),
+	"release": ("request",),
+	"withdraw": ("request",),
+	"releases": ("record_type", "records"),
 }
 
 # A module as the rules see it: its dotted name, whether it is a package file, and its source.

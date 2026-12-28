@@ -15,12 +15,12 @@ import { period_text } from "./route.js";
 export const PATH = "stempelwerk.api.";
 
 export const METHODS = {
-	fetch_now: { verb: "POST", args: [] },
-	fetch_status: { verb: "GET", args: [] },
-	overview: { verb: "GET", args: ["period", "customer"] },
-	entries: { verb: "GET", args: ["period", "customer", "state", "page"] },
-	map: { verb: "POST", args: ["kind", "kimai_id", "target"] },
-	setup_status: { verb: "GET", args: [] },
+	fetch_now: { verb: "POST", args: ["company"] },
+	fetch_status: { verb: "GET", args: ["company"] },
+	overview: { verb: "GET", args: ["period", "customer", "company"] },
+	entries: { verb: "GET", args: ["period", "customer", "state", "page", "company"] },
+	map: { verb: "POST", args: ["company", "kind", "kimai_id", "target"] },
+	setup_status: { verb: "GET", args: ["company"] },
 };
 
 // FETCH_EVENT of the contract.
@@ -47,7 +47,7 @@ function status_of(...candidates) {
 	return null;
 }
 
-// The arguments of a method from the page's values ({ period, customer, state, page, kind, … }): exactly the
+// The arguments of a method from the page's values ({ period, customer, company, state, page, kind, … }): exactly the
 // contract's names, and only those with a value. The period goes as its text. A value the page does not have is
 // left out, and the contract refuses the request with the field's name instead of the page sending a guess.
 export function arguments_for(name, values) {

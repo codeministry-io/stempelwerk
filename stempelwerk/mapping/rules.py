@@ -74,12 +74,13 @@ def target_doctype(kind: object) -> str:
 	return TARGET_DOCTYPES[_kind(kind)]
 
 
-def document_name(kind: object, kimai_id: object) -> str:
-	"""The name of the Kimai Mapping record of a Kimai thing, as its naming rule `{kind}-{kimai_id}` builds it.
+def document_name(connection_id: str, kind: object, kimai_id: object) -> str:
+	"""The name a new Kimai Mapping record of a connection gets. A record made before a site knew connections keeps
+	the name it has, `{kind}-{kimai_id}`; it is found by its key (stempelwerk.keys.mapping_key), not by its name.
 
-	The name is the primary key of the table, so carrying both values in it makes the database itself refuse a
+	The name is the primary key of the table, so carrying every part in it makes the database itself refuse a
 	second row for the same Kimai thing, whatever path the row takes into the table."""
-	return f"{_kind(kind)}-{_kimai_id(kimai_id)}"
+	return f"{connection_id}-{_kind(kind)}-{_kimai_id(kimai_id)}"
 
 
 def read_kimai_id(value: object) -> int:
@@ -110,7 +111,7 @@ class MappingRow:
 
 @dataclass(frozen=True)
 class MappingTable:
-	"""Every mapping row of the site, each Kimai thing at most once.
+	"""Every mapping row of one connection, each Kimai thing at most once.
 
 	The rows are held in the fixed order of the kinds and then by Kimai id, so two tables with the same rows are
 	equal however the site happened to read them."""
@@ -242,6 +243,27 @@ def missing_reason(parts: Iterable[MissingPart]) -> str:
 PROJECT_OF_OTHER_CUSTOMER = "Project of other Customer"
 
 
+# The stored "missing part" of an entry that is mapped to a project or an employee of a company other than the one of
+# its connection, or to a customer ERPNext restricts to other companies. A Timesheet stays with the company of its connection, so the foreign record is left off it.
+PROJECT_OF_OTHER_COMPANY = "Project of other Company"
+EMPLOYEE_OF_OTHER_COMPANY = "Employee of other Company"
+CUSTOMER_OF_OTHER_COMPANY = "Customer of other Company"
+_CONFLICTS = MappingProxyType(
+	{
+		PROJECT_OF_OTHER_CUSTOMER: (MappingKind.CUSTOMER, MappingKind.PROJECT),
+		PROJECT_OF_OTHER_COMPANY: (MappingKind.PROJECT,),
+		EMPLOYEE_OF_OTHER_COMPANY: (MappingKind.USER,),
+		CUSTOMER_OF_OTHER_COMPANY: (MappingKind.CUSTOMER,),
+	}
+)
+
+
+def of_other_company(company: str, record_company: str | None) -> bool:
+	"""Whether a mapped record names a company other than the one of the connection. One without a company, or one
+	that is gone, names none."""
+	return bool(record_company) and record_company != company
+
+
 def project_conflicts(result: MappingResult, project_customer: str | None) -> bool:
 	"""Whether the mapped project names a customer other than the mapped customer. A project without a customer
 	contradicts none: ERPNext does not require one, and the Timesheet takes the customer of the mapping."""
@@ -253,11 +275,11 @@ def project_conflicts(result: MappingResult, project_customer: str | None) -> bo
 def parse_missing_reason(text: str) -> tuple[MappingKind, ...]:
 	"""The kinds of a stored "missing part", refusing any value `missing_reason` would not have written.
 
-	The conflict of project and customer reads as the two kinds whose mappings disagree, the ones a person corrects."""
+	A conflict reads as the kinds whose mappings a person corrects."""
 	if text == "":
 		return ()
-	if text == PROJECT_OF_OTHER_CUSTOMER:
-		return (MappingKind.CUSTOMER, MappingKind.PROJECT)
+	if text in _CONFLICTS:
+		return _CONFLICTS[text]
 	try:
 		kinds = tuple(MappingKind(value) for value in text.split(_SEPARATOR))
 	except ValueError:

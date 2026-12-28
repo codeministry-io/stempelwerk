@@ -20,6 +20,8 @@ from stempelwerk.mapping.rules import MappingKind
 
 API = Path(__file__).resolve().parents[1] / "api.py"
 
+COMPANY = "Example Works Ltd"
+
 
 def refused(call, *args) -> tuple[Code, Field]:
 	with pytest.raises(ContractError) as caught:
@@ -41,26 +43,127 @@ def test_a_contract_error_carries_a_stable_code_and_the_field_and_is_a_value_err
 
 
 def test_a_mapping_is_read_into_a_frozen_request():
-	request = contract.read_mapping("Project", "42", " PROJ-0007 ")
-	assert request == contract.MappingRequest(MappingKind.PROJECT, 42, "PROJ-0007")
-	assert contract.read_mapping("User", 7, "HR-EMP-00001").kimai_id == 7
+	request = contract.read_mapping(f" {COMPANY} ", "Project", "42", " PROJ-0007 ")
+	assert request == contract.MappingRequest(COMPANY, MappingKind.PROJECT, 42, "PROJ-0007")
+	assert contract.read_mapping(COMPANY, "User", 7, "HR-EMP-00001").kimai_id == 7
 	with pytest.raises(AttributeError):
 		request.target = "PROJ-0008"
 
 
 def test_a_mapping_refuses_an_unknown_kind_a_bad_id_and_a_missing_target():
-	assert refused(contract.read_mapping, "Team", "1", "X") == (Code.UNKNOWN_CHOICE, Field.KIND)
-	assert refused(contract.read_mapping, None, "1", "X") == (Code.MISSING, Field.KIND)
+	assert refused(contract.read_mapping, COMPANY, "Team", "1", "X") == (Code.UNKNOWN_CHOICE, Field.KIND)
+	assert refused(contract.read_mapping, COMPANY, None, "1", "X") == (Code.MISSING, Field.KIND)
 	for kimai_id in ("012", "0", "-1", "1.5", True, 1.0):
-		assert refused(contract.read_mapping, "Customer", kimai_id, "X") == (Code.NOT_AN_ID, Field.KIMAI_ID)
-	assert refused(contract.read_mapping, "Customer", None, "X") == (Code.MISSING, Field.KIMAI_ID)
-	assert refused(contract.read_mapping, "Customer", "", "X") == (Code.MISSING, Field.KIMAI_ID)
-	assert refused(contract.read_mapping, "Customer", "3", "") == (Code.MISSING, Field.TARGET)
+		assert refused(contract.read_mapping, COMPANY, "Customer", kimai_id, "X") == (
+			Code.NOT_AN_ID,
+			Field.KIMAI_ID,
+		)
+	assert refused(contract.read_mapping, COMPANY, "Customer", None, "X") == (Code.MISSING, Field.KIMAI_ID)
+	assert refused(contract.read_mapping, COMPANY, "Customer", "", "X") == (Code.MISSING, Field.KIMAI_ID)
+	assert refused(contract.read_mapping, COMPANY, "Customer", "3", "") == (Code.MISSING, Field.TARGET)
+
+
+@pytest.mark.parametrize(
+	("value", "code"),
+	[
+		(None, Code.MISSING),
+		("", Code.MISSING),
+		("  ", Code.BLANK),
+		(7, Code.NOT_TEXT),
+		(["Example Works Ltd"], Code.NOT_TEXT),
+		("x" * (contract.MAX_NAME + 1), Code.TOO_LONG),
+	],
+)
+def test_a_company_is_a_name_and_is_never_guessed(value, code):
+	assert refused(contract.read_company, value) == (code, Field.COMPANY)
+	assert refused(contract.read_mapping, value, "Project", 42, "PROJ-0007") == (code, Field.COMPANY)
+	assert refused(contract.read_release, "Customer", ["C-1"], value) == (code, Field.COMPANY)
+	if code is Code.MISSING:
+		# Where the company only narrows an answer, leaving it out means every one the user may see.
+		assert contract.read_optional_company(value) is None
+	else:
+		assert refused(contract.read_optional_company, value) == (code, Field.COMPANY)
+		assert refused(contract.read_overview, "2026-12", None, value) == (code, Field.COMPANY)
+	assert contract.read_company(f" {COMPANY} ") == contract.read_optional_company(COMPANY) == COMPANY
+
+
+# The records of a release
+
+
+def test_the_records_of_a_release_are_a_list_or_its_json_text_and_count_once():
+	request = contract.read_release("Customer", '["C-2", " C-1 ", "C-2"]', COMPANY)
+	assert request == contract.ReleaseRequest("Customer", ("C-2", "C-1"), COMPANY)
+	assert contract.read_records("Activity Type", ["Concept"]) == ("Activity Type", ("Concept",))
+	most = [f"P-{number}" for number in range(contract.MAX_RECORDS)]
+	assert len(contract.read_records("Project", most)[1]) == contract.MAX_RECORDS == 2500
+
+
+@pytest.mark.parametrize(
+	("record_type", "records", "code", "field"),
+	[
+		(None, ["C-1"], Code.MISSING, Field.RECORD_TYPE),
+		("Supplier", ["C-1"], Code.UNKNOWN_CHOICE, Field.RECORD_TYPE),
+		("Customer", None, Code.MISSING, Field.RECORDS),
+		("Customer", "", Code.MISSING, Field.RECORDS),
+		("Customer", [], Code.MISSING, Field.RECORDS),
+		("Customer", "[]", Code.MISSING, Field.RECORDS),
+		("Customer", "C-1", Code.NOT_A_LIST, Field.RECORDS),
+		("Customer", '{"C-1": 1}', Code.NOT_A_LIST, Field.RECORDS),
+		("Customer", ("C-1",), Code.NOT_A_LIST, Field.RECORDS),
+		("Customer", ["C-1", 7], Code.NOT_TEXT, Field.RECORDS),
+		("Customer", ["C-1", " "], Code.BLANK, Field.RECORDS),
+		("Customer", ["C-1"] * 2501, Code.TOO_MANY, Field.RECORDS),
+	],
+)
+def test_records_that_are_no_list_of_names_are_refused(record_type, records, code, field):
+	assert refused(contract.read_records, record_type, records) == (code, field)
+
+
+def test_the_answers_about_releases_say_what_became_of_each_record():
+	state = contract.ReleaseState
+	answer = contract.ReleaseResult(
+		contract.ReleaseRequest("Project", ("P-1", "P-2", "P-3"), COMPANY),
+		{"P-1": state.RELEASED, "P-2": state.OTHER_COMPANY, "P-3": "released"},
+		("C-1",),
+	).as_json()
+	assert answer == {
+		"record_type": "Project",
+		"company": COMPANY,
+		"counts": {"released": 2, "other_company": 1},
+		"records": [
+			{"record": "P-1", "state": "released"},
+			{"record": "P-2", "state": "other_company"},
+			{"record": "P-3", "state": "released"},
+		],
+		"waiting_for": ["C-1"],
+	}
+	assert tuple(answer) == answer_of("release") == answer_of("withdraw")
+	held = contract.Releases(
+		"Project",
+		(contract.ReleaseConnection(COMPANY, 1, 2),),
+		(contract.ReleaseRecord("P-1", COMPANY, (COMPANY,), "C-1", ("Other Ltd",)),),
+	).as_json()
+	assert held == {
+		"record_type": "Project",
+		"connections": [{"company": COMPANY, "sync": True, "hides": 2}],
+		"records": [
+			{
+				"record": "P-1",
+				"company": COMPANY,
+				"released": [COMPANY],
+				"waiting_for": "C-1",
+				"unavailable": ["Other Ltd"],
+			}
+		],
+	}
+	assert tuple(held) == answer_of("releases")
+	assert tuple(held["connections"][0]) == contract.RELEASE_CONNECTION_KEYS
+	assert tuple(held["records"][0]) == contract.RELEASE_RECORD_KEYS
 
 
 def test_the_target_of_a_mapping_is_a_bounded_non_blank_name_without_surrounding_space():
 	def target(value) -> str:
-		return contract.read_mapping("Customer", 3, value).target
+		return contract.read_mapping(COMPANY, "Customer", 3, value).target
 
 	assert target("  Example Customer Ltd ") == "Example Customer Ltd"
 	assert refused(target, None) == (Code.MISSING, Field.TARGET)
@@ -68,15 +171,15 @@ def test_the_target_of_a_mapping_is_a_bounded_non_blank_name_without_surrounding
 	assert refused(target, ["Example"]) == (Code.NOT_TEXT, Field.TARGET)
 	assert target("x" * contract.MAX_NAME) == "x" * contract.MAX_NAME
 	assert refused(target, "x" * (contract.MAX_NAME + 1)) == (Code.TOO_LONG, Field.TARGET)
-	assert refused(contract.read_mapping, 7, 3, "X") == (Code.NOT_TEXT, Field.KIND)
+	assert refused(contract.read_mapping, COMPANY, 7, 3, "X") == (Code.NOT_TEXT, Field.KIND)
 
 
 # The answers
 
 
 def test_the_small_answers_turn_into_plain_values_with_their_documented_keys():
-	queued = contract.FetchQueued(queued=True, job="stempelwerk-fetch")
-	assert queued.as_json() == {"queued": True, "job": "stempelwerk-fetch"}
+	queued = contract.FetchQueued(COMPANY, queued=True, job="stempelwerk-fetch")
+	assert queued.as_json() == {"company": COMPANY, "queued": True, "job": "stempelwerk-fetch"}
 	assert contract.MapResult("Project-42", 3).as_json() == {
 		"mapping": "Project-42",
 		"mapped": 3,
@@ -143,11 +246,24 @@ LAST_RUN = {
 
 
 def test_the_fetch_status_says_what_the_last_run_did_and_whether_a_fetch_is_under_way():
-	status = contract.FetchStatus(last_run=LAST_RUN, running=False, queued=True, export_mark=True).as_json()
-	assert status == {"last_run": LAST_RUN, "running": False, "queued": True, "export_mark": True}
+	status = contract.FetchStatus(
+		COMPANY, True, last_run=LAST_RUN, running=False, queued=True, export_mark=True
+	).as_json()
+	assert status == {
+		"company": COMPANY,
+		"enabled": True,
+		"last_run": LAST_RUN,
+		"running": False,
+		"queued": True,
+		"export_mark": True,
+	}
 	assert tuple(status["last_run"]) == contract.LAST_RUN_KEYS
 	# Before the first run there is no last one, and the rest is answered all the same.
-	assert contract.FetchStatus(None, running=True, queued=False, export_mark=False).as_json() == {
+	assert contract.FetchStatus(
+		COMPANY, True, None, running=True, queued=False, export_mark=False
+	).as_json() == {
+		"company": COMPANY,
+		"enabled": True,
 		"last_run": None,
 		"running": True,
 		"queued": False,
@@ -156,11 +272,11 @@ def test_the_fetch_status_says_what_the_last_run_did_and_whether_a_fetch_is_unde
 	# A last run is written with its keys in the order of the contract, and one that lacks a key is no answer.
 	shuffled = dict(reversed(LAST_RUN.items()))
 	assert (
-		tuple(contract.FetchStatus(shuffled, False, False, True).as_json()["last_run"])
+		tuple(contract.FetchStatus(COMPANY, True, shuffled, False, False, True).as_json()["last_run"])
 		== contract.LAST_RUN_KEYS
 	)
 	with pytest.raises(KeyError):
-		contract.FetchStatus({"name": "invented-run"}, False, False, True).as_json()
+		contract.FetchStatus(COMPANY, True, {"name": "invented-run"}, False, False, True).as_json()
 
 
 def test_the_fetch_status_for_a_user_who_may_not_read_the_fetch_log_keeps_what_the_line_draws():
@@ -170,7 +286,9 @@ def test_the_fetch_status_for_a_user_who_may_not_read_the_fetch_log_keeps_what_t
 		"counts": dict.fromkeys(contract.COUNT_KEYS, 3),
 		"error": {"code": "unreachable", "message": "Invented: Kimai could not be reached."},
 	}
-	status = contract.FetchStatus(last_run=failed, running=False, queued=True, export_mark=True)
+	status = contract.FetchStatus(
+		COMPANY, True, last_run=failed, running=False, queued=True, export_mark=True
+	)
 
 	reduced = status.without_log().as_json()
 
@@ -190,13 +308,22 @@ def test_the_fetch_status_for_a_user_who_may_not_read_the_fetch_log_keeps_what_t
 
 def test_the_reduced_fetch_status_of_a_run_without_an_error_or_before_the_first_run_has_none_either():
 	fine = contract.FetchStatus(
-		last_run=LAST_RUN, running=True, queued=False, export_mark=False
+		COMPANY, True, last_run=LAST_RUN, running=True, queued=False, export_mark=False
 	).without_log()
 	assert fine.as_json()["last_run"]["error"] is None
 	# A counter the run did not name is not made up.
 	assert fine.as_json()["last_run"]["counts"] == {"export_pending": 1}
-	never = contract.FetchStatus(None, running=True, queued=False, export_mark=False).without_log()
-	assert never.as_json() == {"last_run": None, "running": True, "queued": False, "export_mark": False}
+	never = contract.FetchStatus(
+		COMPANY, True, None, running=True, queued=False, export_mark=False
+	).without_log()
+	assert never.as_json() == {
+		"company": COMPANY,
+		"enabled": True,
+		"last_run": None,
+		"running": True,
+		"queued": False,
+		"export_mark": False,
+	}
 
 
 def test_the_counters_of_the_line_are_counters_of_a_run():
@@ -230,6 +357,7 @@ def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_con
 		"export_changed",
 		"users",
 		"own_only",
+		"undistributed",
 	)
 	# The entries left unmarked because they changed in Kimai are bookkeeping of the log record: the page draws
 	# nothing from that counter, so it is neither a counter of its line nor one it hides with the mark.
@@ -245,8 +373,11 @@ def test_the_counters_of_a_run_and_those_of_the_export_mark_are_named_by_the_con
 
 def test_every_answer_key_list_matches_the_value_that_builds_it():
 	answers = {method.name: method.answer for method in contract.METHODS}
-	assert answers["fetch_status"] == tuple(contract.FetchStatus(None, False, False, True).as_json())
-	assert answers["fetch_now"] == tuple(contract.FetchQueued(True, None).as_json())
+	# One entry per connection, also when a call names one company or the site has a single connection.
+	assert answers["fetch_status"] == answers["fetch_now"] == ("connections",)
+	status = contract.FetchStatus(COMPANY, True, None, False, False, True)
+	assert tuple(status.as_json()) == contract.FETCH_STATUS_KEYS
+	assert tuple(contract.FetchQueued(COMPANY, True, None).as_json()) == contract.FETCH_QUEUED_KEYS
 	assert answers["map"] == tuple(contract.MapResult("M", 0).as_json())
 	assert answers["sync_plan"] == tuple(contract.SyncPlan("p", ()).as_json())
 	assert answers["sync_confirm"] == tuple(contract.SyncConfirmed("done").as_json())
@@ -335,12 +466,15 @@ def test_a_refused_field_delivers_the_refusal_named_after_it():
 	assert [refusal.value for refusal in contract.Refusal] == [
 		"bad_kind",
 		"bad_kimai_id",
+		"bad_company",
 		"bad_target",
 		"bad_period",
 		"bad_customer",
 		"bad_state",
 		"bad_page",
 		"bad_plan",
+		"bad_record_type",
+		"bad_records",
 		"not_permitted",
 	]
 	for field in Field:
@@ -365,14 +499,15 @@ def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the
 		assert "refusal_codes()" not in ast.unparse(functions[name]), name
 
 
-# The six methods of the page, the three of the master data sync, and nothing else
+# The six methods of the page, the three of the master data sync, the three of the release, and nothing else
 
 PAGE_METHODS = ("fetch_now", "fetch_status", "overview", "entries", "map", "setup_status")
 SYNC_METHODS = ("sync_plan", "sync_confirm", "sync_now")
+RELEASE_METHODS = ("release", "withdraw", "releases")
 
 
 def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and_nothing_else():
-	assert tuple(method.name for method in contract.METHODS) == PAGE_METHODS + SYNC_METHODS
+	assert tuple(method.name for method in contract.METHODS) == PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS
 	assert contract.SYNC_METHODS == SYNC_METHODS
 	assert {method.name: method.verb for method in contract.METHODS} == {
 		"fetch_now": "POST",
@@ -384,17 +519,23 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"sync_plan": "POST",
 		"sync_confirm": "POST",
 		"sync_now": "POST",
+		"release": "POST",
+		"withdraw": "POST",
+		"releases": "POST",
 	}
 	assert {method.name: method.arguments for method in contract.METHODS} == {
-		"fetch_now": (),
-		"fetch_status": (),
-		"overview": ("period", "customer"),
-		"entries": ("period", "customer", "state", "page"),
-		"map": ("kind", "kimai_id", "target"),
-		"setup_status": (),
-		"sync_plan": (),
-		"sync_confirm": ("plan",),
-		"sync_now": (),
+		"fetch_now": ("company",),
+		"fetch_status": ("company",),
+		"overview": ("period", "customer", "company"),
+		"entries": ("period", "customer", "state", "page", "company"),
+		"map": ("company", "kind", "kimai_id", "target"),
+		"setup_status": ("company",),
+		"sync_plan": ("company",),
+		"sync_confirm": ("company", "plan"),
+		"sync_now": ("company",),
+		"release": ("record_type", "records", "company"),
+		"withdraw": ("record_type", "records", "company"),
+		"releases": ("record_type", "records"),
 	}
 	assert {method.realtime for method in contract.METHODS} - {None} == {contract.FETCH_EVENT}
 	assert all(set(method.arguments) <= {field.value for field in Field} for method in contract.METHODS)
@@ -402,12 +543,15 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 	assert [field.value for field in Field] == [
 		"kind",
 		"kimai_id",
+		"company",
 		"target",
 		"period",
 		"customer",
 		"state",
 		"page",
 		"plan",
+		"record_type",
+		"records",
 	]
 	assert {code.value for code in Code} == {
 		"missing",
@@ -421,6 +565,8 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"period_too_long",
 		"not_a_page",
 		"not_a_plan",
+		"not_a_list",
+		"too_many",
 	}
 
 
@@ -440,31 +586,35 @@ def test_the_setup_knows_only_what_the_import_needs():
 		"address_missing",
 		"token_missing",
 		"start_date_missing",
-		"company_missing",
 	]
-	ready = contract.SetupStatus(frozenset(), can_open_settings=False)
+	ready = contract.SetupStatus(COMPANY, frozenset(), can_open_settings=False)
 	assert ready.as_json() == {
+		"company": COMPANY,
 		"enabled": True,
 		"complete": True,
 		"ready": True,
 		"problems": [],
 		"can_open_settings": False,
 	}
-	assert tuple(ready.as_json()) == answer_of("setup_status")
+	assert tuple(ready.as_json()) == contract.SETUP_KEYS
+	assert answer_of("setup_status") == ("connections", "can_create")
 	# The problems are named in the order of the codes, whatever order they were found in.
 	found = frozenset(
-		{contract.SetupProblem.COMPANY_MISSING, "token_missing", contract.SetupProblem.DISABLED}
+		{contract.SetupProblem.START_DATE_MISSING, "token_missing", contract.SetupProblem.DISABLED}
 	)
-	assert contract.SetupStatus(found, can_open_settings=True).as_json() == {
+	assert contract.SetupStatus(COMPANY, found, can_open_settings=True).as_json() == {
+		"company": COMPANY,
 		"enabled": False,
 		"complete": False,
 		"ready": False,
-		"problems": ["disabled", "token_missing", "company_missing"],
+		"problems": ["disabled", "token_missing", "start_date_missing"],
 		"can_open_settings": True,
 	}
-	answer = contract.SetupStatus(frozenset({contract.SetupProblem.COMPANY_MISSING}), True).as_json()
+	answer = contract.SetupStatus(
+		COMPANY, frozenset({contract.SetupProblem.START_DATE_MISSING}), True
+	).as_json()
 	assert (answer["enabled"], answer["complete"], answer["ready"]) == (True, False, False)
-	disabled = contract.SetupStatus(frozenset({contract.SetupProblem.DISABLED}), False).as_json()
+	disabled = contract.SetupStatus(COMPANY, frozenset({contract.SetupProblem.DISABLED}), False).as_json()
 	assert (disabled["enabled"], disabled["complete"], disabled["ready"]) == (False, True, False)
 
 
@@ -525,6 +675,16 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_methods():
 		"SyncFailure",
 		"SyncConfirmed",
 		"SyncQueued",
+		"read_company",
+		"read_optional_company",
+		"ReleaseRequest",
+		"read_records",
+		"read_release",
+		"ReleaseState",
+		"ReleaseResult",
+		"ReleaseConnection",
+		"ReleaseRecord",
+		"Releases",
 		"describe",
 	}
 
@@ -593,6 +753,8 @@ def test_the_overview_is_asked_for_a_period_and_at_most_one_customer():
 	assert contract.read_overview("2026-12") == contract.OverviewRequest(DECEMBER, None)
 	assert contract.read_overview("2026-12", "") == contract.OverviewRequest(DECEMBER, None)
 	assert contract.read_overview("2026-12", " Example Customer Ltd ").customer == "Example Customer Ltd"
+	assert contract.read_overview("2026-12", None, COMPANY).company == COMPANY
+	assert contract.read_entries("2026-12", company=COMPANY).company == COMPANY
 	assert refused(contract.read_overview, None) == (Code.MISSING, Field.PERIOD)
 	assert refused(contract.read_overview, "2026-12", 7) == (Code.NOT_TEXT, Field.CUSTOMER)
 	assert refused(contract.read_overview, "2026-12", "  ") == (Code.BLANK, Field.CUSTOMER)
@@ -670,7 +832,7 @@ def totals(**changed) -> contract.Totals:
 
 def test_the_overview_answers_the_totals_per_state_the_missing_kinds_and_the_customers_of_the_period():
 	answer = contract.Overview(
-		request=contract.OverviewRequest(DECEMBER, "Example Customer Ltd"),
+		request=contract.OverviewRequest(DECEMBER, "Example Customer Ltd", COMPANY),
 		export_mark=True,
 		totals=totals(),
 		missing={MappingKind.PROJECT: 2, MappingKind.USER: 1},
@@ -683,6 +845,7 @@ def test_the_overview_answers_the_totals_per_state_the_missing_kinds_and_the_cus
 	assert answer == {
 		"period": {"value": "2026-12", "first": "2026-12-01", "last": "2026-12-31"},
 		"customer": "Example Customer Ltd",
+		"company": COMPANY,
 		"export_mark": True,
 		"totals": {
 			"all": {"entries": 48, "hours": 41.5},
@@ -748,6 +911,7 @@ MAPPED_ENTRY = contract.Entry(
 	timesheet="TS-2026-00042",
 	kimai_id=4711,
 	date=datetime.date(2026, 12, 1),
+	company=COMPANY,
 	hours=1.25,
 	description="Invented work",
 	customer=part("CUST-0001", "Example Customer Ltd", 5, "Example Customer"),
@@ -765,6 +929,7 @@ UNMAPPED_ENTRY = contract.Entry(
 	timesheet="TS-2026-00043",
 	kimai_id=4712,
 	date=datetime.date(2026, 12, 1),
+	company=COMPANY,
 	hours=0.5,
 	description="",
 	customer=part("CUST-0001", "Example Customer Ltd", 5, "Example Customer"),
@@ -784,6 +949,7 @@ def test_an_entry_answers_what_a_row_of_the_page_shows():
 		"timesheet": "TS-2026-00042",
 		"kimai_id": 4711,
 		"date": "2026-12-01",
+		"company": COMPANY,
 		"hours": 1.25,
 		"description": "Invented work",
 		"customer": {
@@ -858,6 +1024,7 @@ def test_a_page_of_entries_says_how_many_match_and_how_many_follow():
 	assert answer == {
 		"period": {"value": "2026-12", "first": "2026-12-01", "last": "2026-12-31"},
 		"customer": "CUST-0001",
+		"company": None,
 		"state": "unmapped",
 		"page": 1,
 		"page_size": 100,
@@ -925,6 +1092,11 @@ def test_the_contract_describes_itself_in_plain_values():
 		"mark_counts": ["marked", "export_caught_up", "export_pending"],
 		"line_counts": list(contract.LINE_COUNT_KEYS),
 		"error": list(contract.ERROR_KEYS),
+		"fetch_queued": ["company", "queued", "job"],
+		"fetch_status": ["company", "enabled", "last_run", "running", "queued", "export_mark"],
+		"setup": ["company", "enabled", "complete", "ready", "problems", "can_open_settings"],
+		"release_connection": ["company", "sync", "hides"],
+		"release_record": ["record", "company", "released", "waiting_for", "unavailable"],
 		"sync_kind": list(contract.SYNC_KIND_KEYS),
 		"sync_row": list(contract.SYNC_ROW_KEYS),
 		"sync_failure": list(contract.SYNC_FAILURE_KEYS),
@@ -932,8 +1104,19 @@ def test_the_contract_describes_itself_in_plain_values():
 	assert (described["sync_role"], described["sync_methods"]) == ("System Manager", list(SYNC_METHODS))
 	assert (described["max_sync_rows"], described["sync_states"]) == (100, ["done", "stale", "busy"])
 	assert described["run_states"] == ["success", "partial", "failed"]
-	assert described["methods"][1]["answer"] == ["last_run", "running", "queued", "export_mark"]
+	assert described["methods"][1]["answer"] == ["connections"]
 	assert described["max_affected"] == 500
+	assert described["release_types"] == ["Customer", "Project", "Activity Type"]
+	assert described["max_records"] == 2500
+	assert described["release_states"] == [
+		"released",
+		"already",
+		"other_company",
+		"restricted",
+		"not_permitted",
+		"withdrawn",
+		"not_released",
+	]
 	assert described["methods"][4]["answer"] == [
 		"mapping",
 		"mapped",
@@ -943,14 +1126,17 @@ def test_the_contract_describes_itself_in_plain_values():
 		"affected_total",
 		"affected_more",
 	]
-	assert [method["name"] for method in described["methods"]] == list(PAGE_METHODS + SYNC_METHODS)
+	assert [method["name"] for method in described["methods"]] == list(
+		PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS
+	)
 	assert described["methods"][3] == {
 		"name": "entries",
 		"verb": "GET",
-		"arguments": ["period", "customer", "state", "page"],
+		"arguments": ["period", "customer", "state", "page", "company"],
 		"answer": [
 			"period",
 			"customer",
+			"company",
 			"state",
 			"page",
 			"page_size",

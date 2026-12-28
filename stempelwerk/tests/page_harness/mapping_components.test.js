@@ -3,7 +3,7 @@ import { h } from "vue";
 import Import from "../../public/js/import/Import.vue";
 import EntryList from "../../public/js/import/components/EntryList.vue";
 import MappingForm from "../../public/js/import/components/MappingForm.vue";
-import { ENTRIES, LIST, OVERVIEW, SETUP_READY } from "./fixtures.js";
+import { COMPANY, ENTRIES, FETCH_THREE, LIST, OVERVIEW, SETUP_READY, SETUP_THREE } from "./fixtures.js";
 import { count_of, fake_store, render, text_of } from "./render.js";
 
 const [MISSES_PROJECT, , , MISSES_ALL] = ENTRIES;
@@ -86,6 +86,12 @@ describe("MappingForm", () => {
 	test("while a mapping is on its way the button is busy", async () => {
 		const html = await form("tablet", { state: { saving: true } });
 		expect(html).toMatch(/<button[^>]*type="submit"[^>]*aria-busy="true"/);
+	});
+
+	test("among several companies the form names the one whose connection the mapping belongs to", async () => {
+		const several = { setup: SETUP_THREE, connections: FETCH_THREE.connections };
+		expect(text_of(await form("tablet", { state: several }))).toContain(`Company: ${COMPANY}`);
+		expect(text_of(await form("tablet", { state: { setup: SETUP_READY } }))).not.toContain(COMPANY);
 	});
 
 	test("names of Kimai are text, never markup", async () => {

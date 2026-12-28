@@ -11,7 +11,7 @@ import frappe
 from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS
-from stempelwerk.tests.test_sync_switch import ALL, NOTE, SWITCHES, SyncSwitchCase
+from stempelwerk.tests.test_sync_switch import ALL, NOTE, OFF, SWITCHES, SyncSwitchCase
 
 MAPPING = "Kimai Mapping"
 LOG = "Kimai Sync Log"
@@ -43,7 +43,7 @@ class SyncedCase(SyncSwitchCase):
 			"Project": site_data.project(f"Invented {label} Project", customer),
 			"Activity": site_data.activity_type(f"Invented {label} Consulting"),
 		}
-		self.assertEqual([one.result for one in run.run().outcomes], ["created"] * 3)
+		self.assertEqual([one.result for one in run.run(self.company).outcomes], ["created"] * 3)
 		self.assertEqual(self.notes(), [])
 		self.kimai.requests.clear()
 		return records
@@ -86,7 +86,7 @@ class ChangedNameTest(SyncedCase):
 		self.set("Customer", records["Customer"], customer_name="Invented Name After Customer Ltd")
 		self.set("Project", records["Project"], project_name="Invented Name After Project")
 		records["Activity"] = self.rename("Activity", records["Activity"], "Invented Name After Consulting")
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		wanted = {
 			"Customer": "Invented Name After Customer Ltd",
@@ -117,7 +117,7 @@ class ChangedNameTest(SyncedCase):
 			self.touch(DOCTYPES[kind], record)
 		self.set("Customer", records["Customer"], website="https://changed.example.com")
 		self.assertEqual(len(self.notes()), 3)
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual([one[2:] for one in self.outcomes(result)], [("skipped", "unchanged")] * 3)
@@ -139,14 +139,20 @@ class ChangedNameTest(SyncedCase):
 		customer = site_data.customer("Invented Hand Mapped Customer Ltd")
 		kimai_id = self.kimai.add_customer("Invented Other Name In Kimai")
 		frappe.get_doc(
-			{"doctype": MAPPING, "kind": "Customer", "kimai_id": kimai_id, "target": customer}
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": kimai_id,
+				"target": customer,
+			}
 		).insert(ignore_permissions=True)
 		frappe.db.delete(NOTE)
 
 		self.touch("Customer", customer)
-		first = run.run()
+		first = run.run(self.company)
 		self.touch("Customer", customer)
-		second = run.run()
+		second = run.run(self.company)
 
 		self.assertEqual(self.kimai.customers[kimai_id].name, "Invented Hand Mapped Customer Ltd")
 		self.assertEqual(self.sent(), [("PATCH", "/api/customers/{id}")])
@@ -178,7 +184,7 @@ class RenamedTest(SyncedCase):
 		)
 		self.assertEqual(self.kimai.requests, [])
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.count(), before)
 		self.assertNotIn("POST", self.methods())
@@ -202,7 +208,7 @@ class RenamedTest(SyncedCase):
 		self.assertEqual([(note["kind"], note["record"]) for note in self.notes()], [("Activity", activity)])
 
 		self.touch("Customer", records["Customer"])
-		self.switch(**{**dict.fromkeys(SWITCHES.values(), ALL), SWITCHES["Customer"]: "Off"})
+		self.switch(**{**dict.fromkeys(SWITCHES.values(), ALL), SWITCHES["Customer"]: OFF})
 		customer = self.rename("Customer", records["Customer"], "Invented Renamed While Off Ltd")
 
 		self.assertEqual(self.notes(kind="Customer"), [])
@@ -216,11 +222,11 @@ class MovedProjectTest(SyncedCase):
 		project = self.held("Project", records["Project"])
 		entry = self.kimai.add_entry(project=project.id)
 		other = site_data.customer("Invented Next Customer Of A Project Ltd")
-		run.run()
+		run.run(self.company)
 		self.kimai.requests.clear()
 
 		self.set("Project", records["Project"], customer=other)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(project.customer, self.kimai_id("Customer", other))
 		self.assertEqual(self.kimai.entry(entry).project, project.id)
@@ -235,7 +241,7 @@ class MovedProjectTest(SyncedCase):
 		self.kimai.requests.clear()
 
 		self.set("Project", records["Project"], customer=other)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -247,14 +253,14 @@ class MovedProjectTest(SyncedCase):
 	def test_a_move_under_a_customer_kimai_hides_is_refused_once_and_the_project_stays_where_it_was(self):
 		records = self.synced("Moved Hidden")
 		other = site_data.customer("Invented Hidden Customer Of A Project Ltd")
-		run.run()
+		run.run(self.company)
 		self.kimai.customers[self.kimai_id("Customer", other)].visible = False
 		before = self.held("Project", records["Project"]).customer
 		self.kimai.requests.clear()
 
 		self.set("Project", records["Project"], customer=other)
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Project", records["Project"], "failed", "record_refused")])
 		self.assertEqual(
@@ -276,9 +282,9 @@ class GoneInKimaiTest(SyncedCase):
 		self.set("Customer", records["Customer"], customer_name="Invented Gone Renamed Customer Ltd")
 		self.set("Project", records["Project"], project_name="Invented Gone Renamed Project")
 		records["Activity"] = self.rename("Activity", records["Activity"], "Invented Gone Renamed Consulting")
-		first = run.run_locked()
+		first = run.run_locked(self.company)
 		requests = len(self.kimai.requests)
-		second = run.run_locked()
+		second = run.run_locked(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -306,8 +312,8 @@ class GoneInKimaiTest(SyncedCase):
 		self.set("Customer", records["Customer"], customer_name="Invented Not Gone Renamed Customer Ltd")
 		self.kimai.answer_next(404)
 
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Customer", records["Customer"], "failed", "not_found")])
 		self.assertEqual(self.outcomes(second), [("Customer", records["Customer"], "updated", None)])
@@ -322,7 +328,7 @@ class GoneInKimaiTest(SyncedCase):
 		self.kimai.answer_next(404)
 		self.kimai.answer_next(404)
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.outcomes(result), [("Customer", records["Customer"], "failed", "not_found")])
 		self.assertEqual([note["state"] for note in self.notes()], ["Pending"])
@@ -335,7 +341,7 @@ class FailedChangeTest(SyncedCase):
 		self.set("Project", records["Project"], project_name="Invented Outage Renamed Project")
 		self.kimai.fail_next()
 
-		first = run.run()
+		first = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Customer", records["Customer"], "failed", "unreachable")])
 		self.assertEqual(first.stopped, "unreachable")
@@ -344,7 +350,7 @@ class FailedChangeTest(SyncedCase):
 			[("Customer", "Pending", "unreachable"), ("Project", "Pending", None)],
 		)
 
-		second = run.run()
+		second = run.run(self.company)
 
 		self.assertEqual([one[2] for one in self.outcomes(second)], ["updated", "updated"])
 		self.assertEqual(
@@ -358,8 +364,8 @@ class FailedChangeTest(SyncedCase):
 		self.set("Customer", records["Customer"], customer_name="Invented Refused = Customer Ltd")
 		activity = self.rename("Activity", records["Activity"], "Invented Refused Name Consulting Two")
 
-		first = run.run()
-		second = run.run()
+		first = run.run(self.company)
+		second = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first),
@@ -376,7 +382,7 @@ class FailedChangeTest(SyncedCase):
 
 		self.kimai.grant("edit_activity")
 		self.set("Customer", records["Customer"], customer_name="Invented Accepted Customer Ltd")
-		third = run.run()
+		third = run.run(self.company)
 
 		self.assertEqual([one[2] for one in self.outcomes(third)], ["updated", "updated"])
 		self.assertEqual(self.held("Customer", records["Customer"]).name, "Invented Accepted Customer Ltd")
@@ -384,9 +390,9 @@ class FailedChangeTest(SyncedCase):
 	def test_a_change_without_an_address_in_the_settings_ends_the_run_and_stays_noted(self):
 		records = self.synced("Unconfigured")
 		self.set("Customer", records["Customer"], customer_name="Invented Unconfigured Renamed Ltd")
-		frappe.db.set_single_value("Stempelwerk Settings", "kimai_url", "")
+		frappe.db.set_value("Kimai Connection", self.company, "kimai_url", "")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result), [("Customer", records["Customer"], "failed", "not_configured")]
@@ -398,13 +404,19 @@ class FailedChangeTest(SyncedCase):
 		records = self.synced("Mapped Twice")
 		second = self.kimai.add_customer("Invented Second Record Of One Customer")
 		frappe.get_doc(
-			{"doctype": MAPPING, "kind": "Customer", "kimai_id": second, "target": records["Customer"]}
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": second,
+				"target": records["Customer"],
+			}
 		).insert(ignore_permissions=True)
 		frappe.db.delete(NOTE)
 
 		self.set("Customer", records["Customer"], customer_name="Invented Mapped Twice Renamed Ltd")
-		first = run.run()
-		again = run.run()
+		first = run.run(self.company)
+		again = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(first), [("Customer", records["Customer"], "failed", "mapped_ambiguous")]

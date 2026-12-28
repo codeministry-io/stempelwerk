@@ -79,7 +79,7 @@ class ReconcileCase(SyncSwitchCase):
 	def rows(self, kind: str, part: str) -> list[tuple]:
 		"""The rows of one list of the plan as the site reads it now: the record of ERPNext, the id of Kimai and the
 		reason."""
-		rows = getattr(reconcile.plan().of(kind), part)
+		rows = getattr(reconcile.plan(self.company).of(kind), part)
 		return [(row.record, row.kimai_id, row.reason) for row in rows]
 
 	def logs(self) -> list:
@@ -108,7 +108,7 @@ class MatchTest(ReconcileCase):
 		}
 		frappe.db.delete(NOTE)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, result.failed, result.stopped), (3, 3, 0, None))
 		self.assertEqual(self.sent("POST"), {"Customer": 1, "Project": 1, "Activity": 1})
@@ -132,16 +132,16 @@ class MatchTest(ReconcileCase):
 		self.kimai.add_customer("Invented Once Customer Ltd")
 		site_data.customer("Invented Once Customer Ltd")
 		site_data.activity_type("Invented Once Consulting")
-		reconcile.carry_out()
+		reconcile.carry_out(self.company)
 		writes = self.writes()
 
-		again = reconcile.carry_out()
+		again = reconcile.carry_out(self.company)
 
 		self.assertEqual((again.mapped, again.created, again.failed), (0, 0, 0))
 		self.assertEqual(self.writes(), writes)
 		self.assertEqual((len(self.kimai.customers), len(self.kimai.activities)), (1, 1))
 		self.assertEqual(len(self.logs()), 1)
-		self.assertEqual(reconcile.plan().writes, 0)
+		self.assertEqual(reconcile.plan(self.company).writes, 0)
 
 	def test_the_spaces_around_a_name_do_not_count_and_upper_and_lower_case_do(self):
 		spaced = self.kimai.add_activity("  Invented Spaced Consulting ")
@@ -149,7 +149,7 @@ class MatchTest(ReconcileCase):
 		site_data.activity_type("Invented Spaced Consulting")
 		site_data.activity_type("Invented Cased Consulting")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created), (1, 1))
 		self.assertEqual(self.mapped("Activity")["Invented Spaced Consulting"], spaced)
@@ -168,7 +168,7 @@ class MatchTest(ReconcileCase):
 		hidden = self.kimai.add_customer("Invented Hidden Customer Ltd", visible=False)
 		customer = site_data.customer("Invented Hidden Customer Ltd")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, self.writes()), (1, 0))
 		self.assertEqual(self.mapped("Customer"), {customer: hidden})
@@ -182,11 +182,11 @@ class MatchTest(ReconcileCase):
 		customer = site_data.customer("Invented Noted Customer Ltd")
 		self.assertEqual([note["record"] for note in self.notes()], [customer])
 
-		reconcile.carry_out()
+		reconcile.carry_out(self.company)
 
 		self.assertEqual(self.notes(), [])
 		# The run that follows finds the record in Kimai as it is and sends nothing.
-		run.run()
+		run.run(self.company)
 		self.assertEqual(self.writes(), 0)
 
 
@@ -196,7 +196,7 @@ class OpenTest(ReconcileCase):
 		second = self.kimai.add_customer("Invented Twice Customer Ltd ")
 		customer = site_data.customer("Invented Twice Customer Ltd")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, self.writes()), (0, 0, 0))
 		self.assertEqual(self.mapped("Customer"), {})
@@ -215,7 +215,7 @@ class OpenTest(ReconcileCase):
 		second = frappe.copy_doc(frappe.get_doc("Customer", first)).insert(ignore_permissions=True).name
 		self.assertNotEqual(first, second)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, self.writes()), (0, 0, 0))
 		self.assertEqual(
@@ -230,12 +230,18 @@ class OpenTest(ReconcileCase):
 	def test_a_record_of_kimai_that_is_mapped_already_is_not_mapped_again_and_gets_no_namesake(self):
 		held = self.kimai.add_activity("Invented Taken Consulting")
 		other = site_data.activity_type("Invented Other Consulting")
-		frappe.get_doc({"doctype": MAPPING, "kind": "Activity", "kimai_id": held, "target": other}).insert(
-			ignore_permissions=True
-		)
+		frappe.get_doc(
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Activity",
+				"kimai_id": held,
+				"target": other,
+			}
+		).insert(ignore_permissions=True)
 		taken = site_data.activity_type("Invented Taken Consulting")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, self.writes()), (0, 0, 0))
 		self.assertEqual(self.mapped("Activity"), {other: held})
@@ -246,7 +252,7 @@ class OpenTest(ReconcileCase):
 		hidden = self.kimai.add_project("Invented Foreign Website", customer=foreign, visible=False)
 		activity = self.kimai.add_activity("Invented Foreign Consulting")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, self.writes()), (0, 0, 0))
 		self.assertEqual(self.rows("Customer", "open"), [(None, foreign, reconcile_rules.FOREIGN)])
@@ -262,7 +268,7 @@ class OpenTest(ReconcileCase):
 		site_data.customer("Invented Disabled Customer Ltd", disabled=True)
 		site_data.customer("Invented Disabled And Missing Customer Ltd", disabled=True)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, self.writes()), (0, 0, 0))
 		self.assertEqual(self.rows("Customer", "open"), [(None, held, reconcile_rules.FOREIGN)])
@@ -270,7 +276,7 @@ class OpenTest(ReconcileCase):
 	def test_a_name_kimai_would_refuse_is_reported_and_not_sent(self):
 		customer = site_data.customer("X")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.created, self.writes()), (0, 0))
 		self.assertEqual(self.rows("Customer", "open"), [(customer, None, "name_too_short")])
@@ -287,7 +293,7 @@ class ProjectTest(ReconcileCase):
 		shared = site_data.project("Invented Shared Website", customer)
 		their_name = site_data.project("Invented Their Website", customer)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created), (2, 1))
 		mapped = self.mapped("Project")
@@ -304,12 +310,18 @@ class ProjectTest(ReconcileCase):
 		held = self.kimai.add_customer("Invented Renamed In Kimai Ltd")
 		website = self.kimai.add_project("Invented Old Website", customer=held)
 		customer = site_data.customer("Invented Mapped By Hand Ltd")
-		frappe.get_doc({"doctype": MAPPING, "kind": "Customer", "kimai_id": held, "target": customer}).insert(
-			ignore_permissions=True
-		)
+		frappe.get_doc(
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": held,
+				"target": customer,
+			}
+		).insert(ignore_permissions=True)
 		project = site_data.project("Invented Old Website", customer)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, self.writes()), (1, 0, 0))
 		self.assertEqual(self.mapped("Project"), {project: website})
@@ -318,18 +330,24 @@ class ProjectTest(ReconcileCase):
 		held = self.kimai.add_customer("Invented Planned Home Ltd")
 		other = self.kimai.add_customer("Invented Other Home Ltd")
 		customer = site_data.customer("Invented Customer Mapped Meanwhile Ltd")
-		frappe.get_doc({"doctype": MAPPING, "kind": "Customer", "kimai_id": held, "target": customer}).insert(
-			ignore_permissions=True
-		)
+		frappe.get_doc(
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": held,
+				"target": customer,
+			}
+		).insert(ignore_permissions=True)
 		project = site_data.project("Invented Website Of A Customer Mapped Meanwhile", customer)
 		ids_of = run._kimai_ids_of
 
-		def mapped_meanwhile(kind, record):
+		def mapped_meanwhile(company, kind, record):
 			# What a person who maps the customer by hand, while the plan is carried out, leaves behind.
-			return [other] if (kind, record) == ("Customer", customer) else ids_of(kind, record)
+			return [other] if (kind, record) == ("Customer", customer) else ids_of(company, kind, record)
 
 		with patch.object(run, "_kimai_ids_of", mapped_meanwhile):
-			result = reconcile.carry_out()
+			result = reconcile.carry_out(self.company)
 
 		self.assertEqual(
 			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
@@ -344,7 +362,7 @@ class ProjectTest(ReconcileCase):
 		alone = site_data.project("Invented Website Without A Customer")
 		waiting = site_data.project("Invented Website Of A Doubled Customer", customer)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, self.writes()), (0, 0, 0))
 		self.assertEqual(
@@ -365,7 +383,7 @@ class ActivityTest(ReconcileCase):
 		of_project = self.kimai.add_activity("Invented Project Consulting", project=project)
 		site_data.activity_type("Invented Project Consulting")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created), (0, 1))
 		mapped = self.mapped("Activity")["Invented Project Consulting"]
@@ -382,8 +400,8 @@ class SettingsTest(ReconcileCase):
 		site_data.activity_type("Invented On Consulting")
 		self.switch(**{CUSTOMERS: OFF, PROJECTS: OFF, ACTIVITY_TYPES: ALL})
 
-		plan = reconcile.plan()
-		result = reconcile.carry_out()
+		plan = reconcile.plan(self.company)
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual([one.takes_part for one in plan.kinds], [False, False, True])
 		self.assertEqual((result.mapped, result.created), (1, 0))
@@ -394,7 +412,7 @@ class SettingsTest(ReconcileCase):
 		site_data.customer("Invented All Off Customer Ltd")
 		self.switch()
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, result.failed), (0, 0, 0))
 		self.assertEqual(self.kimai.requests, [])
@@ -406,7 +424,7 @@ class SettingsTest(ReconcileCase):
 		project = site_data.project("Invented Uncreated Website", missing)
 		self.switch(**EVERY_KIND, sync_create=0)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, result.failed, self.writes()), (1, 0, 0, 0))
 		self.assertEqual(self.mapped("Customer"), {kept: held})
@@ -426,7 +444,7 @@ class SettingsTest(ReconcileCase):
 		site_data.customer("Invented Loud Customer Ltd")
 		self.switch(**EVERY_KIND, sync_update=0, sync_hide=0)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created), (1, 1))
 		self.assertEqual(self.sent("PATCH")["Customer"], 0)
@@ -459,7 +477,7 @@ class LogAndFailureTest(ReconcileCase):
 		refused = site_data.activity_type("Invented Refused Consulting")
 		self.kimai.revoke("create_activity")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.mapped, result.created, result.failed), (1, 1, 1))
 		(log,) = self.logs()
@@ -481,7 +499,7 @@ class LogAndFailureTest(ReconcileCase):
 			site_data.activity_type(f"Invented Unpermitted Consulting {number}")
 		self.kimai.revoke("create_activity")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.failed, result.stopped), (3, "permission_missing"))
 		self.assertEqual(self.sent("POST")["Activity"], 3)
@@ -492,7 +510,7 @@ class LogAndFailureTest(ReconcileCase):
 		project = site_data.project("Invented Website Of A Refused Customer", customer)
 		self.kimai.revoke("create_customer")
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertEqual(
 			[(one.kind, one.record, one.result, one.code) for one in result.outcomes],
@@ -509,19 +527,19 @@ class LogAndFailureTest(ReconcileCase):
 		self.kimai.fail_next(ErrorCode.UNREACHABLE)
 
 		with self.assertRaises(KimaiError) as failed:
-			reconcile.carry_out()
+			reconcile.carry_out(self.company)
 
 		self.assertIs(failed.exception.code, ErrorCode.UNREACHABLE)
 		self.assertEqual((self.writes(), self.mapped("Customer"), self.logs()), (0, {}, []))
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_while_a_run_holds_the_lock_nothing_is_carried_out(self):
 		site_data.customer("Invented Locked Out Customer Ltd")
-		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		lock = frappe.cache.lock(run.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(run._release, lock)
 
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 
 		self.assertIsNone(result)
 		self.assertEqual((self.kimai.requests, self.mapped("Customer")), ([], {}))
@@ -533,11 +551,11 @@ class LogAndFailureTest(ReconcileCase):
 
 		def transport(request):
 			if request.method == "POST":
-				during.append(run.run_locked())
+				during.append(run.run_locked(self.company))
 			return answer(request)
 
 		with patch.object(site, "transport", transport):
-			result = reconcile.carry_out()
+			result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.created, during), (1, [None]))
 		self.assertEqual(len(self.kimai.customers), 1)
@@ -548,10 +566,10 @@ class LogAndFailureTest(ReconcileCase):
 		ticks = iter([0.0, 0.0, 1.0, 10_000.0, 10_000.0, 10_000.0])
 
 		with patch.object(run, "clock", lambda: next(ticks)):
-			result = reconcile.carry_out()
+			result = reconcile.carry_out(self.company)
 
 		self.assertEqual((result.created, result.stopped), (2, "time_budget"))
-		self.assertEqual(reconcile.plan().writes, 1)
+		self.assertEqual(reconcile.plan(self.company).writes, 1)
 		self.assertEqual(self.logs()[0].status, "Partial")
 
 
@@ -583,8 +601,8 @@ class RefusedNoteTest(ReconcileCase):
 		self.assertEqual(self.noted(), [(customer, "Pending", None)])
 
 		with self.refusing():
-			result = reconcile.carry_out()
-			after = run.run()
+			result = reconcile.carry_out(self.company)
+			after = run.run(self.company)
 
 		self.assertEqual(
 			[(one.record, one.result, one.code) for one in result.outcomes],
@@ -602,11 +620,11 @@ class RefusedNoteTest(ReconcileCase):
 	def test_a_reconciliation_sends_a_record_again_whose_note_says_that_kimai_refused_these_values(self):
 		customer = site_data.customer("Invented Refused Before Ltd")
 		with self.refusing():
-			run.run()
+			run.run(self.company)
 			self.assertEqual((self.sent("POST")["Customer"], self.noted()[0][1]), (1, "Refused"))
 			fingerprint = self.notes()[0]["sent_fingerprint"]
 
-			again = reconcile.carry_out()
+			again = reconcile.carry_out(self.company)
 
 		# A person asked for it: it is sent once more, and the refusal is reported once more.
 		self.assertEqual(self.sent("POST")["Customer"], 2)
@@ -619,13 +637,13 @@ class RefusedNoteTest(ReconcileCase):
 			[("Refused", "record_refused", fingerprint)],
 		)
 		# Once Kimai takes the record, the note has nothing left to say.
-		result = reconcile.carry_out()
+		result = reconcile.carry_out(self.company)
 		self.assertEqual((result.created, self.notes()), (1, []))
 
 	def test_an_outage_in_a_reconciliation_leaves_a_refused_note_refused(self):
 		customer = site_data.customer("Invented Refused Then Unreached Ltd")
 		with self.refusing():
-			run.run()
+			run.run(self.company)
 		refused = self.notes()
 		answer = self.kimai.transport()
 
@@ -635,7 +653,7 @@ class RefusedNoteTest(ReconcileCase):
 			return answer(request)
 
 		with patch.object(site, "transport", unreachable):
-			result = reconcile.carry_out()
+			result = reconcile.carry_out(self.company)
 
 		self.assertEqual(
 			[(one.record, one.result, one.code) for one in result.outcomes],
@@ -675,22 +693,30 @@ class CatchUpTest(ReconcileCase):
 		# Left open for its name, so its note stays.
 		customer = self.saved("X")
 
-		during, after = self.queued_by(reconcile.carry_out)
+		during, after = self.queued_by(lambda: reconcile.carry_out(self.company))
 
 		self.assertEqual([note["record"] for note in self.notes()], [customer])
 		self.assertEqual(during, [])
 		(queued,) = after
 		self.assertEqual(queued.args, (run.JOB_METHOD,))
-		self.assertEqual(queued.kwargs, {"queue": "short", "job_id": run.JOB_ID, "deduplicate": True})
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertEqual(
+			queued.kwargs,
+			{
+				"queue": "short",
+				"job_id": run.job_id(self.company),
+				"deduplicate": True,
+				"company": self.company,
+			},
+		)
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 
 	def test_a_note_that_arrives_before_the_commit_is_counted(self):
 		def reconcile_and_save():
-			reconcile.carry_out()
+			reconcile.carry_out(self.company)
 			self.assertEqual(self.notes(), [])
 			# The save of another request: what it registers for its own commit is not counted here, and what
 			# the reconciliation registered stays.
-			frappe.flags[run.QUEUED_FLAG] = True
+			frappe.flags[run.QUEUED_FLAG] = {self.company}
 			site_data.customer("Invented Customer Saved Behind The Reconciliation Ltd")
 			self.assertEqual(len(self.notes()), 1)
 
@@ -701,7 +727,7 @@ class CatchUpTest(ReconcileCase):
 	def test_a_confirmation_of_a_plan_out_of_date_held_the_lock_and_queues_the_run_as_well(self):
 		self.saved("X")
 
-		_during, after = self.queued_by(lambda: reconcile.confirm("0123456789abcdef" * 4))
+		_during, after = self.queued_by(lambda: reconcile.confirm(self.company, "0123456789abcdef" * 4))
 
 		self.assertEqual(len(after), 1)
 
@@ -709,17 +735,17 @@ class CatchUpTest(ReconcileCase):
 		self.kimai.add_customer("Invented Customer Without A Note Left Ltd")
 		self.saved("Invented Customer Without A Note Left Ltd")
 
-		during, after = self.queued_by(reconcile.carry_out)
+		during, after = self.queued_by(lambda: reconcile.carry_out(self.company))
 
 		self.assertEqual((self.notes(), during, after), ([], [], []))
 
 	def test_a_reconciliation_that_found_the_lock_held_queues_nothing(self):
 		self.saved("X")
-		lock = frappe.cache.lock(run.lock_key(), timeout=60, blocking=False)
+		lock = frappe.cache.lock(run.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(run._release, lock)
 
-		during, after = self.queued_by(reconcile.carry_out)
+		during, after = self.queued_by(lambda: reconcile.carry_out(self.company))
 
 		# The run that holds the lock takes the notes.
 		self.assertEqual((during, after), ([], []))

@@ -204,6 +204,15 @@ jobs:
         with:
           persist-credentials: false
 
+      # The version the migration step starts from. It lies beside the app in the checkout, untracked, so get-app does
+      # not take it along.
+      - name: Check out v0.3.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: b34778b485eff43e10eef2ed1cb2cf62c92b0903 # v0.3.0
+          path: .release-0.3.0
+          persist-credentials: false
+
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -226,19 +235,19 @@ jobs:
 
       # Frappe and ERPNext come at release tags rather than the moving branch version-16, so a run judges the app
       # against a known framework and a newer release is an update by hand.
-      - name: Set up a bench with Frappe v16.61.0
+      - name: Set up a bench with Frappe v16.68.0
         run: |
           python -m pip install frappe-bench==5.31.1
-          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" --frappe-branch v16.61.0 ~/frappe-bench
+          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" --frappe-branch v16.68.0 ~/frappe-bench
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
 
       # get-app takes the app from this checkout; setup requirements --dev adds the development dependencies the
       # apps declare in [tool.bench.dev-dependencies], which the test run needs.
-      - name: Get ERPNext v16.61.0 and the app
+      - name: Get ERPNext v16.64.1 and the app
         working-directory: /home/runner/frappe-bench
         run: |
-          bench get-app erpnext --branch v16.61.0
+          bench get-app erpnext --branch v16.64.1
           bench get-app stempelwerk "$GITHUB_WORKSPACE"
           bench setup requirements --dev
 
@@ -264,6 +273,30 @@ jobs:
           bench --site test_site migrate
           additions > "$RUNNER_TEMP/additions-migrated-again.json"
           diff "$RUNNER_TEMP/additions-migrated.json" "$RUNNER_TEMP/additions-migrated-again.json"
+
+      # A site that v0.3.0 installed and filled by its own fetch and sync is brought to the code at hand. The app folder
+      # of the bench holds v0.3.0 until the site is filled; bench installed the app editable, so the folder is the
+      # code. The second migrate must change no row, and the check then fetches and syncs against the same Kimai of the
+      # tests: no Timesheet twice, none removed, nothing hidden (stempelwerk/tests/ci_migration.py).
+      - name: Migrate a site of v0.3.0
+        working-directory: /home/runner/frappe-bench
+        run: |
+          step() {
+            (cd sites && ../env/bin/python "$GITHUB_WORKSPACE/stempelwerk/tests/ci_migration.py" migration_site "$@")
+          }
+          mv apps/stempelwerk "$RUNNER_TEMP/stempelwerk-at-hand"
+          cp -R "$GITHUB_WORKSPACE/.release-0.3.0" apps/stempelwerk
+          bench new-site --db-root-password root --admin-password admin migration_site
+          bench --site migration_site install-app erpnext stempelwerk
+          step fill "$RUNNER_TEMP/v0.3.0.json"
+          rm -rf apps/stempelwerk
+          mv "$RUNNER_TEMP/stempelwerk-at-hand" apps/stempelwerk
+          bench --site migration_site migrate
+          step snapshot "$RUNNER_TEMP/migrated.json"
+          bench --site migration_site migrate
+          step snapshot "$RUNNER_TEMP/migrated-again.json"
+          diff "$RUNNER_TEMP/migrated.json" "$RUNNER_TEMP/migrated-again.json"
+          step check "$RUNNER_TEMP/v0.3.0.json"
 
       # get-app built once already; building here again makes a bundle of the import overview that does not compile
       # fail this step by name.
@@ -298,7 +331,7 @@ jobs:
         if: failure()
         run: |
           cd ~/frappe-bench || exit 0
-          for log in logs/*.log sites/test_site/logs/*.log; do
+          for log in logs/*.log sites/*/logs/*.log; do
             [ -f "$log" ] || continue
             echo "::group::$log"
             tail -n 300 "$log"

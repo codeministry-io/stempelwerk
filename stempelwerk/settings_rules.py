@@ -1,4 +1,4 @@
-"""The rules of the Stempelwerk Settings: which values are required once fetching is switched on, how the Kimai
+"""The rules of a Kimai Connection: which values are required once fetching is switched on, how the Kimai
 address is cleaned up, the closed set of fetch intervals, whether a scheduled fetch is due, and which kinds of
 master data go to Kimai.
 
@@ -305,6 +305,22 @@ def _is_sync_mode(stored: object) -> bool:
 	return isinstance(stored, str) and stored in tuple(SyncMode)
 
 
+def kind_on(stored: object) -> bool:
+	"""Whether the released records of a kind go to Kimai, given the stored value of its field in a connection. The
+	sync ships switched off, so anything but a tick, as a Check stores it, reads as off."""
+	return type(stored) in (int, bool) and stored == 1
+
+
+def is_released(
+	*, release: object, company: str, record_company: str | None, restricted: bool = False
+) -> bool:
+	"""Whether a record may go to the Kimai of a company: a release names exactly this record and this company.
+	Nothing is derived, neither from a release for another company nor from one of another record, the customer of a
+	released project among them. A record that belongs to a company, as a project does, goes to no other one, and
+	neither does a customer ERPNext restricts to other companies (`restricted`), whatever was released before."""
+	return bool(release) and not restricted and record_company in (None, "", company)
+
+
 def sync_mode(stored: object) -> SyncMode:
 	"""The mode of a kind, given the stored value of its field, or None when the settings hold none.
 
@@ -314,22 +330,7 @@ def sync_mode(stored: object) -> SyncMode:
 	return SyncMode(stored) if _is_sync_mode(stored) else SyncMode.OFF
 
 
-def sync_notes(stored: object, released: object = None) -> bool:
-	"""Whether a record of a kind goes to Kimai, given the stored value of the field of its kind and the value of
-	the record's own field "Sync to Kimai" (stempelwerk.sync.fields).
-
-	"All" sends every record and "Off" none, whatever the record's field says. "Released only" sends the records a
-	person released one by one: the field of the record must hold exactly a tick, as a Check stores it. A record
-	whose field was never set, or holds anything else, is not released, so nothing goes to Kimai that nobody
-	released. The save that notes a record and the run that sends it both ask here, since the mode and the release
-	can change between the two."""
-	mode = sync_mode(stored)
-	if mode is SyncMode.RELEASED_ONLY:
-		return is_released(released)
-	return mode is SyncMode.ALL
-
-
-def is_released(value: object) -> bool:
-	"""Whether the field "Sync to Kimai" of a record holds a tick: 1 as the database gives it, "1" as a form
+def is_ticked(value: object) -> bool:
+	"""Whether the field "Sync to Kimai" of a record, by which 0.3.0 released it, holds a tick: 1 as the database gives it, "1" as a form
 	sends it, or True. Everything else, a missing value among it, is no release."""
 	return type(value) in (int, str, bool) and str(value).strip() in {"1", "True"}

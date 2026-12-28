@@ -28,7 +28,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { build_page } from "./build.mjs";
 import { DASHBOARD_NAMES, shoot_dashboard } from "./dashboard_shoot.mjs";
-import { SCENARIOS } from "./fixtures.js";
+import { COMPANIES, SCENARIOS } from "./fixtures.js";
 import { EDGE, EDGE_SCENARIOS, frame_checks } from "./frame_checks.mjs";
 import { period_checks } from "./period_checks.mjs";
 import { DESK_CSS, serve } from "./serve.mjs";
@@ -172,6 +172,8 @@ async function act(page, action, width) {
 		}
 	} else if (action === "filter") {
 		await page.locator('.stempelwerk-import [data-shortcut="customer-filter"]').click();
+	} else if (action === "company" || action === "details") {
+		await page.locator(`.stempelwerk-import [data-action="${action}"]`).click();
 	} else if (action === "period") {
 		await page.locator(PERIOD_BUTTON).click();
 	} else if (action === "shortcuts") {
@@ -431,12 +433,83 @@ const LONG_STEPS = [
 	{ text: "Home jumps back to the first", run: (page) => press(page, "Home"), expect: on_row(FIRST) },
 ];
 
+// The company and the connections by their keys. The customer of the address has no entries at the second company.
+const COMPANY_BUTTON = '.stempelwerk-import [data-action="company"]';
+const DETAILS_BUTTON = '.stempelwerk-import [data-action="details"]';
+const COMPANY_STEPS = [
+	{
+		text: "Enter on the company opens its list, on the chosen one",
+		run: async (page) => {
+			await page.locator(COMPANY_BUTTON).focus();
+			return press(page, "Enter", 250);
+		},
+		expect: (now) => now.role === "option" && now.inside === "dialog" && now.name === COMPANIES[0],
+	},
+	{ text: "the down arrow moves to the next company", run: (page) => press(page, "ArrowDown"), expect: (now) => now.role === "option" && now.name === COMPANIES[1] },
+	{ text: "Escape closes the list and the focus returns to the company", run: (page) => press(page, "Escape", 250), expect: (now) => now.role === "button" && now.inside === "toolbar" },
+	{
+		text: "Enter takes another company: period and state stay, a customer it does not have is let go, and that is said",
+		run: async (page) => {
+			await press(page, "Enter", 250);
+			await press(page, "ArrowDown");
+			await page.keyboard.press("Enter");
+			await settle(page);
+			return focus(page);
+		},
+		expect: (now) => new URLSearchParams(now.url.split("?")[1]).get("company") === COMPANIES[1] && !/customer=/.test(now.url) && now.said.includes(COMPANIES[1]) && now.role === "button",
+	},
+	{
+		text: "Home and Enter come back to all companies",
+		run: async (page) => {
+			await press(page, "Enter", 250);
+			await press(page, "Home");
+			await page.keyboard.press("Enter");
+			await settle(page);
+			return focus(page);
+		},
+		expect: (now) => !/company=/.test(now.url) && now.inside === "toolbar",
+	},
+	{
+		text: "Enter on Details shows a row for every connection",
+		run: async (page) => {
+			await page.locator(DETAILS_BUTTON).focus();
+			await press(page, "Enter", 250);
+			return { ...(await focus(page)), rows: await page.locator(".stempelwerk-import [data-company]").count() };
+		},
+		expect: (now) => now.role === "dialog" && now.rows === 3,
+	},
+	{ text: "Tab reaches Retry of the connection that failed", run: (page) => press(page, "Tab"), expect: (now) => now.role === "button" && now.name.includes(COMPANIES[1]) },
+	{
+		text: "Enter fetches that connection alone, the focus stays inside and no row moved while it ran",
+		run: async (page) => {
+			await page.keyboard.press("Enter");
+			await page.waitForTimeout(200);
+			const during = await page.locator(".stempelwerk-import [data-company]").evaluateAll((rows) => rows.map((row) => row.dataset.company));
+			const asked = await page.evaluate(() => window.__harness.calls.filter(([name]) => name === "fetch_now").map(([, args]) => args.company));
+			return { ...(await focus(page)), during, asked };
+		},
+		expect: (now) => now.asked.join() === COMPANIES[1] && now.during[0] === COMPANIES[1] && now.inside === "dialog",
+	},
+	{
+		text: "Escape closes the rows once the result is there, and the focus returns to Details",
+		run: async (page) => {
+			await page.waitForTimeout(700);
+			await settle(page);
+			return press(page, "Escape", 250);
+		},
+		expect: (now) => now.role === "button" && now.inside === "toolbar",
+		// Below 768 pixels the line of the fetch stands outside the toolbar.
+		mobile: (now) => now.role === "button" && now.inside === "",
+	},
+];
+
 // The walks of the run by their scenario, and what the log calls them.
 const WALKS = {
 	ready: { name: "the whole page", steps: walk_steps },
 	period: { name: "the period picker with the date fields of the browser", steps: () => period_steps("period") },
 	period_desk: { name: "the period picker with the date fields of the desk", steps: () => period_steps("period_desk") },
 	long: { name: "a list of two pages", steps: () => LONG_STEPS },
+	companies_chosen: { name: "the company and its connections", steps: (width) => COMPANY_STEPS.map((step) => (step.mobile && width < 768 ? { ...step, expect: step.mobile } : step)) },
 };
 
 async function walk(browser, server, scenario, width, theme, check) {
@@ -507,7 +580,7 @@ async function main() {
 				if (SCENARIOS[scenario].action === "period") for (const value of await page.evaluate(period_checks)) failures.push(`${label}: period: ${value}`);
 				// What the stand-in router copied from the address into frappe.route_options, as the desk's does, the page
 				// has taken out again: left there, the next list of the desk would filter by it.
-				const left = await page.evaluate(() => Object.keys(window.frappe.route_options || {}).filter((key) => ["period", "customer", "state"].includes(key)));
+				const left = await page.evaluate(() => Object.keys(window.frappe.route_options || {}).filter((key) => ["period", "customer", "state", "company"].includes(key)));
 				if (left.length) failures.push(`${label}: route options: the page left ${left.join(", ")} in frappe.route_options`);
 				if (width < 1200) {
 					const found = await touch_checks(page);

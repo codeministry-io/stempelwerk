@@ -10,6 +10,8 @@
  "engine": "InnoDB",
  "field_order": [
   "title",
+  "company",
+  "provider",
   "started",
   "finished",
   "column_break_status",
@@ -36,6 +38,24 @@
    "label": "Title",
    "hidden": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company",
+   "in_standard_filter": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "description": "The company whose connection the run belongs to."
+  },
+  {
+   "fieldname": "provider",
+   "fieldtype": "Data",
+   "label": "Provider",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Where the record comes from, such as Kimai."
   },
   {
    "fieldname": "started",
@@ -170,7 +190,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Kimai Sync Log",

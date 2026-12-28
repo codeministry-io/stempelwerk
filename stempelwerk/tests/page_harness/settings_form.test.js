@@ -1,16 +1,18 @@
-// The dialog of the reconciliation in the form of the Stempelwerk Settings, driven on the stand-in desk of
-// settings_form.js: what it shows of a plan, row by row. No browser is involved; what a real desk does with the
+// The dialog of the reconciliation in the form of a Kimai Connection, driven on the stand-in desk of
+// settings_form.js: what it shows of a plan, row by row; and the page about the app, which the settings once held. No browser is involved; what a real desk does with the
 // dialog, its buttons and its styles is not exercised here.
 import { expect, test } from "bun:test";
 
 import contract from "./contract.json";
-import { desk, kind, row } from "./settings_form.js";
+import { ABOUT, desk, kind, row, settled, stand_in } from "./settings_form.js";
 
 const PLAN = "stempelwerk.api.sync_plan";
+// Every call names the company of the connection the form shows.
+const COMPANY = { company: "Invented Ltd" };
 
 function open(answer) {
 	const stand_in = desk();
-	stand_in.buttons["Reconcile with Kimai"]();
+	stand_in.buttons["Reconcile master data with Kimai"]();
 	const [dialog] = stand_in.dialogs;
 	if (answer) stand_in.answer(stand_in.calls[0], answer);
 	return { ...stand_in, dialog };
@@ -34,7 +36,7 @@ test("the dialog asks for the plan when it opens and shows its rows as text", ()
 		],
 	});
 
-	expect(calls.map((call) => call.method)).toEqual([PLAN]);
+	expect(calls.map((call) => [call.method, call.args])).toEqual([[PLAN, COMPANY]]);
 	expect(dialog.lines).toEqual([
 		"Customers",
 		"Map to the record Kimai holds (1)",
@@ -137,7 +139,7 @@ test("a plan that would write nothing cannot be confirmed", () => {
 
 function sync_now(answer) {
 	const stand_in = desk();
-	stand_in.buttons["Sync now"]();
+	stand_in.buttons["Sync master data now"]();
 	stand_in.answer(stand_in.calls[0], answer);
 	return stand_in;
 }
@@ -151,7 +153,7 @@ test("the answer of sync now has the keys of the contract", () => {
 test("sync now says how many records wait and when the sync log gets a record", () => {
 	const { calls, alerts } = sync_now({ queued: true, job: "stempelwerk_sync", noted: 4 });
 
-	expect(calls.map((call) => call.method)).toEqual(["stempelwerk.api.sync_now"]);
+	expect(calls.map((call) => [call.method, call.args])).toEqual([["stempelwerk.api.sync_now", COMPANY]]);
 	expect(alerts).toEqual([
 		{
 			message:
@@ -226,7 +228,7 @@ test("of two readings under way only the later one is shown and remembered, whic
 		expect(dialog.secondary.disabled).toBe(false);
 		// The confirmation names the plan on the screen.
 		dialog.options.primary_action();
-		expect(calls[2].args).toEqual({ plan: "newer" });
+		expect(calls[2].args).toEqual({ ...COMPANY, plan: "newer" });
 	}
 });
 
@@ -249,7 +251,7 @@ test("a confirmation reads the plan again below what it did", () => {
 	const { calls, dialog, answer } = open(plan("first", "A-1"));
 
 	dialog.options.primary_action();
-	expect(calls[1].method).toBe("stempelwerk.api.sync_confirm");
+	expect([calls[1].method, calls[1].args]).toEqual(["stempelwerk.api.sync_confirm", { ...COMPANY, plan: "first" }]);
 	expect(dialog.primary.disabled).toBe(true);
 	answer(calls[1], { status: "done", mapped: 0, created: 1, failed: 0, stopped: null, message: null, failures: [], failures_total: 0, failures_more: false });
 	answer(calls[2], { plan: "second", writes: 0, remaining: 0, kinds: [] });
@@ -262,44 +264,47 @@ test("a confirmation reads the plan again below what it did", () => {
 	expect([dialog.primary.disabled, dialog.secondary.disabled]).toEqual([true, false]);
 });
 
-// What the server sends for the tab "About Stempelwerk" (block in stempelwerk/about.py).
-const about_of = (version) => ({
-	about: {
-		mark: "#icon-stempelwerk-lg",
-		title: `Stempelwerk ${version}`,
-		sentences: ["Free software.", "No <b>warranty</b>."],
-		links: [
-			{ label: "Source Code", address: "https://example.com/source" },
-			{ label: "Licence", address: "https://example.com/licence" },
-		],
-		new_tab: "(opens in a new tab)",
-	},
+// What the server sends for the page "About Stempelwerk" (block in stempelwerk/about.py).
+const ABOUT_BLOCK = {
+	mark: "#icon-stempelwerk-lg",
+	title: "Stempelwerk 1",
+	sentences: ["Free software.", "No <b>warranty</b>."],
+	links: [
+		{ label: "Source Code", address: "https://example.com/source" },
+		{ label: "Licence", address: "https://example.com/licence" },
+	],
+	new_tab: "(opens in a new tab)",
+};
+
+async function about(answer = ABOUT_BLOCK) {
+	const loaded = stand_in([ABOUT]);
+	const wrapper = loaded.frappe.ui.make_wrapper();
+	loaded.frappe.pages["stempelwerk-about"].on_page_load(wrapper);
+	if (answer) await loaded.answer(loaded.calls[0], answer);
+	return { ...loaded, wrapper };
+}
+
+test("the page about the app asks for its block with a read and shows what the server sent, as text", async () => {
+	const { calls, wrapper } = await about();
+
+	expect(calls.map((call) => [call.method, call.type])).toEqual([
+		["stempelwerk.stempelwerk.page.stempelwerk_about.stempelwerk_about.content", "GET"],
+	]);
+	expect(wrapper.page.title).toBe("About Stempelwerk");
+	expect(wrapper.lines).toEqual(["Stempelwerk 1", "Free software.", "No <b>warranty</b>.", "Source Code", " ↗", " (opens in a new tab)", "Licence", " ↗", " (opens in a new tab)"]);
 });
 
-test("the tab about the app shows what the server sent with the document, again after a save", () => {
-	const { about, buttons, refresh } = desk({ onload: about_of("1") });
+test("the block about the app is named by its title and draws the mark", async () => {
+	const { wrapper } = await about();
+	const [section] = wrapper.all("section");
 
-	expect(about.lines).toEqual(["Stempelwerk 1", "Free software.", "No <b>warranty</b>.", "Source Code", " ↗", " (opens in a new tab)", "Licence", " ↗", " (opens in a new tab)"]);
-	expect(Object.keys(buttons)).toEqual(["Check Connection", "Reconcile with Kimai", "Sync now"]);
-
-	refresh(about_of("2"));
-	expect(about.children).toHaveLength(1);
-	expect(about.lines[0]).toBe("Stempelwerk 2");
-});
-
-test("the block about the app is named by its title, draws the mark and keeps its distance to the line below", () => {
-	const { about } = desk({ onload: about_of("1") });
-	const [section] = about.children;
-
-	expect([section.tag, section.attributes["aria-labelledby"], section.all("h2")[0].attributes.id]).toEqual(["section", "stempelwerk-about-title", "stempelwerk-about-title"]);
+	expect([section.className, section.attributes["aria-labelledby"], section.all("h2")[0].attributes.id]).toEqual(["stempelwerk-about", "stempelwerk-about-title", "stempelwerk-about-title"]);
 	expect(section.all("use")[0].attributes).toEqual({ href: "#icon-stempelwerk-lg" });
 	expect(section.all("svg")[0].attributes["aria-hidden"]).toBe("true");
-	// The desk gives an HTML field no margin, so the border of the card would lie on the border of its section.
-	expect(section.attributes.style).toContain("margin: 0 0 var(--margin-md);");
 });
 
-test("a link about the app opens a tab that cannot reach back nor learn the address, and says so to eye and ear", () => {
-	const links = desk({ onload: about_of("1") }).about.all("a");
+test("a link about the app opens a tab that cannot reach back nor learn the address, and says so to eye and ear", async () => {
+	const links = (await about()).wrapper.all("a");
 
 	expect(links.map((link) => [link.attributes.href, link.attributes.target, link.attributes.rel])).toEqual([
 		["https://example.com/source", "_blank", "noopener noreferrer"],
@@ -314,17 +319,17 @@ test("a link about the app opens a tab that cannot reach back nor learn the addr
 	}
 });
 
-test("a user who may only read the settings sees the tab about the app, and no button", () => {
-	const { about, buttons } = desk({ write: 0, onload: about_of("1") });
+test("a page about the app whose block does not come says so instead of staying empty", async () => {
+	const { calls, fail, wrapper } = await about(null);
 
-	expect(about.lines[0]).toBe("Stempelwerk 1");
-	expect(buttons).toEqual({});
+	fail(calls[0]);
+	await settled();
+	expect(wrapper.lines).toEqual(["The information about Stempelwerk could not be loaded."]);
 });
 
-test("a document that came without the block leaves what the tab shows", () => {
-	const { about, refresh } = desk({ onload: about_of("1") });
+test("the form of a connection holds nothing about the app any more", () => {
+	const { page, calls } = desk();
 
-	refresh();
-	refresh({});
-	expect(about.lines[0]).toBe("Stempelwerk 1");
+	expect(page.lines).toEqual([]);
+	expect(calls).toEqual([]);
 });

@@ -8,13 +8,14 @@
 //   ?theme=light | dark                                 (default: light)
 //   ?lang=en | de                                       (default: en)
 //   ?delay=<milliseconds an answer takes>               (default: 120)
-// The page's own keys (period, customer, state) stand beside them and are left to the page.
+// The page's own keys (period, customer, state, company) stand beside them and are left to the page.
 //
 // The stand-in server keeps state: a mapping changes the entries it answers afterwards, and a fetch ends after a
-// moment with the realtime event and one entry more. There is no Link control here, so the mapping form shows its
+// moment with the realtime event of each connection asked for and one entry more. With several connections the entries
+// are dealt out to their companies. There is no Link control here, so the mapping form shows its
 // plain field. window.__harness tells a driver what happens: { mounted, pending, calls, page, query }.
 import { DASHBOARD_SCENARIOS, figure_of } from "./dashboard_fixtures.js";
-import { ENTRIES, FETCH_STATUS, PAGE, SCENARIOS as IMPORT_SCENARIOS, many_entries } from "./fixtures.js";
+import { ENTRIES, LAST_RUN, PAGE, SCENARIOS as IMPORT_SCENARIOS, many_entries } from "./fixtures.js";
 
 const SCENARIOS = { ...IMPORT_SCENARIOS, ...DASHBOARD_SCENARIOS };
 const params = new URLSearchParams(window.location.search);
@@ -80,30 +81,41 @@ const STATES = {
 const KINDS = ["Customer", "Project", "Activity", "User"];
 
 let entries = scenario.long ? many_entries(scenario.overview.totals.all.entries) : scenario.entries ? structuredClone(ENTRIES) : [];
-let fetch_state = structuredClone(scenario.fetch);
+let connections = structuredClone(scenario.fetch.connections);
+if (connections.length > 1) entries = entries.map((entry, index) => ({ ...entry, company: connections[index % connections.length].company }));
+
+const of_company = (args) => entries.filter((entry) => !args.company || entry.company === args.company);
+
+// The overview of a scenario; for one company it names only the customers that company has entries of.
+function overview_of(args) {
+	const answer = scenario.overviews ? scenario.overviews[figure_of(args.period)] : scenario.overview;
+	const known = new Set(of_company(args).map((entry) => entry.customer.value));
+	const customers = args.company && entries.length ? answer.customers.filter((each) => known.has(each.customer)) : answer.customers;
+	return { ...answer, customer: args.customer || null, company: args.company || null, customers };
+}
 
 function entries_of(args) {
 	const state = args.state || "all";
-	const rows = entries.filter(STATES[state]).filter((entry) => !args.customer || entry.customer.value === args.customer);
+	const rows = of_company(args).filter(STATES[state]).filter((entry) => !args.customer || entry.customer.value === args.customer);
 	const page = Number(args.page) || 1;
 	const days = [...new Set(rows.map((entry) => entry.date))].map((date) => {
 		const known = PAGE.days.find((day) => day.date === date);
 		const own = rows.filter((entry) => entry.date === date);
-		return known && state === "all" && !args.customer ? known : { date, entries: own.length, hours: own.reduce((sum, entry) => sum + entry.hours, 0) };
+		return known && state === "all" && !args.customer && !args.company ? known : { date, entries: own.length, hours: own.reduce((sum, entry) => sum + entry.hours, 0) };
 	});
 	// The long month is paged as the server pages it.
 	if (scenario.long) {
 		const shown = rows.slice((page - 1) * PAGE.page_size, page * PAGE.page_size);
 		const remaining = Math.max(0, rows.length - page * PAGE.page_size);
 		const listed = days.filter((day) => shown.some((entry) => entry.date === day.date));
-		return { ...PAGE, customer: args.customer || null, state, page, total: rows.length, remaining, more: remaining > 0, entries: shown, days: listed };
+		return { ...PAGE, customer: args.customer || null, company: args.company || null, state, page, total: rows.length, remaining, more: remaining > 0, entries: shown, days: listed };
 	}
 	// Unfiltered, the list is as long as the overview says: the first page holds the entries there are, the rest
 	// is offered below it and the next page ends the list.
-	const all = state === "all" && !args.customer && rows.length ? scenario.overview.totals.all.entries : rows.length;
+	const all = state === "all" && !args.customer && !args.company && rows.length ? scenario.overview.totals.all.entries : rows.length;
 	const shown = page === 1 ? rows : [];
 	const remaining = page === 1 ? all - rows.length : 0;
-	return { ...PAGE, customer: args.customer || null, state, page, total: all, remaining, more: remaining > 0, entries: shown, days: page === 1 ? days : [] };
+	return { ...PAGE, customer: args.customer || null, company: args.company || null, state, page, total: all, remaining, more: remaining > 0, entries: shown, days: page === 1 ? days : [] };
 }
 
 // Saves a mapping as the server does: every entry of the Kimai value takes the document, and the answer names each.
@@ -112,7 +124,7 @@ function map(args) {
 	const affected = [];
 	for (const entry of entries) {
 		const kimai = entry[part] && entry[part].kimai;
-		if (!kimai || kimai.id !== Number(args.kimai_id)) continue;
+		if (entry.company !== args.company || !kimai || kimai.id !== Number(args.kimai_id)) continue;
 		const waited = entry.missing.includes(args.kind);
 		entry[part] = { ...entry[part], value: args.target, label: args.target };
 		entry.missing = KINDS.filter((kind) => entry.missing.includes(kind) && kind !== args.kind);
@@ -132,23 +144,27 @@ function map(args) {
 }
 
 // A fetch asked for ends a moment later, as the realtime event of the server says, and brings one entry.
-function fetch_now() {
-	fetch_state = { ...fetch_state, queued: true };
+function fetch_now(args) {
+	const asked = connections.filter((one) => one.enabled && (!args.company || one.company === args.company)).map((one) => one.company);
+	const change = (company, facts) => (connections = connections.map((one) => (one.company === company ? { ...one, ...facts } : one)));
+	for (const company of asked) change(company, { queued: true });
 	setTimeout(() => {
 		if (scenario.entries && !entries.some((entry) => entry.timesheet === "TS-2026-00049")) {
-			entries.unshift({ ...structuredClone(ENTRIES[1]), timesheet: "TS-2026-00049", kimai_id: 4712, hours: 0.75 });
+			entries.unshift({ ...structuredClone(ENTRIES[1]), company: asked[0], timesheet: "TS-2026-00049", kimai_id: 4712, hours: 0.75 });
 		}
-		fetch_state = { ...FETCH_STATUS, export_mark: scenario.overview.export_mark };
-		if (listeners.stempelwerk_fetch) listeners.stempelwerk_fetch(fetch_state);
+		for (const company of asked) {
+			change(company, { queued: false, last_run: LAST_RUN });
+			if (listeners.stempelwerk_fetch) listeners.stempelwerk_fetch(connections.find((one) => one.company === company));
+		}
 	}, 500);
-	return { queued: true, job: "job-1" };
+	return { connections: asked.map((company, index) => ({ company, queued: true, job: `job-${index + 1}` })) };
 }
 
 const ANSWERS = {
-	overview: (args) => ({ ...(scenario.overviews ? scenario.overviews[figure_of(args.period)] : scenario.overview), customer: args.customer || null }),
+	overview: overview_of,
 	entries: entries_of,
 	setup_status: () => scenario.setup,
-	fetch_status: () => fetch_state,
+	fetch_status: () => ({ connections }),
 	fetch_now,
 	map,
 };

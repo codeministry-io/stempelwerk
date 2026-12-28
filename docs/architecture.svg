@@ -1308,7 +1308,7 @@ opened. The complete license is preserved in
         </g>
         <g data-graph-role="automatic-crossover" style="--step:18">
           <path data-graph-role="automatic-crossover-underlay" d="M 850 602 L 720 602" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="synchooks" data-edge-to="notes" data-edge-label="notes if kind on" data-edge-key="18" data-edge-id="hooks-to-notes" data-composition-points="850,602;720,602" data-composition-crossover="halo" data-composition-independent="true" d="M 850 602 L 720 602" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="synchooks" data-edge-to="notes" data-edge-label="notes if released" data-edge-key="18" data-edge-id="hooks-to-notes" data-composition-points="850,602;720,602" data-composition-crossover="halo" data-composition-independent="true" d="M 850 602 L 720 602" class="a-default" data-animate="edge" style="--step: 12;" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:19">
           <path data-graph-role="automatic-crossover-underlay" d="M 450 602 L 580 602" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -1324,8 +1324,8 @@ opened. The complete license is preserved in
         </g>
 
         <!-- Components -->
-        <g id="node-kimai" data-node-id="kimai" data-node-label="Kimai" tabindex="0" role="button" aria-label="Focus Kimai, REST API 2.74, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="REST API 2.74" data-node-context="Architecture component">
-          <title>Kimai · REST API 2.74 · Architecture component</title>
+        <g id="node-kimai" data-node-id="kimai" data-node-label="Kimai" tabindex="0" role="button" aria-label="Focus Kimai, REST API 2.77, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="REST API 2.77" data-node-context="Architecture component">
+          <title>Kimai · REST API 2.77 · Architecture component</title>
           <rect x="40" y="204" width="140" height="96" rx="8" class="c-mask"/>
           <rect x="40" y="204" width="140" height="96" rx="8" class="c-external" data-animate="node" style="--step: 1; --flow-node-name: archify-relay-node-11;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(46 210) scale(0.6875)">
@@ -1333,7 +1333,7 @@ opened. The complete license is preserved in
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
           <text data-node-label="" x="110" y="250" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Kimai</text>
-        <text x="110" y="266" class="t-muted" font-size="10.5" text-anchor="middle">REST API 2.74</text>
+        <text x="110" y="266" class="t-muted" font-size="10.5" text-anchor="middle">REST API 2.77</text>
         </g>
 
         <g id="node-client" data-node-id="client" data-node-label="Kimai client" tabindex="0" role="button" aria-label="Focus Kimai client, https only, Bearer, Frappe app Stempelwerk inside ERPNext" aria-pressed="false" data-node-kind="backend" data-node-sublabel="https only, Bearer" data-node-context="Frappe app Stempelwerk inside ERPNext">
@@ -1407,17 +1407,17 @@ opened. The complete license is preserved in
         <text x="1460" y="96" class="t-muted" font-size="10.5" text-anchor="middle">reads, maps, bills</text>
         </g>
 
-        <g id="node-settings" data-node-id="settings" data-node-label="Settings" tabindex="0" role="button" aria-label="Focus Settings, token, switches, sync modes, Frappe app Stempelwerk inside ERPNext" aria-pressed="false" data-node-kind="security" data-node-sublabel="token, switches, sync modes" data-node-tag="Password field" data-node-context="Frappe app Stempelwerk inside ERPNext">
-          <title>Settings · token, switches, sync modes · Frappe app Stempelwerk inside ERPNext · Password field</title>
+        <g id="node-settings" data-node-id="settings" data-node-label="Kimai Connection" tabindex="0" role="button" aria-label="Focus Kimai Connection, token, switches, customers, Frappe app Stempelwerk inside ERPNext" aria-pressed="false" data-node-kind="security" data-node-sublabel="token, switches, customers" data-node-tag="one per company" data-node-context="Frappe app Stempelwerk inside ERPNext">
+          <title>Kimai Connection · token, switches, customers · Frappe app Stempelwerk inside ERPNext · one per company</title>
           <rect x="310" y="50" width="140" height="64" rx="8" class="c-mask"/>
           <rect x="310" y="50" width="140" height="64" rx="8" class="c-security" data-animate="node" style="--step: 7; --flow-node-name: archify-relay-node-1;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(316 56) scale(0.6875)">
             <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
             <path d="m5.8 8 1.5 1.5 3-3"/>
           </g>
-          <text data-node-label="" x="380" y="80" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Settings</text>
-        <text x="380" y="96" class="t-muted" font-size="8.1" text-anchor="middle">token, switches, sync modes</text>
-        <text x="380" y="106" class="t-security" font-size="7" text-anchor="middle">Password field</text>
+          <text data-node-label="" x="380" y="80" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">Kimai Connection</text>
+        <text x="380" y="96" class="t-muted" font-size="8.4" text-anchor="middle">token, switches, customers</text>
+        <text x="380" y="106" class="t-security" font-size="7" text-anchor="middle">one per company</text>
         </g>
 
         <g id="node-scheduler" data-node-id="scheduler" data-node-label="Scheduler" tabindex="0" role="button" aria-label="Focus Scheduler, Frappe worker, Frappe app Stempelwerk inside ERPNext" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="Frappe worker" data-node-context="Frappe app Stempelwerk inside ERPNext">
@@ -1479,8 +1479,8 @@ opened. The complete license is preserved in
         <text x="1460" y="446" class="t-muted" font-size="10.5" text-anchor="middle">ERPNext's own means</text>
         </g>
 
-        <g id="node-masters" data-node-id="masters" data-node-label="Master data" tabindex="0" role="button" aria-label="Focus Master data, Customer, Project, Activity, Frappe app Stempelwerk inside ERPNext" aria-pressed="false" data-node-kind="database" data-node-sublabel="Customer, Project, Activity" data-node-tag="Sync to Kimai" data-node-context="Frappe app Stempelwerk inside ERPNext">
-          <title>Master data · Customer, Project, Activity · Frappe app Stempelwerk inside ERPNext · Sync to Kimai</title>
+        <g id="node-masters" data-node-id="masters" data-node-label="Master data" tabindex="0" role="button" aria-label="Focus Master data, Customer, Project, Activity, Frappe app Stempelwerk inside ERPNext" aria-pressed="false" data-node-kind="database" data-node-sublabel="Customer, Project, Activity" data-node-tag="Stempelwerk Release" data-node-context="Frappe app Stempelwerk inside ERPNext">
+          <title>Master data · Customer, Project, Activity · Frappe app Stempelwerk inside ERPNext · Stempelwerk Release</title>
           <rect x="1120" y="570" width="170" height="64" rx="8" class="c-mask"/>
           <rect x="1120" y="570" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step: 12; --flow-node-name: archify-relay-node-3;" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1126 576) scale(0.6875)">
@@ -1489,7 +1489,7 @@ opened. The complete license is preserved in
           </g>
           <text data-node-label="" x="1205" y="600" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Master data</text>
         <text x="1205" y="616" class="t-muted" font-size="9" text-anchor="middle">Customer, Project, Activity</text>
-        <text x="1205" y="626" class="t-database" font-size="7" text-anchor="middle">Sync to Kimai</text>
+        <text x="1205" y="626" class="t-database" font-size="7" text-anchor="middle">Stempelwerk Release</text>
         </g>
 
         <g id="node-synchooks" data-node-id="synchooks" data-node-label="Save hooks" tabindex="0" role="button" aria-label="Focus Save hooks, note, never call, Frappe app Stempelwerk inside ERPNext" aria-pressed="false" data-node-kind="backend" data-node-sublabel="note, never call" data-node-context="Frappe app Stempelwerk inside ERPNext">
@@ -1612,9 +1612,9 @@ opened. The complete license is preserved in
           <rect x="1011.6" y="582" width="86.8" height="14" rx="3" class="c-mask"/>
           <text x="1055" y="592" class="t-edge-dashed" font-size="10" font-weight="500" textLength="82.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">saved or deleted</text>
         </g>
-        <g data-edge-from="synchooks" data-edge-to="notes" data-edge-label="notes if kind on" data-edge-key="18" data-edge-id="hooks-to-notes">
-          <rect x="741.6" y="582" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="785" y="592" class="t-edge-default" font-size="10" font-weight="500" textLength="82.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">notes if kind on</text>
+        <g data-edge-from="synchooks" data-edge-to="notes" data-edge-label="notes if released" data-edge-key="18" data-edge-id="hooks-to-notes">
+          <rect x="739.2" y="582" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="785" y="592" class="t-edge-default" font-size="10" font-weight="500" textLength="87.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">notes if released</text>
         </g>
         <g data-edge-from="syncrun" data-edge-to="notes" data-edge-label="works off" data-edge-key="19" data-edge-id="run-to-notes">
           <rect x="488.4" y="582" width="53.199999999999996" height="14" rx="3" class="c-mask"/>

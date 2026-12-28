@@ -1,22 +1,35 @@
 {
  "actions": [],
  "allow_rename": 0,
- "autoname": "format:{kind}-{kimai_id}",
  "creation": "2026-12-01 12:00:00.000000",
  "description": "Tells Stempelwerk which customer, project, activity type or employee in ERPNext a customer, project, activity or user of Kimai stands for. Every later fetch from Kimai uses these rows.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "company",
   "kind",
   "kimai_id",
   "kimai_name",
   "column_break_target",
   "target_doctype",
   "target",
+  "provider",
+  "mapping_key",
   "hidden_in_kimai",
   "sent_fingerprint"
  ],
  "fields": [
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company",
+   "in_standard_filter": 1,
+   "in_list_view": 1,
+   "set_only_once": 1,
+   "description": "The company whose connection the row belongs to.",
+   "reqd": 1
+  },
   {
    "fieldname": "kind",
    "fieldtype": "Select",
@@ -68,6 +81,24 @@
    "description": "The record in ERPNext that time booked in Kimai on this customer, project, activity or user is billed to. Several Kimai rows may point at the same record."
   },
   {
+   "fieldname": "provider",
+   "fieldtype": "Data",
+   "label": "Provider",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Where the record comes from, such as Kimai."
+  },
+  {
+   "fieldname": "mapping_key",
+   "fieldtype": "Data",
+   "label": "Mapping Key",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "unique": 1,
+   "description": "Names the connection, the kind and the Kimai ID; no two rows share it."
+  },
+  {
    "fieldname": "hidden_in_kimai",
    "fieldtype": "Check",
    "label": "Hidden in Kimai",
@@ -87,11 +118,11 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-01 12:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Kimai Mapping",
- "naming_rule": "Expression (old style)",
+ "naming_rule": "By script",
  "owner": "Administrator",
  "permissions": [
   {

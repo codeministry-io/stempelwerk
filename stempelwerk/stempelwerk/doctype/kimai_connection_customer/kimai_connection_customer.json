@@ -1,0 +1,41 @@
+{
+ "actions": [],
+ "creation": "2026-12-28 12:00:00.000000",
+ "description": "A customer of Kimai whose time entries belong to the company of the connection.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "kimai_customer_name",
+  "kimai_customer_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "kimai_customer_name",
+   "fieldtype": "Data",
+   "label": "Kimai customer",
+   "in_list_view": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "kimai_customer_id",
+   "fieldtype": "Int",
+   "label": "Kimai ID",
+   "in_list_view": 1,
+   "reqd": 1,
+   "non_negative": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Kimai Connection Customer",
+ "owner": "Administrator",
+ "permissions": [],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

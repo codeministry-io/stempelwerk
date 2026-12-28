@@ -45,6 +45,9 @@ from stempelwerk.kimai.records import (
 	KimaiUser,
 )
 from stempelwerk.mapping.rules import (
+	CUSTOMER_OF_OTHER_COMPANY,
+	EMPLOYEE_OF_OTHER_COMPANY,
+	PROJECT_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_CUSTOMER,
 	MappingKind,
 	MappingResult,
@@ -108,8 +111,10 @@ def mapped(entry_id: int = 4711, **changes) -> MappingResult:
 def draft(**changes) -> Draft:
 	values = {
 		"zone": PLUS_ONE,
-		"settings_company": "Invented Company",
+		"company": "Invented Company",
 		"project_company": None,
+		"employee_company": None,
+		"customer_elsewhere": False,
 		"project_customer": "Invented Customer Ltd",
 	}
 	values.update(changes)
@@ -266,8 +271,25 @@ class TestDraft:
 			"Ada Example",
 		)
 
-	def test_the_company_of_the_project_comes_before_the_one_of_the_settings(self):
-		assert draft(project_company="Project Company").company == "Project Company"
+	def test_a_project_of_another_company_is_left_off_and_names_its_reason(self):
+		made = draft(project_company="Another Company")
+		assert (made.company, made.project) == ("Invented Company", None)
+		assert (made.state, made.missing_part) == (State.UNMAPPED, PROJECT_OF_OTHER_COMPANY)
+		assert made.customer == "Invented Customer Ltd"
+
+	def test_an_employee_of_another_company_is_left_off_and_names_its_reason(self):
+		made = draft(employee_company="Another Company")
+		assert (made.company, made.employee, made.project) == ("Invented Company", None, "PROJ-0031")
+		assert (made.state, made.missing_part) == (State.UNMAPPED, EMPLOYEE_OF_OTHER_COMPANY)
+
+	def test_a_customer_restricted_to_other_companies_is_left_off_and_names_its_reason(self):
+		made = draft(customer_elsewhere=True)
+		assert (made.company, made.customer, made.project) == ("Invented Company", None, "PROJ-0031")
+		assert (made.state, made.missing_part) == (State.UNMAPPED, CUSTOMER_OF_OTHER_COMPANY)
+
+	def test_a_project_and_an_employee_of_the_same_company_are_mapped(self):
+		made = draft(project_company="Invented Company", employee_company="Invented Company")
+		assert (made.state, made.missing_part) == (State.MAPPED, "")
 
 	def test_the_app_computes_the_hours_and_keeps_kimais_duration_beside_them(self):
 		made = draft(entry=entry(minutes=61, reported=3600))
@@ -432,7 +454,9 @@ class TestDetails:
 			"error",
 			"timesheet_cancelled",
 			"not_removed",
+			"held_elsewhere",
 			"stale_gone",
+			"stale_moved",
 			"stale_changed",
 		]
 
@@ -457,8 +481,10 @@ def table_without(*kinds: str) -> MappingTable:
 
 def resolution(**changes) -> Resolution:
 	values = {
-		"settings_company": "Invented Company",
+		"company": "Invented Company",
 		"project_company": None,
+		"employee_company": None,
+		"customer_elsewhere": False,
 		"project_customer": "Invented Customer Ltd",
 	}
 	values.update(changes)
@@ -470,7 +496,9 @@ class TestResolution:
 	def test_the_draft_of_an_entry_carries_exactly_its_resolution(self):
 		cases = [
 			{},
-			{"project_company": "Project Company"},
+			{"project_company": "Another Company"},
+			{"employee_company": "Another Company"},
+			{"customer_elsewhere": True},
 			{"project_customer": "Another Customer"},
 			{
 				"result": mapped(
@@ -636,6 +664,7 @@ class TestStale:
 
 	def test_the_stale_reason_of_a_problem(self):
 		assert fetch_rules.stale_reason(Problem.STALE_GONE) is Stale.GONE
+		assert fetch_rules.stale_reason(Problem.STALE_MOVED) is Stale.GONE
 		assert fetch_rules.stale_reason(Problem.STALE_CHANGED) is Stale.CHANGED
 		assert fetch_rules.stale_reason(Problem.OVERLAP) is None
 

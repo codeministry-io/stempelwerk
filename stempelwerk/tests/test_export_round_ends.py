@@ -23,10 +23,10 @@ FETCH_LOG = "Kimai Fetch Log"
 class ExportRoundEndsTest(MarkCase):
 	def setUp(self):
 		super().setUp()
-		frappe.cache.delete_value(export.RESUME_KEY)
-		self.addCleanup(frappe.cache.delete_value, export.RESUME_KEY)
-		frappe.cache.delete(fetch.lock_key())
-		self.addCleanup(frappe.cache.delete, fetch.lock_key())
+		frappe.cache.delete_value(export.resume_key(self.company))
+		self.addCleanup(frappe.cache.delete_value, export.resume_key(self.company))
+		frappe.cache.delete(fetch.lock_key(self.company))
+		self.addCleanup(frappe.cache.delete, fetch.lock_key(self.company))
 
 	def export_details(self, result) -> list[tuple[int | None, str]]:
 		return [
@@ -132,13 +132,13 @@ class ExportRoundEndsTest(MarkCase):
 		ids = self.stored_pending(3)
 		self.kimai.fail_next()
 		self.run_fetch()
-		self.assertIsNotNone(frappe.cache.get_value(export.RESUME_KEY))
+		self.assertIsNotNone(frappe.cache.get_value(export.resume_key(self.company)))
 
 		self.kimai.requests.clear()
 		self.run_fetch()
 
 		self.assertEqual(self.asked(), [ids[1], ids[2], ids[0]])
-		self.assertIsNone(frappe.cache.get_value(export.RESUME_KEY))
+		self.assertIsNone(frappe.cache.get_value(export.resume_key(self.company)))
 
 	# --- a permission Kimai decides per entry -----------------------------------------------------------------------
 
@@ -154,7 +154,7 @@ class ExportRoundEndsTest(MarkCase):
 		stored = self.run_fetch()
 		self.assertEqual((stored.counters.created, stored.counters.export_pending), (len(ids), len(ids)))
 		self.kimai.grant("edit_export_own_timesheet")
-		frappe.cache.delete_value(export.RESUME_KEY)
+		frappe.cache.delete_value(export.resume_key(self.company))
 		self.kimai.requests.clear()
 		return ids
 
@@ -221,7 +221,7 @@ class ExportRoundEndsTest(MarkCase):
 
 		# The catch-up stopped after the refusals in a row; the mark of the new entry is a round of its own.
 		self.assertEqual(self.asked(), [*others, new])
-		self.assertEqual(frappe.cache.get_value(export.RESUME_KEY), self.name_of(others[-1]))
+		self.assertEqual(frappe.cache.get_value(export.resume_key(self.company)), self.name_of(others[-1]))
 		self.assertEqual((first.counters.marked, first.counters.export_pending), (1, len(ids)))
 
 		self.kimai.requests.clear()
@@ -237,15 +237,15 @@ class ExportRoundEndsTest(MarkCase):
 	def test_a_round_of_marks_after_an_import_notes_no_place_and_keeps_to_the_order_of_its_names(self):
 		ids = self.stored_pending(3)
 		names = [self.name_of(entry_id) for entry_id in ids]
-		frappe.cache.set_value(export.RESUME_KEY, names[0])
+		frappe.cache.set_value(export.resume_key(self.company), names[0])
 		self.kimai.fail_next()
 
-		attempts = export.settle(names, self.kimai.client())
+		attempts = export.settle(names, self.kimai.client(), self.company)
 
 		# Not behind the place the catch-up noted, and the stop of this round is not noted in its stead.
 		self.assertEqual(self.asked(), ids[:1])
 		self.assertEqual([attempt.skipped for attempt in attempts], [False, True, True])
-		self.assertEqual(frappe.cache.get_value(export.RESUME_KEY), names[0])
+		self.assertEqual(frappe.cache.get_value(export.resume_key(self.company)), names[0])
 
 	# --- the time budget ----------------------------------------------------------------------------------------------
 
@@ -257,18 +257,20 @@ class ExportRoundEndsTest(MarkCase):
 		with patch.object(export, "clock", side_effect=lambda: next(clock)):
 			# Asked at 0 and at 40 seconds, both before the deadline; at 80 the time is up. The catch-up is the round
 			# that notes where it stopped.
-			attempts = export.catch_up(self.kimai.client(), deadline=60)
+			attempts = export.catch_up(self.kimai.client(), self.company, deadline=60)
 
 		self.assertEqual(self.asked(), ids[:2])
 		self.assertEqual([attempt.code for attempt in attempts], ["done", "done", "time_budget"])
 		self.assertEqual([attempt.skipped for attempt in attempts], [False, False, True])
 		self.assertEqual([self.pending(entry_id) for entry_id in ids], [0, 0, 1])
-		self.assertEqual(frappe.cache.get_value(export.RESUME_KEY), names[1])
+		self.assertEqual(frappe.cache.get_value(export.resume_key(self.company)), names[1])
 
 	def test_a_round_without_a_deadline_asks_about_every_entry(self):
 		ids = self.stored_pending(3)
 
-		attempts = export.settle([self.name_of(entry_id) for entry_id in ids], self.kimai.client())
+		attempts = export.settle(
+			[self.name_of(entry_id) for entry_id in ids], self.kimai.client(), self.company
+		)
 
 		self.assertEqual([attempt.code for attempt in attempts], ["done", "done", "done"])
 
@@ -284,7 +286,7 @@ class ExportRoundEndsTest(MarkCase):
 			patch.object(export, "clock", side_effect=lambda: next(clock)),
 			patch.object(fetch, "job_timeout", return_value=300),
 		):
-			name = fetch.fetch_and_log()
+			name = fetch.fetch_and_log(self.company)
 
 		# The run begins at 0. The catch-up asks about one entry at 50 and stops at 100; the marks of the run ask
 		# about one entry at 150 and one at 200 and stop at 250.
@@ -315,7 +317,7 @@ class ExportRoundEndsTest(MarkCase):
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 			patch("frappe.enqueue") as enqueue,
 		):
-			fetch.enqueue()
+			fetch.enqueue(self.company)
 
 		self.assertEqual(enqueue.call_args.kwargs["queue"], "short")
 		self.assertNotIn("timeout", enqueue.call_args.kwargs)
@@ -338,7 +340,7 @@ class ExportRoundEndsTest(MarkCase):
 		names = [self.name_of(first), self.name_of(second)]
 
 		with self.timing_out(second), self.assertRaises(JobTimeoutException):
-			export.settle(names, self.kimai.client())
+			export.settle(names, self.kimai.client(), self.company)
 
 		self.assertTrue(self.exported(first))
 		self.assertEqual([log for log in self.error_logs() if log.method == export.ERROR_TITLE], [])
@@ -347,10 +349,10 @@ class ExportRoundEndsTest(MarkCase):
 		first, _second = self.stored_pending(2)
 
 		with self.timing_out(first), self.assertRaises(JobTimeoutException):
-			fetch.fetch_and_log()
+			fetch.fetch_and_log(self.company)
 
 		# Not held until it expires: the next run of the scheduler can start.
-		self.assertFalse(frappe.cache.lock(fetch.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(fetch.lock_key(self.company)).locked())
 		(record,) = frappe.get_all(
 			FETCH_LOG, fields=["outcome", "error_code", "error_message"], order_by="creation desc", limit=1
 		)

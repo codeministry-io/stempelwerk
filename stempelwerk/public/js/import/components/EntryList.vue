@@ -117,6 +117,7 @@ import {
 	pending_note,
 	unmapped_notice,
 } from "../entry_list.js";
+import { names_company } from "../connections.js";
 import { desk_locale, desk_numbers } from "../format.js";
 import { has_filters } from "../route.js";
 import { STORE_KEY } from "../store.js";
@@ -130,7 +131,7 @@ const root = ref(null);
 
 // Before the first overview the mark counts as switched on, as the totals do; the rows come after it anyway.
 const export_mark = computed(() => !state.overview || Boolean(state.overview.export_mark));
-const options = computed(() => ({ export_mark: export_mark.value, locale: desk_locale(), numbers: desk_numbers() }));
+const options = computed(() => ({ export_mark: export_mark.value, locale: desk_locale(), numbers: desk_numbers(), name_company: names_company(state) }));
 const summary = computed(() => list_summary(state.overview, state.list, state.route, options.value.numbers));
 const filtered = computed(() => has_filters(state.route));
 const notice = computed(() => unmapped_notice(state.overview, state.route));

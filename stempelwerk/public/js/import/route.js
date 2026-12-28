@@ -1,12 +1,13 @@
 // The state of the import overview that lives in the URL, and the rules that change it. Plain functions on plain
 // values without the desk or Vue, so that stempelwerk/tests/page_harness tests them as they are.
 //
-// A route is { period, customer, state }:
+// A route is { period, customer, state, company }:
 // - period: { month: "YYYY-MM" } or { first: "YYYY-MM-DD", last: "YYYY-MM-DD" }, the two forms the server's
 //   contract takes (stempelwerk/api_contract.py, read_period), written to the URL as "2026-12" or
 //   "2026-12-01..2026-12-14"; null only until the page has named the running month (default_period);
 // - customer: the name of an ERPNext Customer, NO_CUSTOMER for the entries without one, or null for all;
-// - state: one of STATES, the filter of the list; "all" is no filter.
+// - state: one of STATES, the filter of the list; "all" is no filter;
+// - company: the name of an ERPNext Company, or null for all the user may see. The dashboard has this one alone.
 //
 // Reading is strict: a value that is not exactly one of the accepted forms falls back to its default, so a
 // hand-edited or outdated URL never sends the server something the page did not mean.
@@ -17,7 +18,7 @@ export const STATES = ["all", "mapped", "unmapped", "mark_set", "mark_pending", 
 // Customer can have it as its name, since Frappe refuses a document name with < or >.
 export const NO_CUSTOMER = "<none>";
 // The keys of the URL in the order they are written, so the same state always gives the same URL.
-export const QUERY_KEYS = ["period", "customer", "state"];
+export const QUERY_KEYS = ["period", "customer", "state", "company"];
 // The limits of the contract: a document name has at most 140 characters, a custom period at most 366 days.
 export const MAX_NAME = 140;
 export const MAX_PERIOD_DAYS = 366;
@@ -112,6 +113,12 @@ export function parse_customer(text) {
 	return name && name.length <= MAX_NAME ? name : null;
 }
 
+// The name of a company, by the same rule. NO_CUSTOMER names none.
+export function parse_company(text) {
+	const name = parse_customer(text);
+	return name === NO_CUSTOMER ? null : name;
+}
+
 // Whether the route shows the entries without a customer.
 export function is_no_customer(route) {
 	return route.customer === NO_CUSTOMER;
@@ -130,16 +137,18 @@ export function parse_query(search) {
 		period: parse_period(one("period")),
 		customer: parse_customer(one("customer")),
 		state: STATES.includes(state) ? state : "all",
+		company: parse_company(one("company")),
 	};
 }
 
-// The query string of a route, without the question mark, in the order of QUERY_KEYS; no customer and the state
-// "all" are left out.
+// The query string of a route, without the question mark, in the order of QUERY_KEYS; no customer, the
+// state "all" and no company are left out.
 export function serialise(route) {
 	const params = new URLSearchParams();
 	if (route.period) params.set("period", period_text(route.period));
 	if (route.customer) params.set("customer", route.customer);
 	if (route.state !== "all") params.set("state", route.state);
+	if (route.company) params.set("company", route.company);
 	return params.toString();
 }
 
@@ -168,7 +177,7 @@ export function same_route(a, b) {
 }
 
 // Whether going from one route to the other is a step the browser's back button should undo ("push": another
-// period), a change of the same view ("replace": the customer or the state the list is filtered by), or nothing.
+// period), a change of the same view ("replace": the company, the customer or the state the list is filtered by), or nothing.
 export function history_mode(before, after) {
 	if (same_route(before, after)) return null;
 	return period_text(before.period) !== period_text(after.period) ? "push" : "replace";
@@ -187,6 +196,13 @@ export function set_customer(route, name) {
 	return customer ? { ...route, customer } : route;
 }
 
+// Shows one company, or all of them (null); period, customer and state stay.
+export function set_company(route, name) {
+	if (name === null) return { ...route, company: null };
+	const company = parse_company(name);
+	return company ? { ...route, company } : route;
+}
+
 export function set_state(route, state) {
 	return STATES.includes(state) ? { ...route, state } : route;
 }
@@ -197,9 +213,9 @@ export function toggle_state(route, state) {
 }
 
 export function has_filters(route) {
-	return Boolean(route.customer) || route.state !== "all";
+	return Boolean(route.customer) || Boolean(route.company) || route.state !== "all";
 }
 
 export function reset_filters(route) {
-	return { ...route, customer: null, state: "all" };
+	return { ...route, customer: null, state: "all", company: null };
 }

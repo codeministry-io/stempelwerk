@@ -9,11 +9,15 @@ end in a deadlock. So the note of a save is written without such a read.
 The second save runs here on a connection of its own, in a transaction that is never committed: what the two
 sessions do to each other is the database's own answer, and nothing of it stays on the site. All data is invented."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.database import get_db
 from frappe.tests import IntegrationTestCase
 
+from stempelwerk.kimai import site
 from stempelwerk.sync import hooks
+from stempelwerk.tests import site_data
 
 NOTE = "Kimai Sync Item"
 FIRST = "Invented Customer Saved In One Session Ltd"
@@ -28,6 +32,14 @@ class NoteLockTest(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		# No lock of this transaction is left on the table of the notes.
 		frappe.db.rollback()
+		# Known to both sessions: the other one would not see a connection this test has not committed.
+		self.company = site_data.COMPANY
+		known = frappe._dict(
+			name=self.company, company=self.company, connection_id="invented-lock", instance_id="i"
+		)
+		hook = patch.object(site, "connection", lambda company: known)
+		hook.start()
+		self.addCleanup(hook.stop)
 		conf = frappe.conf
 		self.other = get_db(
 			socket=conf.db_socket,
@@ -57,19 +69,19 @@ class NoteLockTest(IntegrationTestCase):
 		return frappe.db.get_value(NOTE, {"kind": "Customer", "record": record}, "changes")
 
 	def test_the_note_of_one_save_does_not_hold_up_the_note_of_another_record(self):
-		self.in_the_other_session(hooks.note, "Customer", FIRST)
+		self.in_the_other_session(hooks.note, self.company, "Customer", FIRST)
 
 		# Raises when the database makes it wait for the other session longer than PATIENCE.
-		hooks.note("Customer", SECOND)
+		hooks.note(self.company, "Customer", SECOND)
 
 		self.assertEqual(self.changes(SECOND), 0)
 		# The other session has not committed, so this one does not see its note.
 		self.assertIsNone(self.changes(FIRST))
 
 	def test_both_sessions_write_their_notes_whichever_comes_first(self):
-		hooks.note("Customer", SECOND)
-		self.in_the_other_session(hooks.note, "Customer", FIRST)
-		hooks.note("Customer", SECOND)
+		hooks.note(self.company, "Customer", SECOND)
+		self.in_the_other_session(hooks.note, self.company, "Customer", FIRST)
+		hooks.note(self.company, "Customer", SECOND)
 
 		self.assertEqual(self.changes(SECOND), 1)
 		self.in_the_other_session(
@@ -77,12 +89,12 @@ class NoteLockTest(IntegrationTestCase):
 		)
 
 	def test_a_save_counts_on_the_note_it_finds_and_leaves_its_state(self):
-		hooks.note("Customer", FIRST)
+		hooks.note(self.company, "Customer", FIRST)
 		name = frappe.db.get_value(NOTE, {"kind": "Customer", "record": FIRST}, "name")
 		frappe.db.set_value(NOTE, name, {"state": "Refused", "error_code": "name_blank"})
 
-		hooks.note("Customer", FIRST)
-		hooks.note("Customer", FIRST)
+		hooks.note(self.company, "Customer", FIRST)
+		hooks.note(self.company, "Customer", FIRST)
 
 		note = frappe.db.get_value(
 			NOTE, name, ["state", "error_code", "changes", "action", "owner"], as_dict=True

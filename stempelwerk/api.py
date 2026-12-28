@@ -1,4 +1,4 @@
-"""The methods the page calls, and the three the form of the Stempelwerk Settings calls for the master data sync,
+"""The methods the page calls, and the three the form of a Kimai Connection calls for the master data sync,
 one per method of stempelwerk.api_contract.METHODS.
 
 Each one names the single HTTP verb it accepts (a read GET, anything that changes something POST, so a link or an
@@ -16,7 +16,7 @@ from types import MappingProxyType
 import frappe
 from frappe import _
 
-from stempelwerk import api_contract, operations
+from stempelwerk import api_contract, companies, operations
 from stempelwerk.api_contract import Code, Field
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.kimai.client import KimaiError
@@ -37,10 +37,12 @@ NEEDS: MappingProxyType[str, tuple[str, str] | None] = MappingProxyType(
 		"read": ("Timesheet", "read"),
 		"fetch": ("Timesheet", "create"),
 		"map": ("Kimai Mapping", "create"),
+		# The right to change each record is asked per record (stempelwerk.sync.release).
+		"release": None,
 	}
 )
 # The kind of call of the master data sync, which no role of the page may make: it asks for the role
-# api_contract.SYNC_ROLE and for nothing else. An Accounts Manager may write the Stempelwerk Settings and so choose
+# api_contract.SYNC_ROLE and for nothing else. An Accounts Manager may write a Kimai Connection and so choose
 # what goes to Kimai; reconciling and starting the sync write to Kimai and name records whatever the caller may
 # read, which is the administrator's matter like the sync log.
 SYNC = "sync"
@@ -69,6 +71,8 @@ def _label(field: Field) -> str:
 			return _("Kind")
 		case Field.KIMAI_ID:
 			return _("Kimai ID")
+		case Field.COMPANY:
+			return _("Company")
 		case Field.TARGET:
 			return _("Target")
 		case Field.PERIOD:
@@ -81,6 +85,10 @@ def _label(field: Field) -> str:
 			return _("Page")
 		case Field.PLAN:
 			return _("Plan")
+		case Field.RECORD_TYPE:
+			return _("Record type")
+		case Field.RECORDS:
+			return _("Records")
 	raise LookupError(f"no label for the field {field!r}")
 
 
@@ -108,6 +116,10 @@ def _template(code: Code) -> str:
 			return _("{0} must not cover more than 366 days.")
 		case Code.NOT_A_PLAN:
 			return _("{0} must be the checksum the reconciliation answered. Open the reconciliation again.")
+		case Code.NOT_A_LIST:
+			return _("{0} must be a list of names.")
+		case Code.TOO_MANY:
+			return _("{0} holds too many names. Choose fewer at a time.")
 	raise LookupError(f"no message for the code {code!r}")
 
 
@@ -139,6 +151,33 @@ def check_access(need: str) -> None:
 	if right is not None and not frappe.has_permission(*right):
 		frappe.local.response.update({"refusal": api_contract.Refusal.NOT_PERMITTED.value})
 		frappe.throw(_refusal(need), frappe.PermissionError)
+
+
+def check_company(company: str | None, *, connected: bool = True) -> None:
+	"""Refuse a company the current user may not see. The one place every method with a company asks: a company of
+	someone else, one without a connection and one that does not exist get the same answer, so the refusal tells
+	nothing about which it is. The entries of a company whose connection was deleted stay readable (`connected`)."""
+	if company is None:
+		return
+	if companies.may_see(company) and (not connected or company in companies.permitted()):
+		return
+	frappe.local.response.update({"refusal": api_contract.Refusal.NOT_PERMITTED.value})
+	frappe.throw(_("There is no Kimai connection of this company that you may use."), frappe.PermissionError)
+
+
+def _company(value: object, *, connected: bool = True) -> str | None:
+	"""The company a call is limited to, read and checked, or None for every one the user may see."""
+	with contract():
+		company = api_contract.read_optional_company(value)
+	check_company(company, connected=connected)
+	return company
+
+
+def _named_company(value: object) -> str:
+	with contract():
+		company = api_contract.read_company(value)
+	check_company(company)
+	return company
 
 
 def message(error: api_contract.ContractError) -> str:
@@ -191,27 +230,28 @@ def kimai_errors():
 
 
 @frappe.whitelist(methods=["POST"])
-def fetch_now() -> dict:
-	"""Queue a fetch from Kimai; the result follows as the realtime event api_contract.FETCH_EVENT."""
+def fetch_now(company: str | None = None) -> dict:
+	"""Queue a fetch of a company, or of every connection the user may see; each result follows as the realtime event api_contract.FETCH_EVENT."""
 	check_access("fetch")
-	return operations.fetch_now()
+	return operations.fetch_now(_company(company))
 
 
 @frappe.whitelist(methods=["GET"])
-def fetch_status() -> dict:
+def fetch_status(company: str | None = None) -> dict:
 	"""The last fetch run, or None before the first, and whether a fetch is under way. A user who may read the Kimai
 	Fetch Log gets the run with all its counts and its error; every other user of the page gets the counts the page
 	draws its line from and the code of the error without its sentence."""
 	check_access("read")
-	return operations.fetch_status()
+	return operations.fetch_status(_company(company))
 
 
 @frappe.whitelist(methods=["GET"])
-def overview(period: str | None = None, customer: str | None = None) -> dict:
+def overview(period: str | None = None, customer: str | None = None, company: str | None = None) -> dict:
 	"""The totals per state and the customers of a period."""
 	check_access("read")
 	with contract():
-		request = api_contract.read_overview(period, customer)
+		request = api_contract.read_overview(period, customer, company)
+	check_company(request.company, connected=False)
 	with refusal_codes():
 		return operations.overview(request)
 
@@ -222,53 +262,97 @@ def entries(
 	customer: str | None = None,
 	state: str | None = None,
 	page: str | int | None = None,
+	company: str | None = None,
 ) -> dict:
 	"""One page of the imported entries of a period, a customer and a state."""
 	check_access("read")
 	with contract():
-		request = api_contract.read_entries(period, customer, state, page)
+		request = api_contract.read_entries(period, customer, state, page, company)
+	check_company(request.company, connected=False)
 	with refusal_codes():
 		return operations.entries(request)
 
 
 @frappe.whitelist(methods=["POST"])
-def map(kind: str | None = None, kimai_id: str | int | None = None, target: str | None = None) -> dict:
+def map(
+	company: str | None = None,
+	kind: str | None = None,
+	kimai_id: str | int | None = None,
+	target: str | None = None,
+) -> dict:
 	"""Save a mapping and apply it to the open entries of the same Kimai thing."""
 	check_access("map")
 	with contract():
-		request = api_contract.read_mapping(kind, kimai_id, target)
+		request = api_contract.read_mapping(company, kind, kimai_id, target)
+	check_company(request.company)
 	with refusal_codes():
 		return operations.map(request)
 
 
 @frappe.whitelist(methods=["GET"])
-def setup_status() -> dict:
+def setup_status(company: str | None = None) -> dict:
 	"""Whether the import is set up, as codes the page translates."""
 	check_access("page")
-	return operations.setup_status()
+	return operations.setup_status(_company(company))
 
 
 @frappe.whitelist(methods=["POST"])
-def sync_plan() -> dict:
+def sync_plan(company: str | None = None) -> dict:
 	"""What a reconciliation of the master data with Kimai would do now; it writes nothing. A POST although it
 	only reads: it asks Kimai with the stored token, which no link may start."""
 	check_access(SYNC)
+	named = _named_company(company)
 	with kimai_errors():
-		return operations.sync_plan()
+		return operations.sync_plan(named)
 
 
 @frappe.whitelist(methods=["POST"])
-def sync_confirm(plan: str | None = None) -> dict:
+def sync_confirm(company: str | None = None, plan: str | None = None) -> dict:
 	"""Carry out the plan that `plan` names, unless it is no longer the plan of this moment."""
 	check_access(SYNC)
+	of = _named_company(company)
 	with contract():
 		named = api_contract.read_plan(plan)
 	with kimai_errors():
-		return operations.sync_confirm(named)
+		return operations.sync_confirm(of, named)
 
 
 @frappe.whitelist(methods=["POST"])
-def sync_now() -> dict:
+def sync_now(company: str | None = None) -> dict:
 	"""Queue a run of the master data sync."""
 	check_access(SYNC)
-	return operations.sync_now()
+	return operations.sync_now(_named_company(company))
+
+
+@frappe.whitelist(methods=["POST"])
+def release(
+	record_type: str | None = None, records: str | list | None = None, company: str | None = None
+) -> dict:
+	"""Release records for the connection of a company."""
+	check_access("release")
+	return operations.release(_release_request(record_type, records, company))
+
+
+@frappe.whitelist(methods=["POST"])
+def withdraw(
+	record_type: str | None = None, records: str | list | None = None, company: str | None = None
+) -> dict:
+	"""Take the release of records for the connection of a company back."""
+	check_access("release")
+	return operations.withdraw(_release_request(record_type, records, company))
+
+
+@frappe.whitelist(methods=["POST"])
+def releases(record_type: str | None = None, records: str | list | None = None) -> dict:
+	"""What records are released for. A POST although it only reads: it may name more records than an address holds."""
+	check_access("release")
+	with contract():
+		named, names = api_contract.read_records(record_type, records)
+	return operations.releases(named, names)
+
+
+def _release_request(record_type: object, records: object, company: object) -> api_contract.ReleaseRequest:
+	with contract():
+		request = api_contract.read_release(record_type, records, company)
+	check_company(request.company)
+	return request

@@ -1,6 +1,6 @@
-"""The one place of the Frappe layer that turns the saved Stempelwerk Settings into a `KimaiClient`.
+"""The one place of the Frappe layer that turns the saved Kimai connection of a company into a `KimaiClient`.
 
-The connection check of the settings form, the fetch and the export all build their client here, so the address and
+The connection check of the form, the fetch and the export all build their client here, so the address and
 the token are read the same way everywhere. The token is taken through `get_password` and handed straight to the
 client, which keeps it in the Authorization header only: it is never logged, returned or put into a message here.
 
@@ -12,7 +12,9 @@ from stempelwerk.api_contract import SetupProblem, SetupStatus
 from stempelwerk.kimai import messages
 from stempelwerk.kimai.client import KimaiClient, KimaiError, Transport
 
-SETTINGS = "Stempelwerk Settings"
+CONNECTION = "Kimai Connection"
+RELEASE = "Stempelwerk Release"
+CONNECTION_CUSTOMER = "Kimai Connection Customer"
 
 # The transport of every client built here; None means the real one, urllib with its timeout. Tests replace it with
 # `FakeKimai.transport()`, for instance through `unittest.mock.patch.object(site, "transport", ...)`, so that no test
@@ -20,81 +22,185 @@ SETTINGS = "Stempelwerk Settings"
 transport: Transport | None = None
 
 
-def client() -> KimaiClient:
-	"""A client for the Kimai address and the API token as last saved, whether fetching is switched on or not:
-	people check the connection before they switch it on.
+def connection(company: str):
+	"""The connection of a company as last saved, or a translated `frappe.ValidationError` when it has none."""
+	import frappe
+	from frappe import _
 
-	Settings without an address or without a token are refused with a translated `frappe.ValidationError` before
+	if not company or not frappe.db.exists(CONNECTION, company):
+		frappe.throw(_("The company {0} has no Kimai connection.").format(frappe.bold(company or "")))
+	return frappe.get_doc(CONNECTION, company)
+
+
+def client(company: str) -> KimaiClient:
+	"""A client for the Kimai address and the API token of a company's connection as last saved, whether fetching is
+	switched on or not: people check the connection before they switch it on. Both are read from one document at one
+	moment, so a token never travels to the address of another connection. The company has no default on purpose.
+
+	A connection without an address or without a token is refused with a translated `frappe.ValidationError` before
 	Kimai is asked. An address or a token the client itself refuses raises its `KimaiError`, which `describe` turns
 	into the text for a person."""
 	import frappe
 	from frappe import _
 
-	settings = frappe.get_single(SETTINGS)
-	if not (settings.kimai_url or "").strip():
-		frappe.throw(_("Enter and save the Kimai address in the Stempelwerk Settings first."))
+	if migration_pending():
+		frappe.throw(messages.migration_pending_text(_))
+	doc = connection(company)
+	if not (doc.kimai_url or "").strip():
+		frappe.throw(
+			_("Enter and save the Kimai address in the Kimai connection of {0} first.").format(
+				frappe.bold(company)
+			)
+		)
 	# Without raise_exception, a token that was never saved is None instead of an error that names the field.
-	token = settings.get_password("api_token", raise_exception=False)
+	token = doc.get_password("api_token", raise_exception=False)
 	if not (token or "").strip():
-		frappe.throw(_("Enter and save the API token in the Stempelwerk Settings first."))
-	return KimaiClient(settings.kimai_url, token, transport=transport)
+		frappe.throw(
+			_("Enter and save the API token in the Kimai connection of {0} first.").format(
+				frappe.bold(company)
+			)
+		)
+	return client_for(doc.kimai_url, token)
 
 
-def switch(fieldname: str) -> bool:
-	"""Whether a switch of the section "Actions in Kimai" is on, as last saved (settings_rules.SWITCHES). The stored
-	value is read as it stands in the table of the single documents, where a switch nobody ever saved has no row:
-	such a switch is on, as it ships (settings_rules.switch_on)."""
+def migration_pending() -> bool:
+	"""Whether the site holds a Timesheet or a mapping of version 0.3.0 that belongs to no connection yet, because its
+	migration found no company. Whoever talked to Kimai then would import, create or hide what is there already."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import ENTRY_KEY, KIMAI_ID
+
+	return bool(
+		frappe.db.exists("Timesheet", {KIMAI_ID: ["is", "set"], ENTRY_KEY: ["is", "not set"]})
+		or frappe.db.exists("Kimai Mapping", {"mapping_key": ["is", "not set"]})
+	)
+
+
+def client_for(address: str, token: str) -> KimaiClient:
+	"""A client for an address and a token a person typed together, before either is saved."""
+	return KimaiClient(address, token, transport=transport)
+
+
+def connections(*, enabled: bool = False) -> list:
+	"""The connections of the site with what decides about their runs, by company; `enabled` keeps those that fetch."""
+	import frappe
+
+	return frappe.get_all(
+		CONNECTION,
+		filters={"enabled": 1} if enabled else None,
+		fields=["name", "company", "enabled", "connection_id", "fetch_interval", "last_fetch"],
+		order_by="company asc",
+	)
+
+
+def siblings(company: str) -> list[str]:
+	"""The companies whose connections lead to the same instance as the one of `company`, without it. A connection
+	that is gone by now has none."""
+	import frappe
+
+	instance = frappe.db.get_value(CONNECTION, company, "instance_id")
+	if not instance:
+		return []
+	return frappe.get_all(
+		CONNECTION,
+		filters={"instance_id": instance, "name": ["!=", company]},
+		pluck="company",
+		order_by="company asc",
+	)
+
+
+def customers_of(companies: list[str], *, for_update: bool = False) -> frozenset[int]:
+	"""The ids of the Kimai customers the connections of these companies name. `for_update` reads what is committed by
+	now, under a lock, rather than what the transaction saw at its start."""
+	import frappe
+
+	if not companies:
+		return frozenset()
+	return frozenset(
+		frappe.db.get_values(
+			CONNECTION_CUSTOMER,
+			{"parenttype": CONNECTION, "parent": ["in", companies]},
+			"kimai_customer_id",
+			for_update=for_update,
+			pluck=True,
+		)
+	)
+
+
+def shared_customers(company: str) -> tuple[frozenset[int] | None, frozenset[int]]:
+	"""The Kimai customers the connection of a company names and those the other connections to the same Kimai name,
+	as fetch_rules.split takes them: None for the own ones while no other connection leads there."""
+	others = siblings(company)
+	return (customers_of([company]), customers_of(others)) if others else (None, frozenset())
+
+
+def customers_named_elsewhere(company: str) -> frozenset[int]:
+	"""The customers of a shared Kimai that stand in the list of another connection and not in the one of this company."""
+	own, others = shared_customers(company)
+	return frozenset() if own is None else others - own
+
+
+def switch(company: str | None, fieldname: str) -> bool:
+	"""Whether a switch of the section "Actions in Kimai" is on in the connection of a company, as last saved
+	(settings_rules.SWITCHES). Without a connection it is on, as it ships: what the switch guards then asks for the
+	client, which refuses with the reason."""
+	import frappe
 
 	from stempelwerk import settings_rules
 
 	if fieldname not in settings_rules.SWITCHES:
-		raise ValueError(f"not a switch of the settings: {fieldname!r}")
-	return settings_rules.switch_on(_stored(fieldname))
+		raise ValueError(f"not a switch of a connection: {fieldname!r}")
+	return settings_rules.switch_on(frappe.db.get_value(CONNECTION, company, fieldname) if company else None)
 
 
-def syncs(doctype: str, released: object = None) -> bool:
-	"""Whether a record of this DocType of ERPNext, Customer, Project or Activity Type, goes to Kimai, as the field
-	of its kind in the section "Master data sync" was last saved (settings_rules.SYNC_SWITCHES) and given the value
-	of the record's own field "Sync to Kimai" (`released`), which counts in the mode "Released only" alone. A field
-	of the settings nobody ever saved has no row: such a kind is off, as it ships (settings_rules.sync_notes)."""
+def sync_on(company: str, doctype: str) -> bool:
+	"""Whether the released records of this DocType of ERPNext, Customer, Project or Activity Type, go to the Kimai of
+	a company, as the field of its kind was last saved (settings_rules.SYNC_SWITCHES). Without a connection, none do."""
+	import frappe
+
 	from stempelwerk import settings_rules
 
 	if doctype not in settings_rules.SYNC_SWITCHES:
 		raise ValueError(f"no kind of master data the app syncs: {doctype!r}")
-	return settings_rules.sync_notes(_stored(settings_rules.SYNC_SWITCHES[doctype]), released)
+	return settings_rules.kind_on(
+		frappe.db.get_value(CONNECTION, company, settings_rules.SYNC_SWITCHES[doctype])
+	)
 
 
-def sync_mode(doctype: str):
-	"""The mode of the kind of this DocType of ERPNext, as the field of its kind in the section "Master data sync"
-	was last saved: Off, Released only or All (settings_rules.SyncMode), and Off for a field nobody ever saved."""
-	from stempelwerk import settings_rules
+def released(company: str, doctype: str, record: str) -> bool:
+	"""Whether a record goes to the Kimai of a company by its own release (settings_rules.is_released). A project
+	belongs to one company, so a release for another one counts for nothing, and so does one of a customer that is
+	restricted to other companies."""
+	import frappe
 
-	if doctype not in settings_rules.SYNC_SWITCHES:
-		raise ValueError(f"no kind of master data the app syncs: {doctype!r}")
-	return settings_rules.sync_mode(_stored(settings_rules.SYNC_SWITCHES[doctype]))
+	from stempelwerk import company_restriction, settings_rules
+
+	return settings_rules.is_released(
+		release=frappe.db.exists(
+			RELEASE, {"company": company, "reference_doctype": doctype, "reference_name": record}
+		),
+		company=company,
+		record_company=frappe.db.get_value(doctype, record, "company") if doctype == "Project" else None,
+		restricted=doctype == company_restriction.CUSTOMER
+		and company_restriction.is_elsewhere(company, record),
+	)
 
 
-def sync_action(fieldname: str) -> bool:
-	"""Whether an action of the master data sync is on, as last saved: creating, changing, or hiding and showing
-	in Kimai (settings_rules.SYNC_ACTIONS). Read like a switch of the section "Actions in Kimai": an action nobody
-	ever saved has no row and is on, as it ships (settings_rules.switch_on)."""
+def syncs(company: str, doctype: str, record: str) -> bool:
+	"""Whether a record goes to the Kimai of a company now: its kind is switched on there and it is released for it."""
+	return sync_on(company, doctype) and released(company, doctype, record)
+
+
+def sync_action(company: str, fieldname: str) -> bool:
+	"""Whether an action of the master data sync is on in the connection of a company: creating, changing, or hiding
+	and showing in Kimai (settings_rules.SYNC_ACTIONS), read like a switch of the section "Actions in Kimai"."""
+	import frappe
+
 	from stempelwerk import settings_rules
 
 	if fieldname not in settings_rules.SYNC_ACTIONS:
 		raise ValueError(f"not an action of the master data sync: {fieldname!r}")
-	return settings_rules.switch_on(_stored(fieldname))
-
-
-def _stored(fieldname: str) -> str | None:
-	"""The value of a field of the settings as it stands in the table of the single documents, or None when the
-	settings hold none: no default of the field is put in its place, which Frappe's own readers would do."""
-	import frappe
-
-	# The table has no creation time to order by, which the query builder of get_value would add.
-	rows = frappe.db.sql(
-		"select `value` from `tabSingles` where `doctype` = %s and `field` = %s", (SETTINGS, fieldname)
-	)
-	return rows[0][0] if rows else None
+	return settings_rules.switch_on(frappe.db.get_value(CONNECTION, company, fieldname))
 
 
 def queue_timeout() -> type[Exception]:
@@ -120,25 +226,41 @@ def describe(error: KimaiError) -> str:
 	return messages.describe(error, _)
 
 
-def setup_status() -> SetupStatus:
-	"""Whether the import is set up: the settings switched on and holding what the fetch needs, and whether the user
-	may open the settings. Cheap reads only. The token is never read: a saved Password field holds asterisks in its
-	own column, the token itself stays in Frappe's encrypted store (__Auth), and only whether the column is empty
+def setup_status(company: str) -> SetupStatus:
+	"""Whether the import of a company is set up: its connection switched on and holding what the fetch needs, and
+	whether the user may open it. Cheap reads only. The token is never read: a saved Password field holds asterisks in
+	its own column, the token itself stays in Frappe's encrypted store (__Auth), and only whether the column is empty
 	counts."""
 	import frappe
 
-	settings = frappe.get_cached_doc(SETTINGS)
+	doc = connection(company)
 	problems: set[SetupProblem] = set()
-	if not settings.enabled:
+	if not doc.enabled:
 		problems.add(SetupProblem.DISABLED)
 	for value, problem in (
-		(settings.kimai_url, SetupProblem.ADDRESS_MISSING),
-		(settings.api_token, SetupProblem.TOKEN_MISSING),
-		(settings.start_date, SetupProblem.START_DATE_MISSING),
-		(settings.company, SetupProblem.COMPANY_MISSING),
+		(doc.kimai_url, SetupProblem.ADDRESS_MISSING),
+		(doc.api_token, SetupProblem.TOKEN_MISSING),
+		(doc.start_date, SetupProblem.START_DATE_MISSING),
 	):
 		if not str(value or "").strip():
 			problems.add(problem)
 	return SetupStatus(
-		problems=frozenset(problems), can_open_settings=bool(frappe.has_permission(SETTINGS, "read"))
+		company=company,
+		problems=frozenset(problems),
+		can_open_settings=bool(frappe.has_permission(CONNECTION, "read")),
 	)
+
+
+def setup(company: str | None = None) -> dict:
+	"""The state of every connection the session user may see, or of the one of a company, and whether they may make
+	one, which is all there is to say on a site without any."""
+	import frappe
+
+	from stempelwerk import companies
+
+	return {
+		"connections": [
+			setup_status(name).as_json() for name in companies.permitted() if company in (None, name)
+		],
+		"can_create": bool(frappe.has_permission(CONNECTION, "create")),
+	}

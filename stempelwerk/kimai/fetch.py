@@ -5,9 +5,9 @@ each run written to the fetch log.
 answers a FetchResult instead of raising, so a run is never lost to an exception. The one exception it lets pass is
 the timeout of the queue (stempelwerk.kimai.site.queue_timeout): `fetch_and_log` then frees the lock and leaves a
 failed record before the runner ends the job (`_timed_out`). `fetch_and_log` wraps it for both
-callers: it takes the site's lock, runs, stores the result in the fetch log and publishes the new fetch status.
-`scheduled` is what the one cron entry in hooks.py calls every 15 minutes; it fetches only when the settings are
-switched on and the interval they name has passed (settings_rules.is_due). `enqueue` queues `job` for "Fetch now".
+callers: it takes the lock of the connection, runs, stores the result in the fetch log and publishes the new fetch status.
+`scheduled` is what the one cron entry in hooks.py calls every 15 minutes; it queues `job` for each connection that
+is switched on and whose interval has passed (settings_rules.is_due). `enqueue` queues `job` for "Fetch now".
 Frappe is imported inside each function, as in stempelwerk.mapping.site, so the pure modules of the package stay
 importable without a bench.
 
@@ -26,7 +26,7 @@ the catch-up settled, and the Timesheets of a run that had reached `_commit_stor
 run says that a part may have been kept, and counts the marks the catch-up settled (`_stopped`). Each entry is
 written inside a savepoint of its own, so one Timesheet ERPNext refuses rolls back alone and the others stay.
 
-One run at a time: a lock in Frappe's Redis cache, the store every worker of the site shares, taken without
+One run per connection at a time: a lock in Frappe's Redis cache, the store every worker of the site shares, taken without
 waiting. A file lock (frappe.utils.synchronization.filelock) holds only where all workers share one disk and
 writes an Error Log each time it is found taken; job_id deduplication of the queue covers "Fetch now" but not the
 scheduler, whose job has an id of its own (scheduled_job_type.py:98-101). The lock is released only when the
@@ -40,6 +40,7 @@ from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 from stempelwerk.api_contract import FETCH_EVENT, LAST_RUN_KEYS, FetchQueued, FetchStatus
+from stempelwerk.keys import KIMAI, entry_key
 
 _SAVEPOINT = "stempelwerk_fetch_entry"
 
@@ -70,8 +71,22 @@ MARK_SHARE = 0.7
 DEFAULT_JOB_TIMEOUT = 300
 
 
-def enqueue() -> FetchQueued:
-	"""Queue one fetch for the current user unless one is queued or running already, and answer whether it was
+def job_id(company: str) -> str:
+	"""The id of the job of a connection, by which the queue knows it. The connection keeps its id when the company
+	is renamed, and the id holds nothing a queue could stumble over."""
+	return f"{JOB_ID}-{_connection_id(company)}"
+
+
+def _connection_id(company: str) -> str:
+	import frappe
+
+	from stempelwerk.kimai import site
+
+	return frappe.db.get_value(site.CONNECTION, company, "connection_id") or company
+
+
+def enqueue(company: str) -> FetchQueued:
+	"""Queue one fetch of the connection of a company for the current user unless one is queued or running already, and answer whether it was
 	queued and the id of its job. When the run ends, its fetch_status answer is published to that user as
 	stempelwerk.api_contract.FETCH_EVENT.
 
@@ -83,26 +98,46 @@ def enqueue() -> FetchQueued:
 
 	from stempelwerk.kimai import site
 
-	if not frappe.db.get_single_value(site.SETTINGS, "enabled"):
+	if not site.connection(company).enabled:
 		frappe.throw(
-			_("Fetching from Kimai is switched off in the Stempelwerk Settings."),
+			_("Fetching from Kimai is switched off in the Kimai connection of {0}.").format(
+				frappe.bold(company)
+			),
 			title=_("Fetch not started"),
 		)
-	if is_job_enqueued(JOB_ID):
-		return FetchQueued(queued=False, job=JOB_ID)
+	if is_job_enqueued(job_id(company)):
+		return FetchQueued(company=company, queued=False, job=job_id(company))
 	# deduplicate repeats the check inside enqueue and answers None when the job arrived in between.
 	queued = frappe.enqueue(
 		JOB_METHOD,
 		queue="short",
-		job_id=JOB_ID,
+		job_id=job_id(company),
 		deduplicate=True,
+		company=company,
 		requester=frappe.session.user,
 	)
-	return FetchQueued(queued=queued is not None, job=JOB_ID)
+	return FetchQueued(company=company, queued=queued is not None, job=job_id(company))
 
 
-def status() -> FetchStatus:
-	"""The state of the fetch for the page: the last run, whether a run holds the site's lock at this moment, whether
+def enqueue_all(company: str | None = None) -> list[FetchQueued]:
+	"""Queue a fetch of one company, or of every connection the session user may see that is switched on. One that is
+	named and switched off is refused with its reason, and so is the call when none is on."""
+	import frappe
+	from frappe import _
+
+	from stempelwerk import companies
+	from stempelwerk.kimai import site
+
+	if company is not None:
+		return [enqueue(company)]
+	on = [one.company for one in site.connections(enabled=True) if one.company in set(companies.permitted())]
+	if not on:
+		frappe.throw(_("Fetching is switched off in every Kimai connection."), title=_("Fetching is off"))
+	return [enqueue(name) for name in on]
+
+
+def status(company: str) -> FetchStatus:
+	"""The state of the fetch of one connection for the page: its company, the last run, whether a run holds the site's lock at this moment, whether
 	the job of "Fetch now" is queued or started, and whether the export mark is switched on.
 
 	The lock tells of every run, the scheduler's as well as a queued one, and it is held until the transaction of
@@ -114,27 +149,36 @@ def status() -> FetchStatus:
 	import frappe
 	from frappe.utils.background_jobs import is_job_enqueued
 
-	from stempelwerk.kimai import export
+	from stempelwerk.kimai import export, site
 
 	queued = False
 	# The error class belongs to the Redis client under Frappe's queue, which the app does not import.
 	with contextlib.suppress(Exception):
-		queued = bool(is_job_enqueued(JOB_ID))
+		queued = bool(is_job_enqueued(job_id(company)))
 	return FetchStatus(
-		last_run=last_run(),
-		running=bool(frappe.cache.lock(lock_key()).locked()),
+		company=company,
+		enabled=bool(frappe.db.get_value(site.CONNECTION, company, "enabled")),
+		last_run=last_run(company),
+		running=bool(frappe.cache.lock(lock_key(company)).locked()),
 		queued=queued,
-		export_mark=export.marks_after_import(),
+		export_mark=export.marks_after_import(company),
 	)
 
 
-def status_for(user: str | None = None) -> FetchStatus:
-	"""The state of the fetch as `user` may see it, the session's user when none is named: the whole status for a
+def statuses(company: str | None = None, user: str | None = None) -> list[FetchStatus]:
+	"""The state of every connection `user` may see, or of the one of `company`, by company."""
+	from stempelwerk import companies
+
+	return [status_for(name, user) for name in companies.permitted(user) if company in (None, name)]
+
+
+def status_for(company: str, user: str | None = None) -> FetchStatus:
+	"""The state of the fetch of a connection as `user` may see it, the session's user when none is named: the whole status for a
 	user who may read the Kimai Fetch Log, and for everybody else the status without what only that log holds
 	(FetchStatus.without_log). The last run is a record of the log, which the app grants to the System Manager, the
 	Accounts Manager and the Accounts User and not to the two project roles of the page (kimai_fetch_log.json);
 	a site that changes those permissions changes this answer with them."""
-	return _for_user(status(), user)
+	return _for_user(status(company), user)
 
 
 def _for_user(state: FetchStatus, user: str | None) -> FetchStatus:
@@ -146,8 +190,8 @@ def _for_user(state: FetchStatus, user: str | None) -> FetchStatus:
 	return state if reads else state.without_log()
 
 
-def last_run() -> dict | None:
-	"""The last run of the fetch log with the keys of stempelwerk.api_contract.LAST_RUN_KEYS, or None before the
+def last_run(company: str) -> dict | None:
+	"""The last run of a connection in the fetch log with the keys of stempelwerk.api_contract.LAST_RUN_KEYS, or None before the
 	first run. The times are the wall-clock times of the site's zone as the desk shows them, the status is the
 	stable outcome value of fetch_result, the counts carry the counter names of fetch_result.Counters, and the
 	error is None or {code, message}."""
@@ -156,7 +200,8 @@ def last_run() -> dict | None:
 	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import COUNTER_FIELDS, OUTCOME_LABELS
 
 	record = _newest_record(
-		["name", "started", "finished", "outcome", "error_code", "error_message", *COUNTER_FIELDS.values()]
+		company,
+		["name", "started", "finished", "outcome", "error_code", "error_message", *COUNTER_FIELDS.values()],
 	)
 	if record is None:
 		return None
@@ -173,24 +218,29 @@ def last_run() -> dict | None:
 
 
 def scheduled() -> None:
-	"""The cron entry: fetch when the settings are switched on and a run is due, otherwise do nothing at all, not
-	even write a record, so a switched-off site keeps an empty log."""
+	"""The cron entry: queue one job for each connection that is switched on and due, and otherwise do nothing at all,
+	not even write a record, so a switched-off connection keeps an empty log.
+
+	Each connection gets a job of its own rather than its turn in one run: a Kimai that answers slowly or not at all
+	then costs the others neither their time in the queue nor their fetch. The id of the job is that of "Fetch now", so
+	a connection waits in the queue once, whoever asked."""
 	import frappe
-	from frappe.utils import get_datetime, now_datetime
+	from frappe.utils import now_datetime
 
 	from stempelwerk import settings_rules
 	from stempelwerk.kimai import site
 
-	# get_single_value casts each value by its field type, which get_value does not do for a single DocType; a
-	# site that never saved the settings answers 0, so it stays switched off.
-	if not frappe.db.get_single_value(site.SETTINGS, "enabled"):
-		return
-	interval = frappe.db.get_single_value(site.SETTINGS, "fetch_interval")
-	newest = _newest_record(["started"])
-	# The log keeps the wall-clock time of the site's zone, which now_datetime reads too.
-	last_started = get_datetime(newest.started) if newest else None
-	if settings_rules.is_due(interval, last_started, now_datetime()):
-		fetch_and_log()
+	now = now_datetime()
+	for connection in site.connections(enabled=True):
+		# last_fetch keeps the wall-clock time of the site's zone, which now_datetime reads too.
+		if settings_rules.is_due(connection.fetch_interval, connection.last_fetch, now):
+			frappe.enqueue(
+				JOB_METHOD,
+				queue="default",
+				job_id=job_id(connection.company),
+				deduplicate=True,
+				company=connection.company,
+			)
 
 
 def job_timeout() -> int:
@@ -208,13 +258,14 @@ def job_timeout() -> int:
 	return min(timeouts.get(queue) or DEFAULT_JOB_TIMEOUT for queue in ("short", "default"))
 
 
-def job(requester: str | None = None) -> None:
-	"""The queued "Fetch now"; the status of the run goes to the person who asked as well."""
-	fetch_and_log(requester, queued=True)
+def job(company: str, requester: str | None = None) -> None:
+	"""The queued fetch of one connection, asked for by the scheduler or by "Fetch now"; the status of the run goes to
+	the person who asked as well."""
+	fetch_and_log(company, requester, queued=True)
 
 
-def fetch_and_log(requester: str | None = None, *, queued: bool = False) -> str | None:
-	"""One run under the site's lock: fetch, store the result, publish the status. Answer the name of the record,
+def fetch_and_log(company: str, requester: str | None = None, *, queued: bool = False) -> str | None:
+	"""One run of a connection under its lock: fetch, store the result, publish the status. Answer the name of the record,
 	or None when another run holds the lock, in which case nothing is fetched, stored or published: that run
 	publishes its own status when it ends. `queued` says that this run is the job of "Fetch now", which the queue
 	names until it ends."""
@@ -222,26 +273,26 @@ def fetch_and_log(requester: str | None = None, *, queued: bool = False) -> str 
 
 	from stempelwerk.kimai import site
 
-	lock = frappe.cache.lock(lock_key(), timeout=LOCK_SECONDS, blocking=False)
+	lock = frappe.cache.lock(lock_key(company), timeout=LOCK_SECONDS, blocking=False)
 	if not lock.acquire():
 		return None
 	started = datetime.now(UTC)
 	try:
-		result = _run_guarded()
+		result = _run_guarded(company)
 		# Registered only now: run() may roll back, which would have fired the release mid-run. Exactly one of the
 		# two callbacks runs, as a commit drops the rollback callbacks and a rollback the commit ones
 		# (frappe/database/database.py:1227-1268 at v16.61.0).
 		frappe.db.after_commit.add(lambda: _release(lock))
 		frappe.db.after_rollback.add(lambda: _release(lock))
-		name = _store_guarded(result)
-		_publish(requester, queued=queued)
+		name = _store_guarded(company, result)
+		_publish(company, requester, queued=queued)
 	except site.queue_timeout():
-		_timed_out(lock, started)
+		_timed_out(company, lock, started)
 		raise
 	return name
 
 
-def _timed_out(lock, started) -> None:
+def _timed_out(company: str, lock, started) -> None:
 	"""The end of a run the queue stopped because it ran longer than the job may (site.queue_timeout).
 
 	The marking keeps to a budget inside that time (CATCH_UP_SHARE, MARK_SHARE), so this is the end of a run that
@@ -253,18 +304,17 @@ def _timed_out(lock, started) -> None:
 	import frappe
 	from frappe import _
 
-	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
-
 	try:
 		frappe.db.rollback()
-		store(
+		_store(
+			company,
 			_failed(
 				started,
 				"job_timeout",
 				_(
 					"The fetch ran longer than its queue allows and was stopped. Timesheets it had stored and export marks it had set before may have been kept; the next fetch reads everything again."
 				),
-			)
+			),
 		)
 		if not frappe.in_test:
 			frappe.db.commit()  # nosemgrep: frappe-manual-commit -- the runner rolls back after the timeout, see the docstring
@@ -274,11 +324,11 @@ def _timed_out(lock, started) -> None:
 		_release(lock)
 
 
-def lock_key() -> bytes:
-	"""The site's key of the lock in Frappe's cache."""
+def lock_key(company: str) -> bytes:
+	"""The key of the lock of a connection in Frappe's cache, a key of the site."""
 	import frappe
 
-	return frappe.cache.make_key(LOCK)
+	return frappe.cache.make_key(f"{LOCK}|{_connection_id(company)}")
 
 
 def _release(lock) -> None:
@@ -288,7 +338,7 @@ def _release(lock) -> None:
 		lock.release()
 
 
-def _run_guarded():
+def _run_guarded(company: str):
 	"""run() answers a result for everything it foresaw and for errors inside the fetch; this catches what escapes
 	before it gets there, such as settings that cannot be read, so that such a run still leaves a failed record."""
 	import frappe
@@ -297,7 +347,7 @@ def _run_guarded():
 
 	started = datetime.now(UTC)
 	try:
-		return run()
+		return run(company)
 	except site.queue_timeout():
 		raise
 	except Exception:
@@ -306,22 +356,37 @@ def _run_guarded():
 		return _unexpected(started)
 
 
-def _store_guarded(result) -> str:
+def _store(company: str, result) -> str:
+	"""Write the record of a run and note its start and its outcome on the connection, past the controller: the
+	scheduler reads there whether the next run is due, and the list of the connections shows it."""
+	import frappe
+
+	from stempelwerk.kimai import site
+	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import DOCTYPE, store
+
+	name = store(result, company)
+	started, outcome = frappe.db.get_value(DOCTYPE, name, ["started", "outcome"])
+	frappe.db.set_value(
+		site.CONNECTION, company, {"last_fetch": started, "last_outcome": outcome}, update_modified=False
+	)
+	return name
+
+
+def _store_guarded(company: str, result) -> str:
 	"""Store the result; should that fail, roll back what the run wrote, log the error and store a failed record in
 	its place. A second failure is left to the job runner, which rolls back and logs it."""
 	import frappe
 
 	from stempelwerk.kimai import site
-	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import store
 
 	try:
-		return store(result)
+		return _store(company, result)
 	except site.queue_timeout():
 		raise
 	except Exception:
 		frappe.db.rollback()
 		frappe.log_error(title=ERROR_TITLE)
-		return store(_unexpected(result.started))
+		return _store(company, _unexpected(result.started))
 
 
 def _unexpected(started, exports=()):
@@ -363,7 +428,7 @@ def _stopped(started, exports, code: str, message: str):
 	)
 
 
-def _publish(requester: str | None, *, queued: bool = False) -> None:
+def _publish(company: str, requester: str | None, *, queued: bool = False) -> None:
 	"""Send every user of the page, and the person who asked, the fetch_status answer that user would get.
 
 	The message tells of a run that ended, and is sent once its transaction is committed: no fetch is running in it,
@@ -381,30 +446,34 @@ def _publish(requester: str | None, *, queued: bool = False) -> None:
 	import frappe
 	from frappe.utils.user import get_users_with_role
 
+	from stempelwerk import companies
 	from stempelwerk.api_contract import PAGE_ROLES
 
-	state = status()
+	state = status(company)
 	ended = dataclasses.replace(state, running=False, queued=state.queued and not queued)
 	users = {user for role in PAGE_ROLES for user in get_users_with_role(role)}
 	if requester and requester != "Guest":
 		users.add(requester)
-	for user in sorted(users):
+	# A message names the company, so it goes to nobody who may not see it.
+	for user in sorted(user for user in users if companies.may_see(company, user)):
 		frappe.publish_realtime(FETCH_EVENT, _for_user(ended, user).as_json(), user=user, after_commit=True)
 
 
-def _newest_record(fields: list[str]):
-	"""The newest record of the fetch log by the time it was written, or None. Not by its start: a start that a
+def _newest_record(company: str, fields: list[str]):
+	"""The newest record of a connection in the fetch log by the time it was written, or None. Not by its start: a start that a
 	wrong clock put in the future would otherwise stay the newest for good."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_fetch_log.kimai_fetch_log import DOCTYPE
 
-	records = frappe.get_all(DOCTYPE, fields=fields, order_by="creation desc", limit=1)
+	records = frappe.get_all(
+		DOCTYPE, filters={"company": company}, fields=fields, order_by="creation desc", limit=1
+	)
 	return records[0] if records else None
 
 
-def run():
-	"""Fetch the open set of Kimai into draft Timesheets and answer the FetchResult of the run; never raises for
+def run(company: str):
+	"""Fetch the open set of the Kimai of a company into draft Timesheets and answer the FetchResult of the run; never raises for
 	what Kimai, the settings or ERPNext refuse."""
 	import frappe
 	from frappe import _
@@ -412,7 +481,7 @@ def run():
 	from stempelwerk.kimai import site
 
 	started = datetime.now(UTC)
-	settings = frappe.get_single(site.SETTINGS)
+	settings = site.connection(company)
 	token = settings.get_password("api_token", raise_exception=False)
 	# The attempts of the catch-up, which `_run` notes as soon as it has them: they are committed, so a run that
 	# stops later still counts them.
@@ -459,18 +528,20 @@ def _run(settings, token, started, caught_up: list):
 	)
 	if refused is fetch_rules.Refusal.DISABLED:
 		return _failed(
-			started, refused.value, _("Fetching from Kimai is switched off in the Stempelwerk Settings.")
+			started, refused.value, _("Fetching from Kimai is switched off in the Kimai connection.")
 		)
 	if refused is not None:
 		return _failed(
 			started,
 			refused.value,
 			_(
-				"The Stempelwerk Settings are incomplete: fetching needs the Kimai address, the API token, the start date, the company and the default item."
+				"The Kimai connection is incomplete: fetching needs the Kimai address, the API token and the start date."
 			),
 		)
+	if site.migration_pending():
+		return _failed(started, "migration_pending", messages.migration_pending_text(_))
 	try:
-		table = mapping_table()
+		table = mapping_table(settings.company)
 	except MappingError:
 		return _failed(
 			started,
@@ -484,19 +555,28 @@ def _run(settings, token, started, caught_up: list):
 	begun = export.clock()
 	budget = job_timeout()
 	try:
-		client = site.client()
+		client = site.client(settings.company)
 		# The export marks Kimai did not take before are caught up first, so the open set read below already reflects
 		# them: an entry marked now has left it, and the stored Timesheets read next say so (`_Stored`). Only after
 		# the whole open set is read is anything written, and what was written is committed before the entries of
 		# the stored drafts are marked in Kimai.
-		exports = export.catch_up(client, deadline=begun + CATCH_UP_SHARE * budget)
+		exports = export.catch_up(client, settings.company, deadline=begun + CATCH_UP_SHARE * budget)
 		caught_up.extend(exports)
-		stored = _Stored()
+		stored = _Stored(settings)
 		collected = fetch_rules.collect(
 			parse_page(page.entries) for page in client.timesheet_pages(fetch_rules.query(start_date))
 		)
-		# One request: its total header is the count, however many running entries there are.
-		running = client.timesheet_count(fetch_rules.running_query(start_date))
+		own, others = site.shared_customers(settings.company)
+		if own is None:
+			# One request: its total header is the count, however many running entries there are.
+			running = client.timesheet_count(fetch_rules.running_query(start_date))
+		else:
+			query = fetch_rules.running_query(start_date, read=True)
+			running = sum(
+				entry.project.customer.id in own
+				for page in client.timesheet_pages(query)
+				for entry in parse_page(page.entries).entries
+			)
 	except KimaiError as error:
 		# A read that did not get through writes nothing: half a set cannot tell which drafts to remove, and the
 		# next run reads the whole set again anyway. What the catch-up settled before it stays settled and counted.
@@ -507,16 +587,23 @@ def _run(settings, token, started, caught_up: list):
 		0,
 	)
 	own_only = _own_only(client, collected)
+	split = fetch_rules.split(collected.entries, own, others)
 	# First, so that the cap of fetch_result.MAX_DETAILS never cuts the one warning of the run.
 	details = [fetch_rules.own_only(messages.own_entries_text(_))] if own_only else []
+	details += [
+		fetch_rules.undistributed(messages.undistributed_text(customer.id, customer.name, count, _))
+		for customer, count in split.undistributed
+	]
 	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
-	writer = _Writer(settings, table, stored, tally, details, marks=export.marks_after_import())
-	for entry in collected.entries:
+	writer = _Writer(
+		settings, table, stored, tally, details, marks=export.marks_after_import(settings.company)
+	)
+	for entry in split.own:
 		writer.keep(entry)
-	writer.remove_vanished(collected)
-	marks = _mark_stored(client, writer.to_mark, deadline=begun + MARK_SHARE * budget)
+	writer.remove_vanished(collected, foreign=split.foreign)
+	marks = _mark_stored(client, settings.company, writer.to_mark, deadline=begun + MARK_SHARE * budget)
 	marked = export_rules.summarise(marks)
 	# An entry deleted in Kimai between the read and the mark is named by no detail: its draft has no mark and no
 	# flag, so the next run removes and counts it as every entry that left the open set. An entry edited in Kimai
@@ -529,8 +616,8 @@ def _run(settings, token, started, caught_up: list):
 	)
 
 	counters = Counters(
-		read=len(collected.entries),
-		skipped_running=max(running, collected.running),
+		read=len(split.own),
+		skipped_running=running if own is not None else max(running, collected.running),
 		refused=len(collected.refused),
 		marked=marked.marked,
 		# One meaning per counter: what the catch-up found changed is counted as changed, with what the marks of
@@ -538,14 +625,15 @@ def _run(settings, token, started, caught_up: list):
 		export_caught_up=caught.settled - caught.changed,
 		export_pending=caught.pending + marked.pending,
 		export_changed=caught.changed + marked.changed,
-		users=len(fetch_rules.users_of(collected.entries)),
+		users=len(fetch_rules.users_of(split.own)),
 		own_only=len(collected.entries) if own_only else 0,
+		undistributed=sum(count for _customer, count in split.undistributed),
 		**tally,
 	)
 	return FetchResult(started=started, finished=datetime.now(UTC), counters=counters, details=details)
 
 
-def _mark_stored(client, targets: list, *, deadline: float | None = None):
+def _mark_stored(client, company: str, targets: list, *, deadline: float | None = None):
 	"""Mark the entries of the drafts this run stored as exported in Kimai, and answer the attempts.
 
 	The order is what keeps an entry from being marked without a Timesheet: the run wrote each draft with its mark
@@ -567,7 +655,7 @@ def _mark_stored(client, targets: list, *, deadline: float | None = None):
 		return ()
 	_commit_stored()
 	try:
-		return export.settle([target.timesheet for target in targets], client, deadline=deadline)
+		return export.settle([target.timesheet for target in targets], client, company, deadline=deadline)
 	except site.queue_timeout():
 		# The one error that does leave: the job's time is up. The Timesheets are committed, their flags pending.
 		raise
@@ -611,21 +699,29 @@ def _own_only(client, collected) -> bool:
 
 
 class _Stored:
-	"""The Timesheets of the site as they stand after the catch-up and before Kimai's open set is read: every one that
+	"""The Timesheets of one connection as they stand after the catch-up and before Kimai's open set is read: every one that
 	carries a Kimai id, with its pending export flag and the time of its mark. Nothing else of the site is read about
 	them: what a Timesheet is used for in ERPNext is no concern of the fetch."""
 
-	def __init__(self):
+	def __init__(self, settings):
 		import frappe
 
-		from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT, KIMAI_ID, STALE, STATE
+		from stempelwerk.timesheet_fields import (
+			COMPANY,
+			EXPORT_PENDING,
+			EXPORTED_AT,
+			KIMAI_ID,
+			PROVIDER,
+			STALE,
+			STATE,
+		)
 
-		# Drafts and submitted and cancelled ones alike: the id is unique, so a cancelled Timesheet still holds it.
+		# Drafts and submitted and cancelled ones alike: the key of an entry is unique, so a cancelled Timesheet still holds it.
 		self.existing = {
 			row[KIMAI_ID]: row
 			for row in frappe.get_all(
 				"Timesheet",
-				filters={KIMAI_ID: ["is", "set"]},
+				filters={PROVIDER: KIMAI, COMPANY: settings.company, KIMAI_ID: ["is", "set"]},
 				fields=["name", "docstatus", KIMAI_ID, STATE, STALE, EXPORT_PENDING, EXPORTED_AT],
 			)
 		}
@@ -640,7 +736,10 @@ class _Writer:
 		self.table = table
 		self.tally = tally
 		self.details = details
-		self.settings_company = settings.company
+		self.company = settings.company
+		self.instance_id = settings.instance_id
+		self.employees: dict[str, str | None] = {}
+		self.customers: dict[str | None, bool] = {}
 		self.employee_required = bool(settings.require_employee_mapping)
 		# Frappe keeps every Datetime as the naive wall-clock time of the site's zone.
 		self.zone = ZoneInfo(get_system_timezone())
@@ -657,6 +756,19 @@ class _Writer:
 			self.projects[project] = project_values(project)
 		return self.projects[project]
 
+	def _employee_company(self, employee: str | None) -> str | None:
+		"""The company of a mapped employee, read once per run."""
+		if employee not in self.employees:
+			self.employees[employee] = employee_company(employee)
+		return self.employees[employee]
+
+	def _customer_elsewhere(self, customer: str | None, row) -> bool:
+		"""Whether the mapped customer is restricted to other companies, read once per run; a submitted Timesheet
+		that names it stays right (customer_elsewhere)."""
+		if customer not in self.customers:
+			self.customers[customer] = customer_elsewhere(self.company, customer)
+		return self.customers[customer] and not (_submitted(row) and names_customer(row.name, customer))
+
 	def keep(self, entry):
 		from stempelwerk.kimai import fetch_rules
 		from stempelwerk.mapping.rules import resolve
@@ -670,9 +782,11 @@ class _Writer:
 				entry,
 				result,
 				zone=self.zone,
-				settings_company=self.settings_company,
+				company=self.company,
 				project_company=project_company,
+				employee_company=self._employee_company(result.employee),
 				project_customer=project_customer,
+				customer_elsewhere=self._customer_elsewhere(result.customer, row),
 			)
 		except ValueError:
 			# References the app could not store with certainty: never written, only reported; a submitted Timesheet
@@ -689,11 +803,46 @@ class _Writer:
 		if _submitted(row):
 			self._check_submitted(entry.id, row, draft)
 			return
+		if row is None and not self._free_of_others(entry.id):
+			self._refuse(entry.id, fetch_rules.Problem.HELD_ELSEWHERE)
+			return
 		outcome = self._save(entry.id, row, draft)
 		if outcome is not None:
 			self.tally[outcome] += 1
 			if draft.state is State.UNMAPPED:
 				self.tally["unmapped"] += 1
+
+	def _free_of_others(self, entry_id: int) -> bool:
+		"""Whether no other connection to the same Kimai has the Timesheet of an entry: its customer was in that list
+		before. The key is unique on the site, so ERPNext would refuse a second one without saying why. The next run
+		of the other connection removes its draft (`remove_vanished`); where it no longer fetches, this one does."""
+		import frappe
+
+		from stempelwerk.kimai import site
+		from stempelwerk.timesheet_events import FETCH_REMOVES
+		from stempelwerk.timesheet_fields import COMPANY, ENTRY_KEY
+
+		held = frappe.db.get_value(
+			"Timesheet",
+			{ENTRY_KEY: entry_key(KIMAI, self.instance_id, entry_id)},
+			["name", "docstatus", COMPANY],
+			as_dict=True,
+		)
+		if not held:
+			return True
+		if held.docstatus != 0 or held[COMPANY] in {row.company for row in site.connections(enabled=True)}:
+			return False
+		frappe.db.savepoint(_SAVEPOINT)
+		try:
+			frappe.delete_doc("Timesheet", held.name, ignore_permissions=True, flags={FETCH_REMOVES: True})
+		except site.queue_timeout():
+			raise
+		except Exception:
+			frappe.db.rollback(save_point=_SAVEPOINT)
+			frappe.clear_messages()
+			return False
+		frappe.db.release_savepoint(_SAVEPOINT)
+		return True
 
 	def _check_submitted(self, entry_id: int, row, draft):
 		"""ERPNext lets no one edit or delete a submitted Timesheet (frappe/model/document.py:3318,
@@ -758,7 +907,7 @@ class _Writer:
 		import frappe
 
 		from stempelwerk.kimai import export_rules, fetch_rules, site
-		from stempelwerk.timesheet_fields import LAST_SEEN, REFERENCES
+		from stempelwerk.timesheet_fields import COMPANY, ENTRY_KEY, LAST_SEEN, PROVIDER, REFERENCES
 
 		pending, flags = self._seen_open(row)
 		frappe.db.savepoint(_SAVEPOINT)
@@ -766,7 +915,14 @@ class _Writer:
 			if row is None:
 				doc = frappe.new_doc("Timesheet")
 				_fill(doc, draft, self.now)
-				doc.update(pending)
+				doc.update(
+					{
+						PROVIDER: KIMAI,
+						COMPANY: self.company,
+						ENTRY_KEY: entry_key(KIMAI, self.instance_id, entry_id),
+						**pending,
+					}
+				)
 				doc.insert(ignore_permissions=True)
 				outcome = "created"
 			else:
@@ -800,24 +956,38 @@ class _Writer:
 			self.to_mark.append(export_rules.Target(doc.name, entry_id))
 		return outcome
 
-	def remove_vanished(self, collected):
+	def remove_vanished(self, collected, *, foreign: frozenset[int] = frozenset()):
 		"""Delete the drafts of entries that left Kimai's open set (deleted, exported elsewhere or no longer
 		billable), and mark the submitted Timesheets of such entries stale, after a clean read only.
 
 		A Timesheet whose entry the app itself marked as exported is neither: the mark is what took the entry out of
 		the open set, so its absence says nothing about the entry (fetch_rules.marked). "Left the open set" applies
-		only to an entry that is expected there."""
+		only to an entry that is expected there.
+
+		`foreign` are the entries of a shared Kimai whose customer another connection names by now: they left the set
+		of this one, so their drafts make room for that company, which stores them with its next run. An entry whose
+		customer no connection names is still seen here, and its Timesheet stays as it is."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules, site
 		from stempelwerk.timesheet_events import FETCH_REMOVES
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
-		fetched = {entry.id for entry in collected.entries}
-		unmarked = {kimai_id: row for kimai_id, row in self.existing.items() if not _marked(row)}
+		fetched = {entry.id for entry in collected.entries} - foreign
+		# An entry of another connection was read as open just now, so a flag or the time of a mark on its Timesheet
+		# says nothing about its absence.
+		unmarked = {
+			kimai_id: row
+			for kimai_id, row in self.existing.items()
+			if not _marked(row) or parse_kimai_id(kimai_id) in foreign
+		}
 		submitted = {kimai_id: row for kimai_id, row in unmarked.items() if _submitted(row)}
 		for kimai_id in fetch_rules.vanished(submitted, fetched, clean=collected.clean):
-			self._mark_stale(parse_kimai_id(kimai_id), submitted[kimai_id], fetch_rules.Problem.STALE_GONE)
+			entry_id = parse_kimai_id(kimai_id)
+			problem = (
+				fetch_rules.Problem.STALE_MOVED if entry_id in foreign else fetch_rules.Problem.STALE_GONE
+			)
+			self._mark_stale(entry_id, submitted[kimai_id], problem)
 		drafts = {kimai_id: row for kimai_id, row in unmarked.items() if row.docstatus == 0}
 		gone = fetch_rules.vanished(drafts, fetched, clean=collected.clean)
 		for kimai_id in gone:
@@ -910,10 +1080,35 @@ def project_values(project: str | None) -> tuple[str | None, str | None]:
 	return tuple(values) if values else (None, None)
 
 
+def employee_company(employee: str | None) -> str | None:
+	"""The company of a mapped employee, None without one or when the record is gone."""
+	import frappe
+
+	return frappe.db.get_value("Employee", employee, "company") if employee else None
+
+
+def customer_elsewhere(company: str, customer: str | None) -> bool:
+	"""Whether ERPNext restricts a mapped customer to companies other than the one of the connection. A Timesheet that
+	was submitted for the customer before that stays as it is: ERPNext took it, and the restriction is about what
+	comes after (`names_customer`)."""
+	from stempelwerk import company_restriction
+
+	return company_restriction.is_elsewhere(company, customer)
+
+
+def names_customer(timesheet: str, customer: str | None) -> bool:
+	"""Whether a stored Timesheet names this customer."""
+	import frappe
+
+	return frappe.db.get_value("Timesheet", timesheet, "customer") == customer
+
+
 def _fill(doc, draft, now):
 	"""Write the draft into the Timesheet and its one row."""
+	from stempelwerk.timesheet_events import APP_WRITES
 	from stempelwerk.timesheet_fields import KIMAI_ID, LAST_SEEN, REFERENCES
 
+	doc.flags[APP_WRITES] = True
 	doc.update({KIMAI_ID: draft.kimai_id, REFERENCES: draft.references, LAST_SEEN: now})
 	values = {
 		"from_time": draft.from_time,

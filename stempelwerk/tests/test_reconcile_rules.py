@@ -8,14 +8,20 @@ import dataclasses
 
 import pytest
 
-from stempelwerk.settings_rules import SyncMode
 from stempelwerk.sync import reconcile_rules as rules
 from stempelwerk.sync import result as sync_result
 from stempelwerk.sync.reconcile_rules import Held, Plan, Record, Row, Side
 from stempelwerk.sync.rules import Kind
 
-OFF, RELEASED_ONLY, ALL = SyncMode.OFF, SyncMode.RELEASED_ONLY, SyncMode.ALL
+OFF, RELEASED_ONLY = False, True
 NOTHING = Side(OFF)
+
+
+def sent(records=(), held=(), mapped=None) -> Side:
+	"""A kind that is switched on, with every record of it released."""
+	return Side(
+		True, tuple(dataclasses.replace(one, released=True) for one in records), tuple(held), mapped or {}
+	)
 
 
 def plan(customers=NOTHING, projects=NOTHING, activities=NOTHING, *, create=True) -> Plan:
@@ -40,7 +46,7 @@ PLAIN = [Kind.CUSTOMER, Kind.ACTIVITY]
 
 @pytest.mark.parametrize("kind", PLAIN)
 def test_a_record_whose_name_one_free_record_of_kimai_has_is_mapped_to_it(kind):
-	side = Side(ALL, (Record("R-1", "Invented North"),), (Held(7, "Invented North"),))
+	side = sent((Record("R-1", "Invented North"),), (Held(7, "Invented North"),))
 
 	found = of(kind, side)
 
@@ -50,7 +56,7 @@ def test_a_record_whose_name_one_free_record_of_kimai_has_is_mapped_to_it(kind):
 
 @pytest.mark.parametrize("kind", PLAIN)
 def test_a_record_kimai_has_none_of_is_created(kind):
-	side = Side(ALL, (Record("R-1", "Invented North"),), ())
+	side = sent((Record("R-1", "Invented North"),), ())
 
 	found = of(kind, side)
 
@@ -59,7 +65,7 @@ def test_a_record_kimai_has_none_of_is_created(kind):
 
 
 def test_the_spaces_around_a_name_do_not_count_and_the_name_of_kimai_is_kept_as_it_is():
-	side = Side(ALL, (Record("R-1", "  Invented North "),), (Held(7, " Invented North  "),))
+	side = sent((Record("R-1", "  Invented North "),), (Held(7, " Invented North  "),))
 
 	(row,) = of(Kind.CUSTOMER, side).map
 
@@ -70,7 +76,7 @@ def test_the_spaces_around_a_name_do_not_count_and_the_name_of_kimai_is_kept_as_
 	"other", ["invented north", "Invented  North", "Invented North Ltd", "Invented Nörth"]
 )
 def test_any_other_difference_of_a_name_is_another_name(other):
-	side = Side(ALL, (Record("R-1", "Invented North"),), (Held(7, other),))
+	side = sent((Record("R-1", "Invented North"),), (Held(7, other),))
 
 	found = of(Kind.CUSTOMER, side)
 
@@ -79,9 +85,7 @@ def test_any_other_difference_of_a_name_is_another_name(other):
 
 
 def test_two_records_of_kimai_with_the_name_leave_all_three_open():
-	side = Side(
-		ALL, (Record("R-1", "Invented North"),), (Held(7, "Invented North"), Held(8, "Invented North "))
-	)
+	side = sent((Record("R-1", "Invented North"),), (Held(7, "Invented North"), Held(8, "Invented North ")))
 
 	found = of(Kind.CUSTOMER, side)
 
@@ -96,8 +100,8 @@ def test_two_records_of_kimai_with_the_name_leave_all_three_open():
 def test_two_records_of_erpnext_with_the_name_are_neither_mapped_nor_created():
 	records = (Record("R-2", "Invented North"), Record("R-1", " Invented North"))
 
-	with_one = of(Kind.CUSTOMER, Side(ALL, records, (Held(7, "Invented North"),)))
-	with_none = of(Kind.CUSTOMER, Side(ALL, records, ()))
+	with_one = of(Kind.CUSTOMER, sent(records, (Held(7, "Invented North"),)))
+	with_none = of(Kind.CUSTOMER, sent(records, ()))
 
 	assert (with_one.map, with_one.create, with_none.map, with_none.create) == ((), (), (), ())
 	assert opened(with_one) == [
@@ -109,7 +113,7 @@ def test_two_records_of_erpnext_with_the_name_are_neither_mapped_nor_created():
 
 
 def test_a_record_of_kimai_that_is_mapped_already_is_not_mapped_again_and_no_namesake_is_created():
-	side = Side(ALL, (Record("R-1", "Invented North"),), (Held(7, "Invented North"),), {7: "R-9"})
+	side = sent((Record("R-1", "Invented North"),), (Held(7, "Invented North"),), {7: "R-9"})
 
 	found = of(Kind.CUSTOMER, side)
 
@@ -119,8 +123,7 @@ def test_a_record_of_kimai_that_is_mapped_already_is_not_mapped_again_and_no_nam
 
 
 def test_a_mapped_and_a_free_record_of_kimai_with_the_name_are_ambiguous():
-	side = Side(
-		ALL,
+	side = sent(
 		(Record("R-1", "Invented North"),),
 		(Held(7, "Invented North"), Held(8, "Invented North")),
 		{7: "R-9"},
@@ -133,7 +136,7 @@ def test_a_mapped_and_a_free_record_of_kimai_with_the_name_are_ambiguous():
 
 
 def test_a_record_of_erpnext_that_has_its_mapping_is_not_looked_at():
-	side = Side(ALL, (Record("R-9", "Invented Renamed Since"),), (Held(7, "Invented North"),), {7: "R-9"})
+	side = sent((Record("R-9", "Invented Renamed Since"),), (Held(7, "Invented North"),), {7: "R-9"})
 
 	found = of(Kind.CUSTOMER, side)
 
@@ -141,7 +144,7 @@ def test_a_record_of_erpnext_that_has_its_mapping_is_not_looked_at():
 
 
 def test_a_record_of_kimai_no_record_of_erpnext_names_is_foreign_and_reported():
-	side = Side(ALL, (), (Held(8, "Invented Foreign", visible=False), Held(7, "Invented Other")))
+	side = sent((), (Held(8, "Invented Foreign", visible=False), Held(7, "Invented Other")))
 
 	found = of(Kind.CUSTOMER, side)
 
@@ -153,7 +156,7 @@ def test_a_record_of_kimai_no_record_of_erpnext_names_is_foreign_and_reported():
 
 
 def test_a_hidden_record_of_kimai_that_matches_is_mapped_and_named_as_hidden():
-	side = Side(ALL, (Record("R-1", "Invented North"),), (Held(7, "Invented North", visible=False),))
+	side = sent((Record("R-1", "Invented North"),), (Held(7, "Invented North", visible=False),))
 
 	(row,) = of(Kind.CUSTOMER, side).map
 
@@ -161,8 +164,7 @@ def test_a_hidden_record_of_kimai_that_matches_is_mapped_and_named_as_hidden():
 
 
 def test_a_record_out_of_use_takes_no_part_and_its_namesake_in_kimai_is_foreign():
-	side = Side(
-		ALL,
+	side = sent(
 		(Record("R-1", "Invented North", in_use=False), Record("R-2", "Invented South", in_use=False)),
 		(Held(7, "Invented North"),),
 	)
@@ -184,15 +186,15 @@ def test_a_record_out_of_use_takes_no_part_and_its_namesake_in_kimai_is_foreign(
 	],
 )
 def test_a_name_kimai_would_refuse_is_left_open_with_its_problem(name, reason):
-	found = of(Kind.CUSTOMER, Side(ALL, (Record("R-1", name),), ()))
+	found = of(Kind.CUSTOMER, sent((Record("R-1", name),), ()))
 
 	assert found.create == ()
 	assert found.open == (Row(record="R-1", name=name, reason=reason),)
 
 
 def test_with_create_off_a_missing_record_is_left_open_and_a_match_is_still_mapped():
-	side = Side(
-		ALL, (Record("R-1", "Invented North"), Record("R-2", "Invented South")), (Held(7, "Invented North"),)
+	side = sent(
+		(Record("R-1", "Invented North"), Record("R-2", "Invented South")), (Held(7, "Invented North"),)
 	)
 
 	found = of(Kind.CUSTOMER, side, create=False)
@@ -214,7 +216,7 @@ def test_the_rows_stand_in_the_order_of_the_records_whatever_order_they_come_in(
 	records = tuple(Record(f"R-{number}", f"Invented {number}") for number in (3, 1, 2))
 	held = (Held(9, "Invented Z"), Held(8, "Invented 2"), Held(7, "Invented Y"))
 
-	found = of(Kind.CUSTOMER, Side(ALL, records, held))
+	found = of(Kind.CUSTOMER, sent(records, held))
 
 	assert [row.record for row in found.create] == ["R-1", "R-3"]
 	assert [row.record for row in found.map] == ["R-2"]
@@ -226,7 +228,7 @@ def test_the_rows_stand_in_the_order_of_the_records_whatever_order_they_come_in(
 
 @pytest.mark.parametrize("kind", list(Kind))
 def test_where_only_released_records_go_a_record_that_is_not_released_is_neither_mapped_nor_created(kind):
-	customers = Side(ALL, (), (Held(1, "Invented Customer"),), {1: "C-1"})
+	customers = sent((), (Held(1, "Invented Customer"),), {1: "C-1"})
 	records = (
 		Record("R-1", "Invented North", customer="C-1"),
 		Record("R-2", "Invented South", customer="C-1"),
@@ -247,108 +249,57 @@ def test_where_only_released_records_go_a_record_that_is_not_released_is_neither
 	assert opened(found) == [(None, 7, rules.FOREIGN)]
 
 
-def test_the_customer_of_a_released_project_goes_along_without_a_release_of_its_own():
+def test_a_released_project_waits_for_a_customer_that_is_not_released_and_takes_nothing_along():
 	customers = Side(
 		RELEASED_ONLY,
 		(
 			Record("C-1", "Invented Known Customer"),
 			Record("C-2", "Invented New Customer"),
-			Record("C-3", "Invented Customer Without A Released Project"),
-			Record("C-4", "Invented Customer Of A Project Out Of Use"),
-			Record("C-5", "Invented Customer Of A Mapped Project"),
+			Record("C-3", "Invented Mapped Customer"),
+			Record("C-4", "Invented Released Customer", released=True),
 		),
-		(Held(1, "Invented Known Customer"), Held(3, "Invented Customer Without A Released Project")),
+		(Held(1, "Invented Known Customer"), Held(3, "Invented Mapped Customer")),
+		{3: "C-3"},
 	)
 	projects = Side(
 		RELEASED_ONLY,
 		(
 			Record("P-1", "Invented One", released=True, customer="C-1"),
 			Record("P-2", "Invented Two", released=True, customer="C-2"),
-			Record("P-3", "Invented Three", customer="C-3"),
-			Record("P-4", "Invented Four", released=True, in_use=False, customer="C-4"),
-			Record("P-5", "Invented Five", released=True, customer="C-5"),
+			Record("P-3", "Invented Three", released=True, customer="C-3"),
+			Record("P-4", "Invented Four", released=True, customer="C-4"),
+			Record("P-5", "Invented Five", customer="C-4"),
+			Record("P-6", "Invented Six", released=True, in_use=False, customer="C-1"),
 		),
-		(Held(21, "Invented One", parent=1), Held(25, "Invented Five", parent=99)),
-		{25: "P-5"},
+		(),
 	)
 
 	found = plan(customers, projects)
 
-	assert [(row.record, row.kimai_id) for row in found.of(Kind.CUSTOMER).map] == [("C-1", 1)]
-	assert [row.record for row in found.of(Kind.CUSTOMER).create] == ["C-2"]
-	assert opened(found.of(Kind.CUSTOMER)) == [(None, 3, rules.FOREIGN)]
-	assert [(row.record, row.kimai_id, row.customer) for row in found.of(Kind.PROJECT).map] == [
-		("P-1", 21, "C-1")
-	]
-	assert [(row.record, row.customer) for row in found.of(Kind.PROJECT).create] == [("P-2", "C-2")]
-
-
-def test_a_customer_goes_along_only_with_a_project_that_is_mapped_or_created_itself():
-	"""Where only released customers go, a customer that is not released is written for a project the plan maps
-	or creates, and for no project the plan leaves open: Kimai would get a customer nobody released and no project
-	under it."""
-	customers = Side(
-		RELEASED_ONLY,
-		(
-			Record("C-1", "Invented Customer Of A Short Name"),
-			Record("C-2", "Invented Customer Of Two Namesakes"),
-			Record("C-3", "Invented Customer Of A Taken Name"),
-			Record("C-4", "Invented Customer Of One Open And One Written"),
-			Record("C-5", "Invented Released Customer", released=True),
-			Record("C-6", "Invented Customer Kimai Has Twice"),
-		),
-		(
-			Held(1, "Invented Customer Of A Short Name"),
-			Held(3, "Invented Customer Of A Taken Name"),
-			Held(61, "Invented Customer Kimai Has Twice"),
-			Held(62, "Invented Customer Kimai Has Twice"),
-		),
+	assert (found.of(Kind.CUSTOMER).map, [row.record for row in found.of(Kind.CUSTOMER).create]) == (
+		(),
+		["C-4"],
 	)
-	projects = Side(
-		RELEASED_ONLY,
-		(
-			Record("P-1", "X", released=True, customer="C-1"),
-			Record("P-2", "Invented Namesake", released=True, customer="C-2"),
-			Record("P-3", "Invented Namesake", released=True, customer="C-2"),
-			Record("P-4", "Invented Taken", released=True, customer="C-3"),
-			Record("P-5", "Invented < Forbidden", released=True, customer="C-4"),
-			Record("P-6", "Invented Written", released=True, customer="C-4"),
-			Record("P-7", "Y", released=True, customer="C-5"),
-			Record("P-8", "Invented Waiting", released=True, customer="C-6"),
-		),
-		(Held(34, "Invented Taken", parent=3),),
-		{34: "P-0"},
-	)
-
-	found = plan(customers, projects)
-
-	written = found.of(Kind.CUSTOMER)
-	# The customer of a written project, and the released one, which goes on its own.
-	assert (written.map, [row.record for row in written.create]) == ((), ["C-4", "C-5"])
-	# A customer that would have gone along and is left open itself is still listed: nothing is written for it,
-	# and its reason is the one its project waits for. The Kimai records the others would have been mapped to are
-	# foreign, as for every record that takes no part.
-	assert opened(written) == [
-		("C-6", None, rules.AMBIGUOUS_NAME),
-		(None, 1, rules.FOREIGN),
-		(None, 3, rules.FOREIGN),
-		(None, 61, rules.AMBIGUOUS_NAME),
-		(None, 62, rules.AMBIGUOUS_NAME),
-	]
-	# Every project keeps the reason of its own.
-	assert [row.record for row in found.of(Kind.PROJECT).create] == ["P-6"]
+	assert opened(found.of(Kind.CUSTOMER)) == [(None, 1, rules.FOREIGN)]
+	# Under a customer that has its mapping a project goes, whether that customer is still released or not.
+	assert [row.record for row in found.of(Kind.PROJECT).create] == ["P-3", "P-4"]
 	assert opened(found.of(Kind.PROJECT)) == [
-		("P-1", None, "name_too_short"),
-		("P-2", None, rules.SEVERAL_RECORDS),
-		("P-3", None, rules.SEVERAL_RECORDS),
-		("P-4", None, rules.ALREADY_MAPPED),
-		("P-5", None, "name_forbidden_character"),
-		("P-7", None, "name_too_short"),
-		("P-8", None, rules.CUSTOMER_NOT_SYNCED),
+		("P-1", None, rules.CUSTOMER_NOT_RELEASED),
+		("P-2", None, rules.CUSTOMER_NOT_RELEASED),
 	]
 
 
-def test_with_the_projects_off_no_customer_goes_along():
+def test_a_released_customer_goes_whatever_becomes_of_its_projects():
+	customers = sent([Record("C-1", "Invented Customer"), Record("C-2", "Invented Customer Of Nothing")])
+	projects = sent([Record("P-1", "X", customer="C-1")])
+
+	found = plan(customers, projects)
+
+	assert [row.record for row in found.of(Kind.CUSTOMER).create] == ["C-1", "C-2"]
+	assert opened(found.of(Kind.PROJECT)) == [("P-1", None, "name_too_short")]
+
+
+def test_with_the_projects_off_a_customer_that_is_not_released_stays_out():
 	customers = Side(RELEASED_ONLY, (Record("C-1", "Invented Customer"),), ())
 	projects = Side(OFF, (Record("P-1", "Invented One", released=True, customer="C-1"),), ())
 
@@ -357,8 +308,7 @@ def test_with_the_projects_off_no_customer_goes_along():
 
 # --- projects -----------------------------------------------------------------------------------------------------
 
-CUSTOMERS = Side(
-	ALL,
+CUSTOMERS = sent(
 	(Record("C-1", "Invented Mapped"), Record("C-2", "Invented Matching"), Record("C-3", "Invented Missing")),
 	(Held(1, "Invented Mapped"), Held(2, "Invented Matching"), Held(4, "Invented Foreign")),
 	{1: "C-1"},
@@ -366,9 +316,7 @@ CUSTOMERS = Side(
 
 
 def projects_of(records, held, mapped=None, customers=CUSTOMERS, create=True):
-	return plan(customers, Side(ALL, tuple(records), tuple(held), mapped or {}), create=create).of(
-		Kind.PROJECT
-	)
+	return plan(customers, sent(tuple(records), tuple(held), mapped or {}), create=create).of(Kind.PROJECT)
 
 
 def test_a_project_is_compared_only_under_the_customer_its_customer_is_or_will_be_mapped_to():
@@ -425,7 +373,11 @@ def test_two_projects_of_one_name_under_one_customer_are_left_open_and_under_two
 def test_a_project_without_a_customer_or_with_one_that_stays_out_of_kimai_is_left_open():
 	customers = dataclasses.replace(
 		CUSTOMERS,
-		records=(*CUSTOMERS.records, Record("C-5", "X"), Record("C-6", "Invented Twice Mapped")),
+		records=(
+			*CUSTOMERS.records,
+			Record("C-5", "X", released=True),
+			Record("C-6", "Invented Twice Mapped", released=True),
+		),
 		held=(*CUSTOMERS.held, Held(5, "Invented Twice Mapped"), Held(6, "Invented Twice Mapped Too")),
 		mapped={1: "C-1", 5: "C-6", 6: "C-6"},
 	)
@@ -442,7 +394,7 @@ def test_a_project_without_a_customer_or_with_one_that_stays_out_of_kimai_is_lef
 	assert opened(found) == [
 		("P-1", None, rules.PROJECT_WITHOUT_CUSTOMER),
 		("P-2", None, rules.CUSTOMER_NOT_SYNCED),
-		("P-3", None, rules.CUSTOMER_NOT_SYNCED),
+		("P-3", None, rules.CUSTOMER_NOT_RELEASED),
 		("P-4", None, rules.CUSTOMER_AMBIGUOUS),
 	]
 
@@ -464,7 +416,7 @@ def test_a_project_names_the_customer_of_kimai_it_goes_under_and_the_digest_foll
 	assert [row.kimai_customer for row in found.open] == [None]
 	# The customers are off, so their list is not compared and the plan of the customers stays as it is: the row
 	# of the project alone says that its customer is mapped to another record of Kimai now.
-	project = Side(ALL, (records[0],), ())
+	project = sent((records[0],), ())
 	before = plan(Side(OFF, mapped={1: "C-1"}), project)
 	after = plan(Side(OFF, mapped={4: "C-1"}), project)
 	assert [row.kimai_customer for row in after.of(Kind.PROJECT).create] == [4]
@@ -475,7 +427,7 @@ def test_a_project_names_the_customer_of_kimai_it_goes_under_and_the_digest_foll
 
 
 def test_with_the_customers_off_a_project_goes_under_a_mapped_customer_and_under_no_other():
-	customers = dataclasses.replace(CUSTOMERS, mode=OFF)
+	customers = dataclasses.replace(CUSTOMERS, on=OFF)
 	records = [
 		Record("P-1", "Invented Website", customer="C-1"),
 		Record("P-2", "Invented Website", customer="C-2"),
@@ -504,8 +456,7 @@ def test_a_project_with_a_name_kimai_would_refuse_is_left_open():
 
 
 def test_only_the_global_activities_of_kimai_take_part():
-	side = Side(
-		ALL,
+	side = sent(
 		(Record("Invented Consulting", "Invented Consulting"), Record("Invented Travel", "Invented Travel")),
 		(
 			Held(31, "Invented Consulting", parent=11),
@@ -526,10 +477,10 @@ def test_only_the_global_activities_of_kimai_take_part():
 
 
 def whole() -> Plan:
-	projects = Side(
-		ALL, (Record("P-1", "Invented Website", customer="C-2"),), (Held(12, "Invented Website", parent=2),)
+	projects = sent(
+		(Record("P-1", "Invented Website", customer="C-2"),), (Held(12, "Invented Website", parent=2),)
 	)
-	activities = Side(ALL, (Record("Invented Travel", "Invented Travel"),), ())
+	activities = sent((Record("Invented Travel", "Invented Travel"),), ())
 	return plan(CUSTOMERS, projects, activities)
 
 
@@ -557,14 +508,14 @@ def test_the_digest_is_the_same_for_the_same_plan_and_another_one_for_any_differ
 		plan(dataclasses.replace(CUSTOMERS, mapped={1: "C-1", 2: "C-2"}), NOTHING, NOTHING),
 		plan(dataclasses.replace(CUSTOMERS, held=CUSTOMERS.held[:1]), NOTHING, NOTHING),
 		plan(CUSTOMERS, NOTHING, NOTHING, create=False),
-		plan(dataclasses.replace(CUSTOMERS, mode=OFF), NOTHING, NOTHING),
+		plan(dataclasses.replace(CUSTOMERS, on=OFF), NOTHING, NOTHING),
 	]
 	digests = {plan(CUSTOMERS, NOTHING, NOTHING).digest, *(one.digest for one in changed)}
 	assert len(digests) == len(changed) + 1
 
 
 def test_a_kind_that_is_off_and_one_with_nothing_to_do_have_different_digests():
-	assert plan(NOTHING).digest != plan(Side(ALL)).digest
+	assert plan(NOTHING).digest != plan(sent()).digest
 
 
 # --- the part of a plan one confirmation carries out ---------------------------------------------------------------
@@ -581,7 +532,7 @@ def test_a_part_holds_the_first_rows_of_each_list_and_counts_the_ones_it_leaves_
 	held = tuple(Held(10 + number, f"Invented B {number}") for number in range(4)) + tuple(
 		Held(50 + number, f"Invented Foreign {number}") for number in range(3)
 	)
-	found = plan(Side(ALL, records, held), NOTHING, Side(ALL, many("T", 3), ()))
+	found = plan(sent(records, held), NOTHING, sent(many("T", 3), ()))
 
 	part = found.first(2)
 
@@ -606,12 +557,14 @@ def test_a_plan_that_fits_is_its_own_part():
 
 
 def test_the_digest_of_a_part_covers_its_rows_and_no_row_it_leaves_out():
-	side = Side(ALL, many("A", 5), ())
+	side = sent(many("A", 5), ())
 	part = plan(side).first(2)
 
-	later = plan(dataclasses.replace(side, records=(*side.records, Record("Z-9", "Invented Later")))).first(2)
+	later = plan(
+		dataclasses.replace(side, records=(*side.records, Record("Z-9", "Invented Later", released=True)))
+	).first(2)
 	earlier = plan(
-		dataclasses.replace(side, records=(Record("A-", "Invented Earlier"), *side.records))
+		dataclasses.replace(side, records=(Record("A-", "Invented Earlier", released=True), *side.records))
 	).first(2)
 
 	assert plan(side).digest != part.digest
@@ -620,14 +573,12 @@ def test_the_digest_of_a_part_covers_its_rows_and_no_row_it_leaves_out():
 
 
 def test_a_project_stands_in_a_part_only_when_the_customer_the_plan_writes_for_it_does():
-	customers = Side(
-		ALL,
+	customers = sent(
 		(*many("C", 4), Record("M-1", "Invented Mapped"), Record("N-1", "Invented Matching")),
 		(Held(1, "Invented Mapped"), Held(2, "Invented Matching")),
 		{1: "M-1"},
 	)
-	projects = Side(
-		ALL,
+	projects = sent(
 		(
 			Record("P-1", "Invented One", customer="C-3"),
 			Record("P-2", "Invented Two", customer="C-2"),
@@ -662,56 +613,6 @@ def test_a_project_stands_in_a_part_only_when_the_customer_the_plan_writes_for_i
 	assert [row.record for row in found.first(1).of(Kind.PROJECT).create] == ["P-3"]
 
 
-def test_a_customer_that_only_goes_along_stands_in_a_part_only_with_a_project_of_its_own():
-	"""Only released customers go. The part holds the first three customers and the first three projects, and no
-	project of C-1 is among them: C-1 would arrive in Kimai with none of its projects, so it waits with them."""
-	customers = Side(RELEASED_ONLY, (Record("B-0", "Invented Released", released=True), *many("C", 4)), ())
-	projects = Side(
-		ALL,
-		(
-			Record("P-1", "Invented One", customer="C-3"),
-			Record("P-2", "Invented Two", customer="C-2"),
-			Record("P-3", "Invented Three", customer="C-0"),
-			Record("P-4", "Invented Four", customer="C-0"),
-			Record("P-5", "Invented Five", customer="C-0"),
-			Record("P-6", "Invented Six", customer="C-1"),
-		),
-		(),
-	)
-	found = plan(customers, projects)
-	assert [row.record for row in found.of(Kind.CUSTOMER).create] == ["B-0", "C-0", "C-1", "C-2", "C-3"]
-
-	part = found.first(3)
-
-	assert [row.record for row in part.of(Kind.PROJECT).create] == ["P-3", "P-4", "P-5"]
-	# The released customer goes by its own right, with or without a project.
-	assert [row.record for row in part.of(Kind.CUSTOMER).create] == ["B-0", "C-0"]
-	assert part.of(Kind.CUSTOMER).left == (0, 3, 0)
-	assert (part.writes, part.left) == (5, 6)
-	assert part.first(3).digest == part.digest
-	# A wider part takes the next customer with its project, and C-1 only once there is room for its own.
-	assert [row.record for row in found.first(4).of(Kind.CUSTOMER).create] == ["B-0", "C-0", "C-2"]
-	assert [row.record for row in found.first(4).of(Kind.PROJECT).create] == ["P-2", "P-3", "P-4", "P-5"]
-	assert found.first(6) == found
-
-
-def test_a_customer_the_plan_would_map_for_a_project_alone_waits_with_its_projects_as_well():
-	customers = Side(RELEASED_ONLY, many("C", 2), (Held(7, "Invented C 1"),))
-	projects = Side(
-		ALL,
-		(Record("P-1", "Invented One", customer="C-0"), Record("P-2", "Invented Two", customer="C-1")),
-		(),
-	)
-	found = plan(customers, projects)
-	assert [row.record for row in found.of(Kind.CUSTOMER).map] == ["C-1"]
-
-	part = found.first(1)
-
-	assert [row.record for row in part.of(Kind.PROJECT).create] == ["P-1"]
-	assert (part.of(Kind.CUSTOMER).map, part.of(Kind.CUSTOMER).left) == ((), (1, 0, 0))
-	assert [row.record for row in part.of(Kind.CUSTOMER).create] == ["C-0"]
-
-
 # --- the reasons --------------------------------------------------------------------------------------------------
 
 
@@ -727,12 +628,14 @@ def test_the_reasons_are_stable_codes():
 		rules.PROJECT_WITHOUT_CUSTOMER,
 		rules.CUSTOMER_SWITCHED_OFF,
 		rules.CUSTOMER_NOT_SYNCED,
+		rules.CUSTOMER_NOT_RELEASED,
 		rules.CUSTOMER_AMBIGUOUS,
 	) == (
 		"create_switched_off",
 		"project_without_customer",
 		"customer_switched_off",
 		"customer_not_synced",
+		"customer_not_released",
 		"customer_ambiguous",
 	)
 
@@ -741,7 +644,13 @@ def test_every_reason_has_a_sentence_of_its_own_and_one_of_the_run_keeps_the_sen
 	def translate(text):
 		return f"<{text}>"
 
-	own = [rules.FOREIGN, rules.ALREADY_MAPPED, rules.SEVERAL_RECORDS, rules.CUSTOMER_NOT_SYNCED]
+	own = [
+		rules.FOREIGN,
+		rules.ALREADY_MAPPED,
+		rules.SEVERAL_RECORDS,
+		rules.CUSTOMER_NOT_SYNCED,
+		rules.CUSTOMER_NOT_RELEASED,
+	]
 	sentences = [rules.reason_text(code, translate) for code in own]
 
 	assert len(set(sentences)) == len(own)

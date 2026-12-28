@@ -42,6 +42,8 @@ def user(email: str, role: str) -> str:
 class SyncFieldsOfAMappingTest(IntegrationTestCase):
 	def setUp(self):
 		super().setUp()
+		self.company = site_data.company()
+		self.connection_id = site_data.connection(self.company).connection_id
 		self.customer = site_data.customer("Kimai Mapping Sync Fields Customer")
 		# The tests of the class share a transaction: no row of the test before is left on the customer.
 		frappe.db.delete(DOCTYPE, {"target": self.customer})
@@ -62,6 +64,7 @@ class SyncFieldsOfAMappingTest(IntegrationTestCase):
 		row = client.insert(
 			{
 				"doctype": DOCTYPE,
+				"company": self.company,
 				"kind": "Customer",
 				"kimai_id": kimai_id,
 				"target": self.customer,
@@ -72,13 +75,13 @@ class SyncFieldsOfAMappingTest(IntegrationTestCase):
 
 		frappe.set_user("Administrator")
 		self.assertEqual(self.stored(row["name"]), (None, 0))
-		self.assertFalse(hooks.synced("Customer", self.customer))
+		self.assertFalse(hooks.synced(self.company, "Customer", self.customer))
 
 	def test_a_save_over_the_api_by_an_accounts_manager_leaves_both_fields_as_the_sync_wrote_them(self):
 		kimai_id = fresh_id()
-		site.write_synced("Customer", kimai_id, "Invented Customer In Kimai", self.customer)
-		site.note_sent("Customer", kimai_id, "Invented Customer In Kimai", SENT, hidden=True)
-		name = f"Customer-{kimai_id}"
+		site.write_synced(self.company, "Customer", kimai_id, "Invented Customer In Kimai", self.customer)
+		site.note_sent(self.company, "Customer", kimai_id, "Invented Customer In Kimai", SENT, hidden=True)
+		name = f"{self.connection_id}-Customer-{kimai_id}"
 		self.assertEqual(self.stored(name), (SENT, 1))
 		frappe.set_user(self.manager)
 
@@ -96,7 +99,13 @@ class SyncFieldsOfAMappingTest(IntegrationTestCase):
 		kimai_id = fresh_id()
 		frappe.set_user(self.manager)
 		row = client.insert(
-			{"doctype": DOCTYPE, "kind": "Customer", "kimai_id": kimai_id, "target": self.customer}
+			{
+				"doctype": DOCTYPE,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": kimai_id,
+				"target": self.customer,
+			}
 		)
 
 		client.set_value(DOCTYPE, row["name"], "sent_fingerprint", FORGED)
@@ -107,9 +116,9 @@ class SyncFieldsOfAMappingTest(IntegrationTestCase):
 
 	def test_the_sync_still_writes_both_fields(self):
 		kimai_id = fresh_id()
-		site.write_synced("Customer", kimai_id, "Invented Customer In Kimai", self.customer)
+		site.write_synced(self.company, "Customer", kimai_id, "Invented Customer In Kimai", self.customer)
 
-		site.note_sent("Customer", kimai_id, "Invented Customer In Kimai", SENT, hidden=True)
+		site.note_sent(self.company, "Customer", kimai_id, "Invented Customer In Kimai", SENT, hidden=True)
 
-		self.assertEqual(self.stored(f"Customer-{kimai_id}"), (SENT, 1))
-		self.assertTrue(hooks.synced("Customer", self.customer))
+		self.assertEqual(self.stored(f"{self.connection_id}-Customer-{kimai_id}"), (SENT, 1))
+		self.assertTrue(hooks.synced(self.company, "Customer", self.customer))

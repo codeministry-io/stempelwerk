@@ -9,7 +9,7 @@
 			<h2 :id="heading_id" class="stempelwerk-import__state-title" tabindex="-1">{{ view.heading }}</h2>
 			<p class="stempelwerk-import__state-text">{{ view.text }}</p>
 			<ul v-if="view.problems.length" class="stempelwerk-import__state-problems">
-				<li v-for="problem in view.problems" :key="problem.code">{{ problem.text }}</li>
+				<li v-for="problem in view.problems" :key="problem.text">{{ problem.text }}</li>
 			</ul>
 			<p v-if="view.hint" class="stempelwerk-import__state-hint">{{ view.hint }}</p>
 			<div v-if="view.action || view.secondary" class="stempelwerk-import__state-actions">
@@ -30,7 +30,7 @@
 			<h2 :id="`${heading_id}-${index}`" class="stempelwerk-import__state-title">{{ notice.heading }}</h2>
 			<p class="stempelwerk-import__state-text">{{ notice.text }}</p>
 			<ul v-if="notice.problems.length" class="stempelwerk-import__state-problems">
-				<li v-for="problem in notice.problems" :key="problem.code">{{ problem.text }}</li>
+				<li v-for="problem in notice.problems" :key="problem.text">{{ problem.text }}</li>
 			</ul>
 			<p v-if="notice.hint" class="stempelwerk-import__state-hint">{{ notice.hint }}</p>
 			<div v-if="notice.action" class="stempelwerk-import__state-actions">
@@ -76,6 +76,7 @@ watch(
 function run(action) {
 	if (action.kind === "retry") store.refresh();
 	else if (action.kind === "fetch") store.fetch_now();
+	else if (action.kind === "all_companies") store.set_company(null);
 	else if (action.kind === "previous_period") store.shift_period(-1);
 }
 </script>

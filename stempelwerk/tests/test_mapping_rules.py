@@ -12,6 +12,9 @@ import pytest
 
 from stempelwerk.kimai.records import KimaiActivity, KimaiCustomer, KimaiEntry, KimaiProject, KimaiUser
 from stempelwerk.mapping.rules import (
+	CUSTOMER_OF_OTHER_COMPANY,
+	EMPLOYEE_OF_OTHER_COMPANY,
+	PROJECT_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_CUSTOMER,
 	MappingError,
 	MappingKind,
@@ -22,6 +25,7 @@ from stempelwerk.mapping.rules import (
 	completed_by,
 	document_name,
 	missing_reason,
+	of_other_company,
 	parse_missing_reason,
 	project_conflicts,
 	read_kimai_id,
@@ -481,23 +485,23 @@ def test_the_target_doctype_of_an_unknown_kind_is_refused(kind):
 @pytest.mark.parametrize(
 	("kind", "kimai_id", "name"),
 	[
-		("Customer", 12, "Customer-12"),
-		(MappingKind.PROJECT, 31, "Project-31"),
-		("Activity", 5, "Activity-5"),
-		("User", 1, "User-1"),
+		("Customer", 12, "c1-Customer-12"),
+		(MappingKind.PROJECT, 31, "c1-Project-31"),
+		("Activity", 5, "c1-Activity-5"),
+		("User", 1, "c1-User-1"),
 	],
 )
-def test_the_document_name_carries_the_kind_and_the_kimai_id(kind, kimai_id, name):
-	assert document_name(kind, kimai_id) == name
+def test_the_document_name_carries_the_connection_the_kind_and_the_kimai_id(kind, kimai_id, name):
+	assert document_name("c1", kind, kimai_id) == name
 
 
 def test_the_document_name_refuses_what_a_mapping_row_refuses():
 	with pytest.raises(MappingError, match="kind"):
-		document_name("Employee", 12)
+		document_name("c1", "Employee", 12)
 	with pytest.raises(MappingError, match="Kimai id"):
-		document_name("Customer", 0)
+		document_name("c1", "Customer", 0)
 	with pytest.raises(MappingError, match="Kimai id"):
-		document_name("Customer", True)
+		document_name("c1", "Customer", True)
 
 
 @pytest.mark.parametrize(("value", "kimai_id"), [(12, 12), ("12", 12), ("1", 1), (" 7 ", 7)])
@@ -550,3 +554,16 @@ def test_the_conflict_reason_is_stable_and_no_list_of_kinds():
 
 def test_the_conflict_reason_reads_as_the_two_kinds_to_correct():
 	assert parse_missing_reason(PROJECT_OF_OTHER_CUSTOMER) == (MappingKind.CUSTOMER, MappingKind.PROJECT)
+
+
+def test_a_record_of_another_company_reads_as_the_kind_to_correct():
+	assert parse_missing_reason(PROJECT_OF_OTHER_COMPANY) == (MappingKind.PROJECT,)
+	assert parse_missing_reason(EMPLOYEE_OF_OTHER_COMPANY) == (MappingKind.USER,)
+	assert parse_missing_reason(CUSTOMER_OF_OTHER_COMPANY) == (MappingKind.CUSTOMER,)
+
+
+@pytest.mark.parametrize(
+	("record_company", "foreign"), [("One Ltd", False), ("Two Ltd", True), (None, False), ("", False)]
+)
+def test_only_a_record_that_names_another_company_is_foreign(record_company, foreign):
+	assert of_other_company("One Ltd", record_company) is foreign

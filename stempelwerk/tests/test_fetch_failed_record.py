@@ -72,19 +72,19 @@ class FetchFailedRecordTest(MarkCase):
 		self,
 	):
 		self.entry()
-		frappe.cache.delete(fetch.lock_key())
-		self.addCleanup(frappe.cache.delete, fetch.lock_key())
+		frappe.cache.delete(fetch.lock_key(self.company))
+		self.addCleanup(frappe.cache.delete, fetch.lock_key(self.company))
 		store = kimai_fetch_log.store
 		calls = []
 
-		def failing_once(result):
+		def failing_once(result, company):
 			calls.append(result)
 			if len(calls) == 1:
 				raise RuntimeError("invented breakdown")
-			return store(result)
+			return store(result, company)
 
 		with patch.object(kimai_fetch_log, "store", side_effect=failing_once):
-			name = fetch.fetch_and_log()
+			name = fetch.fetch_and_log(self.company)
 
 		record = frappe.db.get_value(
 			FETCH_LOG, name, ["outcome", "error_code", "error_message"], as_dict=True

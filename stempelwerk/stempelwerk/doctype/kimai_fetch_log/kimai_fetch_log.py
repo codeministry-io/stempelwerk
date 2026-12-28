@@ -17,6 +17,7 @@ from frappe.utils import add_days, get_system_timezone, now_datetime
 from frappe.utils.password import get_decrypted_password
 
 from stempelwerk import install
+from stempelwerk.keys import KIMAI
 from stempelwerk.kimai.fetch_result import Counters, FetchResult, Outcome, Reason
 
 DOCTYPE = install.FETCH_LOG
@@ -34,6 +35,7 @@ REASON_LABELS = {
 	Reason.NOT_SAVED: "Not saved",
 	Reason.EXPORT: "Export mark",
 	Reason.OWN_ONLY: "Own entries only",
+	Reason.UNDISTRIBUTED: "Customer in no connection",
 }
 # Each counter of the result and the field that stores it.
 COUNTER_FIELDS = {
@@ -52,6 +54,7 @@ COUNTER_FIELDS = {
 	"export_changed": "exports_changed",
 	"users": "kimai_users",
 	"own_only": "own_entries_only",
+	"undistributed": "entries_undistributed",
 }
 
 
@@ -68,6 +71,7 @@ class KimaiFetchLog(Document):
 			KimaiFetchLogDetail,
 		)
 
+		company: DF.Link | None
 		details: DF.Table[KimaiFetchLogDetail]
 		details_omitted: DF.Int
 		entries_marked: DF.Int
@@ -82,6 +86,7 @@ class KimaiFetchLog(Document):
 		not_saved: DF.Int
 		outcome: DF.Literal["Success", "Partial", "Failed"]
 		own_entries_only: DF.Int
+		provider: DF.Data | None
 		refused_unreadable: DF.Int
 		skipped_running: DF.Int
 		started: DF.Datetime
@@ -105,18 +110,22 @@ class KimaiFetchLog(Document):
 			frappe.throw(_("A fetch log record cannot be changed."), frappe.PermissionError)
 
 
-def store(result: FetchResult) -> str:
-	"""Store one run as a record and return its name, after deleting the records past the retention period.
+def store(result: FetchResult, company: str) -> str:
+	"""Store one run of the connection of a company as a record and return its name, after deleting the records past the retention period.
 
 	The record is written with ignore_permissions, because the fetch runs as a scheduled job and no role may create
 	one. A text that contains the configured API token is replaced before it is stored: the fetch passes texts of
 	Kimai and ERPNext through, and an echoed header must not end up in a record every Accounts User can read. The
 	token is read here, compared in memory and never returned, logged or stored."""
-	result = result.withholding(_configured_token(), _("Withheld, because the text contained the API token."))
+	result = result.withholding(
+		_configured_token(company), _("Withheld, because the text contained the API token.")
+	)
 	delete_expired()
 	doc = frappe.get_doc(
 		{
 			"doctype": DOCTYPE,
+			"company": company,
+			"provider": KIMAI,
 			"title": _system_time(result.started).strftime("%Y-%m-%d %H:%M:%S"),
 			"started": _system_time(result.started),
 			"finished": _system_time(result.finished),
@@ -156,5 +165,5 @@ def _system_time(moment: datetime) -> datetime:
 	return moment.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
 
 
-def _configured_token() -> str | None:
-	return get_decrypted_password(install.SETTINGS, install.SETTINGS, "api_token", raise_exception=False)
+def _configured_token(company: str) -> str | None:
+	return get_decrypted_password(install.CONNECTION, company, "api_token", raise_exception=False)

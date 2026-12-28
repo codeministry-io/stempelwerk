@@ -28,7 +28,7 @@ class ApiFetchTest(FetchCase):
 		publish = patch("frappe.publish_realtime")
 		self.publish = publish.start()
 		self.addCleanup(publish.stop)
-		self.addCleanup(lambda: frappe.cache.delete(fetch.lock_key()))
+		self.addCleanup(lambda: frappe.cache.delete(fetch.lock_key(self.company)))
 		# No job waits in the queue unless a test says so; the queue of the bench is never asked.
 		waiting = patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False)
 		self.waiting = waiting.start()
@@ -36,40 +36,59 @@ class ApiFetchTest(FetchCase):
 		frappe.db.delete(DETAIL, {"parenttype": DOCTYPE})
 		frappe.db.delete(DOCTYPE)
 
+	def status(self) -> dict:
+		"""What fetch_status answers about the connection of the test company, the one of the site."""
+		answer = api.fetch_status(self.company)
+		self.assertEqual(tuple(answer), ("connections",))
+		(state,) = answer["connections"]
+		self.assertEqual(state["company"], self.company)
+		return state
+
+	def fetch_now(self) -> dict:
+		(queued,) = api.fetch_now(self.company)["connections"]
+		return queued
+
 	# --- fetch_status ---------------------------------------------------------------------------------------------
 
 	def test_the_status_before_the_first_run_is_none(self):
 		self.assertEqual(
-			api.fetch_status(), {"last_run": None, "running": False, "queued": False, "export_mark": True}
+			self.status(),
+			{
+				"company": self.company,
+				"enabled": bool(frappe.db.get_value("Kimai Connection", self.company, "enabled")),
+				"last_run": None,
+				"running": False,
+				"queued": False,
+				"export_mark": True,
+			},
 		)
 
 	def test_the_status_has_the_keys_of_the_contract(self):
 		self.entry()
-		fetch.fetch_and_log()
-		answer = next(method.answer for method in api_contract.METHODS if method.name == "fetch_status")
-		self.assertEqual(tuple(api.fetch_status()), answer)
+		fetch.fetch_and_log(self.company)
+		self.assertEqual(tuple(self.status()), api_contract.FETCH_STATUS_KEYS)
 
 	def test_the_status_says_that_a_fetch_is_running_while_one_holds_the_lock(self):
-		lock = frappe.cache.lock(fetch.lock_key(), timeout=60, blocking=False)
+		lock = frappe.cache.lock(fetch.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
-		self.assertTrue(api.fetch_status()["running"])
+		self.assertTrue(self.status()["running"])
 		lock.release()
-		self.assertFalse(api.fetch_status()["running"])
+		self.assertFalse(self.status()["running"])
 
 	def test_the_status_says_that_a_fetch_is_queued_while_its_job_waits(self):
 		self.waiting.return_value = True
-		status = api.fetch_status()
+		status = self.status()
 		self.assertEqual((status["queued"], status["running"]), (True, False))
-		self.waiting.assert_called_with(fetch.JOB_ID)
+		self.waiting.assert_called_with(fetch.job_id(self.company))
 
 	def test_the_status_still_answers_when_the_queue_cannot_be_asked(self):
 		self.entry()
 		self.waiting.side_effect = ConnectionError("invented: the queue is out of reach")
 
-		fetch.job(requester="Administrator")
+		fetch.job(self.company, requester="Administrator")
 
 		# The run keeps its record and its event, and the status names it; nothing is said to be queued.
-		status = api.fetch_status()
+		status = self.status()
 		self.assertFalse(status["queued"])
 		self.assertEqual(status["last_run"]["counts"]["created"], 1)
 		self.publish.assert_any_call(
@@ -83,9 +102,9 @@ class ApiFetchTest(FetchCase):
 		self.unmap("Activity", self.kimai_activity)
 		self.entry()
 		self.entry()
-		fetch.fetch_and_log()
+		fetch.fetch_and_log(self.company)
 
-		status = api.fetch_status()
+		status = self.status()
 		last = status["last_run"]
 
 		self.assertTrue(status["export_mark"])
@@ -109,9 +128,9 @@ class ApiFetchTest(FetchCase):
 		self.entry()
 		self.entry()
 		self.kimai.revoke("edit_export_other_timesheet")
-		fetch.fetch_and_log()
+		fetch.fetch_and_log(self.company)
 
-		last = api.fetch_status()["last_run"]
+		last = self.status()["last_run"]
 
 		self.assertEqual((last["counts"]["marked"], last["counts"]["export_pending"]), (0, 2))
 		self.assertEqual(last["status"], "partial")
@@ -119,19 +138,19 @@ class ApiFetchTest(FetchCase):
 
 		# The next run catches them up, and nothing is pending any more.
 		self.kimai.grant("edit_export_other_timesheet")
-		frappe.cache.delete(fetch.lock_key())
-		fetch.fetch_and_log()
+		frappe.cache.delete(fetch.lock_key(self.company))
+		fetch.fetch_and_log(self.company)
 
-		last = api.fetch_status()["last_run"]
+		last = self.status()["last_run"]
 		self.assertEqual((last["counts"]["export_caught_up"], last["counts"]["export_pending"]), (2, 0))
 		self.assertEqual(last["status"], "success")
 
 	def test_with_the_export_mark_switched_off_the_status_says_so_and_counts_no_mark(self):
 		self.settings(mark_after_import=0)
 		self.entry()
-		fetch.fetch_and_log()
+		fetch.fetch_and_log(self.company)
 
-		status = api.fetch_status()
+		status = self.status()
 
 		self.assertFalse(status["export_mark"])
 		counts = status["last_run"]["counts"]
@@ -141,11 +160,11 @@ class ApiFetchTest(FetchCase):
 
 	def test_the_status_names_the_last_run_with_its_counts(self):
 		started = datetime.now(UTC) - timedelta(hours=2)
-		store(FetchResult(started=started, finished=started + timedelta(seconds=3)))
+		store(FetchResult(started=started, finished=started + timedelta(seconds=3)), self.company)
 		self.entry()
-		fetch.fetch_and_log()
+		fetch.fetch_and_log(self.company)
 
-		last = api.fetch_status()["last_run"]
+		last = self.status()["last_run"]
 
 		self.assertEqual(tuple(last), api_contract.LAST_RUN_KEYS)
 		newest = frappe.get_all(DOCTYPE, order_by="creation desc", limit=1, pluck="name")[0]
@@ -165,10 +184,11 @@ class ApiFetchTest(FetchCase):
 				finished=started + timedelta(seconds=1),
 				error_code=ErrorCode.UNREACHABLE.value,
 				error_message="Invented: Kimai could not be reached.",
-			)
+			),
+			self.company,
 		)
 
-		last = api.fetch_status()["last_run"]
+		last = self.status()["last_run"]
 
 		self.assertEqual(last["status"], "failed")
 		self.assertEqual(
@@ -183,16 +203,19 @@ class ApiFetchTest(FetchCase):
 			patch("frappe.enqueue", return_value=MagicMock()) as enqueue,
 			patch("frappe.utils.background_jobs.is_job_enqueued", side_effect=[False, True]),
 		):
-			first = api.fetch_now()
-			second = api.fetch_now()
+			first = self.fetch_now()
+			second = self.fetch_now()
 
-		self.assertEqual(first, {"queued": True, "job": fetch.JOB_ID})
-		self.assertEqual(second, {"queued": False, "job": fetch.JOB_ID})
+		self.assertEqual(first, {"company": self.company, "queued": True, "job": fetch.job_id(self.company)})
+		self.assertEqual(
+			second, {"company": self.company, "queued": False, "job": fetch.job_id(self.company)}
+		)
 		enqueue.assert_called_once_with(
 			fetch.JOB_METHOD,
 			queue="short",
-			job_id=fetch.JOB_ID,
+			job_id=fetch.job_id(self.company),
 			deduplicate=True,
+			company=self.company,
 			requester="Administrator",
 		)
 
@@ -202,7 +225,10 @@ class ApiFetchTest(FetchCase):
 			patch("frappe.enqueue", return_value=None),
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 		):
-			self.assertEqual(api.fetch_now(), {"queued": False, "job": fetch.JOB_ID})
+			self.assertEqual(
+				self.fetch_now(),
+				{"company": self.company, "queued": False, "job": fetch.job_id(self.company)},
+			)
 
 	def test_fetch_now_refuses_while_fetching_is_switched_off(self):
 		self.settings(enabled=0)
@@ -211,7 +237,7 @@ class ApiFetchTest(FetchCase):
 			patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 			self.assertRaises(frappe.ValidationError),
 		):
-			api.fetch_now()
+			api.fetch_now(self.company)
 		enqueue.assert_not_called()
 
 	def test_the_job_publishes_the_status_answer_to_the_user_who_asked(self):
@@ -220,11 +246,11 @@ class ApiFetchTest(FetchCase):
 		# The job itself is what the queue holds while it runs.
 		self.waiting.return_value = True
 
-		fetch.job(requester="Administrator")
+		fetch.job(self.company, requester="Administrator")
 
 		# The event tells of a run that ended: no fetch is running or queued any more, although the lock is held
 		# until the transaction ends and the queue still names the job. The rest is the status answer.
-		status = api.fetch_status()
+		status = self.status()
 		self.assertTrue(status["running"])
 		expected = {**status, "running": False, "queued": False}
 		self.assertEqual(expected["last_run"]["counts"]["created"], 1)
@@ -250,7 +276,7 @@ class ApiFetchTest(FetchCase):
 		self.entry()
 		self.waiting.return_value = True
 
-		fetch.fetch_and_log("Administrator")
+		fetch.fetch_and_log(self.company, "Administrator")
 
 		events = self.events()
 		self.assertTrue(events)
@@ -262,13 +288,13 @@ class ApiFetchTest(FetchCase):
 		self.settings(mark_after_import=0)
 		self.entry()
 
-		fetch.job(requester="Administrator")
+		fetch.job(self.company, requester="Administrator")
 
 		events = self.events()
 		self.assertTrue(events)
 		for call in events:
 			message = call.args[1]
-			self.assertEqual(tuple(message), ("last_run", "running", "queued", "export_mark"))
+			self.assertEqual(tuple(message), api_contract.FETCH_STATUS_KEYS)
 			self.assertFalse(message["export_mark"])
 			self.assertEqual(
 				[message["last_run"]["counts"][key] for key in api_contract.MARK_COUNT_KEYS], [0, 0, 0]
@@ -299,7 +325,8 @@ class ApiFetchTest(FetchCase):
 				counters=Counters(export_caught_up=2, export_pending=1),
 				error_code=ErrorCode.UNREACHABLE.value,
 				error_message="Invented: Kimai could not be reached.",
-			)
+			),
+			self.company,
 		)
 
 	def test_the_status_for_a_user_who_may_not_read_the_fetch_log_has_no_sentence_of_the_error(self):
@@ -312,9 +339,9 @@ class ApiFetchTest(FetchCase):
 		self.assertFalse(frappe.has_permission(DOCTYPE, "read", user=other))
 
 		frappe.set_user(other)
-		reduced = api.fetch_status()
+		reduced = self.status()
 		frappe.set_user(reader)
-		full = api.fetch_status()
+		full = self.status()
 
 		self.assertEqual(
 			full["last_run"]["error"],
@@ -337,7 +364,7 @@ class ApiFetchTest(FetchCase):
 		# The first request of the run gets no answer, so the run fails with a sentence.
 		self.kimai.fail_next(ErrorCode.UNREACHABLE)
 
-		fetch.job(requester=other)
+		fetch.job(self.company, requester=other)
 
 		sent = {call.kwargs["user"]: call.args[1] for call in self.events()}
 		self.assertIn(reader, sent)

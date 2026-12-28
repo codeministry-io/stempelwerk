@@ -91,7 +91,8 @@ class TestApiAccess(IntegrationTestCase):
 		# The Administrator holds every role and right, so the call reaches the contract and is refused there for
 		# the missing argument, as a validation error and not as a permission error.
 		for method in api_contract.METHODS:
-			if not method.arguments:
+			if not set(method.arguments) - {"company"} and method.name not in api_contract.SYNC_METHODS:
+				# The company only narrows the answer of these, so there is no argument to miss.
 				continue
 			with self.subTest(method=method.name), self.assertRaises(frappe.ValidationError) as caught:
 				getattr(api, method.name)()

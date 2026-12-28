@@ -4,6 +4,9 @@ Every test that talks to Kimai uses this one fake instead of inventing its own a
 Kimai does is written down once and checked once (test_fake_kimai.py). No Frappe import: the tests with a bench and
 those without share it.
 
+One `FakeKimai` is one instance at one address. `FakeKimaiNetwork` puts several behind one transport, for the tests
+with more than one connection, and records which address was asked with which token.
+
 Each behaviour names the Kimai source it follows, at tag 2.74.0 of kimai/kimai. Paths are relative to that tree; line
 numbers are those of the tag. Where the source could not be checked, the comment says "not verified" instead of
 pretending.
@@ -21,7 +24,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 
-from stempelwerk.kimai.client import ErrorCode, KimaiClient, Request, Response, TransportError
+from stempelwerk.kimai.client import (
+	ErrorCode,
+	KimaiClient,
+	Request,
+	Response,
+	TransportError,
+	normalise_base_url,
+)
 
 BASE_URL = "https://kimai.example.com"
 # Invented; long and distinctive enough that a leak shows up in a plain substring check.
@@ -213,6 +223,20 @@ class LoggedRequest:
 		return re.sub(r"/\d+(?=/|$)", "/{id}", self.path)
 
 
+@dataclass(frozen=True)
+class NetworkRequest:
+	"""One request sent into a `FakeKimaiNetwork`, whether anything answered at its address or not.
+
+	`base_url` is the address asked, written as `FakeKimai.address` writes it, `path` starts with /api, and `token` is
+	the Bearer token that was sent, or None. The token is kept in the clear, as a test asks which token went to which
+	address: only invented tokens belong here."""
+
+	base_url: str
+	method: str
+	path: str
+	token: str | None
+
+
 class FakeKimai:
 	"""An in-memory Kimai 2.74.0 serving the routes Stempelwerk calls, for one API user and one token."""
 
@@ -239,6 +263,7 @@ class FakeKimai:
 		self.activities: dict[int, Activity] = {}
 		self.entries: dict[int, Entry] = {}
 		self._next_id = dict(_FIRST_ID)
+		self._entries_built = 0
 		self._defaults: dict[str, int] = {}
 		self._faults: list[TransportError | Response] = []
 		self._lies: dict[int, dict[str, str]] = {}
@@ -252,37 +277,70 @@ class FakeKimai:
 	def __repr__(self) -> str:
 		return f"FakeKimai(base_url={self.base_url!r}, entries={len(self.entries)})"
 
+	@property
+	def address(self) -> str:
+		"""The address this instance answers under, `base_url` in the one spelling every request is compared in."""
+		return _canonical(self.base_url)
+
 	# --- builders -------------------------------------------------------------------------------------------------
+	#
+	# Every instance counts its ids on its own. A builder given an `id` uses that one, so that two instances can hold
+	# the same id for different things; the next id it hands out by itself lies above every id used so far, as a
+	# database counts.
 
-	def _new_id(self, kind: str) -> int:
-		value = self._next_id[kind]
-		self._next_id[kind] += 1
-		return value
+	def _new_id(self, kind: str, wanted: int | None) -> int:
+		if wanted is None:
+			wanted = self._next_id[kind]
+		elif type(wanted) is not int or wanted < 1:
+			raise ValueError(f"the id of a {kind} must be a positive whole number")
+		elif wanted in self._stored(kind):
+			raise ValueError(f"{kind} {wanted} exists already")
+		self._next_id[kind] = max(self._next_id[kind], wanted + 1)
+		return wanted
 
-	def add_user(self, username: str, *, alias: str | None = None) -> int:
-		user = User(self._new_id("user"), username, alias)
+	def _stored(self, kind: str) -> dict:
+		if kind == "user":
+			return self.users
+		return self.entries if kind == "entry" else self._records(kind)
+
+	def add_user(self, username: str, *, alias: str | None = None, id: int | None = None) -> int:
+		user = User(self._new_id("user", id), username, alias)
 		self.users[user.id] = user
 		return user.id
 
-	def add_customer(self, name: str, *, number: str | None = None, visible: bool = True) -> int:
-		customer = Customer(self._new_id("customer"), name, number, visible)
+	def add_customer(
+		self, name: str, *, number: str | None = None, visible: bool = True, id: int | None = None
+	) -> int:
+		customer = Customer(self._new_id("customer", id), name, number, visible)
 		self.customers[customer.id] = customer
 		return customer.id
 
 	def add_project(
-		self, name: str, *, customer: int | None = None, number: str | None = None, visible: bool = True
+		self,
+		name: str,
+		*,
+		customer: int | None = None,
+		number: str | None = None,
+		visible: bool = True,
+		id: int | None = None,
 	) -> int:
 		customer = self._default_customer() if customer is None else self.customers[customer].id
-		project = Project(self._new_id("project"), name, number, customer, visible)
+		project = Project(self._new_id("project", id), name, number, customer, visible)
 		self.projects[project.id] = project
 		return project.id
 
 	def add_activity(
-		self, name: str, *, project: int | None = None, number: str | None = None, visible: bool = True
+		self,
+		name: str,
+		*,
+		project: int | None = None,
+		number: str | None = None,
+		visible: bool = True,
+		id: int | None = None,
 	) -> int:
 		if project is not None:
 			project = self.projects[project].id
-		activity = Activity(self._new_id("activity"), name, number, project, visible)
+		activity = Activity(self._new_id("activity", id), name, number, project, visible)
 		self.activities[activity.id] = activity
 		return activity.id
 
@@ -319,13 +377,16 @@ class FakeKimai:
 		billable: bool = True,
 		tags: tuple[str, ...] = (),
 		zone: timezone = PLUS_ONE,
+		id: int | None = None,
 	) -> int:
 		"""A time entry; with no argument a finished, billable, not exported hour of the default user and project.
 
 		A naive `begin` is a wall-clock time in `zone`, the time zone the entry was recorded in; an aware one keeps its
 		own offset. `minutes` is the working time, the break comes on top of it. `reported_duration` overrides the
 		duration Kimai reports, as after Kimai rounded it."""
-		entry_id = self._new_id("entry")
+		entry_id = self._new_id("entry", id)
+		position = self._entries_built
+		self._entries_built += 1
 		if activity is not None and self.activities[activity].project is not None:
 			bound = self.activities[activity].project
 			if project is not None and project != bound:
@@ -334,7 +395,7 @@ class FakeKimai:
 			project = bound
 		if begin is None:
 			# Two hours apart, so the default order by begin is the order of creation.
-			begin = datetime(2026, 11, 2, 8, 0) + timedelta(hours=2 * (entry_id - _FIRST_ID["entry"]))
+			begin = datetime(2026, 11, 2, 8, 0) + timedelta(hours=2 * position)
 		if begin.tzinfo is None:
 			begin = begin.replace(tzinfo=zone)
 		end = (
@@ -452,16 +513,23 @@ class FakeKimai:
 	def client(self) -> KimaiClient:
 		return KimaiClient(self.base_url, self.token, transport=self.transport())
 
+	def path_of(self, url: str) -> str | None:
+		"""The path of `url` below the address of this instance, from /api on, or None when `url` does not reach it:
+		another scheme, host or port, or a path outside its prefix."""
+		origin, path = _split(url)
+		own_origin, prefix = _split(self.address)
+		if origin != own_origin or not path.startswith(prefix + "/api/"):
+			return None
+		return path.removeprefix(prefix)
+
 	def _handle(self, request: Request) -> Response:
-		parts = urllib.parse.urlsplit(request.url)
-		base = urllib.parse.urlsplit(self.base_url)
-		if (parts.scheme, parts.netloc) != (base.scheme, base.netloc) or not parts.path.startswith(
-			base.path + "/api/"
-		):
+		path = self.path_of(request.url)
+		if path is None:
 			# Another address is another server; for this one it is as if nobody answered.
-			raise TransportError(ErrorCode.UNREACHABLE, "the fake Kimai does not serve this address")
-		path = parts.path.removeprefix(base.path)
-		query = tuple(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
+			raise _nobody_answers()
+		query = tuple(
+			urllib.parse.parse_qsl(urllib.parse.urlsplit(request.url).query, keep_blank_values=True)
+		)
 		self.requests.append(LoggedRequest(request.method, path, query))
 
 		if self._faults:
@@ -978,6 +1046,86 @@ class FakeKimai:
 			if activity.project is None
 			else self._project_object(self.projects[activity.project]),
 		}
+
+
+class FakeKimaiNetwork:
+	"""Several fake Kimai instances behind one transport, for `stempelwerk.kimai.site.transport`.
+
+	A request goes to the instance whose address it names, which checks the token itself. Where no instance answers,
+	or the one there is down, the transport raises what the real one raises for a host that cannot be reached."""
+
+	def __init__(self, *instances: FakeKimai):
+		addresses = [instance.address for instance in instances]
+		if len(set(addresses)) != len(addresses):
+			raise ValueError("two instances share the address of one server")
+		self.instances = instances
+		# Every request in the order it was sent, those nobody answered included.
+		self.requests: list[NetworkRequest] = []
+		self._down: list[FakeKimai] = []
+
+	def transport(self) -> Callable[[Request], Response]:
+		return self._handle
+
+	def down(self, instance: FakeKimai) -> None:
+		"""From now on nothing answers at the address of this instance."""
+		self._check(instance)
+		if instance not in self._down:
+			self._down.append(instance)
+
+	def up(self, instance: FakeKimai) -> None:
+		"""The instance answers again, with everything it held before."""
+		self._check(instance)
+		if instance in self._down:
+			self._down.remove(instance)
+
+	def _check(self, instance: FakeKimai) -> None:
+		if instance not in self.instances:
+			raise ValueError(f"{instance!r} is not in this network")
+
+	def _handle(self, request: Request) -> Response:
+		instance = next((one for one in self.instances if one.path_of(request.url) is not None), None)
+		if instance is not None:
+			base_url, path = instance.address, instance.path_of(request.url)
+		else:
+			base_url, path = _asked(request.url)
+		self.requests.append(NetworkRequest(base_url, request.method, path, _bearer_token(request)))
+		if instance is None or instance in self._down:
+			raise _nobody_answers()
+		return instance.transport()(request)
+
+
+def _split(url: str) -> tuple[str, str]:
+	"""The origin and the path of a URL. Scheme and host are read without regard to case and the default port of the
+	scheme is left out (RFC 3986, 6.2.2.1 and 6.2.3), so that one server has one origin; a path keeps its case."""
+	parts = urllib.parse.urlsplit(url)
+	host = parts.hostname or ""
+	if ":" in host:
+		host = f"[{host}]"
+	if parts.port not in (None, {"http": 80, "https": 443}.get(parts.scheme)):
+		host += f":{parts.port}"
+	return f"{parts.scheme}://{host}", parts.path
+
+
+def _canonical(address: str) -> str:
+	return "".join(_split(normalise_base_url(address)))
+
+
+def _asked(url: str) -> tuple[str, str]:
+	"""The address and the path a URL names when no instance is there to say where its prefix ends: the client puts
+	/api/ right behind the address, and no path of the API holds it a second time."""
+	origin, path = _split(url)
+	prefix, api, rest = path.rpartition("/api/")
+	return origin + prefix, api + rest
+
+
+def _bearer_token(request: Request) -> str | None:
+	headers = {name.lower(): value for name, value in request.headers.items()}
+	scheme, _, token = headers.get("authorization", "").partition(" ")
+	return token if scheme == "Bearer" else None
+
+
+def _nobody_answers() -> TransportError:
+	return TransportError(ErrorCode.UNREACHABLE, "the fake Kimai does not serve this address")
 
 
 def _by_id(user: User) -> int:

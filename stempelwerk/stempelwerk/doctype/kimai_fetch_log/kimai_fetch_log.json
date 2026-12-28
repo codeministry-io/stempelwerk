@@ -10,6 +10,8 @@
  "engine": "InnoDB",
  "field_order": [
   "title",
+  "company",
+  "provider",
   "started",
   "finished",
   "column_break_outcome",
@@ -31,6 +33,7 @@
   "exports_changed",
   "kimai_users",
   "own_entries_only",
+  "entries_undistributed",
   "section_error",
   "error_code",
   "error_message",
@@ -45,6 +48,24 @@
    "label": "Title",
    "hidden": 1,
    "read_only": 1
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "options": "Company",
+   "label": "Company",
+   "in_standard_filter": 1,
+   "in_list_view": 1,
+   "read_only": 1,
+   "description": "The company whose connection the run belongs to."
+  },
+  {
+   "fieldname": "provider",
+   "fieldtype": "Data",
+   "label": "Provider",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "Where the record comes from, such as Kimai."
   },
   {
    "fieldname": "started",
@@ -202,6 +223,14 @@
    "description": "Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is."
   },
   {
+   "fieldname": "entries_undistributed",
+   "fieldtype": "Int",
+   "label": "Entries in No Connection",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries of a Kimai several connections share whose customer none of them names. They were neither imported nor marked; add the customer to a connection, and its next fetch reads them."
+  },
+  {
    "fieldname": "section_error",
    "fieldtype": "Section Break",
    "label": "Error",
@@ -244,7 +273,7 @@
  "in_create": 1,
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 23:00:00.000000",
+ "modified": "2026-12-28 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Stempelwerk",
  "name": "Kimai Fetch Log",

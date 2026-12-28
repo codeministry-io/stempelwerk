@@ -8,9 +8,10 @@ invented."""
 
 import frappe
 
+from stempelwerk.kimai import site
 from stempelwerk.sync import run
 from stempelwerk.tests import site_data
-from stempelwerk.tests.test_sync_switch import NOTE, SWITCHES
+from stempelwerk.tests.test_sync_switch import ALL, NOTE, OFF, SWITCHES
 from stempelwerk.tests.test_sync_update import DOCTYPES, MAPPING, STORES, SyncedCase
 
 
@@ -47,7 +48,7 @@ class DeletedTest(DeletedCase):
 		# The delete itself asks Kimai nothing.
 		self.assertEqual(self.kimai.requests, [])
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		for kind, kimai_id in ids.items():
 			with self.subTest(kind=kind, step="hidden"):
@@ -67,7 +68,7 @@ class DeletedTest(DeletedCase):
 		bodies = self.bodies()
 
 		self.delete("Activity", records["Activity"])
-		run.run()
+		run.run(self.company)
 
 		self.assertEqual(bodies, [{"visible": False}])
 		self.assertEqual((held.name, held.visible), ("Invented Deleted Keeps Name Consulting", False))
@@ -90,7 +91,7 @@ class DeletedTest(DeletedCase):
 		self.delete("Activity", records["Activity"])
 
 		again = site_data.activity_type(records["Activity"])
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			sorted(self.outcomes(result)),
@@ -108,11 +109,17 @@ class DeletedTest(DeletedCase):
 		first = self.kimai_id("Activity", records["Activity"])
 		second = self.kimai.add_activity("Invented Second Record Of One Activity")
 		frappe.get_doc(
-			{"doctype": MAPPING, "kind": "Activity", "kimai_id": second, "target": records["Activity"]}
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Activity",
+				"kimai_id": second,
+				"target": records["Activity"],
+			}
 		).insert(ignore_permissions=True)
 
 		self.delete("Activity", records["Activity"])
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(result.hidden, 2)
 		self.assertEqual(
@@ -167,7 +174,7 @@ class NotHeldUpTest(DeletedCase):
 
 	def test_with_the_kind_switched_off_the_delete_is_as_before_the_sync(self):
 		records = self.synced("Deleted While Off")
-		self.switch(**{**dict.fromkeys(SWITCHES.values(), "All"), SWITCHES["Activity Type"]: "Off"})
+		self.switch(**{**dict.fromkeys(SWITCHES.values(), ALL), SWITCHES["Activity Type"]: OFF})
 
 		with self.assertRaises(frappe.LinkExistsError):
 			self.delete("Activity", records["Activity"])
@@ -182,7 +189,7 @@ class NotHeldUpTest(DeletedCase):
 		self.assertEqual(len(self.notes()), 1)
 
 		self.delete("Activity", activity)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.notes(), [])
 		self.assertEqual(self.outcomes(result), [])
@@ -203,7 +210,7 @@ class TimesheetsOfADeletedMappingTest(DeletedCase):
 
 		# KimaiMapping.after_delete: the drafts that named this Kimai activity are resolved against the table
 		# without the row, and so become Unmapped; a submitted Timesheet is marked stale by the same code.
-		applied.assert_called_once_with("Activity", kimai_id)
+		applied.assert_called_once_with(self.company, "Activity", kimai_id)
 
 
 class HideFailsTest(DeletedCase):
@@ -213,7 +220,7 @@ class HideFailsTest(DeletedCase):
 		self.delete("Activity", records["Activity"])
 		self.kimai.fail_next()
 
-		first = run.run()
+		first = run.run(self.company)
 
 		self.assertEqual(self.outcomes(first), [("Activity", records["Activity"], "failed", "unreachable")])
 		self.assertEqual(
@@ -221,7 +228,7 @@ class HideFailsTest(DeletedCase):
 			[("Hide", "Pending", "unreachable")],
 		)
 
-		second = run.run()
+		second = run.run(self.company)
 
 		self.assertEqual(self.outcomes(second), [("Activity", records["Activity"], "hidden", None)])
 		self.assertFalse(self.kimai.activities[kimai_id].visible)
@@ -232,7 +239,7 @@ class HideFailsTest(DeletedCase):
 		self.delete("Activity", records["Activity"])
 		self.kimai.revoke("edit_activity")
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result), [("Activity", records["Activity"], "failed", "permission_missing")]
@@ -245,7 +252,7 @@ class HideFailsTest(DeletedCase):
 		del self.kimai.activities[self.kimai_id("Activity", records["Activity"])]
 		self.delete("Activity", records["Activity"])
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result), [("Activity", records["Activity"], "skipped", "kimai_record_gone")]
@@ -257,9 +264,9 @@ class HideFailsTest(DeletedCase):
 		records = self.synced("Hide While Off")
 		kimai_id = self.kimai_id("Activity", records["Activity"])
 		self.delete("Activity", records["Activity"])
-		self.switch(**{**dict.fromkeys(SWITCHES.values(), "All"), SWITCHES["Activity Type"]: "Off"})
+		self.switch(**{**dict.fromkeys(SWITCHES.values(), ALL), SWITCHES["Activity Type"]: OFF})
 
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result), [("Activity", records["Activity"], "skipped", "switched_off")]
@@ -277,6 +284,8 @@ class HideFailsTest(DeletedCase):
 		again = frappe.get_doc(
 			{
 				"doctype": NOTE,
+				"company": self.company,
+				"connection_id": site.connection(self.company).connection_id,
 				"kind": "Activity",
 				"record": "Invented Other Name",
 				"kimai_id": kimai_id,

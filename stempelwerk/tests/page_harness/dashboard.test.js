@@ -12,11 +12,12 @@ import {
 	tiles,
 	today_of,
 } from "../../public/js/dashboard/dashboard.js";
+import { fetch_state, next_order } from "../../public/js/import/connections.js";
 import { FETCH_LOG_ROUTE } from "../../public/js/import/fetch_status.js";
-import { SETTINGS_ROUTE } from "../../public/js/import/states.js";
+import { NEW_CONNECTION_ROUTE, SETTINGS_ROUTE } from "../../public/js/import/states.js";
 import { MAX_PERIOD_DAYS, parse_query, period_text } from "../../public/js/import/route.js";
 import { MONTH, PERIODS, PREVIOUS, TODAY, YEAR } from "./dashboard_fixtures.js";
-import { FETCH_STATUS, LAST_RUN, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
+import { COMPANIES, COMPANY, FETCH_STATUS, FETCH_THREE, LAST_RUN, SETUP_MISSING, SETUP_NONE, SETUP_READY, SETUP_THREE, setup_connection, setup_of } from "./fixtures.js";
 
 const NUMBERS = { decimal: ",", group: "." };
 const SHOWN = { numbers: NUMBERS, locale: "de" };
@@ -27,18 +28,20 @@ function figure(value = null, error = null) {
 	return { value, error };
 }
 
+// The state with one connection, whose last run and export mark a test names (`fetch` undefined and `fetch_mark` null
+// before they are read), or with the `connections` it gives.
 function state_of(overrides = {}) {
-	const { figures, ...rest } = overrides;
-	return {
+	const { figures, company = null, fetch = { ...LAST_RUN, status: "success" }, fetch_mark = true, unread = false, ...rest } = overrides;
+	const connections = unread || fetch_mark === null ? null : [{ ...FETCH_STATUS, last_run: fetch, export_mark: fetch_mark }];
+	const state = {
+		...fetch_state(),
+		route: { company },
+		connections,
+		asked: rest.fetching ? [null] : [],
 		known: true,
 		refreshing: false,
 		setup: SETUP_READY,
 		setup_error: null,
-		fetch: { ...LAST_RUN, status: "success" },
-		fetch_error: null,
-		fetch_read_error: null,
-		fetching: false,
-		fetch_mark: true,
 		can_read_fetch_log: true,
 		can_read_mapping: true,
 		can_create: true,
@@ -46,6 +49,7 @@ function state_of(overrides = {}) {
 		figures: { month: figure(MONTH), previous: figure(PREVIOUS), year: figure(YEAR), ...figures },
 		...rest,
 	};
+	return { ...state, order: next_order(state) };
 }
 
 function totals(overview, changed) {
@@ -99,13 +103,20 @@ describe("the links into the import overview", () => {
 
 describe("which of its faces the dashboard shows", () => {
 	test("loading until both states are known, the first steps before the first fetch, the figures after", () => {
-		expect(dashboard_view(state_of({ known: false, fetch: undefined }))).toBe("loading");
+		expect(dashboard_view(state_of({ known: false, unread: true }))).toBe("loading");
 		expect(dashboard_view(state_of({ fetch: null }))).toBe("first_steps");
+		expect(dashboard_view(state_of({ connections: [], setup: SETUP_NONE }))).toBe("first_steps");
 		expect(dashboard_view(state_of())).toBe("figures");
 	});
 
+	test("a second connection that was never fetched brings the first steps not back, chosen or not", () => {
+		const connections = [FETCH_THREE.connections[0], { ...FETCH_STATUS, company: COMPANIES[1], last_run: null }];
+		expect(dashboard_view(state_of({ connections, setup: SETUP_THREE }))).toBe("figures");
+		expect(dashboard_view(state_of({ connections, setup: SETUP_THREE, company: COMPANIES[1] }))).toBe("figures");
+	});
+
 	test("a state of the fetch that cannot be read leaves the figures, which the server still answers", () => {
-		expect(dashboard_view(state_of({ fetch: undefined, fetch_read_error: "No." }))).toBe("figures");
+		expect(dashboard_view(state_of({ unread: true, fetch_read_error: "No." }))).toBe("figures");
 	});
 });
 
@@ -135,6 +146,13 @@ describe("the four tiles", () => {
 			expect([route.customer, period_text(route.period)]).toEqual([null, asked.period.value]);
 			expect(route.state).toBe({ unmapped: "unmapped", mark_pending: "mark_pending" }[tile.key] || "all");
 		}
+	});
+
+	test("each carries the chosen company", () => {
+		for (const tile of tiles(state_of({ company: COMPANIES[1], connections: FETCH_THREE.connections }), SHOWN)) {
+			expect(parse_query(tile.href.slice(tile.href.indexOf("?"))).company).toBe(COMPANIES[1]);
+		}
+		expect(import_href({ company: "A & B KG" })).toBe("/desk/stempelwerk-import?company=A+%26+B+KG");
 	});
 
 	test("with the export mark off the fourth is the outdated entries, with their own filter", () => {
@@ -272,29 +290,70 @@ describe("the status of the import", () => {
 	});
 
 	test("switched off: said first, the last fetch below, the way to the settings instead of a fetch the server refuses", () => {
-		const setup = { ...SETUP_READY, enabled: false, ready: false, problems: ["disabled"] };
+		const setup = setup_of([setup_connection(COMPANY, ["disabled"])]);
 		expect(block({ setup })).toEqual({
 			indicator: "gray",
 			headline: "Fetching from Kimai is switched off.",
 			lines: ["Fetched 12 minutes ago · 214 read · 3 unmapped · 2 marks pending"],
 			log: FETCH_LOG_ROUTE,
-			settings: { href: SETTINGS_ROUTE, label: "Open the Stempelwerk Settings", hint: "" },
+			settings: { href: SETTINGS_ROUTE, label: "Open the Kimai connections", hint: "" },
 			can_fetch: false,
 			busy: false,
 		});
 	});
 
 	test("incomplete: what is missing, and whom to ask for a user who may not open the settings", () => {
-		const setup = { ...SETUP_READY, complete: false, ready: false, problems: ["token_missing"], can_open_settings: false };
+		const setup = setup_of([setup_connection(COMPANY, ["token_missing"], false)], false);
 		const shown = block({ setup });
 		expect(shown.headline).toBe("The import is not set up completely.");
 		expect(shown.lines[0]).toBe("The API token for Kimai is missing.");
-		expect(shown.settings).toEqual({ href: null, label: "", hint: "Ask an administrator to complete the Stempelwerk Settings." });
+		expect(shown.settings).toEqual({ href: null, label: "", hint: "Ask an administrator to set up a Kimai connection." });
 	});
 
 	test("a fetch under way is said before the settings are", () => {
-		const setup = { ...SETUP_READY, enabled: false, ready: false, problems: ["disabled"] };
+		const setup = setup_of([setup_connection(COMPANY, ["disabled"])]);
 		expect(block({ setup, fetching: true })).toMatchObject({ indicator: "blue", busy: true });
+	});
+});
+
+describe("the status of several connections", () => {
+	const block = (overrides) => status_block(state_of({ setup: SETUP_THREE, connections: FETCH_THREE.connections, ...overrides }), relative);
+
+	test("the headline counts the failed ones and the rows say the rest", () => {
+		expect(block()).toEqual({
+			indicator: "red",
+			headline: "1 of 3 connections failed",
+			lines: [],
+			log: FETCH_LOG_ROUTE,
+			settings: null,
+			can_fetch: true,
+			busy: false,
+		});
+	});
+
+	test("while nothing failed it says when the latest was fetched", () => {
+		const connections = FETCH_THREE.connections.map((one) => ({ ...one, last_run: FETCH_THREE.connections[0].last_run }));
+		expect(block({ connections })).toMatchObject({ indicator: "green", headline: "Fetched 12 minutes ago", lines: [], settings: null });
+	});
+
+	test("a chosen company has the block of its connection alone", () => {
+		expect(block({ company: COMPANIES[1] })).toMatchObject({ indicator: "red", headline: "The last fetch failed: Kimai did not answer.", can_fetch: true });
+		expect(block({ company: COMPANIES[2] })).toMatchObject({ headline: "Fetching from Kimai is switched off.", can_fetch: false });
+	});
+
+	test("while none can fetch the settings take the place of the fetch, and what each lacks stands in its row", () => {
+		const setup = setup_of(COMPANIES.map((company) => setup_connection(company, ["disabled"])));
+		const connections = FETCH_THREE.connections.map((one) => ({ ...one, enabled: false }));
+		expect(block({ setup, connections })).toMatchObject({
+			headline: "Fetching is off",
+			lines: [],
+			settings: { href: SETTINGS_ROUTE, label: "Open the Kimai connections", hint: "" },
+			can_fetch: false,
+		});
+	});
+
+	test("a company without a connection says so and has nothing to fetch", () => {
+		expect(block({ company: "Fremd AG" })).toMatchObject({ indicator: "gray", headline: "There is no Kimai connection.", can_fetch: false });
 	});
 });
 
@@ -308,17 +367,40 @@ describe("the first steps", () => {
 			number: 1,
 			state: "current",
 			title: "Set up the connection to Kimai",
-			settings: { href: SETTINGS_ROUTE, label: "Open the Stempelwerk Settings", hint: "" },
+			settings: { href: SETTINGS_ROUTE, label: "Open the Kimai connections", hint: "" },
 		});
-		expect(connect.problems.length).toBe(SETUP_MISSING.problems.length);
+		expect(connect.problems.length).toBe(SETUP_MISSING.connections[0].problems.length);
 		expect(connect.problems[1]).toBe("The address of the Kimai server is missing.");
 		expect(fetch).toMatchObject({ key: "fetch", number: 2, state: "waiting", fetch: { enabled: false, busy: false } });
 		expect(map).toMatchObject({ key: "map", number: 3, state: "waiting", href: "/desk/stempelwerk-import?state=unmapped" });
 	});
 
+	test("without a connection the first step leads to a new one, or says whom to ask", () => {
+		const none = { connections: [], setup: SETUP_NONE };
+		const [connect, fetch] = steps(none);
+		expect(connect).toMatchObject({
+			state: "current",
+			text: "Every company has a connection to Kimai of its own.",
+			problems: [],
+			settings: { href: NEW_CONNECTION_ROUTE, label: "Create a Kimai connection", hint: "" },
+		});
+		expect(fetch).toMatchObject({ state: "waiting", fetch: { enabled: false } });
+		expect(steps({ ...none, setup: setup_of([], false) })[0].settings).toEqual({ href: null, label: "", hint: "Ask an administrator to set up a Kimai connection." });
+	});
+
+	test("one connection that is set up is enough; while none is, each names what it lacks", () => {
+		const never = FETCH_THREE.connections.map((one) => ({ ...one, last_run: null }));
+		expect(steps({ connections: never, setup: SETUP_THREE })[0]).toMatchObject({ state: "done" });
+		const setup = setup_of([setup_connection(COMPANIES[0], ["token_missing"]), setup_connection(COMPANIES[1], ["disabled"])]);
+		expect(steps({ connections: never.slice(0, 2), setup })[0].problems).toEqual([
+			`${COMPANIES[0]}: The API token for Kimai is missing.`,
+			`${COMPANIES[1]}: Fetching from Kimai is switched off.`,
+		]);
+	});
+
 	test("without the right to the settings the first step says whom to ask", () => {
-		const [connect] = steps({ setup: { ...SETUP_MISSING, can_open_settings: false } });
-		expect(connect.settings).toEqual({ href: null, label: "", hint: "Ask an administrator to complete the Stempelwerk Settings." });
+		const [connect] = steps({ setup: setup_of([setup_connection(COMPANY, ["token_missing"], false)], false) });
+		expect(connect.settings).toEqual({ href: null, label: "", hint: "Ask an administrator to set up a Kimai connection." });
 	});
 
 	test("set up: the first step is done and the fetch is next", () => {

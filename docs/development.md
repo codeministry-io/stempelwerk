@@ -9,19 +9,22 @@ are in [CONTRIBUTING.md](https://github.com/codeministry-io/stempelwerk/blob/mai
    the reading of entries (`stempelwerk/kimai/client.py`, `records.py`), what a fetch does with an entry and what
    its result holds (`fetch_rules.py`, `fetch_result.py`), the export mark (`export_rules.py`), the messages
    (`messages.py`), the mapping (`stempelwerk/mapping/rules.py`), the overview (`stempelwerk/overview/rules.py`),
-   the settings rules (`stempelwerk/settings_rules.py`), the fields on Timesheet
+   the rules of a connection's values (`stempelwerk/settings_rules.py`), the keys that tell two connections, two
+   Kimais and their entries apart (`stempelwerk/keys.py`), the fields on Timesheet
    (`stempelwerk/timesheet_fields.py`), the contract of the page (`stempelwerk/api_contract.py`),
-   `stempelwerk/about.py`, and of the master data sync its rules, its result, its field and the rules of the
-   reconciliation (`stempelwerk/sync/rules.py`, `result.py`, `fields.py`, `reconcile_rules.py`). The list that
+   `stempelwerk/about.py`, and of the master data sync its rules, its result and the rules of the
+   reconciliation (`stempelwerk/sync/rules.py`, `result.py`, `reconcile_rules.py`). The list that
    counts is `[tool.coverage.run] source` in `pyproject.toml`.
 2. **The thin Frappe layer.** It reads and writes the site and calls the pure modules: the `site.py` modules in
    `kimai/`, `mapping/` and `overview/`, the fetch (`stempelwerk/kimai/fetch.py`), the export mark on the site
-   (`stempelwerk/kimai/export.py`), the hook of a deleted Timesheet (`stempelwerk/timesheet_events.py`), the hooks,
-   the run and the reconciliation of the master data sync (`stempelwerk/sync/hooks.py`, `run.py`, `reconcile.py`,
-   which import Frappe only inside their functions), the DocType
-   controllers, the hooks, the installer (`stempelwerk/install.py`), the functions callers use without the page
-   (`stempelwerk/operations.py`) and the whitelisted methods of the page (`stempelwerk/api.py`). `operations.py`
-   itself imports neither Frappe nor `api.py`; the `site.py` modules import Frappe only inside their functions.
+   (`stempelwerk/kimai/export.py`), the hook of a deleted Timesheet (`stempelwerk/timesheet_events.py`), the companies a
+   user may see (`stempelwerk/companies.py`), the customers a company may not use
+   (`stempelwerk/company_restriction.py`), the search of the link fields (`stempelwerk/search.py`), the hooks, the run, the releases and the reconciliation of the master data
+   sync (`stempelwerk/sync/hooks.py`, `run.py`, `release.py`, `reconcile.py`, which import Frappe only inside their
+   functions), the migration (`stempelwerk/patches/`), the DocType controllers, the hooks, the installer
+   (`stempelwerk/install.py`), the functions callers use without the page (`stempelwerk/operations.py`) and the
+   whitelisted methods of the page (`stempelwerk/api.py`). `operations.py` itself imports neither Frappe nor `api.py`;
+   the `site.py` modules import Frappe only inside their functions.
 3. **The page.** The desk page `stempelwerk-import` is a document with a short script and a style under
    `stempelwerk/stempelwerk/page/stempelwerk_import/`: the script makes the frame of the page, names the brand mark
    before the title and hands the element and the page object to the bundle. The interface is a set of Vue
@@ -57,7 +60,8 @@ pure modules. These tests need neither Frappe nor a network.
 
 ### The harness of the page
 
-`stempelwerk/tests/page_harness/` checks the import overview without a bench. It is development tooling: the app
+`stempelwerk/tests/page_harness/` checks the import overview, the dashboard and the form
+of a connection without a bench. It is development tooling: the app
 does not import it and Frappe does not build it. Its `README.md` lists every file; in short:
 
 - `contract.json` is a copy of `stempelwerk.api_contract.describe()`, which the tests of the harness hold the page
@@ -115,12 +119,12 @@ records.
 | | Workflow audit (zizmor) | the workflows have no finding of zizmor at severity low or above |
 | `.github/workflows/app.yml` | Tests without bench | the pure modules pass their tests at 100 % coverage |
 | | Semgrep | the app passes the Frappe semgrep rules and the Python correctness rules, at pinned commits, run locally |
-| | Frappe site (ERPNext 16) | on a fresh site with Frappe and ERPNext v16.61.0 and MariaDB: the app installs; a second migrate changes nothing the app owns on stock DocTypes; the assets build; the tests with a bench pass; everything the app puts on a site is present (`check_the_site_with_the_app`); after `bench uninstall-app` all of it is gone (`check_the_site_without_the_app`) and the site still migrates |
+| | Frappe site (ERPNext 16) | on a fresh site with Frappe v16.68.0, ERPNext v16.64.1 and MariaDB: the app installs; a second migrate changes nothing the app owns on stock DocTypes; the assets build; the tests with a bench pass; everything the app puts on a site is present (`check_the_site_with_the_app`); after `bench uninstall-app` all of it is gone (`check_the_site_without_the_app`) and the site still migrates. On a second site, "Migrate a site of v0.3.0" (`stempelwerk/tests/ci_migration.py`): filled by the code of 0.3.0, it is migrated twice, the second time without a change, and a fetch and a sync against the same rebuilt Kimai import nothing twice, remove no Timesheet and hide nothing |
 | `.github/workflows/release.yml` | | runs both workflows above on a tagged commit before it drafts a release |
 
 The presence and absence checks read one list of kinds in `stempelwerk/tests/ci.py`: DocTypes and their tables,
-custom fields and property setters, the module's records, the password of the settings, user settings of the app's
-views, the naming series, the scheduled job, the dock entry, and the traces Frappe keeps of deleted records. Before
+custom fields and property setters, the module's records, the passwords of the connections, user settings of the app's
+views, the naming series, the scheduled jobs, the dock entry, and the traces Frappe keeps of deleted records. Before
 the removal the presence step makes one invented example of each kind that exists only once the app was used, so the
 removal has something to remove.
 
@@ -182,8 +186,9 @@ from its HTML page. The JSON files are the sources: change them, never the gener
 lines of the code it stands for, so a diagram is rendered again when those move.
 
 ```sh
-node <archify>/bin/archify.mjs finalize architecture docs/architecture.archify.json docs/architecture.html --repo-root . --quality showcase --json
+node <archify>/bin/archify.mjs finalize architecture docs/architecture.archify.json docs/architecture.html --repo-root . --quality showcase --no-update-notice --json
 node <archify>/bin/export-svg.mjs docs/architecture.html docs/architecture.svg
 ```
 
 The other two are rendered the same way, with `lifecycle` and `sequence` as the type.
+`export-svg.mjs` does not overwrite an existing file, so remove the old `.svg` first.

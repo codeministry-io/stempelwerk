@@ -46,7 +46,7 @@ class ExportLockTest(MarkCase):
 			patch.object(frappe.db, "sql", side_effect=recording_sql),
 			patch.object(KimaiClient, "set_exported", autospec=True, side_effect=set_exported),
 		):
-			attempts = export.catch_up(site.client())
+			attempts = export.catch_up(site.client(self.company), self.company)
 
 		self.assertEqual([attempt.code for attempt in attempts], ["done", "done"])
 		# One write after each request, none before the first and no locking read at all: nothing is held while
@@ -66,7 +66,7 @@ class ExportLockTest(MarkCase):
 			return original(client, entry_id, exported, **options)
 
 		with patch.object(KimaiClient, "set_exported", autospec=True, side_effect=set_exported):
-			export.catch_up(site.client())
+			export.catch_up(site.client(self.company), self.company)
 
 		self.assertEqual(asked, [(entry_id, True) for entry_id in ids])
 
@@ -103,7 +103,7 @@ class ExportLockTest(MarkCase):
 		ids = self.stored_pending()
 
 		with self.first_flag_write_fails(frappe.QueryTimeoutError("lock wait timeout")) as asked:
-			attempts = export.catch_up(site.client())
+			attempts = export.catch_up(site.client(self.company), self.company)
 
 		self.assertEqual(
 			[(attempt.settled, attempt.code) for attempt in attempts], [(False, "locked"), (True, "done")]
@@ -117,7 +117,7 @@ class ExportLockTest(MarkCase):
 		self.assertEqual(self.error_logs(), [])
 
 		self.kimai.requests.clear()
-		(again,) = export.catch_up(site.client())
+		(again,) = export.catch_up(site.client(self.company), self.company)
 
 		self.assertEqual((again.target.entry_id, again.code), (left, "already"))
 		self.assertEqual((self.reads(left), self.toggles(left)), (1, 0))
@@ -130,7 +130,7 @@ class ExportLockTest(MarkCase):
 		self.stored_pending()
 
 		with self.first_flag_write_fails(frappe.QueryDeadlockError("record has changed since last read")):
-			attempts = export.catch_up(site.client())
+			attempts = export.catch_up(site.client(self.company), self.company)
 
 		self.assertEqual([attempt.code for attempt in attempts], ["locked", "done"])
 
@@ -169,7 +169,7 @@ class ExportLockTest(MarkCase):
 			return result
 
 		with patch.object(KimaiClient, "set_exported", autospec=True, side_effect=set_exported):
-			attempts = export.catch_up(site.client())
+			attempts = export.catch_up(site.client(self.company), self.company)
 
 		self.assertEqual([attempt.code for attempt in attempts], ["done", "already"])
 		self.assertEqual((self.reads(second), self.toggles(second)), (0, 0))
@@ -187,7 +187,7 @@ class ExportLockTest(MarkCase):
 				raise AssertionError("a lock never acquired is never released")
 
 		with patch.object(frappe.cache, "lock", return_value=Unreachable()):
-			attempts = export.catch_up(site.client())
+			attempts = export.catch_up(site.client(self.company), self.company)
 
 		self.assertEqual(
 			[(attempt.settled, attempt.code) for attempt in attempts], [(False, "lock_unavailable")] * 2
@@ -221,7 +221,7 @@ class ExportLockTest(MarkCase):
 
 		result = self.run_fetch()
 
-		record = frappe.get_doc("Kimai Fetch Log", store(result))
+		record = frappe.get_doc("Kimai Fetch Log", store(result, self.company))
 		self.assertEqual((record.exports_caught_up, record.exports_pending), (2, 0))
 		for entry_id in ids:
 			self.assertTrue(self.exported(entry_id))

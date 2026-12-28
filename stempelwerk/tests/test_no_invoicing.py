@@ -107,7 +107,12 @@ class TestNoInvoicing(FetchCase):
 		def every_call():
 			api.fetch_status()
 			api.setup_status()
-			api.map(kind="Project", kimai_id=str(self.kimai_new_project), target=self.project)
+			api.map(
+				company=self.company,
+				kind="Project",
+				kimai_id=str(self.kimai_new_project),
+				target=self.project,
+			)
 			with (
 				patch("frappe.utils.background_jobs.is_job_enqueued", return_value=False),
 				patch.object(frappe, "enqueue") as queued,
@@ -131,8 +136,9 @@ class TestNoInvoicing(FetchCase):
 			[
 				doctype
 				for doctype in frappe.get_hooks("doc_events", app_name="stempelwerk")
-				# The Timesheet for the export mark; the three kinds of master data for the sync to Kimai.
-				if doctype not in {"Timesheet", "Customer", "Project", "Activity Type"}
+				# The Timesheet for the export mark; the three kinds of master data for the sync to Kimai; the company
+				# because its connection is named like it.
+				if doctype not in {"Company", "Timesheet", "Customer", "Project", "Activity Type"}
 			],
 			[],
 		)

@@ -1,4 +1,4 @@
-"""The mapping as the site keeps it, read into the pure table of stempelwerk.mapping.rules, and applied to the open
+"""The mapping of each connection as the site keeps it, read into the pure table of stempelwerk.mapping.rules, and applied to the open
 drafts the moment a row is saved, changed or deleted.
 
 Frappe is imported inside each function, as in stempelwerk.install, so the pure modules of the package stay
@@ -19,11 +19,11 @@ such a refusal and passes (stempelwerk.kimai.site.queue_timeout)."""
 from dataclasses import dataclass
 
 from stempelwerk.api_contract import Affected, MappingRequest, MapResult, StaleReason
+from stempelwerk.keys import KIMAI
 from stempelwerk.mapping.rules import (
 	MappingError,
 	MappingKind,
 	MappingTable,
-	document_name,
 	parse_missing_reason,
 	read_kimai_id,
 )
@@ -47,26 +47,42 @@ class Applied:
 	affected: tuple[Affected, ...] = ()
 
 
-def mapping_table() -> MappingTable:
-	"""Every Kimai Mapping row of the site. Each fetch reads the table anew, so a row saved now applies to every
+def mapping_table(company: str) -> MappingTable:
+	"""Every Kimai Mapping row of the connection of a company. Each fetch reads the table anew, so a row saved now applies to every
 	later fetch, and a row that breaks the rules of the table stops the fetch rather than being skipped."""
 	import frappe
 
-	rows = frappe.get_all(DOCTYPE, fields=["kind", "kimai_id", "target"], order_by="name asc")
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"company": company},
+		fields=["kind", "kimai_id", "target"],
+		order_by="name asc",
+	)
 	return MappingTable.from_rows((row.kind, row.kimai_id, row.target) for row in rows)
 
 
-def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
-	"""Resolve again every open draft that the mapping row of this kind and Kimai id concerns, against the table as
+def name_of(company: str, kind: MappingKind | str, kimai_id: int) -> str | None:
+	"""The name of the row of a Kimai thing in the connection of a company, or None when it is not mapped."""
+	import frappe
+
+	return frappe.db.get_value(
+		DOCTYPE, {"company": company, "kind": MappingKind(kind).value, "kimai_id": kimai_id}, "name"
+	)
+
+
+def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) -> Applied:
+	"""Resolve again every open draft of the connection of a company that the mapping row of this kind and Kimai id concerns, against the table as
 	the site holds it now: with the row after it was saved or changed, without it after it was deleted."""
 	import frappe
 
 	from stempelwerk.kimai import fetch, fetch_rules
 	from stempelwerk.kimai import site as kimai_site
-	from stempelwerk.kimai.site import SETTINGS
+	from stempelwerk.timesheet_events import APP_WRITES
 	from stempelwerk.timesheet_fields import (
+		COMPANY,
 		KIMAI_ID,
 		MISSING_PART,
+		PROVIDER,
 		REFERENCES,
 		STALE,
 		STATE,
@@ -78,14 +94,19 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 
 	kind = MappingKind(kind)
 	kimai_id = read_kimai_id(kimai_id)
-	settings = frappe.get_single(SETTINGS)
-	employee_required = bool(settings.require_employee_mapping)
-	table = mapping_table()
+	employee_required = bool(kimai_site.connection(company).require_employee_mapping)
+	table = mapping_table(company)
 	# The drafts and the submitted Timesheets: ERPNext lets no one edit a submitted Timesheet, so one whose
 	# resolution changes is marked stale instead.
 	drafts = frappe.get_all(
 		"Timesheet",
-		filters={"docstatus": ["<", 2], KIMAI_ID: ["is", "set"], REFERENCES: ["is", "set"]},
+		filters={
+			"docstatus": ["<", 2],
+			PROVIDER: KIMAI,
+			COMPANY: company,
+			KIMAI_ID: ["is", "set"],
+			REFERENCES: ["is", "set"],
+		},
 		fields=["name", "docstatus", KIMAI_ID, REFERENCES],
 		order_by="name asc",
 	)
@@ -109,9 +130,12 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 		before = doc.get(STATE)
 		resolution = fetch_rules.resolution_for(
 			result,
-			settings_company=settings.company,
+			company=company,
 			project_company=project_company,
+			employee_company=fetch.employee_company(result.employee),
 			project_customer=project_customer,
+			customer_elsewhere=fetch.customer_elsewhere(company, result.customer)
+			and not (row.docstatus == 1 and doc.customer == result.customer),
 		)
 		if row.docstatus == 1:
 			if fetch_rules.resolution_changed(resolution, fetch.stored_values(doc)):
@@ -128,6 +152,7 @@ def apply_mapping(kind: MappingKind | str, kimai_id: int | str) -> Applied:
 				fetch.write_resolution(doc, resolution)
 				# The fields are the app's, not a person's: the mapping that changes them is checked by its own
 				# permissions, and the Timesheets follow it whoever saved it.
+				doc.flags[APP_WRITES] = True
 				doc.save(ignore_permissions=True)
 			except kimai_site.queue_timeout():
 				# A row the master data sync writes is applied inside its job (write_synced): the timeout of the
@@ -164,7 +189,9 @@ def _affected(name: str, state: object, missing_part: object, stale: StaleReason
 		return None
 
 
-def write_synced(kind: MappingKind | str, kimai_id: int, kimai_name: str, target: str) -> Applied:
+def write_synced(
+	company: str, kind: MappingKind | str, kimai_id: int, kimai_name: str, target: str
+) -> Applied:
 	"""Write the Kimai Mapping record of a record the master data sync created in Kimai or took over there, and
 	answer what applying it did to the open entries of that Kimai thing.
 
@@ -178,6 +205,7 @@ def write_synced(kind: MappingKind | str, kimai_id: int, kimai_name: str, target
 	doc = frappe.get_doc(
 		{
 			"doctype": DOCTYPE,
+			"company": company,
 			"kind": MappingKind(kind).value,
 			"kimai_id": kimai_id,
 			"kimai_name": kimai_name,
@@ -188,7 +216,13 @@ def write_synced(kind: MappingKind | str, kimai_id: int, kimai_name: str, target
 
 
 def note_sent(
-	kind: MappingKind | str, kimai_id: int, kimai_name: str, fingerprint: str | None, *, hidden: bool
+	company: str,
+	kind: MappingKind | str,
+	kimai_id: int,
+	kimai_name: str,
+	fingerprint: str | None,
+	*,
+	hidden: bool,
 ) -> None:
 	"""Keep on the Kimai Mapping record of a Kimai thing what the master data sync knows Kimai to hold after it
 	created, took over or changed the record there: the name as Kimai answered it and the checksum of the values
@@ -197,12 +231,27 @@ def note_sent(
 	resolved again."""
 	import frappe
 
+	from stempelwerk.kimai import site
+
 	frappe.db.set_value(
 		DOCTYPE,
-		document_name(MappingKind(kind), kimai_id),
+		{"company": company, "kind": MappingKind(kind).value, "kimai_id": kimai_id},
 		{"kimai_name": kimai_name, "sent_fingerprint": fingerprint, "hidden_in_kimai": int(hidden)},
 		update_modified=False,
 	)
+	# Another connection to the same Kimai may map this very record, an activity as a rule. What Kimai holds is as
+	# true for it, so its next change is compared with that and not with what it once sent itself.
+	for other in site.siblings(company):
+		theirs = {"company": other, "kind": MappingKind(kind).value, "kimai_id": kimai_id}
+		frappe.db.set_value(DOCTYPE, theirs, "hidden_in_kimai", int(hidden), update_modified=False)
+		if fingerprint:
+			frappe.db.set_value(
+				DOCTYPE,
+				{**theirs, "sent_fingerprint": ["is", "set"]},
+				"sent_fingerprint",
+				fingerprint,
+				update_modified=False,
+			)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:
@@ -217,8 +266,8 @@ def save_mapping(request: MappingRequest) -> MapResult:
 	the right to read it."""
 	import frappe
 
-	name = document_name(request.kind, request.kimai_id)
-	if frappe.db.exists(DOCTYPE, name):
+	name = name_of(request.company, request.kind, request.kimai_id)
+	if name:
 		doc = frappe.get_doc(DOCTYPE, name)
 		if doc.target != request.target:
 			doc.target = request.target
@@ -229,6 +278,7 @@ def save_mapping(request: MappingRequest) -> MapResult:
 		doc = frappe.get_doc(
 			{
 				"doctype": DOCTYPE,
+				"company": request.company,
 				"kind": request.kind.value,
 				"kimai_id": request.kimai_id,
 				"target": request.target,
@@ -236,7 +286,7 @@ def save_mapping(request: MappingRequest) -> MapResult:
 		).insert()
 	# The controller applied the row when its target was set; an unchanged row is applied here, which also heals a
 	# draft a fetch wrote while the row was being saved.
-	applied = doc.flags.get(APPLIED_FLAG) or apply_mapping(request.kind, request.kimai_id)
+	applied = doc.flags.get(APPLIED_FLAG) or apply_mapping(request.company, request.kind, request.kimai_id)
 	return MapResult(
 		mapping=doc.name,
 		mapped=applied.mapped,

@@ -1131,7 +1131,7 @@ License. It is embedded in the analysis page and runs only when Atlas 3D is
 opened. The complete license is preserved in
 `modules/code-analysis/overlay/vendor/THREE-LICENSE.txt` in the packaged Skill.</metadata>
         <title id="archify-diagram-title">One fetch: from Kimai's open entries to the export mark</title>
-        <desc id="archify-diagram-description">What a run does in order: the catch-up of pending marks, the read, the stored and committed Timesheets, and only then the mark in Kimai, with the failure that the next run catches up</desc>
+        <desc id="archify-diagram-description">What a run of one connection does in order: the catch-up of pending marks, the read, the stored and committed Timesheets, and only then the mark in Kimai, with the failure that the next run catches up</desc>
         <!-- Definitions -->
         <defs>
           <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -1181,14 +1181,14 @@ opened. The complete license is preserved in
           <rect x="140.5" y="190" width="97.8" height="18" rx="3" class="c-mask"/>
           <text x="189.4" y="200" class="t-edge-emphasis" font-size="11" text-anchor="middle">fetch_and_log</text>
         </g>
-        <text x="136.5" y="228" class="t-muted" font-size="7"><tspan x="136.5" dy="0">One run at a time, under a</tspan><tspan x="136.5" dy="11">lock in the cache.</tspan></text>
+        <text x="136.5" y="228" class="t-muted" font-size="7"><tspan x="136.5" dy="0">One run at a time per</tspan><tspan x="136.5" dy="11">connection, under a lock.</tspan></text>
         </g>
 
-        <g data-edge-from="fetch" data-edge-to="export" data-edge-label="export.catch_up(client)" data-edge-key="1" data-edge-id="catch-up">
+        <g data-edge-from="fetch" data-edge-to="export" data-edge-label="export.catch_up(client, company)" data-edge-key="1" data-edge-id="catch-up">
           <path data-composition-edge-from="fetch" data-composition-edge-to="export" data-composition-edge-id="catch-up" data-composition-points="268.3,280;541.9000000000001,280" d="M 268.3 280 L 541.9000000000001 280" class="a-default" data-animate="edge" style="--step: 1;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g>
-          <rect x="323.20000000000005" y="260" width="163.79999999999998" height="18" rx="3" class="c-mask"/>
-          <text x="405.1" y="270" class="t-muted" font-size="11" text-anchor="middle">export.catch_up(client)</text>
+          <rect x="293.5" y="260" width="223.2" height="18" rx="3" class="c-mask"/>
+          <text x="405.1" y="270" class="t-muted" font-size="11" text-anchor="middle">export.catch_up(client, company)</text>
         </g>
         <text x="280.3" y="298" class="t-muted" font-size="7"><tspan x="280.3" dy="0">Every Timesheet still</tspan><tspan x="280.3" dy="11">flagged pending, before</tspan><tspan x="280.3" dy="11">anything is read.</tspan></text>
         </g>
@@ -1233,11 +1233,11 @@ opened. The complete license is preserved in
         </g>
         </g>
 
-        <g data-edge-from="fetch" data-edge-to="db" data-edge-label="one draft per entry, flagged pending" data-edge-key="7" data-edge-id="store">
+        <g data-edge-from="fetch" data-edge-to="db" data-edge-label="one draft per own entry, flagged pending" data-edge-key="7" data-edge-id="store">
           <path data-composition-edge-from="fetch" data-composition-edge-to="db" data-composition-edge-id="store" data-composition-points="268.3,620;398.1,620" d="M 268.3 620 L 398.1 620" class="a-emphasis" data-animate="edge" style="--step: 7;" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         <g>
-          <rect x="208.40000000000003" y="600" width="249.6" height="18" rx="3" class="c-mask"/>
-          <text x="333.20000000000005" y="610" class="t-edge-emphasis" font-size="11" text-anchor="middle">one draft per entry, flagged pending</text>
+          <rect x="195.20000000000005" y="600" width="276" height="18" rx="3" class="c-mask"/>
+          <text x="333.20000000000005" y="610" class="t-edge-emphasis" font-size="11" text-anchor="middle">one draft per own entry, flagged pending</text>
         </g>
         <text x="280.3" y="638" class="t-muted" font-size="7"><tspan x="280.3" dy="0">Each in a savepoint of its</tspan><tspan x="280.3" dy="11">own; an unmapped entry is</tspan><tspan x="280.3" dy="11">stored with its reason.</tspan></text>
         </g>
@@ -1260,11 +1260,11 @@ opened. The complete license is preserved in
         <text x="280.3" y="838" class="t-muted" font-size="7"><tspan x="280.3" dy="0">Kimai cannot be rolled</tspan><tspan x="280.3" dy="11">back: no mark before this</tspan><tspan x="280.3" dy="11">commit.</tspan></text>
         </g>
 
-        <g data-edge-from="fetch" data-edge-to="export" data-edge-label="export.settle(stored)" data-edge-key="10" data-edge-id="settle">
+        <g data-edge-from="fetch" data-edge-to="export" data-edge-label="export.settle(stored, company)" data-edge-key="10" data-edge-id="settle">
           <path data-composition-edge-from="fetch" data-composition-edge-to="export" data-composition-edge-id="settle" data-composition-points="268.3,890;541.9000000000001,890" d="M 268.3 890 L 541.9000000000001 890" class="a-default" data-animate="edge" style="--step: 10;" stroke-width="1.4" marker-end="url(#arrowhead)"/>
         <g>
-          <rect x="329.8" y="870" width="150.6" height="18" rx="3" class="c-mask"/>
-          <text x="405.1" y="880" class="t-muted" font-size="11" text-anchor="middle">export.settle(stored)</text>
+          <rect x="300.1" y="870" width="210" height="18" rx="3" class="c-mask"/>
+          <text x="405.1" y="880" class="t-muted" font-size="11" text-anchor="middle">export.settle(stored, company)</text>
         </g>
         <text x="280.3" y="908" class="t-muted" font-size="7"><tspan x="280.3" dy="0">Nothing is asked while the</tspan><tspan x="280.3" dy="11">mark is switched off.</tspan></text>
         </g>

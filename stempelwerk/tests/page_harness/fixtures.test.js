@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import contract from "./contract.json";
-import { ENTRIES, FETCH_STATUS, LAST_RUN, LIST, MAP_RESULT, OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK, PAGE, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
+import { ENTRIES, FETCH_STATUS, FETCH_THREE, LAST_RUN, LIST, MAP_RESULT, OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK, PAGE, SETUP_MISSING, SETUP_NONE, SETUP_READY, SETUP_THREE } from "./fixtures.js";
 
 const keys = contract.keys;
 const answer = Object.fromEntries(contract.methods.map((method) => [method.name, method.answer]));
@@ -46,8 +46,11 @@ test("every entry has the keys, the parts and the codes of the contract", () => 
 });
 
 test("the setup and the last run have the keys of the contract", () => {
-	for (const setup of [SETUP_READY, SETUP_MISSING]) expect(Object.keys(setup)).toEqual(answer.setup_status);
-	expect(SETUP_MISSING.problems).toEqual(contract.setup_problems);
+	for (const setup of [SETUP_READY, SETUP_MISSING, SETUP_NONE, SETUP_THREE]) {
+		expect(Object.keys(setup)).toEqual(answer.setup_status);
+		for (const connection of setup.connections) expect(Object.keys(connection)).toEqual(keys.setup);
+	}
+	expect(SETUP_MISSING.connections[0].problems).toEqual(contract.setup_problems);
 	expect(Object.keys(LAST_RUN)).toEqual(keys.last_run);
 });
 
@@ -64,7 +67,8 @@ test("the answer of a mapping has the keys and the codes of the contract", () =>
 });
 
 test("the state of the fetch and the counts of its last run are those of the contract", () => {
-	expect(Object.keys(FETCH_STATUS)).toEqual(answer.fetch_status);
+	expect(Object.keys(FETCH_THREE)).toEqual(answer.fetch_status);
+	for (const status of [FETCH_STATUS, ...FETCH_THREE.connections]) expect(Object.keys(status)).toEqual(keys.fetch_status);
 	expect(Object.keys(FETCH_STATUS.last_run.counts)).toEqual(keys.counts);
 	expect(contract.run_states).toContain(FETCH_STATUS.last_run.status);
 	expect(FETCH_STATUS.last_run.status).toBe("partial");

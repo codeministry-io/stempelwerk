@@ -28,7 +28,7 @@ class HiddenAndShownTest(SyncedCase):
 
 		for kind, record in records.items():
 			self.set(kind, record, **OUT_OF_USE[kind][0])
-		hidden = run.run_locked()
+		hidden = run.run_locked(self.company)
 
 		for kind, record in records.items():
 			with self.subTest(kind=kind, step="hidden"):
@@ -43,7 +43,7 @@ class HiddenAndShownTest(SyncedCase):
 
 		for kind, record in records.items():
 			self.set(kind, record, **OUT_OF_USE[kind][1])
-		shown = run.run_locked()
+		shown = run.run_locked(self.company)
 
 		for kind, record in records.items():
 			with self.subTest(kind=kind, step="shown"):
@@ -74,18 +74,18 @@ class HiddenAndShownTest(SyncedCase):
 			with self.subTest(values=values):
 				frappe.db.set_value("Project", project, values)
 				self.touch("Project", project)
-				run.run()
+				run.run(self.company)
 				self.assertEqual(self.held("Project", project).visible, visible)
 		self.assertEqual(len(self.kimai.projects), 1)
 
 	def test_a_record_hidden_already_is_not_hidden_a_second_time(self):
 		records = self.synced("Hidden Once")
 		self.set("Customer", records["Customer"], disabled=1)
-		run.run()
+		run.run(self.company)
 		self.kimai.requests.clear()
 
 		self.touch("Customer", records["Customer"])
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.outcomes(result), [("Customer", records["Customer"], "skipped", "unchanged")])
@@ -93,10 +93,10 @@ class HiddenAndShownTest(SyncedCase):
 	def test_the_name_of_a_hidden_record_still_follows_and_counts_as_a_change(self):
 		records = self.synced("Hidden Renamed")
 		self.set("Activity", records["Activity"], disabled=1)
-		run.run()
+		run.run(self.company)
 
 		activity = self.rename("Activity", records["Activity"], "Invented Hidden Renamed Consulting Two")
-		result = run.run()
+		result = run.run(self.company)
 
 		held = self.held("Activity", activity)
 		self.assertEqual((held.name, held.visible), ("Invented Hidden Renamed Consulting Two", False))
@@ -109,7 +109,7 @@ class HiddenCustomerTest(SyncedCase):
 		project = self.held("Project", records["Project"])
 
 		self.set("Customer", records["Customer"], disabled=1)
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(self.outcomes(result), [("Customer", records["Customer"], "hidden", None)])
 		self.assertFalse(self.held("Customer", records["Customer"]).visible)
@@ -121,12 +121,12 @@ class HiddenCustomerTest(SyncedCase):
 	def test_a_project_of_a_hidden_customer_is_still_renamed_and_hidden(self):
 		records = self.synced("Hidden Customer Project")
 		self.set("Customer", records["Customer"], disabled=1)
-		run.run()
+		run.run(self.company)
 
 		self.set(
 			"Project", records["Project"], project_name="Invented Renamed Under Hidden", status="Completed"
 		)
-		result = run.run()
+		result = run.run(self.company)
 
 		held = self.held("Project", records["Project"])
 		self.assertEqual((held.name, held.visible), ("Invented Renamed Under Hidden", False))
@@ -135,14 +135,14 @@ class HiddenCustomerTest(SyncedCase):
 	def test_a_customer_in_use_that_kimai_still_hides_is_shown_before_a_new_project_goes_under_it(self):
 		records = self.synced("Hidden Customer New Project")
 		self.set("Customer", records["Customer"], disabled=1)
-		run.run()
+		run.run(self.company)
 		# ERPNext itself takes no new project for a disabled customer, so the customer is in use again here and
 		# only Kimai still hides it: its note is taken away before a run could show it.
 		self.set("Customer", records["Customer"], disabled=0)
 		frappe.db.delete(NOTE)
 
 		new = site_data.project("Invented Project Under A Hidden Customer", records["Customer"])
-		result = run.run()
+		result = run.run(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -170,7 +170,7 @@ class NeverCreatedHiddenTest(SyncedCase):
 		frappe.db.set_value("Activity Type", activity, "disabled", 1)
 		self.assertEqual(len(self.notes()), 3)
 
-		result = run.run_locked()
+		result = run.run_locked(self.company)
 
 		self.assertEqual(
 			self.outcomes(result),
@@ -189,7 +189,7 @@ class NeverCreatedHiddenTest(SyncedCase):
 		for kind, record in (("Customer", customer), ("Activity", activity)):
 			self.set(kind, record, disabled=0)
 		self.set("Project", project, status="Open")
-		created = run.run()
+		created = run.run(self.company)
 
 		self.assertEqual([one[2] for one in self.outcomes(created)], ["created"] * 3)
 		self.assertEqual([DOCTYPES[one[0]] for one in self.outcomes(created)], list(DOCTYPES.values()))

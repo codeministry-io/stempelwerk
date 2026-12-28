@@ -15,6 +15,10 @@ const BEISPIEL = part("CUST-0002", "Beispiel AG", 12, "Beispiel");
 const KELLER = part("HR-EMP-0001", "M. Keller", 31, "mkeller");
 const BRANDT = part("HR-EMP-0002", "J. Brandt", 32, "jbrandt");
 
+// The companies of the examples: the one with the connection of most scenarios, and two more for a site with three.
+export const COMPANY = "Muster Nord GmbH";
+export const COMPANIES = [COMPANY, "Muster Süd GmbH", "Muster West KG"];
+
 export const PERIOD = { value: "2026-12", first: "2026-12-01", last: "2026-12-31" };
 
 export const ENTRIES = [
@@ -22,6 +26,7 @@ export const ENTRIES = [
 		timesheet: "TS-2026-00048",
 		kimai_id: 4711,
 		date: "2026-12-02",
+		company: COMPANY,
 		hours: 1.25,
 		description: "Concept for the start page",
 		customer: MUSTER,
@@ -38,6 +43,7 @@ export const ENTRIES = [
 		timesheet: "TS-2026-00047",
 		kimai_id: 4710,
 		date: "2026-12-02",
+		company: COMPANY,
 		hours: 2,
 		description: "",
 		customer: BEISPIEL,
@@ -54,6 +60,7 @@ export const ENTRIES = [
 		timesheet: "TS-2026-00046",
 		kimai_id: 4709,
 		date: "2026-12-01",
+		company: COMPANY,
 		hours: 1.7833333333,
 		description: "Weekly call <b>with</b> the team",
 		customer: MUSTER,
@@ -70,6 +77,7 @@ export const ENTRIES = [
 		timesheet: "TS-2026-00045",
 		kimai_id: 4708,
 		date: "2026-12-01",
+		company: COMPANY,
 		hours: 0.5,
 		description: "",
 		customer: { value: null, label: null, kimai: { id: 13, name: "Neukunde" } },
@@ -87,6 +95,7 @@ export const ENTRIES = [
 export const OVERVIEW = {
 	period: PERIOD,
 	customer: null,
+	company: null,
 	export_mark: true,
 	totals: {
 		all: total(48, 41.5),
@@ -120,6 +129,7 @@ export const OVERVIEW_EMPTY = {
 export const PAGE = {
 	period: PERIOD,
 	customer: null,
+	company: null,
 	state: "all",
 	page: 1,
 	page_size: 100,
@@ -143,14 +153,21 @@ export const LIST = {
 	days: PAGE.days,
 };
 
-export const SETUP_READY = { enabled: true, complete: true, ready: true, problems: [], can_open_settings: true };
-export const SETUP_MISSING = {
-	enabled: false,
-	complete: false,
-	ready: false,
-	problems: ["disabled", "address_missing", "token_missing", "start_date_missing", "company_missing"],
-	can_open_settings: true,
-};
+// The answer of setup_status for the connections given: one per company, and whether the user may make another.
+export function setup_of(connections, can_create = true) {
+	return { connections, can_create };
+}
+
+// One connection in that answer, set up unless problems are named.
+export function setup_connection(company, problems = [], can_open_settings = true) {
+	const complete = !problems.some((code) => code !== "disabled");
+	return { company, enabled: !problems.includes("disabled"), complete, ready: !problems.length, problems, can_open_settings };
+}
+
+export const SETUP_READY = setup_of([setup_connection(COMPANY)]);
+export const SETUP_MISSING = setup_of([setup_connection(COMPANY, ["disabled", "address_missing", "token_missing", "start_date_missing"])]);
+export const SETUP_NONE = setup_of([]);
+export const SETUP_THREE = setup_of([setup_connection(COMPANIES[0]), setup_connection(COMPANIES[1]), setup_connection(COMPANIES[2], ["disabled"])]);
 
 export const LAST_RUN = {
 	name: "FETCH-2026-00012",
@@ -173,12 +190,28 @@ export const LAST_RUN = {
 		export_changed: 0,
 		users: 4,
 		own_only: 0,
+		undistributed: 0,
 	},
 	error: null,
 };
 
-// The answer of fetch_status, which is also what the realtime event of a finished run carries.
-export const FETCH_STATUS = { last_run: LAST_RUN, running: false, queued: false, export_mark: true };
+// One connection in the answer of fetch_status, which is also what the realtime event of a finished run carries.
+export const FETCH_STATUS = { company: COMPANY, enabled: true, last_run: LAST_RUN, running: false, queued: false, export_mark: true };
+
+// The answer of fetch_status for the connections given.
+export function fetch_of(...connections) {
+	return { connections };
+}
+
+const CLEAN_RUN = { ...LAST_RUN, status: "success", counts: { ...LAST_RUN.counts, read: 48, unmapped: 0, export_pending: 0 } };
+export const FAILED_RUN = { ...LAST_RUN, name: "FETCH-2026-00013", status: "failed", error: { code: "unreachable", message: "Kimai did not answer." } };
+
+// Three connections: the last fetch of the first was fine, that of the second failed, and the third is switched off.
+export const FETCH_THREE = fetch_of(
+	{ ...FETCH_STATUS, last_run: CLEAN_RUN },
+	{ ...FETCH_STATUS, company: COMPANIES[1], last_run: FAILED_RUN },
+	{ ...FETCH_STATUS, company: COMPANIES[2], enabled: false, last_run: { ...CLEAN_RUN, name: "FETCH-2026-00011" } }
+);
 
 // The answer of a mapping of the Kimai project 21: the draft that waited for it and the submitted Timesheet of
 // the same project, which is outdated now.
@@ -207,11 +240,14 @@ export function many_entries(count) {
 	});
 }
 
-const NEVER_FETCHED = { ...FETCH_STATUS, last_run: null };
+const NEVER_FETCHED = fetch_of({ ...FETCH_STATUS, last_run: null });
 const NOT_PERMITTED = { type: "PermissionError", message: "Not permitted.", refusal: "not_permitted" };
 
+const COMPANY_REFUSED = { type: "PermissionError", message: "There is no Kimai connection of this company that you may use.", refusal: "not_permitted" };
+const THREE = { setup: SETUP_THREE, fetch: FETCH_THREE };
+
 function scenario(text, overrides = {}) {
-	return { text, overview: OVERVIEW, entries: true, setup: SETUP_READY, fetch: FETCH_STATUS, ...overrides };
+	return { text, overview: OVERVIEW, entries: true, setup: SETUP_READY, fetch: fetch_of(FETCH_STATUS), ...overrides };
 }
 
 // The scenarios of the browser run (shoot.mjs) and of the stand-in desk (desk.js, ?scenario=): what the stand-in
@@ -222,7 +258,7 @@ export const SCENARIOS = {
 	ready: scenario("a month with mapped and unmapped entries, the last fetch with pending marks"),
 	no_mark: scenario("the same month with the export mark switched off", {
 		overview: OVERVIEW_WITHOUT_MARK,
-		fetch: { ...FETCH_STATUS, export_mark: false },
+		fetch: fetch_of({ ...FETCH_STATUS, export_mark: false }),
 	}),
 	unmapped: scenario("filtered to the unmapped entries", { route: "state=unmapped" }),
 	mark_pending: scenario("filtered to the entries whose mark is pending", { route: "state=mark_pending" }),
@@ -236,12 +272,9 @@ export const SCENARIOS = {
 	}),
 	loading: scenario("no answer yet", { hang: true }),
 	fetch_failed: scenario("the last fetch failed", {
-		fetch: {
-			...FETCH_STATUS,
-			last_run: { ...LAST_RUN, status: "failed", error: { code: "unreachable", message: "Kimai did not answer." } },
-		},
+		fetch: fetch_of({ ...FETCH_STATUS, last_run: FAILED_RUN }),
 	}),
-	fetching: scenario("a fetch is running", { fetch: { ...FETCH_STATUS, running: true } }),
+	fetching: scenario("a fetch is running", { fetch: fetch_of({ ...FETCH_STATUS, running: true }) }),
 	mapping: scenario("the mapping form of an unmapped entry", { action: "map" }),
 	mapping_refused: scenario("a mapping refused for a user who may not create one", { action: "map_refused", fail: { map: NOT_PERMITTED } }),
 	filter: scenario("the customer filter", { action: "filter" }),
@@ -252,4 +285,23 @@ export const SCENARIOS = {
 		long: true,
 	}),
 	shortcuts: scenario("the shortcut help", { action: "shortcuts" }),
+	no_connection: scenario("no connection to Kimai yet", { overview: OVERVIEW_EMPTY, entries: false, setup: SETUP_NONE, fetch: fetch_of() }),
+	no_connection_ask: scenario("no connection yet, for a user who may not make one", {
+		overview: OVERVIEW_EMPTY,
+		entries: false,
+		setup: setup_of([], false),
+		fetch: fetch_of(),
+	}),
+	companies: scenario("three connections, the last fetch of one failed", { ...THREE }),
+	companies_chosen: scenario("three connections, one company and a customer chosen", {
+		...THREE,
+		route: `customer=CUST-0001&company=${encodeURIComponent(COMPANY)}`,
+	}),
+	companies_filter: scenario("the choice of the company", { ...THREE, action: "company" }),
+	companies_fetch: scenario("the state of every connection", { ...THREE, action: "details" }),
+	companies_refused: scenario("a company the user may not see", {
+		...THREE,
+		route: "company=Fremd+AG",
+		fail: { overview: COMPANY_REFUSED, entries: COMPANY_REFUSED },
+	}),
 };

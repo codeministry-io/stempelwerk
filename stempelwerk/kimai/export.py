@@ -48,6 +48,7 @@ in stempelwerk.timesheet_events). There a failure does raise, since the delete i
 import contextlib
 import time
 
+from stempelwerk.keys import KIMAI
 from stempelwerk.kimai import export_rules
 
 # How long the lock of one entry outlives a dead worker: both requests at the client's full timeout and the flag
@@ -65,28 +66,50 @@ def clock() -> float:
 	return time.monotonic()
 
 
-def catch_up(client, *, deadline: float | None = None) -> tuple[export_rules.Attempt, ...]:
+def catch_up(client, company: str, *, deadline: float | None = None) -> tuple[export_rules.Attempt, ...]:
 	"""The fetch's retry of every pending Timesheet, with the fetch's client. The flag of each entry is committed on
 	its own (`_end_entry`), so the fetch calls this before it writes anything of its own. `deadline` is that of
 	`settle`.
 
 	With the mark switched off nothing is tried and Kimai is not asked (`settle`): the flags stay as they are, and
-	the first fetch after the mark is switched on again catches them up."""
+	the first fetch after the mark is switched on again catches them up.
+
+	A Timesheet whose Kimai customer another connection names by now is left out: its entry goes to that company, and
+	a mark would take it out of what that one reads."""
 	import frappe
 
-	from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID
+	from stempelwerk.kimai import site
+	from stempelwerk.timesheet_fields import COMPANY, EXPORT_PENDING, KIMAI_ID, PROVIDER, REFERENCES
 
-	names = frappe.get_all(
+	rows = frappe.get_all(
 		"Timesheet",
-		filters={EXPORT_PENDING: 1, KIMAI_ID: ["is", "set"], "docstatus": ["<", 2]},
-		pluck="name",
+		filters={
+			PROVIDER: KIMAI,
+			COMPANY: company,
+			EXPORT_PENDING: 1,
+			KIMAI_ID: ["is", "set"],
+			"docstatus": ["<", 2],
+		},
+		fields=["name", REFERENCES],
 		order_by="name asc",
 	)
-	return settle(names, client, deadline=deadline, resume=True)
+	foreign = site.customers_named_elsewhere(company)
+	names = [row.name for row in rows if not (foreign and _customer_of(row[REFERENCES]) in foreign)]
+	return settle(names, client, company, deadline=deadline, resume=True)
+
+
+def _customer_of(references: str | None) -> int | None:
+	"""The Kimai customer the stored references of a Timesheet name, or None when they cannot be read."""
+	from stempelwerk.timesheet_fields import ReferencesError, load_references
+
+	try:
+		return load_references(references).customer.id
+	except ReferencesError:
+		return None
 
 
 def settle(
-	names: list[str], client, *, deadline: float | None = None, resume: bool = False
+	names: list[str], client, company: str, *, deadline: float | None = None, resume: bool = False
 ) -> tuple[export_rules.Attempt, ...]:
 	"""Mark the Kimai entry of each pending Timesheet among `names` as exported, and clear the flag of each one that
 	is settled. The caller's transaction holds nothing that is not committed: the flag of each entry is committed on
@@ -106,9 +129,9 @@ def settle(
 	through, so the order is that of the names again. Every other round, the marks after an import, works its own
 	names from the front and neither reads nor writes that note: what it did not get to is pending, and so the
 	catch-up's from the next fetch on."""
-	if not marks_after_import():
+	if not marks_after_import(company):
 		return ()
-	after = _resume_point() if resume else None
+	after = _resume_point(company) if resume else None
 	stopped = None
 	last = None
 	refusals = 0
@@ -128,13 +151,17 @@ def settle(
 	if not resume:
 		return tuple(attempts)
 	if stopped and last is not None:
-		_note_resume_point(last.timesheet)
+		_note_resume_point(company, last.timesheet)
 	elif not stopped and after is not None:
-		_note_resume_point(None)
+		_note_resume_point(company, None)
 	return tuple(attempts)
 
 
-def _resume_point() -> str | None:
+def resume_key(company: str) -> str:
+	return f"{RESUME_KEY}|{company}"
+
+
+def _resume_point(company: str) -> str | None:
 	"""The Timesheet the last catch-up stopped at, or None: after one that got through, or when the cache cannot
 	be asked, which costs only the order."""
 	import frappe
@@ -142,7 +169,7 @@ def _resume_point() -> str | None:
 	from stempelwerk.kimai import site
 
 	try:
-		return frappe.cache.get_value(RESUME_KEY)
+		return frappe.cache.get_value(resume_key(company))
 	except site.queue_timeout():
 		raise
 	except Exception:
@@ -150,16 +177,16 @@ def _resume_point() -> str | None:
 		return None
 
 
-def _note_resume_point(timesheet: str | None) -> None:
+def _note_resume_point(company: str, timesheet: str | None) -> None:
 	import frappe
 
 	from stempelwerk.kimai import site
 
 	try:
 		if timesheet is None:
-			frappe.cache.delete_value(RESUME_KEY)
+			frappe.cache.delete_value(resume_key(company))
 		else:
-			frappe.cache.set_value(RESUME_KEY, timesheet)
+			frappe.cache.set_value(resume_key(company), timesheet)
 	except site.queue_timeout():
 		raise
 	except Exception:
@@ -167,24 +194,24 @@ def _note_resume_point(timesheet: str | None) -> None:
 		return
 
 
-def marks_after_import() -> bool:
+def marks_after_import(company: str | None) -> bool:
 	"""Whether a fetch marks the entries whose Timesheets it stored as exported in Kimai: the switch "Mark entries as
 	exported after import" of the settings, on as shipped. Switched off, an entry stays in Kimai's open set, and
 	every later fetch follows it there: it takes over what changes and removes what vanishes."""
 	from stempelwerk import settings_rules
 	from stempelwerk.kimai import site
 
-	return site.switch(settings_rules.MARK_AFTER_IMPORT)
+	return site.switch(company, settings_rules.MARK_AFTER_IMPORT)
 
 
-def releases_on_delete() -> bool:
+def releases_on_delete(company: str | None) -> bool:
 	"""Whether deleting a Timesheet takes the export mark of its entry back in Kimai: the switch "Release the mark
 	when a Timesheet is deleted" of the settings, on as shipped. Switched off, a Timesheet is deleted without a
 	request and its entry stays marked."""
 	from stempelwerk import settings_rules
 	from stempelwerk.kimai import site
 
-	return site.switch(settings_rules.RELEASE_ON_DELETE)
+	return site.switch(company, settings_rules.RELEASE_ON_DELETE)
 
 
 def release_for_delete(doc) -> None:
@@ -217,14 +244,19 @@ def release_for_delete(doc) -> None:
 	from frappe import _
 
 	from stempelwerk.kimai import messages
-	from stempelwerk.timesheet_fields import EXPORT_PENDING, EXPORTED_AT, KIMAI_ID
+	from stempelwerk.timesheet_fields import COMPANY, EXPORT_PENDING, EXPORTED_AT, KIMAI_ID, PROVIDER
 
-	if not releases_on_delete():
-		return
 	stored = frappe.db.get_value(
-		"Timesheet", doc.name, [KIMAI_ID, EXPORTED_AT, EXPORT_PENDING], as_dict=True, for_update=True
+		"Timesheet",
+		doc.name,
+		[PROVIDER, COMPANY, KIMAI_ID, EXPORTED_AT, EXPORT_PENDING],
+		as_dict=True,
+		for_update=True,
 	)
-	if not stored:
+	if not stored or stored[PROVIDER] not in (None, "", KIMAI):
+		return
+	company = stored[COMPANY]
+	if not releases_on_delete(company):
 		return
 	target = export_rules.release_target(
 		doc.name, stored[KIMAI_ID], exported_at=stored[EXPORTED_AT], pending=stored[EXPORT_PENDING]
@@ -234,7 +266,7 @@ def release_for_delete(doc) -> None:
 	# With the mark switched off the app changes no time entry in Kimai, and taking a mark back is such a change.
 	# The release is switched on, so the Timesheet is not deleted with its entry left marked either: the delete
 	# waits for one of the two switches, and Kimai is not asked.
-	reason = _release(target) if marks_after_import() else messages.release_mark_off_text(_)
+	reason = _release(target, company) if marks_after_import(company) else messages.release_mark_off_text(_)
 	if reason is not None:
 		frappe.throw(messages.release_refused_text(reason, _), title=messages.release_title(_))
 
@@ -275,7 +307,7 @@ def _hold(timesheet: str, lock) -> None:
 	frappe.db.after_rollback.add(free_held)
 
 
-def _release(target: export_rules.Target) -> str | None:
+def _release(target: export_rules.Target, company: str | None) -> str | None:
 	"""Ask Kimai to take the mark of one entry back, under the entry's cache lock. None when Kimai shows no mark
 	afterwards, else the translated reason why that is not certain. Settings without an address or a token raise
 	their own `frappe.ValidationError` (stempelwerk.kimai.site.client), which refuses the delete as well."""
@@ -298,7 +330,7 @@ def _release(target: export_rules.Target) -> str | None:
 	done = False
 	try:
 		try:
-			site.client().set_exported(target.entry_id, False)
+			site.client(company).set_exported(target.entry_id, False)
 		except KimaiError as error:
 			if not export_rules.released(error.code.value):
 				return site.describe(error)

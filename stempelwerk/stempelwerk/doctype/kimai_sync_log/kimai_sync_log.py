@@ -26,6 +26,7 @@ from frappe.utils import add_days, get_system_timezone, now_datetime
 from frappe.utils.password import get_decrypted_password
 
 from stempelwerk import install
+from stempelwerk.keys import KIMAI
 from stempelwerk.sync.result import Result, Status
 
 DOCTYPE = install.SYNC_LOG
@@ -61,11 +62,13 @@ class KimaiSyncLog(Document):
 			KimaiSyncLogDetail,
 		)
 
+		company: DF.Link | None
 		details: DF.Table[KimaiSyncLogDetail]
 		details_omitted: DF.Int
 		error_code: DF.Data | None
 		error_message: DF.SmallText | None
 		finished: DF.Datetime | None
+		provider: DF.Data | None
 		records_created: DF.Int
 		records_failed: DF.Int
 		records_hidden: DF.Int
@@ -89,8 +92,8 @@ class KimaiSyncLog(Document):
 			frappe.throw(_("A sync log record cannot be changed."), frappe.PermissionError)
 
 
-def store(result: Result) -> str:
-	"""Store one run as a record and return its name, after deleting the records past the retention period.
+def store(result: Result, company: str) -> str:
+	"""Store one run of the connection of a company as a record and return its name, after deleting the records past the retention period.
 
 	The record is written with ignore_permissions, because the run works for whoever saved a record, or for the
 	scheduler, and no role may create one. A text that contains the configured API token is replaced before it is
@@ -99,11 +102,15 @@ def store(result: Result) -> str:
 	refused."""
 	if result.started is None or result.finished is None:
 		raise ValueError("a run is stored with the time it started and finished")
-	result = result.withholding(_configured_token(), _("Withheld, because the text contained the API token."))
+	result = result.withholding(
+		_configured_token(company), _("Withheld, because the text contained the API token.")
+	)
 	delete_expired()
 	doc = frappe.get_doc(
 		{
 			"doctype": DOCTYPE,
+			"company": company,
+			"provider": KIMAI,
 			"title": _system_time(result.started).strftime("%Y-%m-%d %H:%M:%S"),
 			"started": _system_time(result.started),
 			"finished": _system_time(result.finished),
@@ -139,5 +146,5 @@ def _system_time(moment: datetime) -> datetime:
 	return moment.astimezone(ZoneInfo(get_system_timezone())).replace(tzinfo=None)
 
 
-def _configured_token() -> str | None:
-	return get_decrypted_password(install.SETTINGS, install.SETTINGS, "api_token", raise_exception=False)
+def _configured_token(company: str) -> str | None:
+	return get_decrypted_password(install.CONNECTION, company, "api_token", raise_exception=False)

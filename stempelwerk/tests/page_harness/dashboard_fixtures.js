@@ -1,7 +1,22 @@
 // Invented example answers for the dashboard, built from those of the import overview (fixtures.js) and in the same
 // shapes, and the scenarios of its browser run (dashboard_shoot.mjs) and of the stand-in desk (desk.js).
 // dashboard_fixtures.test.js holds them to contract.json.
-import { FETCH_STATUS, LAST_RUN, OVERVIEW, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
+import {
+	COMPANIES,
+	COMPANY,
+	FAILED_RUN,
+	FETCH_STATUS,
+	FETCH_THREE,
+	LAST_RUN,
+	OVERVIEW,
+	SETUP_MISSING,
+	SETUP_NONE,
+	SETUP_READY,
+	SETUP_THREE,
+	fetch_of,
+	setup_connection,
+	setup_of,
+} from "./fixtures.js";
 
 // The day of the stand-in desk (desk.js, system_datetime), and the three periods the dashboard asks for on it.
 export const TODAY = "2026-12-02";
@@ -45,7 +60,10 @@ export const YEAR = overview(
 const OVERVIEWS = { month: MONTH, previous: PREVIOUS, year: YEAR };
 const SUCCESS = { ...LAST_RUN, status: "success", counts: { ...LAST_RUN.counts, read: 48, unmapped: 2, export_pending: 0 } };
 const FETCHED = { ...FETCH_STATUS, last_run: SUCCESS };
-const NEVER = { ...FETCH_STATUS, last_run: null };
+const NEVER = fetch_of({ ...FETCH_STATUS, last_run: null });
+// Six connections, more than a card shows at once: one failed, one brought open entries, one was never fetched.
+const SIX = ["Muster Nord GmbH", "Muster Süd GmbH", "Muster West KG", "Probe Alpha AG", "Probe Beta AG", "Probe Gamma AG"];
+const SIX_RUNS = [SUCCESS, FAILED_RUN, SUCCESS, LAST_RUN, null, SUCCESS];
 const BUSY = { type: "ValidationError", message: "The database is busy.", refusal: null };
 
 function without_mark(overviews) {
@@ -53,7 +71,7 @@ function without_mark(overviews) {
 }
 
 function scenario(text, overrides = {}) {
-	return { text, page: "dashboard", overview: YEAR, overviews: OVERVIEWS, entries: false, setup: SETUP_READY, fetch: FETCHED, ...overrides };
+	return { text, page: "dashboard", overview: YEAR, overviews: OVERVIEWS, entries: false, setup: SETUP_READY, fetch: fetch_of(FETCHED), ...overrides };
 }
 
 // What the stand-in server answers and which rights the desk knows. `fail` names a method that fails, or one of the
@@ -63,22 +81,35 @@ export const DASHBOARD_SCENARIOS = {
 	dashboard_no_mark: scenario("the same with the export mark switched off", {
 		overview: { ...YEAR, export_mark: false },
 		overviews: without_mark(OVERVIEWS),
-		fetch: { ...FETCHED, export_mark: false },
+		fetch: fetch_of({ ...FETCHED, export_mark: false }),
 	}),
 	dashboard_first_steps: scenario("no fetch has ever run and nothing is set up", { setup: SETUP_MISSING, fetch: NEVER }),
 	dashboard_first_fetch: scenario("no fetch has ever run, the connection is set up", { fetch: NEVER }),
 	dashboard_limited: scenario("a project role: no fetch log, no settings, no new Timesheets, and the last fetch failed", {
-		setup: { ...SETUP_READY, can_open_settings: false },
-		fetch: { ...FETCHED, last_run: { ...SUCCESS, status: "failed", error: { code: "unreachable", message: null } } },
+		setup: setup_of([setup_connection(COMPANY, [], false)], false),
+		fetch: fetch_of({ ...FETCHED, last_run: { ...SUCCESS, status: "failed", error: { code: "unreachable", message: null } } }),
 		can_read_fetch_log: false,
 		can_read_mapping: false,
 		can_create: false,
 	}),
 	dashboard_partial: scenario("two of the three overviews cannot be read", { fail: { previous: BUSY, year: BUSY } }),
 	dashboard_off: scenario("fetching is switched off after a first fetch", {
-		setup: { ...SETUP_READY, enabled: false, ready: false, problems: ["disabled"] },
+		setup: setup_of([setup_connection(COMPANY, ["disabled"])]),
 	}),
 	dashboard_loading: scenario("no answer yet", { hang: true }),
+	dashboard_first_none: scenario("no connection yet, for a user who may make one", { setup: SETUP_NONE, fetch: fetch_of() }),
+	dashboard_first_ask: scenario("no connection yet, for a user who may not make one", { setup: setup_of([], false), fetch: fetch_of() }),
+	dashboard_companies: scenario("three connections, the last fetch of one failed", { setup: SETUP_THREE, fetch: FETCH_THREE }),
+	dashboard_company: scenario("three connections, one company chosen", {
+		setup: SETUP_THREE,
+		fetch: FETCH_THREE,
+		route: `company=${encodeURIComponent(COMPANIES[1])}`,
+	}),
+	dashboard_filter: scenario("the choice of the company", { setup: SETUP_THREE, fetch: FETCH_THREE, action: "company" }),
+	dashboard_six: scenario("six connections, more than the card shows at once", {
+		setup: setup_of(SIX.map((company) => setup_connection(company))),
+		fetch: fetch_of(...SIX.map((company, index) => ({ ...FETCH_STATUS, company, last_run: SIX_RUNS[index] }))),
+	}),
 };
 
 // Which of the three overviews a period asks for: the twelve months are a range, the months are told by their name.

@@ -46,7 +46,7 @@ class FetchOwnEntriesTest(FetchCase):
 		self.assertFalse(self.has_timesheet(hidden))
 		self.assertEqual(self.asked_for_me(), 1)
 
-		doc = frappe.get_doc(DOCTYPE, store(result))
+		doc = frappe.get_doc(DOCTYPE, store(result, self.company))
 		self.assertEqual((doc.outcome, doc.kimai_users, doc.own_entries_only), ("Success", 1, 6))
 		self.assertEqual(
 			[(row.reason, row.text) for row in doc.details], [("Own entries only", warning.text)]

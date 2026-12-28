@@ -19,7 +19,7 @@ The values a Timesheet takes follow ERPNext v16.61.0 (erpnext/projects/doctype/t
 """
 
 import dataclasses
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -28,12 +28,16 @@ from types import MappingProxyType
 from stempelwerk import settings_rules
 from stempelwerk.kimai.client import TimesheetQuery
 from stempelwerk.kimai.fetch_result import Detail, Reason
-from stempelwerk.kimai.records import KimaiEntry, KimaiPage, KimaiRecordError
+from stempelwerk.kimai.records import KimaiCustomer, KimaiEntry, KimaiPage, KimaiRecordError
 from stempelwerk.mapping.rules import (
+	CUSTOMER_OF_OTHER_COMPANY,
+	EMPLOYEE_OF_OTHER_COMPANY,
+	PROJECT_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_CUSTOMER,
 	MappingKind,
 	MappingResult,
 	MappingTable,
+	of_other_company,
 	project_conflicts,
 	resolve_parts,
 )
@@ -102,17 +106,18 @@ def query(start_date: date) -> TimesheetQuery:
 	)
 
 
-def running_query(start_date: date) -> TimesheetQuery:
+def running_query(start_date: date, *, read: bool = False) -> TimesheetQuery:
 	"""The running entries of the same set, only to count them: one entry per page, whose X-Total-Count header
-	gives the number without reading them."""
+	gives the number without reading them. With `read` whole pages, for a shared Kimai, where only the entries of
+	the own customers count and the header knows no customer."""
 	return TimesheetQuery(
 		begin=datetime.combine(start_date, time.min),
 		user="all",
 		active=True,
 		exported=False,
 		billable=True,
-		full=False,
-		size=1,
+		full=read,
+		**({} if read else {"size": 1}),
 	)
 
 
@@ -161,6 +166,40 @@ def collect(pages: Iterable[KimaiPage]) -> Collected:
 			entries.pop(entry.id, None)
 			entries[entry.id] = entry
 	return Collected(entries=tuple(entries.values()), refused=tuple(refused), running=running)
+
+
+@dataclass(frozen=True, slots=True)
+class Split:
+	"""The entries of one read as they concern a connection: its own, the ids of the ones that belong to another
+	connection to the same Kimai, and the ones whose customer no connection names, by that customer."""
+
+	own: tuple[KimaiEntry, ...]
+	foreign: frozenset[int] = frozenset()
+	undistributed: tuple[tuple[KimaiCustomer, int], ...] = ()
+
+
+def split(entries: Iterable[KimaiEntry], own: Set[int] | None, others: Set[int] = frozenset()) -> Split:
+	"""Divide the open set of a Kimai that several connections share by the Kimai customer of each entry. `own` are
+	the customers the connection names, `others` those the other connections name; None for `own` says that no other
+	connection leads to this Kimai, and then every entry is the connection's own.
+
+	A customer that no connection names is nobody's: its entries are neither imported nor marked, only counted per
+	customer, until a person says whose they are. One that both lists held would be decided for neither; the
+	connection refuses to be saved like that."""
+	entries = tuple(entries)
+	if own is None:
+		return Split(entries)
+	mine, foreign, nobodys = [], set(), {}
+	for entry in entries:
+		customer = entry.project.customer
+		if customer.id in own and customer.id not in others:
+			mine.append(entry)
+		elif customer.id in others and customer.id not in own:
+			foreign.add(entry.id)
+		else:
+			_, count = nobodys.get(customer.id, (customer, 0))
+			nobodys[customer.id] = (customer, count + 1)
+	return Split(tuple(mine), frozenset(foreign), tuple(nobodys[key] for key in sorted(nobodys)))
 
 
 def users_of(entries: Iterable[KimaiEntry]) -> frozenset[int]:
@@ -243,22 +282,37 @@ RESOLVED = ("employee", "customer", "company", "state", "missing_part", "activit
 def resolution_for(
 	result: MappingResult,
 	*,
-	settings_company: str | None,
+	company: str,
 	project_company: str | None,
+	employee_company: str | None,
 	project_customer: str | None,
+	customer_elsewhere: bool,
 ) -> Resolution:
-	"""The resolution of a mapping result: the state is decided anew from the mapping every time. The company is
-	the project's, else the settings'."""
-	conflict = result.mapped and project_conflicts(result, project_customer)
-	state = State.UNMAPPED if conflict or not result.mapped else State.MAPPED
+	"""The resolution of a mapping result: the state is decided anew from the mapping every time.
+
+	The company is always the one of the connection. A project or an employee of another company would carry the
+	hours over to it, so it is left off the Timesheet, and the entry stays unmapped with that as its reason. So is a
+	customer that is restricted to other companies (`customer_elsewhere`): ERPNext would refuse the Timesheet."""
+	foreign_project = of_other_company(company, project_company)
+	foreign_employee = of_other_company(company, employee_company)
+	conflict = ""
+	if foreign_project:
+		conflict = PROJECT_OF_OTHER_COMPANY
+	elif foreign_employee:
+		conflict = EMPLOYEE_OF_OTHER_COMPANY
+	elif customer_elsewhere:
+		conflict = CUSTOMER_OF_OTHER_COMPANY
+	elif project_conflicts(result, project_customer):
+		conflict = PROJECT_OF_OTHER_CUSTOMER
+	missing_part = result.reason or conflict
 	return Resolution(
-		employee=result.employee,
-		customer=result.customer,
-		company=project_company or settings_company,
-		state=state,
-		missing_part=PROJECT_OF_OTHER_CUSTOMER if conflict else result.reason,
+		employee=None if foreign_employee else result.employee,
+		customer=None if customer_elsewhere else result.customer,
+		company=company,
+		state=State.UNMAPPED if missing_part else State.MAPPED,
+		missing_part=missing_part,
 		activity_type=result.activity_type,
-		project=result.project,
+		project=None if foreign_project else result.project,
 	)
 
 
@@ -267,17 +321,21 @@ def draft_for(
 	result: MappingResult,
 	*,
 	zone: tzinfo,
-	settings_company: str | None,
+	company: str,
 	project_company: str | None,
+	employee_company: str | None,
 	project_customer: str | None,
+	customer_elsewhere: bool,
 ) -> Draft:
 	"""The Timesheet of a finished entry: its resolution (see resolution_for) and what Kimai says of the entry."""
 	references = references_of(entry)
 	resolved = resolution_for(
 		result,
-		settings_company=settings_company,
+		company=company,
 		project_company=project_company,
+		employee_company=employee_company,
 		project_customer=project_customer,
+		customer_elsewhere=customer_elsewhere,
 	)
 	from_time = local_naive(entry.begin, zone)
 	return Draft(
@@ -395,7 +453,9 @@ class Problem(StrEnum):
 	ERROR = "error"
 	CANCELLED = "timesheet_cancelled"
 	NOT_REMOVED = "not_removed"
+	HELD_ELSEWHERE = "held_elsewhere"
 	STALE_GONE = "stale_gone"
+	STALE_MOVED = "stale_moved"
 	STALE_CHANGED = "stale_changed"
 
 
@@ -408,6 +468,12 @@ PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
 		Problem.ERROR: "unexpected error while saving the Timesheet",
 		Problem.CANCELLED: "its Timesheet is cancelled and holds the Kimai id",
 		Problem.NOT_REMOVED: "left Kimai's open set, but ERPNext refused to delete its draft",
+		Problem.HELD_ELSEWHERE: (
+			"another connection holds its Timesheet from the time the customer was its own; it is imported here once that one is gone"
+		),
+		Problem.STALE_MOVED: (
+			"its Kimai customer belongs to another connection now, after its Timesheet was submitted; the Timesheet stays as it is"
+		),
 		Problem.STALE_GONE: "left Kimai's open set after its Timesheet was submitted; the Timesheet stays as it is",
 		Problem.STALE_CHANGED: (
 			"changed in Kimai or in its mapping after its Timesheet was submitted; the change was not applied"
@@ -415,7 +481,14 @@ PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
 	}
 )
 
-_STALE = MappingProxyType({Problem.STALE_GONE: Stale.GONE, Problem.STALE_CHANGED: Stale.CHANGED})
+# An entry whose customer moved to another connection is gone from what this one reads.
+_STALE = MappingProxyType(
+	{
+		Problem.STALE_GONE: Stale.GONE,
+		Problem.STALE_MOVED: Stale.GONE,
+		Problem.STALE_CHANGED: Stale.CHANGED,
+	}
+)
 
 
 def stale_reason(problem: Problem) -> Stale | None:
@@ -458,6 +531,11 @@ def seen_open(*, marks: bool, pending: object, exported_at: object) -> Seen:
 	if marks:
 		return Seen.KEEP if pending else Seen.FLAG
 	return Seen.FORGET if pending or exported_at else Seen.KEEP
+
+
+def undistributed(text: str) -> Detail:
+	"""One Kimai customer of a shared Kimai that no connection names; `text` is messages.undistributed_text."""
+	return Detail(None, Reason.UNDISTRIBUTED, text)
 
 
 def not_saved(entry_id: int, problem: Problem) -> Detail:

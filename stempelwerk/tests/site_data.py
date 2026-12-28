@@ -24,6 +24,8 @@ from frappe.utils.nestedset import get_root_of
 COMPANY = "Stempelwerk Test Company"
 # The abbreviation is unique across companies and ends every account name, so it is unlikely to meet a real one.
 ABBREVIATION = "SWTC"
+SECOND_COMPANY = "Stempelwerk Second Test Company"
+SECOND_ABBREVIATION = "SW2C"
 COUNTRY = "Germany"
 CURRENCY = "EUR"
 CUSTOMER = "Stempelwerk Test Customer"
@@ -33,27 +35,53 @@ EMPLOYEE = "Stempelwerk Test Employee"
 
 
 def before_tests() -> None:
-	"""Make the company once for the whole run and keep it."""
+	"""Make the two companies once for the whole run and keep them."""
 	company()
+	second_company()
 	frappe.db.commit()
 
 
-def company() -> str:
+def company(name: str = COMPANY, abbreviation: str = ABBREVIATION) -> str:
 	"""The test company in EUR on the standard chart of accounts, created with the setup wizard's preset records
 	when it is missing."""
-	if not frappe.db.exists("Company", COMPANY):
+	if not frappe.db.exists("Company", name):
 		_presets()
 		frappe.get_doc(
 			{
 				"doctype": "Company",
-				"company_name": COMPANY,
-				"abbr": ABBREVIATION,
+				"company_name": name,
+				"abbr": abbreviation,
 				"country": COUNTRY,
 				"default_currency": CURRENCY,
 				"chart_of_accounts": "Standard",
 			}
 		).insert(ignore_permissions=True)
-	return COMPANY
+	return name
+
+
+def second_company() -> str:
+	"""A second company beside the test company, for what must stay apart between two companies."""
+	return company(SECOND_COMPANY, SECOND_ABBREVIATION)
+
+
+def connection(company: str, **values):
+	"""The Kimai connection of a company, made when it is missing, off unless named and never asked by a test."""
+	doc = (
+		frappe.get_doc("Kimai Connection", company)
+		if frappe.db.exists("Kimai Connection", company)
+		else frappe.new_doc("Kimai Connection", company=company)
+	)
+	doc.update({"enabled": 0, "kimai_url": "https://kimai.example.com", "fetch_interval": "Hourly", **values})
+	doc.save(ignore_permissions=True)
+	return doc
+
+
+def _company(name: str) -> None:
+	"""The company a record is made for, one of the two test companies."""
+	if name == SECOND_COMPANY:
+		second_company()
+	else:
+		company()
 
 
 def _leaf(doctype: str, name_field: str, parent_field: str) -> str:
@@ -99,15 +127,14 @@ def customer(name: str = CUSTOMER, *, disabled: bool = False) -> str:
 	)
 
 
-def project(name: str = PROJECT, customer: str | None = None) -> str:
-	"""A project of the test company, for `customer` when given. Found again by its project name and company."""
-	existing = frappe.db.get_value("Project", {"project_name": name, "company": company()}, "name")
+def project(name: str = PROJECT, customer: str | None = None, company: str = COMPANY) -> str:
+	"""A project of the test company, or of `company`, for `customer` when given. Found again by its project name and company."""
+	_company(company)
+	existing = frappe.db.get_value("Project", {"project_name": name, "company": company}, "name")
 	if existing:
 		return existing
 	return (
-		frappe.get_doc(
-			{"doctype": "Project", "project_name": name, "company": company(), "customer": customer}
-		)
+		frappe.get_doc({"doctype": "Project", "project_name": name, "company": company, "customer": customer})
 		# As before this module: a naming series or other project settings of a site are not what the tests are
 		# about.
 		.insert(ignore_permissions=True, ignore_mandatory=True)
@@ -122,10 +149,11 @@ def activity_type(name: str = ACTIVITY_TYPE) -> str:
 	return name
 
 
-def employee(name: str = EMPLOYEE) -> str:
-	"""An active employee of the test company with `name` as the first name, found again by it. The naming series
+def employee(name: str = EMPLOYEE, company: str = COMPANY) -> str:
+	"""An active employee of the test company, or of `company`, with `name` as the first name, found again by it. The naming series
 	gives the name, so the returned name is not `name`."""
-	existing = frappe.db.get_value("Employee", {"first_name": name, "company": company()}, "name")
+	_company(company)
+	existing = frappe.db.get_value("Employee", {"first_name": name, "company": company}, "name")
 	if existing:
 		return existing
 	return (
@@ -133,7 +161,7 @@ def employee(name: str = EMPLOYEE) -> str:
 			{
 				"doctype": "Employee",
 				"first_name": name,
-				"company": company(),
+				"company": company,
 				"gender": frappe.db.get_value("Gender", {}, "name", order_by="creation asc"),
 				"date_of_birth": "1990-04-12",
 				"date_of_joining": "2026-01-05",

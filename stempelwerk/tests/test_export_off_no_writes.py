@@ -97,7 +97,7 @@ class ExportOffNoWritesTest(OffCase):
 		self.kimai.requests.clear()
 
 		result = mapping_site.save_mapping(
-			MappingRequest(MappingKind("Project"), self.kimai_project, self.project)
+			MappingRequest(self.company, MappingKind("Project"), self.kimai_project, self.project)
 		)
 
 		self.assertEqual(result.mapped, 1)
@@ -191,7 +191,7 @@ class ExportAndReleaseOffNoWritesTest(OffCase):
 
 		self.run_fetch()
 		mapping_site.save_mapping(
-			MappingRequest(MappingKind("Activity"), self.kimai_activity, self.activity_type)
+			MappingRequest(self.company, MappingKind("Activity"), self.kimai_activity, self.activity_type)
 		)
 		self.run_fetch()
 		for entry_id in (marked, pending, new):

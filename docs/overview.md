@@ -1,9 +1,10 @@
 # The import overview
 
-The page "Import overview" shows what the fetch has imported from Kimai: the Timesheets of a period, counted per
-state and listed entry by entry, with the entries that still lack a mapping and a way to map them in place. It
-creates no invoice and changes no Timesheet beyond its mapping. How an imported Timesheet gets onto an invoice with
-ERPNext's own means is described [at the end of this page](#billing-an-imported-timesheet).
+The page "Import overview" shows what the fetch has imported from Kimai: the Timesheets of a period, counted per state
+and listed entry by entry, with the entries that still lack a mapping and a way to map them in place. It shows one
+company or all the user may see. It creates no invoice and changes no Timesheet beyond its mapping. How an imported
+Timesheet gets onto an invoice with ERPNext's own means is described [at the end of this
+page](#billing-an-imported-timesheet).
 
 The page is built against one file, `stempelwerk/api_contract.py`: every method it calls, the arguments each
 accepts, the shape of each answer and every code of a refusal. This page describes the server side from that file
@@ -18,18 +19,27 @@ Each method is a whitelisted function in `stempelwerk/api.py` that accepts exact
 
 | Method | Verb | Arguments | Answer |
 |---|---|---|---|
-| `setup_status` | GET | none | `enabled`, `complete`, `ready`, `problems`, `can_open_settings`: whether the import is set up, each gap a code (`disabled`, `address_missing`, `token_missing`, `start_date_missing`, `company_missing`), and whether the user may open the settings. Never any part of the token. |
-| `fetch_status` | GET | none | `last_run`: the newest record of the fetch log with `name`, `started`, `finished`, `status` (`success`, `partial`, `failed`), `counts` and `error` (`code` and `message`, or null), or null before the first run. A user who may not read the DocType Kimai Fetch Log, which the app grants to the System Manager, the Accounts Manager and the Accounts User and not to the two project roles of the page, gets of `counts` only the counters the page draws its line from (`read`, `refused`, `not_saved`, `unmapped`, `export_pending`, `own_only`) and null as the `message` of the error: the code says that and why the run failed, the sentence stays a field of the log. `running`: whether a fetch runs at this moment, the scheduler's or one asked for. `queued`: whether a fetch asked for with `fetch_now` waits in the queue. `export_mark`: whether the export mark is switched on. The page shows a fetch as under way while `running` or `queued` is true. |
-| `fetch_now` | POST | none | `queued`, `job`: queues one fetch unless one is queued or running already. Refused while fetching is switched off in the settings. When the run ends, its `fetch_status` answer is published as the realtime event `stempelwerk_fetch` to every user of the page and to the user who asked, to each one as that user would get it from `fetch_status` (the event goes to the room of one user at a time, `frappe/realtime/__init__.py:71-73` at v16.61.0); `running` is false in it, and `queued` says whether another fetch waits behind the run. |
-| `overview` | GET | `period`, `customer` | `period`, `customer`, `export_mark`, `totals`, `missing`, `customers`, `without_customer`: the numbers of a period, see below. |
-| `entries` | GET | `period`, `customer`, `state`, `page` | `period`, `customer`, `state`, `page`, `page_size`, `total`, `remaining`, `more`, `entries`, `days`: one page of the list, see below. |
-| `map` | POST | `kind`, `kimai_id`, `target` | Saves the Kimai Mapping row and applies it to the open drafts of the same Kimai value. `mapping`: the name of the row. `mapped`: the drafts it made mapped. `unmapped`: the drafts of the Kimai value that still miss another mapping. `not_saved`: the Timesheets it could not change, a submitted one that is stale now or a draft ERPNext refused to save. `affected`: every Timesheet of the Kimai value the page may show differently now, each with `timesheet`, `state`, `missing` and `stale`, in the order of their names and at most 500 (`MAX_AFFECTED`); `affected_total` counts them all, and `affected_more` says that the list was cut. |
+| `setup_status` | GET | `company` | `connections`: per connection `company`, `enabled`, `complete`, `ready`, `problems` and `can_open_settings`: whether the import of this company is set up, each gap a code (`disabled`, `address_missing`, `token_missing`, `start_date_missing`), and whether the user may open the connection. `can_create`: whether the user may make a connection. Never any part of the token. |
+| `fetch_status` | GET | `company` | `connections`: per connection `company`, `enabled`, `last_run`, `running`, `queued` and `export_mark`. `last_run`: the newest record of its fetch log with `name`, `started`, `finished`, `status` (`success`, `partial`, `failed`), `counts` and `error` (`code` and `message`, or null), or null before the first run. A user who may not read the DocType Kimai Fetch Log, which the app grants to the System Manager, the Accounts Manager and the Accounts User and not to the two project roles of the page, gets of `counts` only the counters the page draws its line from (`read`, `refused`, `not_saved`, `unmapped`, `export_pending`, `own_only`) and null as the `message` of the error: the code says that and why the run failed, the sentence stays a field of the log. `running`: whether a fetch runs at this moment, the scheduler's or one asked for. `queued`: whether a fetch asked for with `fetch_now` waits in the queue. `export_mark`: whether the export mark is switched on. The page shows a fetch as under way while `running` or `queued` is true. |
+| `fetch_now` | POST | `company` | `connections`: per connection `company`, `queued`, `job`. Queues one fetch per connection unless one is queued or running already. Without a company it takes every connection the user may see that is switched on, and is refused when there is none; for a named company it is refused while its fetching is switched off. When a run ends, the `fetch_status` answer for its connection is published as the realtime event `stempelwerk_fetch` to every user of the page who may see the company and to the user who asked, to each one as that user would get it from `fetch_status` (the event goes to the room of one user at a time, `frappe/realtime/__init__.py:71-73` at v16.61.0); `running` is false in it, and `queued` says whether another fetch waits behind the run. |
+| `overview` | GET | `period`, `customer`, `company` | `period`, `customer`, `company`, `export_mark`, `totals`, `missing`, `customers`, `without_customer`: the numbers of a period, see below. |
+| `entries` | GET | `period`, `customer`, `state`, `page`, `company` | `period`, `customer`, `state`, `company`, `page`, `page_size`, `total`, `remaining`, `more`, `entries`, `days`: one page of the list, see below. |
+| `map` | POST | `company`, `kind`, `kimai_id`, `target` | Saves the Kimai Mapping row of the connection and applies it to its open drafts of the same Kimai value. The company is required: the same Kimai id may mean something else in another connection. `mapping`: the name of the row. `mapped`: the drafts it made mapped. `unmapped`: the drafts of the Kimai value that still miss another mapping. `not_saved`: the Timesheets it could not change, a submitted one that is stale now or a draft ERPNext refused to save. `affected`: every Timesheet of the Kimai value the page may show differently now, each with `timesheet`, `state`, `missing` and `stale`, in the order of their names and at most 500 (`MAX_AFFECTED`); `affected_total` counts them all, and `affected_more` says that the list was cut. |
 
-`stempelwerk/operations.py` holds the same six functions for callers without the page (a console session, a test,
+The contract also holds the methods the desk calls elsewhere: `release`, `withdraw` and `releases`
+([sync.md](sync.md#releasing-over-the-api)) and `sync_plan`, `sync_confirm` and `sync_now`
+([sync.md](sync.md#the-plan-on-the-screen-and-the-confirmation)).
+
+`stempelwerk/operations.py` holds the same functions for callers without the page (a console session, a test,
 another app). They take values the contract has read already and apply no role check of the page; what they read is
 still read with the rights of the session user.
 
-### The period, the customer and the state
+### The company, the period, the customer and the state
+
+- **`company`** is the name of a Company, or left out for every company the user may see. It means the company an entry
+  was imported for ("Imported for" on the Timesheet), not the one a person gave the Timesheet since. A company the user
+  may not see, one without a connection and one that does not exist are refused alike as `not_permitted`. The entries of
+  a company whose connection was deleted stay readable.
 
 - **`period`** is required and has two forms: `YYYY-MM`, a calendar month, or `YYYY-MM-DD..YYYY-MM-DD`, two days
   with both included, the first not after the last and at most 366 days in all (`read_period`, `MAX_PERIOD_DAYS`).
@@ -37,7 +47,7 @@ still read with the rights of the session user.
 - **`customer`** is the name of an ERPNext Customer, or `<none>` for the entries without one, or left out for all
   (`NO_CUSTOMER`). A customer without entries in the period counts nothing and is not refused.
 - **`state`** is one of `all`, `mapped`, `unmapped`, `mark_set`, `mark_pending`, `stale`, left out for `all`
-  (`StateFilter`). One state at a time, combined with the customer.
+  (`StateFilter`). One state at a time, combined with the company and the customer.
 - **`page`** counts from 1, left out for 1, at most 10 000. A page holds 100 entries, the latest day and start
   first; a page after the last is answered empty, with the count.
 
@@ -52,12 +62,12 @@ Every state is read from the fields the app keeps on the Timesheet
 
 | State | Read from | Meaning |
 |---|---|---|
-| `mapped` | Mapping State is exactly "Mapped" | Customer, project, activity type and, where the settings ask for it, employee are known. |
-| `unmapped` | anything else, an empty state included | At least one Kimai value has no mapping. `missing` names the kinds, in the order Customer, Project, Activity, User. A mapped project that belongs to another customer than the mapped customer reads as Customer and Project. |
+| `mapped` | Mapping State is exactly "Mapped" | Customer, project, activity type and, where the connection asks for it, employee are known. |
+| `unmapped` | anything else, an empty state included | At least one Kimai value has no mapping. `missing` names the kinds, in the order Customer, Project, Activity, User. A mapped project that belongs to another customer than the mapped customer reads as Customer and Project; a project or an employee of another company than the connection's reads as Project or User, a customer restricted to other companies as Customer. |
 | mark `set` | Exported to Kimai holds a time | Kimai took the export mark the app set after the import. |
 | mark `pending` | Kimai Export Pending is ticked and no time is kept | The Timesheet is stored and its entry is still to be marked; the next fetch tries again. |
 | mark `none` | neither | The app neither marked the entry nor is about to. |
-| stale `gone`, `changed` | Stale Reason | A submitted Timesheet that no longer matches Kimai. It stands beside the state of an entry and is no filter. |
+| stale `gone`, `changed` | Stale Reason | A submitted Timesheet that no longer matches Kimai. It stands beside the state of an entry; the filter `stale` lists these. |
 
 An entry that cannot be mapped is imported all the same. It is kept as a draft Timesheet with what is known, the
 missing kinds as its reason and the Kimai ids and names of all four parts, it is marked as exported in Kimai like a
@@ -66,16 +76,17 @@ mapped one, and no later fetch removes it. It stays in the list with its reason 
 
 ### The answer of `overview`
 
-- `export_mark`: whether "Mark entries as exported after import" is ticked in the settings (`export_mark_on` in
-  `stempelwerk/overview/site.py`). Unticked, the page hides the tiles, the column and the texts of the mark. The
-  marks are counted and filtered by what the Timesheets hold in both cases.
+- `export_mark`: whether "Mark entries as exported after import" is ticked in the connection of the company, or, without
+  a company, in any connection the user may see (`export_mark_on` in `stempelwerk/overview/site.py`). Unticked, the page
+  hides the tiles, the column and the texts of the mark. The marks are counted and filtered by what the Timesheets hold
+  in both cases.
 - `totals`: entries and hours for `all`, `mapped`, `unmapped`, `stale`, `mark_set` and `mark_pending`. They follow
-  the period and the customer, never the state filter.
+  the company, the period and the customer, never the state filter.
 - `missing`: how many unmapped entries lack a mapping of each kind (`Customer`, `Project`, `Activity`, `User`). An
   entry that misses two kinds is counted under both.
 - `customers`: every customer of the period with `customer`, `label`, `entries`, `hours` and `unmapped`, in the
   order of the name shown; `without_customer`: entries and hours of the entries without a customer. Both follow the
-  period alone, so the list of the customer filter stays whole while one customer is chosen.
+  company and the period alone, so the list of the customer filter stays whole while one customer is chosen.
 
 ### The answer of `entries`
 
@@ -86,6 +97,7 @@ entry has:
 | Key | Content |
 |---|---|
 | `timesheet` | the name of the Timesheet |
+| `company` | the company the entry was imported for |
 | `kimai_id` | the id of the entry in Kimai |
 | `date`, `hours`, `description` | the day the Timesheet starts, its total hours as a number, the description of its row |
 | `customer`, `project`, `activity`, `user` | each with `value` (the ERPNext record, or null when the part is not mapped), `label` (the name to show) and `kimai` (`id` and `name` of the Kimai value, read from the Kimai References on the Timesheet, or null when they cannot be read) |
@@ -93,8 +105,9 @@ entry has:
 | `stale` | `gone`, `changed` or null |
 | `mark`, `marked_at` | `set`, `pending` or `none`, and the time Kimai took the mark |
 
-So an unmapped entry names what to map without a request to Kimai: the part with `value` null carries the Kimai id
-and name under `kimai`, which are the `kimai_id` and the text for the call `map`.
+So an unmapped entry names what to map without a request to Kimai: the part with `value` null carries the Kimai id and
+name under `kimai`, which are the `kimai_id` and the text for the call `map`, and with `company` the connection to map
+it in.
 
 The totals, the customers and the days are grouped and summed by the database, and a page reads its hundred
 Timesheets in one statement, so an answer takes a fixed number of statements however many entries the period holds
@@ -109,8 +122,9 @@ level as `refusal` (`refusal_codes` and `contract` in `stempelwerk/api.py`):
 | Code | When |
 |---|---|
 | `bad_period`, `bad_customer`, `bad_state`, `bad_page` | an argument of `overview` or `entries` the contract does not accept |
+| `bad_company` | a company that is missing where one is required, or that is no name |
 | `bad_kind`, `bad_kimai_id`, `bad_target` | an argument of `map` the contract does not accept |
-| `not_permitted` | a user without a role of the page, or without the right the call needs |
+| `not_permitted` | a user without a role of the page or without the right the call needs, or a company the user may not see |
 
 Nothing is guessed: a value that could mean two things is refused.
 
@@ -124,6 +138,7 @@ grants it (`NEEDS` and `check_access` in `stempelwerk/api.py`):
 | Kind of call | Calls | Right needed besides a role of the page |
 |---|---|---|
 | page | `setup_status` | none |
+| release | `release`, `withdraw`, `releases` | write on each record named, asked record by record |
 | read | `overview`, `entries`, `fetch_status` | read Timesheet |
 | fetch | `fetch_now` | create Timesheet |
 | map | `map` | create Kimai Mapping; changing the target of a row that exists needs write |
@@ -153,7 +168,11 @@ query conditions and shares all apply, and no count and no row comes from a Time
 document the user may read or select; otherwise the page shows the name of the document, which the Timesheet itself
 holds.
 
-The settings are a matter of their own: Stempelwerk Settings can be read and written by the System Manager and the
+**A User Permission on Company limits all of it:** the companies the page offers, the connections it reports on, the
+numbers, the list, what "Fetch now" starts, the mapping and the realtime event (`stempelwerk/companies.py`,
+`stempelwerk/tests/test_overview_company.py`, `stempelwerk/tests/test_company_permissions.py`).
+
+The connections are a matter of their own: a Kimai Connection can be read and written by the System Manager and the
 Accounts Manager ([app.md](app.md#roles)).
 
 ## What the page shows
@@ -165,23 +184,23 @@ page's own element decides between three arrangements: below 768 pixels, from 76
 
 ### In the address
 
-The period, the customer and the state are the query string of the page's address, in this order:
-`?period=2026-12&customer=CUST-0001&state=unmapped`. `period` is a month or a range of days as the contract
-takes it, `customer` the name of a Customer or `<none>` for the entries without one, `state` one of `mapped`,
-`unmapped`, `mark_set`, `mark_pending` and `stale`; all customers and all states are left out. An address without a
-period gets the running month of the site written into it. A value the page does not know falls back to its default,
-so a hand-edited address never sends the server something the page did not mean. A view can be reloaded and passed on,
-the browser's back and forward move between views, and the page stores nothing per user. The desk keeps the
-page alive while a person works elsewhere in it; shown again at another address it loads that view, and shown
-again at the same address it reads the totals, every page of the list shown and the fetch status again, the rows
-staying in place until the new ones are there and the focus returning to the entry that held it.
+The period, the customer, the state and the company are the query string of the page's address, in this order:
+`?period=2026-12&customer=CUST-0001&state=unmapped&company=Example%20Ltd`. `period` is a month or a range of days as the
+contract takes it, `customer` the name of a Customer or `<none>` for the entries without one, `state` one of `mapped`,
+`unmapped`, `mark_set`, `mark_pending` and `stale`, `company` the name of a Company; all customers, all states and all
+companies are left out. An address without a period gets the running month of the site written into it. A value the page
+does not know falls back to its default, so a hand-edited address never sends the server something the page did not
+mean. A view can be reloaded and passed on, the browser's back and forward move between views, and the page stores
+nothing per user. The desk keeps the page alive while a person works elsewhere in it; shown again at another address it
+loads that view, and shown again at the same address it reads the totals, every page of the list shown and the fetch
+status again, the rows staying in place until the new ones are there and the focus returning to the entry that held it.
 
 The desk's router copies the query parameters of every address it reads into the global `frappe.route_options`
-(`frappe/public/js/frappe/router.js:210-217` and `800-817` at v16.61.0, `parse` and `set_route_options_from_url`),
-where the next list or new document of the desk takes them for its filters or defaults. So each time the page
-reads its address, when it starts, when it is shown again and on back and forward, it takes `period`, `customer`
-and `state` out of them again, each only while it holds the value of the address; a key of another view, or one
-of these with another value, stays (`forget_route_options` in `stempelwerk/public/js/import/route.js`).
+(`frappe/public/js/frappe/router.js:210-217` and `800-817` at v16.61.0, `parse` and `set_route_options_from_url`), where
+the next list or new document of the desk takes them for its filters or defaults. So each time the page reads its
+address, when it starts, when it is shown again and on back and forward, it takes `period`, `customer`, `state` and
+`company` out of them again, each only while it holds the value of the address; a key of another view, or one of these
+with another value, stays (`forget_route_options` in `stempelwerk/public/js/import/route.js`).
 
 ### Toolbar and fetch
 
@@ -191,16 +210,26 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
   days, in the date fields of the desk. The months have their short names in the language of the user; those after
   the running month of the site cannot be chosen. The arrow keys move between the months, Page Up and Page Down
   between the years, Enter chooses, Escape closes.
+- **Company.** Shown only to a user who may see more than one, or when the address names one that cannot be shown: "All
+  permitted companies" or one of them, a sheet from the bottom below 768 pixels, a popover from there. A chosen customer
+  that has no entries at the new company in this period is lifted, and the page says so.
 - **Customer.** All customers, the entries without a customer with their count, or one customer of the period with
   its entries, its hours and how many of them are unmapped, with a search field: a sheet from the bottom below 768
-  pixels, a popover from there. A chosen customer is a chip with a button that removes it. While a customer or a
-  state is set, "Reset filters" lifts both.
+  pixels, a popover from there. A chosen customer is a chip with a button that removes it. While a company, a customer
+  or a state is set, "Reset filters" lifts them all.
 - **Fetch status.** When the last fetch ended, what it read, how many entries are unmapped or were not saved and how
   many marks are pending, in at most two lines below 1200 pixels and as a pill from there. Its dot is green only
   when nothing is open, orange for what is open, red for a failed run, which shows its error and "Retry", blue while
   a fetch is under way and gray before the first. "Details" leads to the record of the run in the Kimai Fetch Log
   and is shown only to a user who may read that DocType.
-- **"Fetch now"** stands beside its status in every width and is the only action of the page besides mapping; below
+- **Several connections.** With more than one connection in view the line speaks for all of them: how many failed, that
+  a fetch is under way, or when the latest one ended with the counts added up. "Details" then opens a row per
+  connection, a sheet below 768 pixels and a popover from there: first the failed ones, then partial, incomplete,
+  running, done, never fetched and switched off, by name within each. A failed row has a "Retry" that fetches its
+  company alone. At most five rows stand open, on a phone with four or more only those that need a look; a button shows
+  the rest.
+- **"Fetch now"** stands beside its status in every width and is the only action of the page besides mapping; it
+  fetches the chosen company, or every permitted connection that is switched on; below
   768 pixels it is a symbol. While a fetch is under way, asked for here, running or queued, the button is busy. The
   result arrives as the realtime event and reloads the totals and every page of the list shown, with the same
   filters and without a reload of the page; the rows it brings glow once. In case the event never arrives, the page
@@ -218,20 +247,19 @@ of these with another value, stays (`forget_route_options` in `stempelwerk/publi
 One tile per state with the number of entries and the hours: All, Mapped, Unmapped, Mark set, Mark pending and
 Outdated, the submitted Timesheets that no longer match Kimai. Each tile is a filter of the list, one at a time, and
 pressing the pressed tile again lifts it. Below 768 pixels two states stand in a row and there is no tile "All". The
-totals follow the period and the customer, never the state, and are always computed by the server. With the export
-mark switched off, the tiles, the column and the texts of the mark are not shown.
+totals follow the company, the period and the customer, never the state, and are always computed by the server. With
+the export mark switched off, the tiles, the column and the texts of the mark are not shown.
 
 ### The list
 
-The entries of the period, the customer and the state, latest day and start first, a hundred at a time with "Load
-more" and the number that remain; the focus then moves to the first of the new entries. Its head says what is shown:
-entries, hours and the filters set. Its foot says how many of the entries are shown and the hours of all of them,
-those not loaded yet included, as the server counts them; from 1200 pixels it stays in view while the rows scroll.
-While entries
-are unmapped, a notice above the list names how many and which parts are missing, with a way to them. There is no
-selection and no amount: the page shows hours only. A part without a mapping shows its Kimai name, set apart; a
-submitted Timesheet that no longer matches Kimai carries the gray pill "Outdated"; an unmapped entry has an orange
-edge and "Map".
+The entries of the company, the period, the customer and the state, latest day and start first, a hundred at a time with
+"Load more" and the number that remain; the focus then moves to the first of the new entries. Its head says what is
+shown: entries, hours and the filters set. Its foot says how many of the entries are shown and the hours of all of them,
+those not loaded yet included, as the server counts them; from 1200 pixels it stays in view while the rows scroll. While
+entries are unmapped, a notice above the list names how many and which parts are missing, with a way to them. There is
+no selection and no amount: the page shows hours only. A part without a mapping shows its Kimai name, set apart; a
+submitted Timesheet that no longer matches Kimai carries the gray pill "Outdated"; an unmapped entry has an orange edge
+and "Map". While entries of several companies may stand in the list, each one names its company.
 
 | Width | What a row shows |
 |---|---|
@@ -243,7 +271,8 @@ edge and "Map".
 
 "Map" on an unmapped entry opens one form in every width, a sheet from the bottom below 768 pixels and a row below
 the entry from there: the Kimai value by its name, a Link field of the desk for the ERPNext record (Customer,
-Project, Activity Type or Employee), a switch between the parts when several are missing, and the sentence that
+Project, Activity Type or Employee), which offers only what the company of the entry may use
+(`stempelwerk/search.py`), a switch between the parts when several are missing, and the sentence that
 the mapping applies to all entries of that Kimai value and to future fetches. Saving calls `map`; the rows of the
 same Kimai value switch from its answer without a fetch, the totals are read again, and the focus returns to the
 entry. Under the filter "Unmapped" the rows stay where they are until the filter or the period changes. A refusal
@@ -254,8 +283,9 @@ them is told so in the form.
 ### States of the page
 
 Loading, with skeletons in the shape of what follows; a period without entries, with "Fetch now" and the period
-before; a filter that matches nothing, with "Reset filters"; an import that is not set up, with each gap named and
-a link to the settings for whoever may open them; no access; and an error with "Try again". A failure after data
+before; a filter that matches nothing, with "Reset filters"; an import that is not set up, with each gap named
+and its company, and the way to the connections, or to a new one, for whoever may open or make them; a company that
+cannot be shown, with "All permitted companies"; no access; and an error with "Try again". A failure after data
 was shown keeps the data and says since when it stands.
 
 ### Keyboard
@@ -282,11 +312,12 @@ one polite live region, which goes empty again ten seconds later or as soon as t
 
 ### The menu of the page
 
-The menu in the head of the page holds "Keyboard shortcuts", "Mappings", the list of the Kimai Mappings, for a user
-who may read them, "Fetch log" for a user who may read the Kimai Fetch Log, and "Stempelwerk Settings" for a user
-who may open them (`can_open_settings` of `setup_status`). With the permissions the app ships, the mappings and the
-fetch log are readable for the Accounts Manager and the Accounts User and the settings for the Accounts Manager
-([app.md](app.md#roles)); a user who holds only a Projects role sees the shortcuts alone.
+The menu in the head of the page holds "Keyboard shortcuts", "Mappings", the list of the Kimai Mappings, for a user who
+may read them, "Fetch log" for a user who may read the Kimai Fetch Log, and "Settings", the list of the Kimai
+Connections, for a user who may open or create them (`can_open_settings` and `can_create` of `setup_status`). With the
+permissions the app ships, the mappings and the fetch log are readable for the Accounts Manager and the Accounts User
+and the connections for the Accounts Manager ([app.md](app.md#roles)); a user who holds only a Projects role sees the
+shortcuts alone.
 
 Texts of the page are English in the source with a German row in `stempelwerk/translations/de.csv`.
 

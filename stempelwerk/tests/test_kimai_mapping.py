@@ -32,6 +32,7 @@ def mapping(kind: str, target: str, kimai_id: int | None = None, **values) -> fr
 	return frappe.get_doc(
 		{
 			"doctype": DOCTYPE,
+			"company": site_data.COMPANY,
 			"kind": kind,
 			"kimai_id": fresh_id() if kimai_id is None else kimai_id,
 			"kimai_name": f"Invented {kind}",
@@ -45,6 +46,8 @@ class KimaiMappingTest(IntegrationTestCase):
 	@classmethod
 	def setUpClass(cls):
 		super().setUpClass()
+		cls.company = site_data.company()
+		cls.connection_id = site_data.connection(cls.company).connection_id
 		cls.targets = {
 			"Customer": ("Customer", site_data.customer("Kimai Mapping Test Customer")),
 			"Project": ("Project", site_data.project("Kimai Mapping Test Project")),
@@ -61,7 +64,7 @@ class KimaiMappingTest(IntegrationTestCase):
 			with self.subTest(kind=kind):
 				doctype, target = self.targets[kind]
 				row = mapping(kind, target).insert()
-				self.assertEqual(row.name, document_name(kind, row.kimai_id))
+				self.assertEqual(row.name, document_name(self.connection_id, kind, row.kimai_id))
 				self.assertEqual((row.target_doctype, row.target), (doctype, target))
 				saved = frappe.get_doc(DOCTYPE, row.name)
 				self.assertEqual((saved.kind, saved.kimai_id, saved.target), (kind, row.kimai_id, target))
@@ -88,14 +91,16 @@ class KimaiMappingTest(IntegrationTestCase):
 		mapping("Customer", customer, kimai_id).insert()
 		# Past every check of the controller, straight to the table: the name is the primary key.
 		twin = mapping("Customer", customer, kimai_id, target_doctype="Customer")
-		twin.name = document_name("Customer", kimai_id)
+		twin.name = document_name(self.connection_id, "Customer", kimai_id)
 		with self.assertRaises(frappe.DuplicateEntryError):
 			twin.db_insert()
 
 	def test_a_name_that_does_not_carry_the_kind_and_kimai_id_is_refused(self):
 		_doctype, customer = self.targets["Customer"]
 		with self.assertRaises(frappe.ValidationError):
-			mapping("Customer", customer, fresh_id()).insert(set_name=f"Customer-{fresh_id()}")
+			mapping("Customer", customer, fresh_id()).insert(
+				set_name=document_name(self.connection_id, "Customer", fresh_id())
+			)
 		with self.assertRaises(frappe.ValidationError):
 			mapping("Customer", customer, f"0{fresh_id()}").insert()
 
@@ -155,7 +160,7 @@ class KimaiMappingTest(IntegrationTestCase):
 
 	def test_the_table_holds_every_saved_row_for_the_next_fetch(self):
 		saved = [mapping(kind, self.targets[kind][1]).insert() for kind in MappingKind]
-		table = site.mapping_table()
+		table = site.mapping_table(self.company)
 		for row in saved:
 			self.assertEqual(table.target_of(MappingKind(row.kind), row.kimai_id), row.target)
 			self.assertIn(MappingRow(row.kind, row.kimai_id, row.target), table.rows)
@@ -166,7 +171,8 @@ class KimaiMappingTest(IntegrationTestCase):
 		row.target = site_data.customer("Kimai Mapping Other Customer")
 		row.save()
 		self.assertEqual(
-			site.mapping_table().target_of(MappingKind.CUSTOMER, row.kimai_id), "Kimai Mapping Other Customer"
+			site.mapping_table(self.company).target_of(MappingKind.CUSTOMER, row.kimai_id),
+			"Kimai Mapping Other Customer",
 		)
 
 	def test_the_roles_are_as_stated(self):

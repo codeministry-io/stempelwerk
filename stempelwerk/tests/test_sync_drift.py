@@ -15,7 +15,7 @@ import frappe
 from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.test_sync_actions import HIDE, ActionsCase
-from stempelwerk.tests.test_sync_switch import ALL, NOTE, RELEASED_ONLY, SWITCHES
+from stempelwerk.tests.test_sync_switch import NOTE, OFF, RELEASED, RELEASED_ONLY, SWITCHES
 from stempelwerk.tests.test_sync_update import DOCTYPES, LOG, MAPPING
 
 # What takes a record of each kind out of use, written past its save.
@@ -49,7 +49,7 @@ class CompletedByItsTasksTest(DriftCase):
 		self.assertEqual(frappe.db.get_value("Project", project, "status"), "Completed")
 		self.assertEqual(self.notes(), [])
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertFalse(self.held("Project", project).visible)
 		self.assertEqual(self.sent(), [("PATCH", "/api/projects/{id}")])
@@ -62,7 +62,7 @@ class CompletedByItsTasksTest(DriftCase):
 		self.assertEqual(frappe.db.get_value("Project", project, "status"), "Open")
 		self.assertEqual(self.notes(), [])
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertTrue(self.held("Project", project).visible)
 
@@ -72,13 +72,13 @@ class ComparedByTheScheduledRunTest(DriftCase):
 		records = self.synced("Drifted")
 
 		self.past_the_save(records, OUT_OF_USE)
-		run.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.visible(records), [False] * 3)
 		self.assertEqual(self.notes(), [])
 
 		self.past_the_save(records, IN_USE)
-		run.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.visible(records), [True] * 3)
 		self.assertEqual(self.methods(), {"PATCH"})
@@ -88,7 +88,7 @@ class ComparedByTheScheduledRunTest(DriftCase):
 		self.synced("Not Drifted")
 
 		with patch.object(run, "run") as worked:
-			run.scheduled()
+			self.scheduled()
 
 		worked.assert_not_called()
 		self.assertEqual(self.notes(), [])
@@ -103,9 +103,9 @@ class ComparedByTheScheduledRunTest(DriftCase):
 		frappe.db.set_value("Activity Type", first["Activity"], "disabled", 1)
 
 		with patch.object(run, "DRIFT_NOTES", 2):
-			run.scheduled()
+			self.scheduled()
 			self.assertEqual(sum(1 for request in self.kimai.requests if request.method == "PATCH"), 2)
-			run.scheduled()
+			self.scheduled()
 
 		self.assertEqual(sum(1 for request in self.kimai.requests if request.method == "PATCH"), 3)
 		self.assertEqual(self.notes(), [])
@@ -116,8 +116,8 @@ class ComparedByTheScheduledRunTest(DriftCase):
 		self.actions(**{HIDE: 0})
 		frappe.db.set_value("Customer", customer, "disabled", 1)
 
-		run.scheduled()
-		run.scheduled()
+		self.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.kimai.requests, [])
 		(log,) = frappe.get_all(LOG, fields=["name"])
@@ -131,12 +131,18 @@ class ComparedByTheScheduledRunTest(DriftCase):
 		customer = site_data.customer("Invented Hand Mapped Drift Customer Ltd")
 		kimai_id = self.kimai.add_customer("Invented Hand Mapped Drift Customer Ltd")
 		frappe.get_doc(
-			{"doctype": MAPPING, "kind": "Customer", "kimai_id": kimai_id, "target": customer}
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": kimai_id,
+				"target": customer,
+			}
 		).insert(ignore_permissions=True)
 		frappe.db.delete(NOTE)
 		frappe.db.set_value("Customer", customer, "disabled", 1)
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.notes(), [])
@@ -144,28 +150,25 @@ class ComparedByTheScheduledRunTest(DriftCase):
 
 	def test_a_kind_that_is_switched_off_is_not_compared(self):
 		records = self.synced("Drifted Kind Off")
-		self.actions(**{SWITCHES["Customer"]: "Off"})
+		self.actions(**{SWITCHES["Customer"]: OFF})
 		frappe.db.set_value("Customer", records["Customer"], "disabled", 1)
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.notes(), [])
 		self.assertTrue(self.held("Customer", records["Customer"]).visible)
 
-	def test_a_record_hidden_for_its_release_is_shown_once_every_record_of_its_kind_goes(self):
+	def test_a_record_whose_release_changed_past_every_note_is_hidden_and_shown_by_the_scheduled_run(self):
 		self.actions(**dict.fromkeys(SWITCHES.values(), RELEASED_ONLY))
-		activity = site_data.activity_type("Invented Released Then All Consulting")
-		self.set("Activity", activity, stempelwerk_sync_to_kimai=1)
-		run.run()
-		self.set("Activity", activity, stempelwerk_sync_to_kimai=0)
-		run.run()
-		self.assertFalse(self.held("Activity", activity).visible)
-		self.assertEqual(self.notes(), [])
+		activity = site_data.activity_type("Invented Release Changed Unseen Consulting")
+		self.set("Activity", activity, **{RELEASED: 1})
+		run.run(self.company)
 
-		self.actions(**dict.fromkeys(SWITCHES.values(), ALL))
-		run.scheduled()
-
-		self.assertTrue(self.held("Activity", activity).visible)
+		for give, shown in ((self.take_release, False), (self.give_release, True)):
+			give("Activity Type", activity)
+			self.assertEqual(self.notes(), [])
+			self.scheduled()
+			self.assertEqual(self.held("Activity", activity).visible, shown)
 
 	def test_a_record_the_reconciliation_mapped_while_kimai_hides_it_is_shown_by_the_scheduled_run(self):
 		from stempelwerk.sync import reconcile
@@ -173,9 +176,9 @@ class ComparedByTheScheduledRunTest(DriftCase):
 		self.kimai.add_customer("Invented Reconciled Hidden Customer Ltd", visible=False)
 		customer = site_data.customer("Invented Reconciled Hidden Customer Ltd")
 		frappe.db.delete(NOTE)
-		reconcile.carry_out()
+		reconcile.carry_out(self.company)
 		self.assertFalse(self.held("Customer", customer).visible)
 
-		run.scheduled()
+		self.scheduled()
 
 		self.assertTrue(self.held("Customer", customer).visible)

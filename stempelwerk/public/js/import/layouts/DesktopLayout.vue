@@ -2,6 +2,7 @@
 	<div class="stempelwerk-import__desktop">
 		<section v-if="keeps.length" class="stempelwerk-import__toolbar" data-region="toolbar" :aria-label="__('Period, customer and fetch')">
 			<slot v-if="keeps.includes('period')" name="period" />
+			<slot v-if="keeps.includes('company')" name="company" />
 			<slot v-if="keeps.includes('filter')" name="filter" />
 			<div class="stempelwerk-import__toolbar-fetch">
 				<slot v-if="keeps.includes('fetch')" name="fetch" />
@@ -17,8 +18,8 @@
 </template>
 
 <script setup>
-// From 1200 pixels: one working list in full width. From the top: the toolbar with the period and the customer
-// filter at the left and the fetch and the shortcut help at the right; the totals per state; the states of the
+// From 1200 pixels: one working list in full width. From the top: the toolbar with the period, the choice of
+// the company and the customer filter at the left and the fetch and the shortcut help at the right; the totals per state; the states of the
 // page; the card of the list, which reaches to 30 pixels above the bottom of the window, is at least 560 pixels
 // high and scrolls for itself, so the page does not scroll (layout.js, card_height).
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";

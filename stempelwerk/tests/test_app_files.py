@@ -566,7 +566,7 @@ def test_the_menu_of_the_page_is_filled_in_one_place_the_bundle():
 		"Keyboard shortcuts",
 		"Mappings",
 		"Fetch log",
-		"Stempelwerk Settings",
+		"Settings",
 	]
 	# Whether the user may read the fetch log and the mappings is asked of the desk, by the names of the DocTypes.
 	bundle = (source / BUNDLE).read_text(encoding="utf-8")
@@ -587,7 +587,7 @@ def test_the_bundle_lets_go_of_the_store_when_the_page_goes():
 MENU = [
 	("Page", "stempelwerk-dashboard", "Dashboard"),
 	("Page", PAGE_NAME, PAGE_TITLE),
-	("DocType", "Stempelwerk Settings", "Settings"),
+	("DocType", "Kimai Connection", "Settings"),
 ]
 
 
@@ -864,6 +864,9 @@ TEXT = {
 NO_SOURCE = {"__pycache__", "node_modules", "dist", "shots"}
 DOCTYPES = {
 	"stempelwerk_settings",
+	"kimai_connection",
+	"kimai_connection_customer",
+	"stempelwerk_release",
 	"kimai_mapping",
 	"kimai_fetch_log",
 	"kimai_fetch_log_detail",
@@ -948,7 +951,13 @@ def test_no_hook_belongs_to_the_removed_flow():
 	# Nothing renders a print format of the app, and no DocType of the app lets a linked document go.
 	assert "jinja" not in values
 	assert "ignore_links_on_delete" not in values
-	assert set(values.get("doc_events", {})) <= {"Timesheet", "Customer", "Project", "Activity Type"}
+	assert set(values.get("doc_events", {})) <= {
+		"Company",
+		"Timesheet",
+		"Customer",
+		"Project",
+		"Activity Type",
+	}
 	scheduled = [method for methods in hooks.scheduler_events["cron"].values() for method in methods]
 	assert scheduled == ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]
 

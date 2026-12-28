@@ -4,3 +4,5 @@
 
 [post_model_sync]
 # Patches that need the new schema in place, for example to fill a field that the DocType sync has just added.
+# Connection, keys, releases and token of a site of 0.3.0, in one transaction.
+stempelwerk.patches.v0_4.connections

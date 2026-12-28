@@ -9,7 +9,9 @@ const ROOT = ".stempelwerk-dashboard";
 // The desk with its sidebar open leaves the page this much of a window of 1280 pixels.
 const WINDOW = { width: 1280, height: 800, page: 1048 };
 const YEAR = "2025-12-03..2026-12-02";
+const SOUTH = "company=Muster+S%C3%BCd+GmbH";
 const TARGETS = {
+	dashboard_company: [`?period=2026-12&${SOUTH}`, `?period=2026-12&${SOUTH}`, `?period=${YEAR}&state=unmapped&${SOUTH}`, `?period=${YEAR}&state=mark_pending&${SOUTH}`],
 	dashboard_ready: ["?period=2026-12", "?period=2026-12", `?period=${YEAR}&state=unmapped`, `?period=${YEAR}&state=mark_pending`],
 	dashboard_no_mark: ["?period=2026-12", "?period=2026-12", `?period=${YEAR}&state=unmapped`, `?period=${YEAR}&state=stale`],
 };
@@ -84,6 +86,11 @@ function content(name) {
 	const wanted = name.startsWith("dashboard_first") ? [0, 3] : [4, 0];
 	const found = [];
 	if (tiles.length !== wanted[0] || steps !== wanted[1]) found.push(`${tiles.length} tiles and ${steps} steps instead of ${wanted.join(" and ")}`);
+	const rows = document.querySelectorAll(".stempelwerk-dashboard [data-company]").length;
+	const phone = document.querySelector(".stempelwerk-dashboard--mobile");
+	const shown = { dashboard_companies: 3, dashboard_filter: 3, dashboard_six: phone ? 2 : 5 }[name] || 0;
+	if (rows !== shown) found.push(`${rows} rows of connections instead of ${shown}`);
+	if (Object.keys(window.frappe.route_options || {}).includes("company")) found.push("the page left the company in frappe.route_options");
 	if (notices !== (name === "dashboard_partial" ? 1 : 0)) found.push(`${notices} notices`);
 	if (window.__harness.dialogs.length) found.push("the desk opened a dialog beside the notice");
 	for (const tile of tiles.filter((each) => each.dataset.status !== "ready")) {
@@ -128,6 +135,10 @@ export async function shoot_dashboard({ browser, server, open, settle, widths, t
 			for (const theme of themes) {
 				const label = `${scenario}-${width}-${theme}`;
 				await visit(label, { scenario, width, theme }, async (page, fail) => {
+					if (DASHBOARD_SCENARIOS[scenario].action === "company") {
+						await page.locator(`${ROOT} [data-action="company"]`).click();
+						await settle(page);
+					}
 					await keep(page, label, true);
 					for (const text of await page.evaluate(measure, { width })) fail(text);
 					for (const text of await page.evaluate(content, scenario)) fail(text);
@@ -137,9 +148,9 @@ export async function shoot_dashboard({ browser, server, open, settle, widths, t
 	}
 
 	// The filled dashboard needs no scrolling on a small notebook, in either theme.
-	for (const theme of names.includes("dashboard_ready") ? ["light", "dark"] : []) {
-		const label = `dashboard_window-1280x800-${theme}`;
-		await visit(label, { scenario: "dashboard_ready", width: WINDOW.width, theme }, async (page, fail) => {
+	for (const [scenario, theme] of ["dashboard_ready", "dashboard_six"].filter((name) => names.includes(name)).flatMap((name) => [[name, "light"], [name, "dark"]])) {
+		const label = `${scenario}_window-1280x800-${theme}`;
+		await visit(label, { scenario, width: WINDOW.width, theme }, async (page, fail) => {
 			await page.setViewportSize({ width: WINDOW.width, height: WINDOW.height });
 			await page.addStyleTag({ content: `.main-section { width: ${WINDOW.page}px; margin-left: ${WINDOW.width - WINDOW.page}px; }` });
 			await settle(page);
@@ -172,6 +183,26 @@ export async function shoot_dashboard({ browser, server, open, settle, widths, t
 				await page.goBack();
 				await settle(page);
 			}
+		});
+	}
+
+	// The company by its keys: chosen, it stands in the address and its connection alone in the card; the rows unfold.
+	for (const width of names.includes("dashboard_six") ? widths : []) {
+		await visit(`dashboard company at ${width}`, { scenario: "dashboard_six", width, theme: "light" }, async (page, fail) => {
+			const more = page.locator(`${ROOT} [aria-expanded]:not([aria-haspopup])`);
+			await more.focus();
+			await page.keyboard.press("Enter");
+			if ((await page.locator(`${ROOT} [data-company]`).count()) !== 6) fail("the rest of the rows does not unfold");
+			await page.locator(`${ROOT} [data-action="company"]`).focus();
+			for (const key of ["Enter", "ArrowDown", "Enter"]) {
+				await page.keyboard.press(key);
+				await page.waitForTimeout(100);
+			}
+			await settle(page);
+			const now = await address(page);
+			if (now !== "/desk/stempelwerk-dashboard?company=Muster+Nord+GmbH") fail(`the address is ${now}`);
+			if (await page.locator(`${ROOT} [data-company]`).count()) fail("one connection still has rows");
+			if ((await page.evaluate(focused)).name !== "company") fail("the focus did not return to the company");
 		});
 	}
 

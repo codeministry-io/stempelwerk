@@ -25,14 +25,15 @@ const UNREACHABLE = "The server could not be reached. Try again.";
 const NO_PERMISSION = "You do not have permission to do this.";
 
 // The methods of the page: every method of the contract but those of the master data sync, which the form of the
-// settings calls for the System Manager and the page does not offer.
-const PAGE_METHODS = contract.methods.filter((method) => !contract.sync_methods.includes(method.name));
+// connection calls for the System Manager, and those of the release, which the forms and lists of the master data call.
+const RELEASE_METHODS = ["release", "withdraw", "releases"];
+const PAGE_METHODS = contract.methods.filter((method) => ![...contract.sync_methods, ...RELEASE_METHODS].includes(method.name));
 
 describe("the contract", () => {
 	test("the table names exactly the methods of the page, each with its verb and its arguments in order", () => {
 		const expected = {};
 		for (const method of PAGE_METHODS) expected[method.name] = { verb: method.verb, args: method.arguments };
-		expect(PAGE_METHODS.length).toBe(contract.methods.length - 3);
+		expect(PAGE_METHODS.length).toBe(contract.methods.length - 6);
 		expect(METHODS).toEqual(expected);
 		expect(PATH).toBe("stempelwerk.api.");
 	});
@@ -74,8 +75,11 @@ describe("arguments", () => {
 				page: 3,
 			})
 		).toEqual({ period: "2026-12-01..2026-12-14", customer: "<none>", state: "mark_pending", page: 3 });
+		expect(arguments_for("overview", { period: PERIOD, company: "Muster Nord GmbH" })).toEqual({ period: "2026-12", company: "Muster Nord GmbH" });
 		expect(arguments_for("fetch_status", { period: PERIOD })).toEqual({});
-		expect(arguments_for("map", { kind: "Project", kimai_id: 7, target: "PROJ-0001" })).toEqual({
+		expect(arguments_for("fetch_now", { company: "Muster Nord GmbH" })).toEqual({ company: "Muster Nord GmbH" });
+		expect(arguments_for("map", { company: "Muster Nord GmbH", kind: "Project", kimai_id: 7, target: "PROJ-0001" })).toEqual({
+			company: "Muster Nord GmbH",
 			kind: "Project",
 			kimai_id: 7,
 			target: "PROJ-0001",

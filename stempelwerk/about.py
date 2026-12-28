@@ -1,10 +1,10 @@
-"""What Stempelwerk states about itself: its name, installed version, licence and repository, and the block "About
-Stempelwerk" the settings form shows in its last tab. No Frappe import, so it is tested completely without a bench:
-the controller of the settings hands in `frappe._` and the language of the user, the tests an identity.
+"""What Stempelwerk states about itself: its name, installed version, licence and repository, and the block the page
+"About Stempelwerk" shows. No Frappe import, so it is tested completely without a bench: the method of the page hands
+in `frappe._` and the language of the user, the tests an identity.
 
 Each text is written out in its own `_()` call, so the translation guard of the tests and Frappe's own extraction both
-see it. The block is texts and addresses, never markup: the form script builds the elements and writes every text as
-text, the translations too, which a site may change (show_about in stempelwerk_settings.js)."""
+see it. The block is texts and addresses, never markup: the script of the page builds the elements and writes every
+text as text, the translations too, which a site may change (stempelwerk_about.js)."""
 
 from collections.abc import Callable
 
@@ -58,7 +58,7 @@ def links(_: Translate, language: str | None = "en") -> tuple[tuple[str, str], .
 
 
 def block(_: Translate, version: str | None = VERSION, language: str | None = "en") -> dict:
-	"""What the tab shows, in the language of `_`: the mark, the title, three sentences, the links and what is said
+	"""What the page shows, in the language of `_`: the mark, the title, three sentences, the links and what is said
 	about each of them."""
 	return {
 		"mark": MARK,

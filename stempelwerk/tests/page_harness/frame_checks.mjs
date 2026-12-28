@@ -5,7 +5,7 @@
 // The narrowest width of the arrangement with ten columns, where they have the least room, and the scenarios that
 // show the list, which the browser run looks at in that width besides the three it looks at all of them in.
 export const EDGE = 1200;
-export const EDGE_SCENARIOS = ["ready", "no_mark", "unmapped", "customer", "mapping"];
+export const EDGE_SCENARIOS = ["companies", "companies_chosen", "ready", "no_mark", "unmapped", "customer", "mapping"];
 
 // Runs in the page. Measured is whatever is seen there: a text, a control, an edge or a ground. What lies on top of the
 // page (a sheet and what darkens the page behind it) and the live region belong to no margin, and the toolbar that

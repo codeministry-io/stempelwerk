@@ -1,9 +1,10 @@
-"""The switches of the section "Master data sync" in the Stempelwerk Settings: one per kind of master data, Customer,
+"""The switches of the section "Master data sync" of a Kimai Connection: one per kind of master data, Customer,
 Project and Activity Type, each shipped switched off. With a kind switched off the app writes nothing of that kind to
 Kimai: saving, renaming and deleting a record sends no request and leaves no note for a later run. With a kind
 switched on, saving a record of it leaves exactly one note, a Kimai Sync Item, and still sends nothing: Kimai is never
 called inside a save. The fake Kimai keeps every request it receives, and there is none. All data is invented."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -11,10 +12,14 @@ from frappe.tests import IntegrationTestCase
 
 from stempelwerk import install, settings_rules
 from stempelwerk.kimai import site
+from stempelwerk.mapping.rules import document_name
+from stempelwerk.sync import hooks as sync_hooks
+from stempelwerk.sync import run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import BASE_URL, TOKEN, FakeKimai
 
-SETTINGS = "Stempelwerk Settings"
+CONNECTION = "Kimai Connection"
+RELEASE = "Stempelwerk Release"
 NOTE = "Kimai Sync Item"
 CUSTOMERS = "sync_customers"
 PROJECTS = "sync_projects"
@@ -22,7 +27,11 @@ ACTIVITY_TYPES = "sync_activity_types"
 # The switch of each kind of master data, by the DocType of ERPNext, and the kind its note carries.
 SWITCHES = {"Customer": CUSTOMERS, "Project": PROJECTS, "Activity Type": ACTIVITY_TYPES}
 KINDS = {"Customer": "Customer", "Project": "Project", "Activity Type": "Activity"}
-OFF, RELEASED_ONLY, ALL = "Off", "Released only", "All"
+# How a test sets a kind: off, on, or on with every record made from then on released as it is created.
+# Set on a document before it is saved, this releases it for the connection of the test company (1) or takes the
+# release back (0) in the same moment; it is no field of the DocType.
+RELEASED = "stempelwerk_test_released"
+OFF, RELEASED_ONLY, ALL = 0, 1, "released when created"
 READER = "stempelwerk-sync-reader@example.com"
 
 
@@ -36,6 +45,20 @@ class SyncSwitchCase(IntegrationTestCase):
 		self.addCleanup(hook.stop)
 		self.company = site_data.company()
 		frappe.db.delete(NOTE)
+		frappe.db.delete(RELEASE)
+		self.releasing: set[str] = set()
+		saved = sync_hooks.on_update
+
+		def on_update(doc, method=None):
+			if doc.doctype in self.releasing and doc.flags.in_insert:
+				self.give_release(doc.doctype, doc.name)
+			if doc.get(RELEASED) is not None:
+				(self.give_release if doc.get(RELEASED) else self.take_release)(doc.doctype, doc.name)
+			saved(doc, method)
+
+		hook = patch.object(sync_hooks, "on_update", on_update)
+		hook.start()
+		self.addCleanup(hook.stop)
 		self.switch()
 
 	def tearDown(self):
@@ -44,26 +67,79 @@ class SyncSwitchCase(IntegrationTestCase):
 		super().tearDown()
 
 	def switch(self, **modes) -> None:
-		"""Save the settings as the form does, with a complete connection and every kind off unless named."""
-		doc = frappe.get_single(SETTINGS)
+		"""Save the connection of the test company as the form does, with every kind off unless named."""
+		for doctype, field in SWITCHES.items():
+			self.assertIn(modes.get(field, OFF), (OFF, RELEASED_ONLY, ALL), doctype)
+		self.releasing = {doctype for doctype, field in SWITCHES.items() if modes.get(field) == ALL}
+		doc = (
+			frappe.get_doc(CONNECTION, self.company)
+			if frappe.db.exists(CONNECTION, self.company)
+			else frappe.new_doc(CONNECTION, company=self.company)
+		)
 		doc.update(
 			{
 				"enabled": 0,
 				"kimai_url": BASE_URL,
 				"api_token": TOKEN,
 				"fetch_interval": "Hourly",
-				CUSTOMERS: OFF,
-				PROJECTS: OFF,
-				ACTIVITY_TYPES: OFF,
-				**modes,
+				**dict.fromkeys(SWITCHES.values(), OFF),
+				**{
+					field: int(bool(value)) if field in SWITCHES.values() else value
+					for field, value in modes.items()
+				},
 			}
 		)
 		doc.save(ignore_permissions=True)
 
-	def forget(self, fieldname: str) -> None:
-		"""The settings as a site stored them before the switch existed: no value of the field at all."""
-		frappe.db.delete("Singles", {"doctype": SETTINGS, "field": fieldname})
-		frappe.db.value_cache.pop(SETTINGS, None)
+	def mapping_name(self, kind: str, kimai_id: int) -> str:
+		return document_name(site.connection(self.company).connection_id, kind, kimai_id)
+
+	def scheduled(self) -> None:
+		"""The cron entry and, behind it, the jobs it handed to the queue, as a worker takes them."""
+		jobs, committed = [], []
+		with (
+			patch.object(frappe, "enqueue", lambda method, **options: jobs.append((method, options))),
+			patch.object(frappe.db, "after_commit", SimpleNamespace(add=committed.append)),
+		):
+			run.scheduled()
+			for callback in committed:
+				callback()
+		for method, options in jobs:
+			self.assertEqual(method, run.JOB_METHOD)
+			run.job(options["company"])
+
+	def committed(self) -> None:
+		"""What the test has set up so far is committed as far as the app can tell: a rollback of the app ends here
+		and leaves it. Nothing is committed; the rollback after the test takes it back."""
+		frappe.db.savepoint("set_up")
+		whole = frappe.db.rollback
+
+		def rollback(*, save_point=None, chain=False):
+			whole(save_point=save_point or "set_up")
+
+		hook = patch.object(frappe.db, "rollback", rollback)
+		hook.start()
+		self.addCleanup(hook.stop)
+
+	def give_release(self, doctype: str, name: str, company: str | None = None) -> None:
+		"""The release of a record for a connection, without the note the release of the desk leaves with it."""
+		company = company or self.company
+		if not site.released(company, doctype, name):
+			with patch.object(sync_hooks, "note_for"):
+				frappe.get_doc(
+					{
+						"doctype": RELEASE,
+						"company": company,
+						"reference_doctype": doctype,
+						"reference_name": name,
+					}
+				).insert(ignore_permissions=True)
+
+	def take_release(self, doctype: str, name: str, company: str | None = None) -> None:
+		frappe.db.delete(
+			RELEASE,
+			{"company": company or self.company, "reference_doctype": doctype, "reference_name": name},
+		)
 
 	def record(self, doctype: str, name: str) -> str:
 		"""A new record of a kind of master data, inserted as a person saves it in the desk."""
@@ -89,93 +165,44 @@ class SyncSwitchCase(IntegrationTestCase):
 
 
 class SyncSwitchFormTest(SyncSwitchCase):
-	def test_the_section_holds_one_switch_per_kind_and_each_ships_switched_off(self):
-		meta = frappe.get_meta(SETTINGS)
-		fields = [field.fieldname for field in meta.fields]
-		start = fields.index("section_master_data_sync")
-
-		self.assertEqual(meta.fields[start].fieldtype, "Section Break")
-		self.assertEqual(meta.fields[start].label, "Master data sync")
-		section = [
-			(field.fieldname, field.fieldtype, field.label, field.options, field.default)
-			for field in meta.fields[start + 1 :]
-			if field.fieldname in SWITCHES.values()
-		]
-		options = "\n".join((OFF, RELEASED_ONLY, ALL))
+	def test_the_connection_holds_one_switch_per_kind_and_each_ships_switched_off(self):
+		meta = frappe.get_meta(CONNECTION)
 		self.assertEqual(
-			section,
 			[
-				(CUSTOMERS, "Select", "Customers", options, OFF),
-				(PROJECTS, "Select", "Projects", options, OFF),
-				(ACTIVITY_TYPES, "Select", "Activity types", options, OFF),
+				(field.fieldname, field.fieldtype, field.label, field.default)
+				for field in meta.fields
+				if field.fieldname in SWITCHES.values()
+			],
+			[
+				(CUSTOMERS, "Check", "Sync released customers", "0"),
+				(PROJECTS, "Check", "Sync released projects", "0"),
+				(ACTIVITY_TYPES, "Check", "Sync released activity types", "0"),
 			],
 		)
-		# All three stand in that section: no other section starts before the last of them.
-		last = fields.index(ACTIVITY_TYPES)
-		self.assertNotIn("Section Break", [field.fieldtype for field in meta.fields[start + 1 : last]])
 
 	def test_the_rules_name_the_switch_of_each_kind(self):
 		self.assertEqual(dict(settings_rules.SYNC_SWITCHES), SWITCHES)
-		self.assertEqual([mode.value for mode in settings_rules.SyncMode], [OFF, RELEASED_ONLY, ALL])
 
-	def test_settings_that_were_never_saved_read_every_kind_as_off(self):
-		frappe.db.delete("Singles", {"doctype": SETTINGS})
-		frappe.db.value_cache.pop(SETTINGS, None)
-
+	def test_a_company_without_a_connection_syncs_no_kind(self):
 		for doctype in SWITCHES:
 			with self.subTest(doctype=doctype):
-				self.assertIs(site.syncs(doctype), False)
-		doc = frappe.get_single(SETTINGS)
-		self.assertEqual([doc.get(fieldname) for fieldname in SWITCHES.values()], [OFF, OFF, OFF])
-
-	def test_settings_saved_before_the_switches_existed_read_every_kind_as_off_and_migrate_keeps_it(self):
-		for fieldname in SWITCHES.values():
-			self.forget(fieldname)
-
-		install.after_migrate()
-
-		for doctype in SWITCHES:
-			with self.subTest(doctype=doctype):
-				self.assertIs(site.syncs(doctype), False)
-		# The form of such settings sends no value for the three fields; the save stores each as off.
-		doc = frappe.get_single(SETTINGS)
-		doc.save(ignore_permissions=True)
-		self.assertEqual(
-			[frappe.db.get_single_value(SETTINGS, fieldname) for fieldname in SWITCHES.values()],
-			[OFF, OFF, OFF],
-		)
+				self.assertIs(site.sync_on("Invented Company Without A Connection", doctype), False)
 
 	def test_the_app_reads_each_switch_as_it_is_saved(self):
 		for doctype, fieldname in SWITCHES.items():
 			with self.subTest(doctype=doctype):
-				self.switch(**{fieldname: ALL})
+				self.switch(**{fieldname: RELEASED_ONLY})
 
 				self.assertEqual(
-					[site.syncs(other) for other in SWITCHES], [other == doctype for other in SWITCHES]
+					[site.sync_on(self.company, other) for other in SWITCHES],
+					[other == doctype for other in SWITCHES],
 				)
-
-	def test_a_value_that_is_no_mode_is_refused_on_save(self):
-		for value in ("On", "1", "all"):
-			with self.subTest(value=value):
-				doc = frappe.get_single(SETTINGS)
-				doc.set(CUSTOMERS, value)
-
-				with self.assertRaises(frappe.ValidationError):
-					doc.save(ignore_permissions=True)
-				frappe.clear_messages()
-
-	def test_a_value_that_is_no_mode_written_past_the_form_reads_as_off(self):
-		for value in ("On", "1", "all", "", None):
-			with self.subTest(value=value):
-				frappe.db.set_single_value(SETTINGS, CUSTOMERS, value)
-
-				self.assertIs(site.syncs("Customer"), False)
 
 	def test_a_kind_cannot_be_switched_on_without_the_address_and_the_token(self):
 		for missing in ("kimai_url", "api_token"):
 			with self.subTest(missing=missing):
-				doc = frappe.get_single(SETTINGS)
-				doc.update({missing: None, PROJECTS: ALL})
+				doc = frappe.get_doc(CONNECTION, self.company)
+				doc.update({missing: None, PROJECTS: 1})
 
 				with self.assertRaises(frappe.ValidationError) as refused:
 					doc.save(ignore_permissions=True)
@@ -185,7 +212,7 @@ class SyncSwitchFormTest(SyncSwitchCase):
 
 	def test_only_a_doctype_with_a_switch_can_be_asked(self):
 		with self.assertRaises(ValueError):
-			site.syncs("Employee")
+			site.sync_on(self.company, "Employee")
 
 
 class SyncSwitchedOffTest(SyncSwitchCase):
@@ -228,8 +255,9 @@ class SyncSwitchedOffTest(SyncSwitchCase):
 		self.switch(**dict.fromkeys(SWITCHES.values(), RELEASED_ONLY))
 
 		for doctype in SWITCHES:
-			self.assertIs(site.syncs(doctype), False)
-			self.touch(doctype, self.record(doctype, f"Invented Unreleased {doctype}"))
+			name = self.record(doctype, f"Invented Unreleased {doctype}")
+			self.assertIs(site.syncs(self.company, doctype, name), False)
+			self.touch(doctype, name)
 
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.notes(), [])
@@ -277,9 +305,11 @@ class SyncSwitchedOnTest(SyncSwitchCase):
 		for doctype in SWITCHES:
 			with self.subTest(doctype=doctype):
 				methods = [method for handlers in events[doctype].values() for method in handlers]
-				self.assertTrue(methods)
+				self.assertIn("stempelwerk.sync.hooks.on_update", methods)
 				self.assertEqual(
-					[method for method in methods if not method.startswith("stempelwerk.sync.hooks.")], []
+					{method.rpartition(".")[0] for method in methods}
+					- {"stempelwerk.sync.hooks", "stempelwerk.sync.release"},
+					set(),
 				)
 
 
@@ -294,17 +324,27 @@ class SyncNoteTest(SyncSwitchCase):
 		self.assertEqual(meta.get_field("state").options, "Pending\nRefused")
 		# A plain text and no link, so that a note never stands in the way of deleting or renaming its record.
 		self.assertEqual(meta.get_field("record").fieldtype, "Data")
-		self.assertEqual([field.fieldname for field in meta.fields if field.fieldtype.endswith("Link")], [])
+		# The company alone is a link: a user limited to one company by a User Permission sees no note of another.
+		links = [
+			(field.fieldname, field.options) for field in meta.fields if field.fieldtype.endswith("Link")
+		]
+		self.assertEqual(links, [("company", "Company")])
 
-	def test_there_is_one_note_per_kind_and_record(self):
-		values = {"doctype": NOTE, "kind": "Project", "record": "Invented Project Noted Twice"}
+	def test_there_is_one_note_per_connection_kind_and_record(self):
+		values = {
+			"doctype": NOTE,
+			"connection_id": "c1",
+			"kind": "Project",
+			"record": "Invented Project Noted Twice",
+		}
 		frappe.get_doc(values).insert(ignore_permissions=True)
 
 		with self.assertRaises(frappe.DuplicateEntryError):
 			frappe.get_doc(values).insert(ignore_permissions=True)
 
 		frappe.get_doc({**values, "kind": "Customer"}).insert(ignore_permissions=True)
-		self.assertEqual(len(self.notes(record=values["record"])), 2)
+		frappe.get_doc({**values, "connection_id": "c2"}).insert(ignore_permissions=True)
+		self.assertEqual(len(self.notes(record=values["record"])), 3)
 
 	def test_only_the_system_manager_reads_the_notes_and_nobody_writes_them_by_hand(self):
 		meta = frappe.get_meta(NOTE)

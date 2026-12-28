@@ -17,10 +17,9 @@ open with a reason and is neither mapped nor created:
   a namesake beside it; the reconciliation, which a person looks through, leaves that to the person;
 - a record of Kimai that no record of ERPNext names is FOREIGN: it is reported and never mapped, changed or hidden.
 
-Who takes part is decided as the run decides it. A kind whose mode is Off takes no part at all. Of a kind that goes
-as "Released only" the released records take part and no other, except the customer of a project that takes part:
-Kimai has no project without its customer. Such a customer is mapped or created only when the plan maps or creates
-a project of it; while all of them are left open, the customer takes no part either. A record that has its mapping
+Who takes part is decided as the run decides it. A kind that is switched off takes no part at all. Of any other kind
+the records released for the connection take part and no other: a released project whose customer is not released is
+left open with that reason (CUSTOMER_NOT_RELEASED), as nothing is released along with something else. A record that has its mapping
 is done and not looked at. A record out of use in ERPNext is neither mapped nor created (a Kimai Mapping refuses a
 target out of use, and the run creates no record only to hide it). A record that takes no part is not listed, and a
 record of Kimai that only such a record names is foreign.
@@ -41,7 +40,6 @@ import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from stempelwerk.settings_rules import SyncMode
 from stempelwerk.sync import result as sync_result
 from stempelwerk.sync import rules
 from stempelwerk.sync.rules import Kind
@@ -60,6 +58,7 @@ CREATE_SWITCHED_OFF = rules.CREATE_SWITCHED_OFF
 PROJECT_WITHOUT_CUSTOMER = "project_without_customer"
 CUSTOMER_SWITCHED_OFF = "customer_switched_off"
 CUSTOMER_NOT_SYNCED = "customer_not_synced"
+CUSTOMER_NOT_RELEASED = "customer_not_released"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
 
 # What stands for the customer of Kimai of a project whose customer the plan creates: no record of Kimai has it as
@@ -93,10 +92,10 @@ class Held:
 
 @dataclass(frozen=True, slots=True)
 class Side:
-	"""One kind as the two systems hold it: the mode the settings give the kind, its records of ERPNext, its records
+	"""One kind as the two systems hold it: whether the connection sends the kind, its records of ERPNext, its records
 	of Kimai, and the Kimai Mappings of the kind, the record of ERPNext by the id of Kimai."""
 
-	mode: SyncMode
+	on: bool
 	records: tuple[Record, ...] = ()
 	held: tuple[Held, ...] = ()
 	mapped: Mapping[int, str] = field(default_factory=dict)
@@ -143,12 +142,9 @@ class KindPlan:
 
 @dataclass(frozen=True, slots=True)
 class Plan:
-	"""The plan of the three kinds, in the order it is carried out: a project needs its customer first. `along` are
-	the customers the plan maps or creates for a project alone: they do not go to Kimai by their own right, and
-	a part of the plan holds one only beside a project of its own (`first`)."""
+	"""The plan of the three kinds, in the order it is carried out: a project needs its customer first."""
 
 	kinds: tuple[KindPlan, ...]
-	along: frozenset[str] = frozenset()
 
 	def of(self, kind: object) -> KindPlan:
 		for one in self.kinds:
@@ -172,10 +168,7 @@ class Plan:
 
 		A project whose customer this plan maps or creates stands in the part only when that customer does: a
 		project never goes before its customer, and what a row says about the customer of Kimai it goes under is
-		true of the part. The projects that wait make room for the next ones. A customer that is in the plan only
-		because a project needs it (`along`) stands in the part only when one of its projects does: Kimai would
-		otherwise get a customer nobody released and no project under it, as with a whole plan (`_idle`). It waits
-		with its projects and leaves its place empty. What a part leaves out is counted
+		true of the part. The projects that wait make room for the next ones. What a part leaves out is counted
 		per list (`KindPlan.left`) and is in the plan that is made once the part was carried out, since a record
 		that has its mapping is no longer part of one."""
 		waiting: set[str] = set()
@@ -191,13 +184,7 @@ class Plan:
 				for rows, part in zip((one.map, one.create, one.open), lists, strict=True)
 			)
 			kinds.append(dataclasses.replace(one, map=lists[0], create=lists[1], open=lists[2], left=left))
-		served = {
-			row.customer for one in kinds if one.kind is Kind.PROJECT for row in (*one.map, *one.create)
-		}
-		idle = self.along - served
-		return Plan(
-			tuple(_without(one, idle) if one.kind is Kind.CUSTOMER else one for one in kinds), self.along
-		)
+		return Plan(tuple(kinds))
 
 	@property
 	def digest(self) -> str:
@@ -219,85 +206,45 @@ class Plan:
 		return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _without(one: KindPlan, idle: frozenset) -> KindPlan:
-	"""A part of the plan of the customers without those that wait for their projects, counted into what the part
-	leaves out of each list."""
-	kept = [tuple(row for row in rows if row.record not in idle) for rows in (one.map, one.create)]
-	left = (
-		one.left[0] + len(one.map) - len(kept[0]),
-		one.left[1] + len(one.create) - len(kept[1]),
-		one.left[2],
-	)
-	return dataclasses.replace(one, map=kept[0], create=kept[1], left=left)
-
-
 def plan(customers: Side, projects: Side, activities: Side, *, create: bool) -> Plan:
 	"""The plan for the three kinds as the two systems hold them. `create` says whether Create in Kimai is switched
 	on (stempelwerk.settings_rules.SYNC_CREATE)."""
-	going = _going(projects)
-	needed = frozenset(project.customer for project in going if project.customer)
-	customer_plan = _plain(Kind.CUSTOMER, customers, create, needed)
-	project_plan = _projects(projects, going, customers, customer_plan, create)
-	idle = _idle(customers, customer_plan, project_plan)
-	if idle:
-		# Each of them was the one record of its name, so no other customer and no project is decided differently
-		# without it: the projects were compared with it, and all of its own are left open.
-		customer_plan = _plain(Kind.CUSTOMER, customers, create, needed - idle)
+	customer_plan = _plain(Kind.CUSTOMER, customers, create)
 	globals_only = dataclasses.replace(
 		activities, held=tuple(held for held in activities.held if held.parent is None)
 	)
-	own = {record.record for record in _going(customers)}
-	along = frozenset(
-		row.record for row in (*customer_plan.map, *customer_plan.create) if row.record not in own
-	)
-	return Plan((customer_plan, project_plan, _plain(Kind.ACTIVITY, globals_only, create)), along)
-
-
-def _idle(customers: Side, customer_plan: KindPlan, project_plan: KindPlan) -> frozenset:
-	"""The customers the plan would map or create only for a project, although it writes none of their projects:
-	every project they would go along with is left open for a reason of its own. Kimai would get a customer nobody
-	released and no project under it, so they take no part. A customer that is left open itself stays listed:
-	nothing is written for it, and its reason is the one its projects wait for."""
-	served = {row.customer for row in (*project_plan.map, *project_plan.create)}
-	own = {record.record for record in _going(customers)}
-	return frozenset(
-		row.record
-		for row in (*customer_plan.map, *customer_plan.create)
-		if row.record not in served and row.record not in own
+	return Plan(
+		(
+			customer_plan,
+			_projects(projects, customers, customer_plan, create),
+			_plain(Kind.ACTIVITY, globals_only, create),
+		)
 	)
 
 
-def _going(side: Side, needed: frozenset = frozenset()) -> list[Record]:
-	"""The records of ERPNext of a kind that take part, in the order of their document names: in use, without a
-	mapping, and released where only released ones go, or needed as the customer of a project that takes part."""
-	if side.mode is SyncMode.OFF:
-		return []
+def _going(side: Side) -> list[Record]:
+	"""The records of ERPNext of a kind that take part, in the order of their document names: released, in use and
+	without a mapping."""
 	done = set(side.mapped.values())
 	return sorted(
 		(
 			record
 			for record in side.records
-			if record.record not in done
-			and record.in_use
-			and (side.mode is SyncMode.ALL or record.released or record.record in needed)
+			if record.record not in done and record.in_use and record.released
 		),
 		key=lambda record: record.record,
 	)
 
 
-def _plain(kind: Kind, side: Side, create: bool, needed: frozenset = frozenset()) -> KindPlan:
+def _plain(kind: Kind, side: Side, create: bool) -> KindPlan:
 	"""The plan of a kind whose records have no parent to compare under: customers and global activities."""
-	if side.mode is SyncMode.OFF:
+	if not side.on:
 		return KindPlan(kind, False)
-	return _matched(
-		kind, side, [(record, None) for record in _going(side, needed)], [], lambda held: None, create
-	)
+	return _matched(kind, side, [(record, None) for record in _going(side)], [], lambda held: None, create)
 
 
-def _projects(
-	side: Side, going: list[Record], customers: Side, customer_plan: KindPlan, create: bool
-) -> KindPlan:
-	if side.mode is SyncMode.OFF:
+def _projects(side: Side, customers: Side, customer_plan: KindPlan, create: bool) -> KindPlan:
+	if not side.on:
 		return KindPlan(Kind.PROJECT, False)
 	known: dict[str, list[int]] = {}
 	for kimai_id, record in customers.mapped.items():
@@ -305,8 +252,8 @@ def _projects(
 	to_map = {row.record: row.kimai_id for row in customer_plan.map}
 	to_create = {row.record for row in customer_plan.create}
 	scoped, opened = [], []
-	for project in going:
-		scope, reason = _customer_scope(project.customer, known, to_map, to_create, customers.mode)
+	for project in _going(side):
+		scope, reason = _customer_scope(project.customer, known, to_map, to_create, customers)
 		if reason:
 			opened.append(_open(project, reason))
 		else:
@@ -315,11 +262,11 @@ def _projects(
 
 
 def _customer_scope(
-	customer: str | None, known: dict[str, list[int]], to_map: dict, to_create: set, mode: SyncMode
+	customer: str | None, known: dict[str, list[int]], to_map: dict, to_create: set, customers: Side
 ) -> tuple[object, str | None]:
 	"""Under which customer of Kimai a project is compared, or why it is left open: its customer has one mapping,
-	will get one by this plan, or will be created by it; a customer that is left open itself, takes no part or is
-	mapped to several customers of Kimai leaves the project open."""
+	will get one by this plan, or will be created by it; a customer that is left open itself, is not released, takes
+	no part or is mapped to several customers of Kimai leaves the project open."""
 	if not customer:
 		return None, PROJECT_WITHOUT_CUSTOMER
 	ids = known.get(customer, [])
@@ -331,7 +278,11 @@ def _customer_scope(
 		return to_map[customer], None
 	if customer in to_create:
 		return (_NEW, customer), None
-	return None, CUSTOMER_SWITCHED_OFF if mode is SyncMode.OFF else CUSTOMER_NOT_SYNCED
+	if not customers.on:
+		return None, CUSTOMER_SWITCHED_OFF
+	if not any(record.record == customer and record.released for record in customers.records):
+		return None, CUSTOMER_NOT_RELEASED
+	return None, CUSTOMER_NOT_SYNCED
 
 
 def _open(record: Record, reason: str) -> Row:

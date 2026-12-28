@@ -348,27 +348,14 @@ def test_a_value_that_is_no_mode_or_was_never_stored_is_off(stored):
 	assert settings_rules.sync_mode(stored) is settings_rules.SyncMode.OFF
 
 
-def test_only_the_mode_all_notes_a_record_whose_release_is_not_named():
-	assert settings_rules.sync_notes("All") is True
-	for stored in ("Off", "Released only", None, "", "On", 1, ["All"]):
-		assert settings_rules.sync_notes(stored) is False, stored
-
-
 @pytest.mark.parametrize("released", [1, "1", True])
-def test_released_only_notes_a_record_whose_release_is_ticked(released):
-	assert settings_rules.sync_notes("Released only", released) is True
+def test_a_tick_is_read_as_a_check_stores_it(released):
+	assert settings_rules.is_ticked(released) is True
 
 
 @pytest.mark.parametrize("released", [0, "0", False, None, "", "yes", 2, [1]])
-def test_released_only_notes_no_record_whose_release_is_not_exactly_a_tick(released):
-	assert settings_rules.sync_notes("Released only", released) is False
-
-
-@pytest.mark.parametrize("released", [0, 1, None])
-def test_all_notes_every_record_and_off_none_whatever_its_release(released):
-	assert settings_rules.sync_notes("All", released) is True
-	for stored in ("Off", None, "", "On", 1, ["All"]):
-		assert settings_rules.sync_notes(stored, released) is False, stored
+def test_anything_else_is_no_tick(released):
+	assert settings_rules.is_ticked(released) is False
 
 
 def test_settings_checked_without_the_modes_are_judged_as_before():
@@ -430,11 +417,16 @@ def test_every_field_tells_the_bookkeeper_what_it_does_and_breaks_carry_no_text_
 			assert field["label"] and field["description"], field["fieldname"]
 
 
-def test_only_the_system_manager_and_the_accounts_manager_may_read_and_change_the_settings(doctype):
-	assert doctype["permissions"] == [
-		{"role": "System Manager", "read": 1, "write": 1},
-		{"role": "Accounts Manager", "read": 1, "write": 1},
-	]
+def test_only_the_system_manager_and_the_accounts_manager_may_read_and_change_a_connection_and_nobody_the_old_settings(
+	doctype,
+):
+	path = DOCTYPE_FILE.parents[1] / "kimai_connection" / "kimai_connection.json"
+	held = {row["role"]: row for row in json.loads(path.read_text(encoding="utf-8"))["permissions"]}
+	assert set(held) == {"System Manager", "Accounts Manager"}
+	assert all(row["read"] == row["write"] == 1 for row in held.values())
+	# With an empty list Frappe would give the System Manager every right (frappe/core/doctype/doctype/doctype.py:196-207
+	# at v16.68.0), so one row stands there for the role no person is given.
+	assert doctype["permissions"] == [{"role": "Administrator", "read": 1}]
 
 
 # --- whether a scheduled fetch is due ----------------------------------------------------------------------------

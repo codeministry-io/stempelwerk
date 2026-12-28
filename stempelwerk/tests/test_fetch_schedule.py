@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import frappe
+from frappe.utils import convert_utc_to_system_timezone
 
 from stempelwerk import api_contract, hooks, install
 from stempelwerk.kimai import fetch
@@ -43,7 +44,7 @@ class FetchScheduleTest(FetchCase):
 		frappe.db.delete(DOCTYPE)
 
 	def free_lock(self):
-		frappe.cache.delete(fetch.lock_key())
+		frappe.cache.delete(fetch.lock_key(self.company))
 
 	def records(self) -> list[dict]:
 		return frappe.get_all(DOCTYPE, fields=LOG_FIELDS, order_by="creation asc")
@@ -66,7 +67,25 @@ class FetchScheduleTest(FetchCase):
 
 	def earlier_run(self, ago: timedelta) -> str:
 		started = datetime.now(UTC) - ago
-		return store(FetchResult(started=started, finished=started + timedelta(seconds=5)))
+		finished = started + timedelta(seconds=5)
+		name = store(FetchResult(started=started, finished=finished), self.company)
+		# What decides when the next run is due is the time the connection keeps of its last fetch.
+		frappe.db.set_value(
+			"Kimai Connection",
+			self.company,
+			"last_fetch",
+			convert_utc_to_system_timezone(started).replace(tzinfo=None),
+		)
+		return name
+
+	def scheduled(self) -> None:
+		"""The cron entry and, behind it, the jobs it handed to the queue, as a worker takes them."""
+		jobs = []
+		with patch.object(frappe, "enqueue", lambda method, **options: jobs.append((method, options))):
+			fetch.scheduled()
+		for method, options in jobs:
+			self.assertEqual(method, fetch.JOB_METHOD)
+			fetch.job(options["company"])
 
 	# --- when the scheduler does nothing --------------------------------------------------------------------------
 
@@ -74,7 +93,7 @@ class FetchScheduleTest(FetchCase):
 		self.settings(enabled=0)
 		self.entry()
 
-		fetch.scheduled()
+		self.scheduled()
 
 		self.assertEqual(self.records(), [])
 		self.assertEqual(self.kimai_timesheets(), 0)
@@ -84,7 +103,7 @@ class FetchScheduleTest(FetchCase):
 		earlier = self.earlier_run(timedelta(minutes=20))
 		self.entry()
 
-		fetch.scheduled()
+		self.scheduled()
 
 		self.assertEqual([record.name for record in self.records()], [earlier])
 		self.assertEqual(self.kimai_timesheets(), 0)
@@ -99,7 +118,7 @@ class FetchScheduleTest(FetchCase):
 		# out on purpose. So this test gives the site one such user and looks for the event addressed to them.
 		reader = self.page_user()
 
-		fetch.scheduled()
+		self.scheduled()
 
 		(record,) = self.records()
 		self.assertEqual(record.outcome, "Success")
@@ -115,7 +134,7 @@ class FetchScheduleTest(FetchCase):
 		earlier = self.earlier_run(timedelta(hours=1, minutes=1))
 		self.entry()
 
-		fetch.scheduled()
+		self.scheduled()
 
 		names = [record.name for record in self.records()]
 		self.assertEqual(len(names), 2)
@@ -124,15 +143,16 @@ class FetchScheduleTest(FetchCase):
 
 	def test_a_refused_token_writes_a_failed_record_and_leaves_the_timesheets_alone(self):
 		entry = self.entry(description="Invented first text")
-		fetch.scheduled()
+		self.scheduled()
 		self.free_lock()
 		before = self.timesheet(entry).modified
 		self.kimai.update_entry(entry, description="Invented changed text")
 		self.settings(api_token=WRONG_TOKEN)
 		frappe.db.delete(DETAIL, {"parenttype": DOCTYPE})
 		frappe.db.delete(DOCTYPE)
+		frappe.db.set_value("Kimai Connection", self.company, "last_fetch", None)
 
-		fetch.scheduled()
+		self.scheduled()
 
 		(record,) = self.records()
 		self.assertEqual(record.outcome, "Failed")
@@ -148,7 +168,7 @@ class FetchScheduleTest(FetchCase):
 	def test_an_unforeseen_error_still_leaves_a_failed_record_and_an_error_log(self):
 		errors = frappe.db.count("Error Log", {"method": "Stempelwerk fetch"})
 		with patch.object(fetch, "run", side_effect=RuntimeError("invented breakdown")):
-			name = fetch.fetch_and_log()
+			name = fetch.fetch_and_log(self.company)
 
 		# The fetch rolls the transaction back before it writes the record, and with it this test's own setup, so
 		# the record is read by its name and not as the only one.
@@ -162,18 +182,18 @@ class FetchScheduleTest(FetchCase):
 	def test_two_calls_while_the_first_holds_the_lock_make_one_run(self):
 		self.entry()
 
-		fetch.scheduled()
-		fetch.scheduled()
+		self.scheduled()
+		self.scheduled()
 
 		self.assertEqual(len(self.records()), 1)
 
 	def test_a_run_that_finds_the_lock_taken_records_nothing(self):
-		lock = frappe.cache.lock(fetch.lock_key(), timeout=60, blocking=False)
+		lock = frappe.cache.lock(fetch.lock_key(self.company), timeout=60, blocking=False)
 		self.assertTrue(lock.acquire())
 		self.addCleanup(lock.release)
 		self.entry()
 
-		self.assertIsNone(fetch.fetch_and_log())
+		self.assertIsNone(fetch.fetch_and_log(self.company))
 
 		self.assertEqual(self.records(), [])
 		self.assertEqual(self.kimai_timesheets(), 0)

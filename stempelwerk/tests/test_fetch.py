@@ -157,7 +157,8 @@ class FetchCreatesTimesheetsTest(FetchCase):
 
 	def test_incomplete_settings_refuse_without_asking_kimai(self):
 		self.entry()
-		self.settings(company=None)
+		# The form refuses this, so it is written past it, as an older version or a repair on the database may leave it.
+		frappe.db.set_value("Kimai Connection", self.company, "start_date", None)
 
 		result = self.run_fetch()
 

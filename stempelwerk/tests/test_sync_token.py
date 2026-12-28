@@ -23,7 +23,7 @@ from stempelwerk.sync import reconcile, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import SYNC_PERMISSIONS, TOKEN
 from stempelwerk.tests.test_reconcile import out_of_use
-from stempelwerk.tests.test_sync_switch import ALL, NOTE, SWITCHES, SyncSwitchCase
+from stempelwerk.tests.test_sync_switch import ALL, NOTE, RELEASED_ONLY, SWITCHES, SyncSwitchCase
 
 MAPPING = "Kimai Mapping"
 LOG = "Kimai Sync Log"
@@ -43,7 +43,7 @@ class SyncTokenCase(SyncSwitchCase):
 		frappe.db.delete(LOG)
 		frappe.db.delete(ERROR_LOG)
 		self.switch(**dict.fromkeys(SWITCHES.values(), ALL))
-		self.assertEqual(frappe.get_single("Stempelwerk Settings").get_password("api_token"), TOKEN)
+		self.assertEqual(frappe.get_doc("Kimai Connection", self.company).get_password("api_token"), TOKEN)
 		self.addCleanup(frappe.cache.delete_value, run.LOCK)
 		developer_mode = frappe.conf.get("developer_mode")
 		frappe.conf.developer_mode = 1
@@ -113,12 +113,12 @@ class SuccessTest(SyncTokenCase):
 		self.kimai.add_activity("Invented Known Consulting")
 		site_data.activity_type("Invented Known Consulting")
 		self.one_of_each("Sent By The Run")
-		self.keep(run.run_locked())
+		self.keep(run.run_locked(self.company))
 		self.one_of_each("Sent By The Job")
-		self.keep(run.job())
+		self.keep(run.job(self.company))
 		self.one_of_each("Sent By The Scheduler")
-		self.keep(run.scheduled())
-		self.keep(run.run())
+		self.keep(self.scheduled())
+		self.keep(run.run(self.company))
 
 		self.assertEqual(len(self.kimai.customers), 3)
 		self.assertEqual(len(self.logs()), 3)
@@ -138,7 +138,7 @@ class FailureTest(SyncTokenCase):
 					)
 
 				with patch.object(site, "transport", failing):
-					result = self.keep(run.run_locked())
+					result = self.keep(run.run_locked(self.company))
 
 				self.assertEqual((result.stopped, result.failed), (code.value, 1))
 				self.assertEqual(result.outcomes[0].record, record)
@@ -174,7 +174,7 @@ class FailureTest(SyncTokenCase):
 				site_data.customer(f"Invented Customer Behind An Echo {number} Ltd")
 				self.answering(method, lambda fake, s=status, p=payload: fake.answer_next(s, p, headers))
 
-				result = self.keep(run.run_locked())
+				result = self.keep(run.run_locked(self.company))
 
 				self.assertEqual((result.failed, result.created), (1, 0))
 		refused = [
@@ -194,8 +194,8 @@ class FailureTest(SyncTokenCase):
 			site_data.activity_type(f"Invented Work Without Permission {number}")
 		self.kimai.revoke("create_activity")
 
-		result = self.keep(run.run_locked())
-		self.keep(run.scheduled())
+		result = self.keep(run.run_locked(self.company))
+		self.keep(self.scheduled())
 
 		# The fourth activity is left after three refusals of the call; the run itself does not end for them.
 		self.assertEqual((result.failed, result.stopped), (5, None))
@@ -205,9 +205,9 @@ class FailureTest(SyncTokenCase):
 	def test_a_refused_token_and_settings_without_an_address(self):
 		site_data.customer("Invented Customer Behind A Refused Token Ltd")
 		self.kimai.token = "another-invented-token-that-kimai-knows-instead"
-		refused = self.keep(run.run_locked())
-		frappe.db.set_single_value("Stempelwerk Settings", "kimai_url", "")
-		unconfigured = self.keep(run.run_locked())
+		refused = self.keep(run.run_locked(self.company))
+		frappe.db.set_value("Kimai Connection", self.company, "kimai_url", "")
+		unconfigured = self.keep(run.run_locked(self.company))
 
 		self.assertEqual((refused.stopped, unconfigured.stopped), ("token_refused", "not_configured"))
 		self.assert_no_token()
@@ -227,7 +227,7 @@ class QueueTimeoutTest(SyncTokenCase):
 		self.transport(timing_out)
 
 		with self.assertRaises(JobTimeoutException) as stopped:
-			run.job()
+			run.job(self.company)
 
 		self.keep("".join(traceback.format_exception(stopped.exception)))
 		(log,) = self.logs()
@@ -242,7 +242,7 @@ class QueueTimeoutTest(SyncTokenCase):
 			patch.object(mapping_site, "write_synced", side_effect=timeout),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.job()
+			run.job(self.company)
 
 		self.assertEqual([log.error_code for log in self.logs()], ["job_timeout"])
 		self.assert_no_token()
@@ -259,7 +259,7 @@ class UnforeseenTest(SyncTokenCase):
 		records = self.one_of_each("Crashing")
 
 		with patch.object(mapping_site, "write_synced", side_effect=self.crash()):
-			result = self.keep(run.run_locked())
+			result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(result.failed, 3)
 		self.assertEqual({one.code for one in result.outcomes}, {"unexpected_error", "customer_not_synced"})
@@ -281,7 +281,7 @@ class UnforeseenTest(SyncTokenCase):
 
 		self.transport(crashing)
 
-		result = self.keep(run.run_locked())
+		result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(result.outcomes[0].code, "unexpected_error")
 		self.assertTrue(self.error_logs())
@@ -290,8 +290,9 @@ class UnforeseenTest(SyncTokenCase):
 	def test_outside_the_notes_the_job_ends_with_an_error_that_does_not_hold_the_token(self):
 		self.one_of_each("Of A Crashing Run")
 
+		self.committed()
 		with patch.object(run, "run", side_effect=self.crash()), self.assertRaises(Exception) as ended:
-			run.job()
+			run.job(self.company)
 
 		# What the runner of the job gets, and writes to the Error Log with its traceback.
 		self.keep(str(ended.exception))
@@ -302,7 +303,7 @@ class UnforeseenTest(SyncTokenCase):
 		# The traceback is kept by the sync itself, without the token.
 		(kept,) = self.error_logs()
 		self.assertIn("invented crash that quotes its request", kept.error)
-		self.assertFalse(frappe.cache.lock(run.lock_key()).locked())
+		self.assertFalse(frappe.cache.lock(run.lock_key(self.company)).locked())
 		self.assert_no_token()
 
 	def test_an_error_without_the_token_ends_the_job_as_it_is(self):
@@ -310,7 +311,7 @@ class UnforeseenTest(SyncTokenCase):
 		crash = RuntimeError("invented crash")
 
 		with patch.object(run, "run", side_effect=crash), self.assertRaises(RuntimeError) as ended:
-			run.job()
+			run.job(self.company)
 
 		self.assertIs(ended.exception, crash)
 		self.assert_no_token()
@@ -319,7 +320,7 @@ class UnforeseenTest(SyncTokenCase):
 		self.one_of_each("Of A Run Whose Log Fails")
 
 		with patch.object(kimai_sync_log, "store", side_effect=self.crash()):
-			result = self.keep(run.run_locked())
+			result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(result.created, 3)
 		self.assertEqual(self.logs(), [])
@@ -336,7 +337,7 @@ class UnforeseenTest(SyncTokenCase):
 			patch.object(run, "_store", side_effect=self.crash()),
 			self.assertRaises(JobTimeoutException),
 		):
-			run.job()
+			run.job(self.company)
 
 		(kept,) = self.error_logs()
 		self.assertIn("invented crash that quotes its request", kept.error)
@@ -366,7 +367,7 @@ class UnforeseenTest(SyncTokenCase):
 				run, "configured_token", side_effect=RuntimeError("invented: no access to the settings")
 			),
 		):
-			result = self.keep(run.run_locked())
+			result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(result.failed, 3)
 		logs = self.error_logs()
@@ -380,7 +381,7 @@ class UnforeseenTest(SyncTokenCase):
 class ChangeOfAMappedRecordTest(SyncTokenCase):
 	def test_a_change_kimai_refuses_fails_or_answers_with_the_token_in_its_text(self):
 		records = self.one_of_each("Changed With A Token")
-		self.keep(run.run_locked())
+		self.keep(run.run_locked(self.company))
 		frappe.db.set_value("Customer", records["Customer"], "customer_name", "Invented Token Renamed Ltd")
 		frappe.db.set_value("Project", records["Project"], "project_name", "Invented Token Renamed Project")
 		for doctype, kind in (("Customer", "Customer"), ("Project", "Project")):
@@ -409,7 +410,7 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 
 		self.transport(transport)
 
-		result = self.keep(run.run_locked())
+		result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(
 			[(one.kind, one.result, one.code) for one in result.outcomes],
@@ -429,7 +430,7 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 		mask of the client the token would stand there, so this is the part of the test that can fail. Of a 403 the
 		client reads the status alone, whatever its body and its headers say."""
 		records = self.one_of_each("Hidden With A Token")
-		self.keep(run.run_locked())
+		self.keep(run.run_locked(self.company))
 		for doctype, kind in (("Customer", "Customer"), ("Activity Type", "Activity")):
 			frappe.db.set_value(doctype, records[kind], "disabled", 1)
 			frappe.get_doc(doctype, records[kind]).save(ignore_permissions=True)
@@ -457,7 +458,7 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 
 		self.transport(transport)
 
-		result = self.keep(run.run_locked())
+		result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(
 			[(one.kind, one.result, one.code) for one in result.outcomes],
@@ -470,14 +471,14 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 
 	def test_a_hide_of_a_deleted_record_that_fails_with_the_token_in_its_text(self):
 		records = self.one_of_each("Deleted With A Token")
-		self.keep(run.run_locked())
+		self.keep(run.run_locked(self.company))
 		frappe.delete_doc("Activity Type", records["Activity"], ignore_permissions=True)
 		self.answering(
 			"PATCH",
 			lambda fake: fake.answer_next(500, {"code": 500, "message": f"Broken for Bearer {TOKEN}"}),
 		)
 
-		result = self.keep(run.run_locked())
+		result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(
 			[(one.kind, one.result, one.code) for one in result.outcomes],
@@ -488,7 +489,7 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 
 	def test_a_part_of_a_change_that_fails_with_the_token_in_its_text_and_the_refusals_of_the_switches(self):
 		records = self.one_of_each("Parts With A Token")
-		self.keep(run.run_locked())
+		self.keep(run.run_locked(self.company))
 		self.switch(**dict.fromkeys(SWITCHES.values(), ALL), sync_create=0, sync_hide=0)
 		site_data.activity_type("Invented Uncreated With A Token Consulting")
 		frappe.db.set_value(
@@ -507,7 +508,7 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 			),
 		)
 
-		result = self.keep(run.run_locked())
+		result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(
 			[(one.kind, one.result, one.code) for one in result.outcomes],
@@ -517,19 +518,19 @@ class ChangeOfAMappedRecordTest(SyncTokenCase):
 		self.assert_no_token()
 
 	def test_a_hide_for_a_release_taken_away_that_fails_with_the_token_in_its_text(self):
-		self.switch(**dict.fromkeys(SWITCHES.values(), "Released only"))
+		self.switch(**dict.fromkeys(SWITCHES.values(), RELEASED_ONLY))
 		activity = site_data.activity_type("Invented Unreleased With A Token Consulting")
-		frappe.db.set_value("Activity Type", activity, "stempelwerk_sync_to_kimai", 1)
+		self.give_release("Activity Type", activity)
 		frappe.get_doc("Activity Type", activity).save(ignore_permissions=True)
-		self.keep(run.run_locked())
-		frappe.db.set_value("Activity Type", activity, "stempelwerk_sync_to_kimai", 0)
+		self.keep(run.run_locked(self.company))
+		self.take_release("Activity Type", activity)
 		frappe.get_doc("Activity Type", activity).save(ignore_permissions=True)
 		self.answering(
 			"PATCH",
 			lambda fake: fake.answer_next(500, {"code": 500, "message": f"Broken for Bearer {TOKEN}"}),
 		)
 
-		result = self.keep(run.run_locked())
+		result = self.keep(run.run_locked(self.company))
 
 		self.assertEqual(
 			[(one.kind, one.result, one.code) for one in result.outcomes],
@@ -550,8 +551,8 @@ class ReconciliationTest(SyncTokenCase):
 		self.kimai.add_customer("Invented Reconciled With A Token Customer Ltd")
 		self.one_of_each("Reconciled With A Token")
 
-		self.keep(repr(reconcile.plan()))
-		result = self.keep(reconcile.carry_out())
+		self.keep(repr(reconcile.plan(self.company)))
+		result = self.keep(reconcile.carry_out(self.company))
 
 		self.assertEqual((result.mapped, result.created), (1, 2))
 		self.assertEqual(len(self.logs()), 1)
@@ -579,7 +580,7 @@ class ReconciliationTest(SyncTokenCase):
 
 		self.transport(transport)
 
-		result = self.keep(reconcile.carry_out())
+		result = self.keep(reconcile.carry_out(self.company))
 
 		self.assertEqual(
 			[(one.kind, one.result, one.code) for one in result.outcomes],
@@ -605,7 +606,7 @@ class ReconciliationTest(SyncTokenCase):
 
 		for call in (reconcile.plan, reconcile.carry_out):
 			with self.assertRaises(Exception) as ended:
-				call()
+				call(self.company)
 			self.keep(str(ended.exception) + repr(ended.exception) + str(vars(ended.exception)))
 			self.keep("".join(traceback.format_exception(ended.exception)))
 		self.keep(site.describe(ended.exception))
@@ -618,7 +619,7 @@ class ReconciliationTest(SyncTokenCase):
 		crash = RuntimeError(f"invented crash that quotes its request: {ECHO}")
 
 		with patch.object(mapping_site, "write_synced", side_effect=crash):
-			result = self.keep(reconcile.carry_out())
+			result = self.keep(reconcile.carry_out(self.company))
 
 		self.assertEqual({one.code for one in result.outcomes}, {"unexpected_error", "customer_not_synced"})
 		logs = self.error_logs()
