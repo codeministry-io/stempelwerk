@@ -10,6 +10,7 @@ from frappe.tests import IntegrationTestCase
 
 from stempelwerk import install, timesheet_fields
 from stempelwerk.tests import site_data
+from stempelwerk.timesheet_events import APP_WRITES
 from stempelwerk.timesheet_fields import (
 	DOCTYPE,
 	ENTRY_KEY,
@@ -61,6 +62,7 @@ def timesheet(kimai_id: str | None = None, entry_key: str | None = None):
 		doc.set(KIMAI_ID, kimai_id)
 		doc.set(ENTRY_KEY, entry_key)
 		doc.set(STATE, State.UNMAPPED)
+		doc.flags[APP_WRITES] = True
 	return doc.insert(ignore_permissions=True, ignore_mandatory=True)
 
 

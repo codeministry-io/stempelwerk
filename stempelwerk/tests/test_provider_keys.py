@@ -5,6 +5,7 @@ import frappe
 
 from stempelwerk import keys
 from stempelwerk.tests.two_connections import TwoConnectionsCase
+from stempelwerk.timesheet_events import APP_WRITES
 from stempelwerk.timesheet_fields import COMPANY, ENTRY_KEY, KIMAI_ID, PROVIDER
 
 OTHER = "Invented Clock"
@@ -21,6 +22,8 @@ class ProviderKeysTest(TwoConnectionsCase):
 				ENTRY_KEY: keys.entry_key(OTHER, "invented-instance", entry_id),
 			}
 		)
+		# As the fetch of that provider would write it: from anyone else these fields are not taken.
+		doc.flags[APP_WRITES] = True
 		return doc.insert(ignore_mandatory=True)
 
 	def test_both_stand_side_by_side_and_the_fetch_leaves_the_other_alone(self):

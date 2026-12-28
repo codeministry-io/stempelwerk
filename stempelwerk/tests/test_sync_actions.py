@@ -83,7 +83,8 @@ class ActionSwitchesTest(ActionsCase):
 	def test_an_action_nobody_ever_saved_is_on_and_a_saved_one_is_read_as_it_was_saved(self):
 		other = site_data.second_company()
 		self.assertEqual([site.sync_action(other, action) for action in ACTIONS], [True] * 3)
-		site_data.connection(other)
+		# A Kimai of its own: one that is shared asks for a token.
+		site_data.connection(other, kimai_url="https://kimai-other.example.com")
 		self.assertEqual([site.sync_action(other, action) for action in ACTIONS], [True] * 3)
 
 		self.actions(**dict.fromkeys(ACTIONS, 0))

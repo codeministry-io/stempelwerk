@@ -125,9 +125,15 @@ class SyncSwitchCase(IntegrationTestCase):
 		"""The release of a record for a connection, without the note the release of the desk leaves with it."""
 		company = company or self.company
 		if not site.released(company, doctype, name):
-			frappe.get_doc(
-				{"doctype": RELEASE, "company": company, "reference_doctype": doctype, "reference_name": name}
-			).insert(ignore_permissions=True)
+			with patch.object(sync_hooks, "note_for"):
+				frappe.get_doc(
+					{
+						"doctype": RELEASE,
+						"company": company,
+						"reference_doctype": doctype,
+						"reference_name": name,
+					}
+				).insert(ignore_permissions=True)
 
 	def take_release(self, doctype: str, name: str, company: str | None = None) -> None:
 		frappe.db.delete(

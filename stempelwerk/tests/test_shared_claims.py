@@ -7,6 +7,7 @@ from unittest.mock import patch
 import frappe
 
 from stempelwerk.kimai import site
+from stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection import KimaiConnection
 from stempelwerk.tests.shared_connections import SharedKimaiCase
 from stempelwerk.timesheet_fields import COMPANY
 
@@ -60,3 +61,15 @@ class SharedClaimsTest(SharedKimaiCase):
 		with patch.object(site, "customers_of", wraps=site.customers_of) as read:
 			self.change(self.a, kimai_customers=self.rows(self.a.kimai_customer))
 		self.assertTrue(read.call_args.kwargs.get("for_update"))
+
+	def test_a_connection_saved_in_between_is_seen_and_asked_about(self):
+		"""The plain read of a transaction does not show what another one committed since; the locking one does."""
+		shared = KimaiConnection._shared_instance
+
+		def late(doc, *, for_update=False):
+			return shared(doc, for_update=True) if for_update else None
+
+		with patch.object(KimaiConnection, "_shared_instance", late):
+			self.assertRaises(frappe.ValidationError, self.join)
+			doc = self.join(api_token=self.b.token)
+		self.assertEqual(site.siblings(self.b.company), [doc.name])

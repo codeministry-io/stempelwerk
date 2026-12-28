@@ -18,6 +18,23 @@ class ConnectionTokenTest(TwoConnectionsCase):
 		allowed = {(side.kimai.address, side.token) for side in self.sides}
 		self.assertEqual({(r.base_url, r.token) for r in self.network.requests}, allowed)
 
+	def test_a_save_that_asks_a_new_address_never_sends_the_stored_token_there(self):
+		"""A save asks Kimai about the customers it names. An emptied token lets a new address pass the rules, and one
+		of asterisks with a blank is no kept one to them, so neither may bring the stored token back."""
+		frappe.db.delete("Kimai Mapping", {"company": self.a.company})
+		row = {"kimai_customer_id": 4711, "kimai_customer_name": "Invented Customer"}
+		self.network.requests.clear()
+		for token in ("", None, "*****", " *****"):
+			with self.subTest(token=token), self.assertRaises(frappe.ValidationError):
+				self.change(
+					self.a,
+					enabled=0,
+					kimai_url="https://elsewhere.example.com",
+					api_token=token,
+					kimai_customers=[row],
+				)
+			self.assertNotIn(self.a.token, [request.token for request in self.network.requests])
+
 	def test_no_log_and_no_status_names_a_token(self):
 		self.network.down(self.b.kimai)
 		for side in self.sides:

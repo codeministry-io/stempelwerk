@@ -1,10 +1,14 @@
 """Kimai Connection: one document per company, named like it. The company stays, and a renamed company takes its
 connection along. All data is invented."""
 
+from unittest.mock import patch
+
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from stempelwerk.kimai import site
 from stempelwerk.tests import site_data
+from stempelwerk.tests.fake_kimai import FakeKimai
 
 DOCTYPE = "Kimai Connection"
 TOKEN = "invented-token-of-a-connection"
@@ -16,6 +20,11 @@ class ConnectionCase(IntegrationTestCase):
 		frappe.set_user("Administrator")
 		self.first = site_data.company()
 		self.second = site_data.second_company()
+		# The second connection to one Kimai is made only with a token that Kimai accepts.
+		self.kimai = FakeKimai(token=TOKEN, base_url="https://kimai.example.com")
+		hook = patch.object(site, "transport", self.kimai.transport())
+		hook.start()
+		self.addCleanup(hook.stop)
 
 	def tearDown(self):
 		frappe.set_user("Administrator")

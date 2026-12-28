@@ -723,6 +723,8 @@ class FormScriptTest(PlanCase):
 				"stempelwerk.api.sync_plan",
 				"stempelwerk.api.sync_confirm",
 				"stempelwerk.api.sync_now",
+				# Asked of the connection itself, and none of the methods of the page.
+				"stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection.sharing",
 			},
 		)
 		for name in SYNC_METHODS:
