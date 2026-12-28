@@ -22,12 +22,13 @@
  "fields": [
   {
    "fieldname": "company",
-   "fieldtype": "Data",
+   "fieldtype": "Link",
    "label": "Company",
+   "options": "Company",
    "in_standard_filter": 1,
    "in_list_view": 1,
    "read_only": 1,
-   "description": "The company whose connection the record goes to, as plain text; the Connection ID decides."
+   "description": "The company whose connection the record goes to; the Connection ID decides."
   },
   {
    "fieldname": "provider",

@@ -56,6 +56,9 @@ _RELEASE_FORM = [_RELEASE, "public/js/release/record.js"]
 doctype_list_js = {"Customer": _RELEASE_LIST, "Project": _RELEASE_LIST, "Activity Type": _RELEASE_LIST}
 doctype_js = {"Customer": _RELEASE_FORM, "Project": _RELEASE_FORM, "Activity Type": _RELEASE_FORM}
 
+# A migration that failed is not skipped: the app would go on without the keys of its own rows.
+never_skip_patches = ["stempelwerk.patches.v0_4.connections"]
+
 doc_events = {
 	"Company": {
 		"before_rename": f"{_CONNECTION}.company_merging",

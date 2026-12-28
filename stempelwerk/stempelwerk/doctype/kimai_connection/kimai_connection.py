@@ -62,6 +62,7 @@ class KimaiConnection(Document):
 		if not self.is_new():
 			# Frappe puts the company back to the name after this method, so the rules must see that one.
 			self.company = self.name
+		self.provider = keys.KIMAI
 		before = self.get_doc_before_save()
 		self._keep_own_fields(before)
 		checked = check(

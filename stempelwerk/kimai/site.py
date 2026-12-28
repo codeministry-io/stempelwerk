@@ -43,6 +43,8 @@ def client(company: str) -> KimaiClient:
 	import frappe
 	from frappe import _
 
+	if migration_pending():
+		frappe.throw(messages.migration_pending_text(_))
 	doc = connection(company)
 	if not (doc.kimai_url or "").strip():
 		frappe.throw(
@@ -59,6 +61,19 @@ def client(company: str) -> KimaiClient:
 			)
 		)
 	return client_for(doc.kimai_url, token)
+
+
+def migration_pending() -> bool:
+	"""Whether the site holds a Timesheet or a mapping of version 0.3.0 that belongs to no connection yet, because its
+	migration found no company. Whoever talked to Kimai then would import, create or hide what is there already."""
+	import frappe
+
+	from stempelwerk.timesheet_fields import ENTRY_KEY, KIMAI_ID
+
+	return bool(
+		frappe.db.exists("Timesheet", {KIMAI_ID: ["is", "set"], ENTRY_KEY: ["is", "not set"]})
+		or frappe.db.exists("Kimai Mapping", {"mapping_key": ["is", "not set"]})
+	)
 
 
 def client_for(address: str, token: str) -> KimaiClient:

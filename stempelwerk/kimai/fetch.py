@@ -538,6 +538,8 @@ def _run(settings, token, started, caught_up: list):
 				"The Kimai connection is incomplete: fetching needs the Kimai address, the API token and the start date."
 			),
 		)
+	if site.migration_pending():
+		return _failed(started, "migration_pending", messages.migration_pending_text(_))
 	try:
 		table = mapping_table(settings.company)
 	except MappingError:

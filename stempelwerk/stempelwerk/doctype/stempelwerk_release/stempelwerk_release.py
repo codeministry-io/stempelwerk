@@ -32,6 +32,10 @@ class StempelwerkRelease(Document):
 	def validate(self):
 		if self.reference_doctype not in KINDS:
 			frappe.throw(_("Only a customer, a project or an activity type can be released."))
+		if self.reference_doctype == "Project" and self.company != frappe.db.get_value(
+			"Project", self.reference_name, "company"
+		):
+			frappe.throw(_("A project can be released only for the connection of its own company."))
 		self.provider = keys.KIMAI
 		self.release_key = keys.release_key(
 			self.provider, self.company, self.reference_doctype, self.reference_name

@@ -206,6 +206,12 @@ def undistributed_text(kimai_id: int, name: str, entries: int, _: Translate) -> 
 	return _("Kimai customer {0} is in no connection, {1} entries wait: {2}").format(kimai_id, entries, name)
 
 
+def migration_pending_text(_: Translate) -> str:
+	return _(
+		"The Timesheets and mappings of version 0.3.0 belong to no Kimai connection yet, so nothing is exchanged with Kimai. The Error Log of the update says how to finish the migration."
+	)
+
+
 def export_mark_text(_: Translate) -> str:
 	"""What "Check Connection" says about the export mark: Kimai 2.74.0 cannot be asked without toggling it."""
 	return _(

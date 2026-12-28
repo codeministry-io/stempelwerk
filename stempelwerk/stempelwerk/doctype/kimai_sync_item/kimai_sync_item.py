@@ -57,7 +57,7 @@ class KimaiSyncItem(Document):
 
 		action: DF.Literal["Upsert", "Hide"]
 		changes: DF.Int
-		company: DF.Data | None
+		company: DF.Link | None
 		connection_id: DF.Data | None
 		error_code: DF.Data | None
 		kimai_id: DF.Int

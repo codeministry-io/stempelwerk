@@ -12,6 +12,7 @@
   "company",
   "column_break_company",
   "enabled",
+  "provider",
   "section_connection",
   "kimai_url",
   "column_break_connection",
@@ -79,6 +80,15 @@
    "default": "0",
    "description": "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.",
    "in_list_view": 1
+  },
+  {
+   "fieldname": "provider",
+   "fieldtype": "Data",
+   "label": "Provider",
+   "default": "Kimai",
+   "description": "The time tracking system this connection leads to.",
+   "read_only": 1,
+   "no_copy": 1
   },
   {
    "fieldname": "section_connection",
