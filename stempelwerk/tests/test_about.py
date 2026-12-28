@@ -239,3 +239,11 @@ def test_the_card_is_720_pixels_wide_at_most_and_its_links_are_rows_of_44_on_a_p
 		selector.startswith(".stempelwerk-about")
 		for selector in re.findall(r"^\t?([.#\w][^{};:]*) \{$", css, re.M)
 	)
+
+
+def test_a_link_of_the_page_shows_that_it_has_the_focus():
+	# The desk takes the outline of a link away, and the five links are all a keyboard reaches on the page.
+	style = PAGE.with_suffix(".css").read_text(encoding="utf-8")
+	rule = re.search(r"\.stempelwerk-about\.stempelwerk-about a:focus-visible \{([^}]*)\}", style)
+	assert rule
+	assert "outline: 2px solid" in rule[1]
