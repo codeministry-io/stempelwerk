@@ -13,6 +13,7 @@ frappe.ui.form.on("Kimai Connection", {
 	refresh(frm) {
 		// What a former refresh asked for must not be shown on what the form holds now.
 		frm.stempelwerk_request = (frm.stempelwerk_request || 0) + 1;
+		show_company(frm);
 		show_failure(frm);
 		show_sharing(frm);
 		// The server refuses everyone who may not change the connection; the buttons are hidden from them as well.
@@ -29,6 +30,23 @@ frappe.ui.form.on("Kimai Connection", {
 		frm.add_custom_button(__("Sync master data now"), () => sync_saved(frm, () => sync_now(frm.doc.name)), group);
 	},
 });
+
+// The desk hides the field a name is made of once the document is saved, each time it draws the fields
+// (frappe/public/js/frappe/form/form.js:826-836 at v16.68.0). Whose connection this is belongs at the top of it.
+function show_company(frm) {
+	frm.toggle_display("company", true);
+}
+
+// Call a method of the document. The desk draws the fields anew before it hands on the answer.
+function ask(frm, { callback, ...options }) {
+	frm.call({
+		...options,
+		callback: (r) => {
+			show_company(frm);
+			callback(r);
+		},
+	});
+}
 
 // Whether an answer still belongs to what the form shows: the form of the desk shows one document after the other.
 function still_shown(frm) {
@@ -86,7 +104,7 @@ function check_connection(frm) {
 
 function ask_kimai(frm) {
 	// A refusal comes back as an error, which frappe.call shows as a red message with its title.
-	frm.call({
+	ask(frm, {
 		method: "check_connection",
 		doc: frm.doc,
 		freeze: true,
@@ -117,7 +135,7 @@ function move_address(frm) {
 			],
 			primary_action_label: __("Move connection"),
 			primary_action: ({ kimai_url, api_token }) => {
-				frm.call({
+				ask(frm, {
 					method: "move_address",
 					doc: frm.doc,
 					args: { kimai_url, api_token },
@@ -158,7 +176,7 @@ function show_sharing(frm) {
 	show_customers(frm, false);
 	if (frm.is_new() || !frm.doc.kimai_url) return;
 	const current = still_shown(frm);
-	frm.call({
+	ask(frm, {
 		method: "sharing",
 		doc: frm.doc,
 		callback: (r) => {
@@ -193,7 +211,7 @@ function show_customers(frm, shared) {
 }
 
 function choose_customers(frm) {
-	frm.call({
+	ask(frm, {
 		method: "kimai_customer_choices",
 		doc: frm.doc,
 		freeze: true,
