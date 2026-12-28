@@ -24,6 +24,8 @@ from frappe.utils.nestedset import get_root_of
 COMPANY = "Stempelwerk Test Company"
 # The abbreviation is unique across companies and ends every account name, so it is unlikely to meet a real one.
 ABBREVIATION = "SWTC"
+SECOND_COMPANY = "Stempelwerk Second Test Company"
+SECOND_ABBREVIATION = "SW2C"
 COUNTRY = "Germany"
 CURRENCY = "EUR"
 CUSTOMER = "Stempelwerk Test Customer"
@@ -33,27 +35,33 @@ EMPLOYEE = "Stempelwerk Test Employee"
 
 
 def before_tests() -> None:
-	"""Make the company once for the whole run and keep it."""
+	"""Make the two companies once for the whole run and keep them."""
 	company()
+	second_company()
 	frappe.db.commit()
 
 
-def company() -> str:
+def company(name: str = COMPANY, abbreviation: str = ABBREVIATION) -> str:
 	"""The test company in EUR on the standard chart of accounts, created with the setup wizard's preset records
 	when it is missing."""
-	if not frappe.db.exists("Company", COMPANY):
+	if not frappe.db.exists("Company", name):
 		_presets()
 		frappe.get_doc(
 			{
 				"doctype": "Company",
-				"company_name": COMPANY,
-				"abbr": ABBREVIATION,
+				"company_name": name,
+				"abbr": abbreviation,
 				"country": COUNTRY,
 				"default_currency": CURRENCY,
 				"chart_of_accounts": "Standard",
 			}
 		).insert(ignore_permissions=True)
-	return COMPANY
+	return name
+
+
+def second_company() -> str:
+	"""A second company beside the test company, for what must stay apart between two companies."""
+	return company(SECOND_COMPANY, SECOND_ABBREVIATION)
 
 
 def _leaf(doctype: str, name_field: str, parent_field: str) -> str:
