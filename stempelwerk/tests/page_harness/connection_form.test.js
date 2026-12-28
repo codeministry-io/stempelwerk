@@ -15,6 +15,11 @@ test("the actions are understood without their group, which a phone may not show
 	expect(Object.keys(menu)).toEqual(["Move to a new Kimai address"]);
 });
 
+test("the company stays in sight on a saved connection, where the desk hides the field a name is made of", () => {
+	expect(desk().frm.shown).toEqual({ company: true });
+	expect(desk({ write: 0 }).frm.shown).toEqual({ company: true });
+});
+
 test("only a System Manager is offered the sync, and who may only read is offered nothing", () => {
 	const manager = desk({ roles: ["Accounts Manager"] });
 	expect(Object.keys(manager.buttons)).toEqual(["Check Connection"]);

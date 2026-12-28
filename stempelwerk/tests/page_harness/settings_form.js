@@ -336,6 +336,8 @@ export function form(desk, { doctype, doc, write = 1, is_new = false, dirty = fa
 			frm.reloads += 1;
 		},
 		call: (options) => desk.frappe.call(options),
+		shown: {},
+		toggle_display: (field, on) => (frm.shown[field] = on),
 		add_custom_button: (label, action, group) => {
 			buttons[label] = action;
 			groups[label] = group;
