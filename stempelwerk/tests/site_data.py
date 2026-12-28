@@ -64,6 +64,14 @@ def second_company() -> str:
 	return company(SECOND_COMPANY, SECOND_ABBREVIATION)
 
 
+def _company(name: str) -> None:
+	"""The company a record is made for, one of the two test companies."""
+	if name == SECOND_COMPANY:
+		second_company()
+	else:
+		company()
+
+
 def _leaf(doctype: str, name_field: str, parent_field: str) -> str:
 	"""A record of a tree DocType that is no group. ERPNext refuses a group where a customer names its Customer
 	Group, so the root will not do; the presets bring leaves, and a site without any gets one made under the root."""
@@ -107,15 +115,14 @@ def customer(name: str = CUSTOMER, *, disabled: bool = False) -> str:
 	)
 
 
-def project(name: str = PROJECT, customer: str | None = None) -> str:
-	"""A project of the test company, for `customer` when given. Found again by its project name and company."""
-	existing = frappe.db.get_value("Project", {"project_name": name, "company": company()}, "name")
+def project(name: str = PROJECT, customer: str | None = None, company: str = COMPANY) -> str:
+	"""A project of the test company, or of `company`, for `customer` when given. Found again by its project name and company."""
+	_company(company)
+	existing = frappe.db.get_value("Project", {"project_name": name, "company": company}, "name")
 	if existing:
 		return existing
 	return (
-		frappe.get_doc(
-			{"doctype": "Project", "project_name": name, "company": company(), "customer": customer}
-		)
+		frappe.get_doc({"doctype": "Project", "project_name": name, "company": company, "customer": customer})
 		# As before this module: a naming series or other project settings of a site are not what the tests are
 		# about.
 		.insert(ignore_permissions=True, ignore_mandatory=True)
@@ -130,10 +137,11 @@ def activity_type(name: str = ACTIVITY_TYPE) -> str:
 	return name
 
 
-def employee(name: str = EMPLOYEE) -> str:
-	"""An active employee of the test company with `name` as the first name, found again by it. The naming series
+def employee(name: str = EMPLOYEE, company: str = COMPANY) -> str:
+	"""An active employee of the test company, or of `company`, with `name` as the first name, found again by it. The naming series
 	gives the name, so the returned name is not `name`."""
-	existing = frappe.db.get_value("Employee", {"first_name": name, "company": company()}, "name")
+	_company(company)
+	existing = frappe.db.get_value("Employee", {"first_name": name, "company": company}, "name")
 	if existing:
 		return existing
 	return (
@@ -141,7 +149,7 @@ def employee(name: str = EMPLOYEE) -> str:
 			{
 				"doctype": "Employee",
 				"first_name": name,
-				"company": company(),
+				"company": company,
 				"gender": frappe.db.get_value("Gender", {}, "name", order_by="creation asc"),
 				"date_of_birth": "1990-04-12",
 				"date_of_joining": "2026-01-05",
