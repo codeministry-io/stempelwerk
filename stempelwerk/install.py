@@ -15,7 +15,6 @@ from collections.abc import Mapping
 import frappe
 
 from stempelwerk import timesheet_fields
-from stempelwerk.sync import fields as sync_fields
 
 APP = "stempelwerk"
 MODULE = "Stempelwerk"
@@ -84,8 +83,6 @@ TRACES = (
 # so they are tested without a bench.
 CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {
 	timesheet_fields.DOCTYPE: timesheet_fields.FIELDS,
-	# The check field "Sync to Kimai" on Customer, Project and Activity Type.
-	**sync_fields.FIELDS,
 }
 
 

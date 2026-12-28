@@ -26,10 +26,11 @@ from stempelwerk import install, keys
 from stempelwerk.settings_rules import SyncMode, is_ticked
 from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import UPSERT
 from stempelwerk.sync import rules
-from stempelwerk.sync.fields import FIELD
 from stempelwerk.sync.hooks import KINDS
 
 CUSTOMER, PROJECT = "Customer", "Project"
+# The check field "Sync to Kimai" of 0.3.0, with which a person released a record.
+FIELD = "stempelwerk_sync_to_kimai"
 
 
 @dataclass(frozen=True, slots=True)

@@ -237,8 +237,8 @@ def record_text(code: object, _: Translate) -> str:
 			)
 		case "create_switched_off":
 			return _(
-				"Kimai does not hold this record yet, and Create in Kimai is switched off in the Stempelwerk "
-				"Settings. The record is created once the switch is on."
+				"Kimai does not hold this record yet, and Create in Kimai is switched off in the Kimai "
+				"connection. The record is created once the switch is on."
 			)
 		case "update_switched_off":
 			return _(
@@ -248,7 +248,7 @@ def record_text(code: object, _: Translate) -> str:
 		case "hide_switched_off":
 			return _(
 				"The record is to be hidden or shown in Kimai, and Hide and show in Kimai is switched off in the "
-				"Stempelwerk Settings. That is done once the switch is on."
+				"Kimai connection. That is done once the switch is on."
 			)
 		case "kimai_record_gone":
 			return _(
