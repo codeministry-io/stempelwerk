@@ -45,7 +45,10 @@ company is set and the migration was run again. The steps are in `docs/app.md` u
   appear.
 - On Timesheet, the fields "Provider" and "Imported for", and the hidden "Entry Key", which keeps an entry from being
   stored twice.
-- User Permissions on Company apply to everything the app shows and starts, realtime events included.
+- User Permissions on Company apply to everything the app shows and starts, realtime events included. The stored company
+  of a document decides, whatever a request names.
+- A connection that joins the Kimai of another one needs a token Kimai accepts, and can name only customers Kimai shows
+  to that token.
 - The methods `release`, `withdraw` and `releases` of `stempelwerk.api`.
 - The reasons "Project of other Company" and "Employee of other Company" on an unmapped Timesheet, and the sync code
   `customer_not_released`.
@@ -68,6 +71,9 @@ company is set and the migration was run again. The steps are in `docs/app.md` u
 - "Kimai ID" on Timesheet is no longer unique, since two Kimais may use the same id. New mappings are named after their
   connection; existing ones keep their names.
 - A connection that has Timesheets or mappings can be neither deleted nor led to another Kimai.
+- The fields of the app on Timesheet are written by the app alone. A value sent with a Timesheet over the API or a Data
+  Import is not taken.
+- Permissions a site had set for the Stempelwerk Settings are carried over to the Kimai Connections and reported.
 - The assumptions about the Kimai API are checked against Kimai 2.77.0. CI runs Frappe v16.68.0 and ERPNext v16.64.1.
 
 ### Removed
