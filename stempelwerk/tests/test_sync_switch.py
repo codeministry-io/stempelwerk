@@ -4,6 +4,7 @@ Kimai: saving, renaming and deleting a record sends no request and leaves no not
 switched on, saving a record of it leaves exactly one note, a Kimai Sync Item, and still sends nothing: Kimai is never
 called inside a save. The fake Kimai keeps every request it receives, and there is none. All data is invented."""
 
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import frappe
@@ -95,9 +96,14 @@ class SyncSwitchCase(IntegrationTestCase):
 
 	def scheduled(self) -> None:
 		"""The cron entry and, behind it, the jobs it handed to the queue, as a worker takes them."""
-		jobs = []
-		with patch.object(frappe, "enqueue", lambda method, **options: jobs.append((method, options))):
+		jobs, committed = [], []
+		with (
+			patch.object(frappe, "enqueue", lambda method, **options: jobs.append((method, options))),
+			patch.object(frappe.db, "after_commit", SimpleNamespace(add=committed.append)),
+		):
 			run.scheduled()
+			for callback in committed:
+				callback()
 		for method, options in jobs:
 			self.assertEqual(method, run.JOB_METHOD)
 			run.job(options["company"])

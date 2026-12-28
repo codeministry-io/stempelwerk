@@ -4,9 +4,12 @@ method of the app, not over a document or a list, and not in an event."""
 from unittest.mock import patch
 
 import frappe
+import frappe.client
+from frappe.desk.form.save import savedocs
 
 from stempelwerk import api, api_contract
 from stempelwerk.kimai import fetch
+from stempelwerk.stempelwerk.doctype.kimai_connection import kimai_connection
 from stempelwerk.sync import run
 from stempelwerk.tests.release_case import ReleaseCase
 
@@ -124,7 +127,6 @@ class CompanyPermissionsTest(ReleaseCase):
 		calls = {
 			"check_connection": {},
 			"kimai_customer_choices": {},
-			"sharing": {},
 			"move_address": {"kimai_url": "https://new.example.com", "api_token": "invented-new-token"},
 		}
 		requests = len(self.b.kimai.requests)
@@ -136,6 +138,35 @@ class CompanyPermissionsTest(ReleaseCase):
 				)
 				getattr(doc, method)(**values)
 		self.assertEqual(len(self.b.kimai.requests), requests)
+
+	def test_whether_a_kimai_is_shared_is_not_said_of_the_other_connection(self):
+		with self.assertRaises(frappe.PermissionError):
+			kimai_connection.sharing(self.other)
+		self.assertEqual(kimai_connection.sharing(self.a.company), {"shared": False})
+
+	def test_no_company_a_request_names_opens_a_document_of_the_other_one(self):
+		"""The right is asked about the document as it is stored: a request may put its own company, or none, into the
+		field Frappe looks at."""
+		for doctype in OWN:
+			name = self.foreign[doctype][0]
+			before = frappe.db.get_value(doctype, name, "*", as_dict=True)
+			for company in (self.a.company, "", None):
+				sent = frappe.get_doc(doctype, name).as_dict()
+				sent["company"] = company
+				ways = {
+					"set_value": lambda sent=sent: frappe.client.set_value(
+						sent.doctype, sent.name, {"company": sent.company, "provider": "Invented"}
+					),
+					"save": lambda sent=sent: frappe.client.save(frappe.as_json(sent)),
+					"savedocs": lambda sent=sent: savedocs(frappe.as_json(sent), "Save"),
+				}
+				for way, call in ways.items():
+					with (
+						self.subTest(doctype=doctype, company=company, way=way),
+						self.assertRaises(frappe.PermissionError),
+					):
+						call()
+			self.assertEqual(frappe.db.get_value(doctype, name, "*", as_dict=True), before)
 
 	def test_no_event_about_the_other_company_reaches_the_user(self):
 		frappe.set_user("Administrator")

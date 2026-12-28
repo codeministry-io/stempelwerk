@@ -2,6 +2,7 @@
 
 import frappe
 
+from stempelwerk.stempelwerk.doctype.kimai_connection import kimai_connection
 from stempelwerk.tests.shared_connections import SharedKimaiCase
 from stempelwerk.timesheet_fields import KIMAI_ID
 
@@ -35,7 +36,7 @@ class SharedInstanceTest(SharedKimaiCase):
 
 	def test_the_form_learns_that_the_kimai_is_shared_and_which_customers_are_taken(self):
 		doc = frappe.get_doc("Kimai Connection", self.a.company)
-		self.assertEqual(doc.sharing(), {"shared": True})
+		self.assertEqual(kimai_connection.sharing(doc.name), {"shared": True})
 		choices = {one["id"]: one for one in doc.kimai_customer_choices()}
 		self.assertEqual(
 			{one: choices[one]["taken"] for one in choices},

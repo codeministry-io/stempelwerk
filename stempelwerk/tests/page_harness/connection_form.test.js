@@ -5,6 +5,7 @@ import { expect, test } from "bun:test";
 
 import { LIST, desk, settled, stand_in } from "./settings_form.js";
 
+const SHARING = "stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection.sharing";
 const SHARED = "Another connection uses this Kimai too. Only entries of the customers listed here are imported.";
 
 test("the actions are understood without their group, which a phone may not show", () => {
@@ -23,7 +24,7 @@ test("the company stays in sight on a saved connection, where the desk hides the
 test("the company stays in sight after every answer of the document, which draws the fields anew", () => {
 	const { answer, buttons, calls, frm } = desk({ doc: { kimai_url: "https://kimai.example.com" } });
 	buttons["Check Connection"]();
-	expect(calls.map(({ method }) => method)).toEqual(["sharing", "check_connection"]);
+	expect(calls.map(({ method }) => method)).toEqual([SHARING, "check_connection"]);
 	for (const call of calls) {
 		answer(call, undefined);
 		expect(frm.shown).toEqual({ company: true });
@@ -151,9 +152,10 @@ async function shared(doc = {}, answer = { shared: true }, state = {}) {
 }
 
 test("a Kimai no other connection uses shows nothing of its customers", async () => {
-	const { calls, hidden, table } = await shared({}, { shared: false });
+	const { calls, frm, hidden, table } = await shared({}, { shared: false });
 
-	expect(calls[0].method).toBe("sharing");
+	// Not a method of the document: the desk would take the document of its answer over what was typed meanwhile.
+	expect([calls[0].method, calls[0].args, calls[0].doc]).toEqual([SHARING, { connection: frm.doc.name }, undefined]);
 	expect(hidden).toEqual({ section_kimai_customers: true });
 	expect(table.lines).toEqual([]);
 	// Without an address or before the first save there is nothing to ask.
