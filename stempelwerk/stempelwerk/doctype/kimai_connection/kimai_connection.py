@@ -14,6 +14,7 @@ from stempelwerk import keys
 from stempelwerk.kimai import messages, site
 from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
 from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check
+from stempelwerk.sync import hooks
 from stempelwerk.timesheet_fields import COMPANY, KIMAI_ID, PROVIDER
 
 DOCTYPE = "Kimai Connection"
@@ -83,6 +84,14 @@ class KimaiConnection(Document):
 		if not before or not keys.same_instance(before.kimai_url, self.kimai_url):
 			self._change_instance(before)
 		self._check_customers()
+
+	def on_update(self):
+		"""Note what was released while its kind was off, once the kind is switched on. The release wrote no note then,
+		and without one no run would look at the record before its next save."""
+		before = self.get_doc_before_save()
+		for doctype, fieldname in SYNC_SWITCHES.items():
+			if before and self.get(fieldname) and not before.get(fieldname):
+				hooks.note_released(self.name, doctype)
 
 	def on_trash(self):
 		"""A connection that has imported or mapped something stays: its Timesheets and mappings are found again only
@@ -352,8 +361,6 @@ def message(problem: Problem) -> str:
 				"Enter the start date before you switch fetching on, so that no time entry from before it is fetched."
 			)
 		case Problem.SYNC_MODE_UNKNOWN:
-			return _(
-				"Choose for each kind of master data whether none, the released or all records go to Kimai."
-			)
+			return _("Choose for each kind of master data whether its released records go to Kimai.")
 		case Problem.SYNC_NEEDS_CONNECTION:
 			return _("Enter the Kimai address and the API token before you switch the master data sync on.")

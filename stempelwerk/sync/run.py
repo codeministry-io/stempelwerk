@@ -9,7 +9,7 @@ to send a record come before those that ask to hide one, so a record made anew u
 takes the record of Kimai over before its hiding is looked at, and a record of Kimai that a mapping names again
 is not hidden.
 
-What a run may do in Kimai is switched per action in the settings (settings_rules.SYNC_ACTIONS, asked through
+What a run may do in Kimai is switched per action in the connection (settings_rules.SYNC_ACTIONS, asked through
 site.sync_action): a create is a POST, an update is a PATCH that names the name of a record and for a project its
 customer, a hide is a PATCH that names `visible`, in either direction. An action that is off sends no call of its
 kind. Taking over a record Kimai holds already sends nothing and goes on with create off. A change of a mapped
@@ -71,7 +71,7 @@ errors of its form (ErrorCode.RECORD_REFUSED), a project without a customer or w
 several records of Kimai with the name. The note is set to refused with the code and a fingerprint of what was
 refused (`_refuse`). Every run looks at a refused note again and goes the same way with it, up to the point where
 it was refused: where it meets the same refusal with the same fingerprint it says nothing and writes nothing, so
-the log names a refusal once; where the way is free, because the record, another record, a mapping or the settings
+the log names a refusal once; where the way is free, because the record, another record, a mapping or the connection
 changed, the record is sent. Looking again costs reads of the site and, for a name with several namesakes, the
 list of Kimai. A record Kimai itself refused is the one case where looking again would send: there the
 fingerprint of the values to send (rules.fingerprint) is held against the note before anything is sent, and the
@@ -232,7 +232,7 @@ RECORD_DISABLED = "record_disabled"
 MAPPED_AGAIN = "mapped_again"
 AMBIGUOUS_NAME = "ambiguous_name"
 # Why a project was not sent: it has no customer, or its customer is not in Kimai and cannot be sent there, because
-# the settings send no customers, because it is disabled, or because sending it failed, or several customers of
+# the connection sends no customers, because it is disabled, or because sending it failed, or several customers of
 # Kimai are mapped to its customer.
 PROJECT_WITHOUT_CUSTOMER = "project_without_customer"
 CUSTOMER_SWITCHED_OFF = "customer_switched_off"
@@ -295,7 +295,7 @@ class Withheld(RuntimeError):
 
 
 class _NotConfigured(Exception):
-	"""The settings hold no address or no token to build a client from."""
+	"""The connection holds no address or no token to build a client from."""
 
 
 def clock() -> float:
@@ -620,7 +620,7 @@ def run_locked(company: str) -> Result | None:
 		_broken(company, started, outcomes, JOB_TIMEOUT)
 		raise
 	except Exception:
-		# The traceback is read before the rollback, which may take back the very settings the token is read from.
+		# The traceback is read before the rollback, which may take back the very connection the token is read from.
 		cut, withheld = _traceback(company)
 		# Where the error came up is not known, so whatever the run wrote and did not commit is taken back.
 		frappe.db.rollback()
@@ -1158,7 +1158,7 @@ def _hide(state: _State, note) -> Outcome:
 
 def _outage(state: _State, note, code: str, text: str) -> Outcome:
 	"""A change of a record of Kimai that failed for a reason that says nothing about the record: the note stays
-	pending, and a failure the next note would meet as well ends the run (rules.ends_run, and settings without an
+	pending, and a failure the next note would meet as well ends the run (rules.ends_run, and a connection without an
 	address or a token)."""
 	if code == NOT_CONFIGURED or rules.ends_run(code):
 		state.stopped, state.stopped_text = code, text
@@ -1263,7 +1263,7 @@ def _show_customer(state: _State, customer: str, kimai_id: int) -> None:
 	so a customer left hidden would keep its projects away. The change is counted as one of the customer
 	(`_State.along`).
 
-	Nothing is sent while the settings send no customers, while "Hide and show in Kimai" is off (`_show`), or for a
+	Nothing is sent while the connection sends no customers, while "Hide and show in Kimai" is off (`_show`), or for a
 	customer whose own change failed in this run already, the change sent here among them: a customer that could
 	not be shown is remembered (`_State.failed_customers`), so each further project of it in the run sends no
 	second request. The project then meets the hidden customer: a create is
@@ -1540,7 +1540,7 @@ def _candidates(kind: str, records: list, customer: int | None = None) -> list:
 
 
 def _client(state: _State):
-	"""The client of the run, built from the settings the first time a note needs it."""
+	"""The client of the run, built from the connection the first time a note needs it."""
 	import frappe
 
 	if state.client is None:

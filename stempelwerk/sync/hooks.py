@@ -51,6 +51,20 @@ def note_for(company: str, doctype: str, record: str) -> None:
 	run.queue(company)
 
 
+def note_released(company: str, doctype: str) -> None:
+	"""Note every record of a kind that is released for the connection of a company. A record Kimai holds as it is
+	sends nothing: the run compares it with what was sent last."""
+	import frappe
+
+	for record in frappe.get_all(
+		"Stempelwerk Release",
+		filters={"company": company, "reference_doctype": doctype},
+		pluck="reference_name",
+		order_by="reference_name asc",
+	):
+		note_for(company, doctype, record)
+
+
 def _concerned(doctype: str, record: str) -> list[str]:
 	"""The companies whose sync a saved, renamed or deleted record concerns, each asked for itself: the kind is
 	switched on there and the record is released for it (site.syncs), or it was sent there before. A release that is

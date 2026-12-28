@@ -20,7 +20,7 @@ A plan of the site is a part of what the rules find: of each list the first rows
 what is carried out are these rows and no other; a site with more records is reconciled plan by plan, each one
 holding what the ones before it left.
 
-It heeds the settings like the run: a kind that is switched off takes no part, and its list is not even read
+It heeds the connection like the run: a kind that is switched off takes no part, and its list is not even read
 from Kimai; a record that is not released for the connection takes no part; with Create in Kimai off nothing is created. It
 sends no change of a record Kimai holds, so the switches for changing and hiding say nothing here.
 
@@ -72,13 +72,13 @@ def request_seconds() -> float:
 def plan(company: str) -> Plan:
 	"""What a reconciliation would do now: the part of it one confirmation carries out. It reads ERPNext and asks
 	Kimai for the lists of the kinds that take part, and writes nothing, on the site or in Kimai. Settings without
-	an address or a token are refused with the sentence of the settings (stempelwerk.kimai.site.client); a Kimai
+	an address or a token are refused with the sentence of the connection (stempelwerk.kimai.site.client); a Kimai
 	that cannot be read raises the error of the client."""
 	return _read(company).plan
 
 
 def shown(company: str) -> SyncPlan:
-	"""The plan as the form of the settings shows it (stempelwerk.api_contract.SyncPlan): the checksum that names
+	"""The plan as the form of the connection shows it (stempelwerk.api_contract.SyncPlan): the checksum that names
 	it and per kind its three lists, each row left open with the sentence of its reason, and how many rows each
 	list leaves for the plans after it. A name that holds the API
 	token is not answered, on either side: the mask of the client stands in its place."""
@@ -149,7 +149,7 @@ def confirm(company: str, named: str) -> SyncConfirmed:
 		return SyncConfirmed(
 			status,
 			message=_(
-				"The records of ERPNext or of Kimai, or the settings, changed since this plan was shown, so "
+				"The records of ERPNext or of Kimai, or the connection, changed since this plan was shown, so "
 				"nothing was written. Look at the plan as it is now and confirm again."
 			),
 		)
