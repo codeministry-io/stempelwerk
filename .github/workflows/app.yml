@@ -226,19 +226,19 @@ jobs:
 
       # Frappe and ERPNext come at release tags rather than the moving branch version-16, so a run judges the app
       # against a known framework and a newer release is an update by hand.
-      - name: Set up a bench with Frappe v16.61.0
+      - name: Set up a bench with Frappe v16.68.0
         run: |
           python -m pip install frappe-bench==5.31.1
-          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" --frappe-branch v16.61.0 ~/frappe-bench
+          bench init --skip-redis-config-generation --skip-assets --python "$(which python)" --frappe-branch v16.68.0 ~/frappe-bench
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'"
           mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
 
       # get-app takes the app from this checkout; setup requirements --dev adds the development dependencies the
       # apps declare in [tool.bench.dev-dependencies], which the test run needs.
-      - name: Get ERPNext v16.61.0 and the app
+      - name: Get ERPNext v16.64.1 and the app
         working-directory: /home/runner/frappe-bench
         run: |
-          bench get-app erpnext --branch v16.61.0
+          bench get-app erpnext --branch v16.64.1
           bench get-app stempelwerk "$GITHUB_WORKSPACE"
           bench setup requirements --dev
 
