@@ -109,17 +109,20 @@ def siblings(company: str) -> list[str]:
 	)
 
 
-def customers_of(companies: list[str]) -> frozenset[int]:
-	"""The ids of the Kimai customers the connections of these companies name."""
+def customers_of(companies: list[str], *, for_update: bool = False) -> frozenset[int]:
+	"""The ids of the Kimai customers the connections of these companies name. `for_update` reads what is committed by
+	now, under a lock, rather than what the transaction saw at its start."""
 	import frappe
 
 	if not companies:
 		return frozenset()
 	return frozenset(
-		frappe.get_all(
+		frappe.db.get_values(
 			CONNECTION_CUSTOMER,
-			filters={"parenttype": CONNECTION, "parent": ["in", companies]},
-			pluck="kimai_customer_id",
+			{"parenttype": CONNECTION, "parent": ["in", companies]},
+			"kimai_customer_id",
+			for_update=for_update,
+			pluck=True,
 		)
 	)
 

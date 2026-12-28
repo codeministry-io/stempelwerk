@@ -1060,8 +1060,10 @@ def names_customer(timesheet: str, customer: str | None) -> bool:
 
 def _fill(doc, draft, now):
 	"""Write the draft into the Timesheet and its one row."""
+	from stempelwerk.timesheet_events import APP_WRITES
 	from stempelwerk.timesheet_fields import KIMAI_ID, LAST_SEEN, REFERENCES
 
+	doc.flags[APP_WRITES] = True
 	doc.update({KIMAI_ID: draft.kimai_id, REFERENCES: draft.references, LAST_SEEN: now})
 	values = {
 		"from_time": draft.from_time,

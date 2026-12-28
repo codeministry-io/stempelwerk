@@ -25,7 +25,6 @@ def release(request: ReleaseRequest) -> ReleaseResult:
 	import frappe
 
 	from stempelwerk import company_restriction
-	from stempelwerk.sync import hooks
 
 	company, doctype = request.company, request.record_type
 	states, waiting = {}, set()
@@ -51,7 +50,6 @@ def release(request: ReleaseRequest) -> ReleaseResult:
 					"reference_name": name,
 				}
 			).insert(ignore_permissions=True)
-			_tell(hooks, company, doctype, name)
 		if doctype == "Project" and record.customer and _waits(company, record.customer):
 			waiting.add(record.customer)
 	return ReleaseResult(request, states, tuple(sorted(waiting)))
@@ -61,8 +59,6 @@ def withdraw(request: ReleaseRequest) -> ReleaseResult:
 	"""Take the release of each record for the connection of the company back. One that was sent before is noted, so the
 	next run hides it in Kimai; the mapping and everything imported stay."""
 	import frappe
-
-	from stempelwerk.sync import hooks
 
 	company, doctype = request.company, request.record_type
 	states = {}
@@ -76,7 +72,6 @@ def withdraw(request: ReleaseRequest) -> ReleaseResult:
 			continue
 		frappe.delete_doc(_DOCTYPE, held, ignore_permissions=True, delete_permanently=True)
 		states[name] = ReleaseState.WITHDRAWN
-		_tell(hooks, company, doctype, name)
 	return ReleaseResult(request, states, ())
 
 
@@ -230,14 +225,3 @@ def _waits(company: str, customer: str) -> bool:
 	return not _held(company, "Customer", customer) and not frappe.db.exists(
 		"Kimai Mapping", {"company": company, "kind": KINDS["Customer"], "target": customer}
 	)
-
-
-def _tell(hooks, company: str, doctype: str, name: str) -> None:
-	"""Note the record for the run of this connection, where its kind goes there. A record that is not released any
-	more and never was sent has nothing to tell, and its waiting note goes with the next run."""
-	from stempelwerk.kimai import site
-
-	if site.sync_on(company, doctype) and (
-		site.released(company, doctype, name) or hooks.synced(company, KINDS[doctype], name)
-	):
-		hooks.note_for(company, doctype, name)

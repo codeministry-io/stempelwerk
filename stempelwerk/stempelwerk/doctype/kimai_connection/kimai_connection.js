@@ -4,6 +4,7 @@
 const SYNC_PLAN = "stempelwerk.api.sync_plan";
 const SYNC_CONFIRM = "stempelwerk.api.sync_confirm";
 const SYNC_NOW = "stempelwerk.api.sync_now";
+const SHARING = "stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection.sharing";
 // The lists of a kind in a plan, in the order the dialog shows them (SYNC_PARTS in stempelwerk/api_contract.py).
 const PARTS = ["map", "create", "open"];
 const FETCH_LOG = "Kimai Fetch Log";
@@ -176,9 +177,10 @@ function show_sharing(frm) {
 	show_customers(frm, false);
 	if (frm.is_new() || !frm.doc.kimai_url) return;
 	const current = still_shown(frm);
-	ask(frm, {
-		method: "sharing",
-		doc: frm.doc,
+	// Not a method of the document: its answer would take the place of what is typed meanwhile.
+	frappe.call({
+		method: SHARING,
+		args: { connection: frm.doc.name },
 		callback: (r) => {
 			if (current() && r.message) show_customers(frm, r.message.shared);
 		},

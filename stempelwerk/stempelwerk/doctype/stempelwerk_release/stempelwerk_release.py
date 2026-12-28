@@ -8,6 +8,8 @@ from frappe import _
 from frappe.model.document import Document
 
 from stempelwerk import company_restriction, keys
+from stempelwerk.kimai import site
+from stempelwerk.sync import hooks
 
 DOCTYPE = "Stempelwerk Release"
 KINDS = ("Customer", "Project", "Activity Type")
@@ -44,6 +46,33 @@ class StempelwerkRelease(Document):
 		self.release_key = keys.release_key(
 			self.provider, self.company, self.reference_doctype, self.reference_name
 		)
+
+	def after_insert(self):
+		self._tell()
+
+	def after_delete(self):
+		# The row is gone by now, so the run finds the record without its release.
+		self._tell()
+
+	def _tell(self):
+		"""Note the record for the run of this connection, whichever way the release came or went: a method of the app,
+		its list or the REST API. A record that is not released any more and never was sent has nothing to tell."""
+		if site.sync_on(self.company, self.reference_doctype) and (
+			site.released(self.company, self.reference_doctype, self.reference_name)
+			or hooks.synced(self.company, hooks.KINDS[self.reference_doctype], self.reference_name)
+		):
+			hooks.note_for(self.company, self.reference_doctype, self.reference_name)
+
+
+def follow_company(company: str) -> None:
+	"""After a company was renamed: the key of each of its releases names it and is built anew."""
+	for row in frappe.get_all(
+		DOCTYPE,
+		filters={"company": company},
+		fields=["name", "provider", "reference_doctype", "reference_name"],
+	):
+		key = keys.release_key(row.provider, company, row.reference_doctype, row.reference_name)
+		frappe.db.set_value(DOCTYPE, row.name, "release_key", key, update_modified=False)
 
 
 def follow(doctype: str, name: str) -> None:

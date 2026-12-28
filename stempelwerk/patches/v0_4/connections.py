@@ -81,10 +81,22 @@ def execute():
 		},
 	)
 	_move_token(company)
-	# Permissions a site gave the old settings itself outlive those of its file.
-	frappe.db.delete("Custom DocPerm", {"parent": SETTINGS})
+	permissions = _move_permissions()
 	_check_nothing_is_left(company)
-	_report_counts(company, written)
+	_report_counts(company, written, permissions)
+
+
+def report_leftovers():
+	"""Say how to take over the Timesheets of an app that was removed from this site before, called when the app is
+	installed. Their entries are known by an id alone, and until a connection has them nothing is exchanged with Kimai
+	(stempelwerk.kimai.site.migration_pending)."""
+	left = _left()["Timesheet"]
+	if left:
+		_report(
+			f"This site holds {left} Timesheets of a former installation of Stempelwerk. They belong to no Kimai "
+			"Connection yet, and nothing is fetched until they do. Set the default company in the Global Defaults, "
+			f"make its Kimai Connection to the Kimai they came from, and run: {COMMAND}"
+		)
 
 
 # What the site holds
@@ -182,10 +194,12 @@ def _readable(kimai_id: str) -> bool:
 def _connection(old: dict, company: str):
 	"""The connection of the company with the values of the settings, or the one a person made before the migration was
 	run by hand, which keeps its values and has to lead to the same Kimai: the ids of the old rows mean nothing in
-	another one."""
+	another one. Where the settings name no Kimai, as after the app was removed, the one of the connection is it: whoever
+	runs this was told so (`report_leftovers`)."""
 	if frappe.db.exists(CONNECTION, company):
 		doc = frappe.get_doc(CONNECTION, company)
-		if not keys.same_instance(doc.kimai_url, old.get("kimai_url")):
+		former = (old.get("kimai_url") or "").strip()
+		if former and not keys.same_instance(doc.kimai_url, former):
 			raise Incomplete(
 				f"The Kimai Connection of {company} does not lead to the Kimai of the old settings. Delete it and "
 				f"run: {COMMAND}"
@@ -218,7 +232,7 @@ def _connection(old: dict, company: str):
 			"last_outcome": last[0].outcome if last else None,
 		}
 	)
-	doc.instance_id = doc._instance_id()
+	doc.instance_id = doc._shared_instance() or frappe.generate_hash(length=10)
 	doc.db_insert()
 	return doc
 
@@ -317,6 +331,24 @@ def _move_token(company: str):
 	frappe.db.delete("Singles", {"doctype": SETTINGS, "field": TOKEN_FIELD})
 
 
+def _move_permissions() -> int:
+	"""Hand the permissions a site gave the old settings itself to the connections, and answer how many rows. They take
+	the place of the ones in the file, so without them a role the site shut out would be let in again. A site that set
+	permissions of the connections already keeps those."""
+	rows = frappe.get_all("Custom DocPerm", filters={"parent": SETTINGS}, pluck="name")
+	if not rows:
+		return 0
+	moved = 0 if frappe.db.exists("Custom DocPerm", {"parent": CONNECTION}) else len(rows)
+	if moved:
+		frappe.db.set_value(
+			"Custom DocPerm", {"parent": SETTINGS}, "parent", CONNECTION, update_modified=False
+		)
+	else:
+		frappe.db.delete("Custom DocPerm", {"parent": SETTINGS})
+	frappe.clear_cache(doctype=CONNECTION)
+	return moved
+
+
 def _held_token(company: str) -> str | None:
 	return get_decrypted_password(CONNECTION, company, TOKEN_FIELD, raise_exception=False)
 
@@ -337,7 +369,7 @@ def _check_nothing_is_left(company: str):
 		)
 
 
-def _report_counts(company: str, written: releases.Written):
+def _report_counts(company: str, written: releases.Written, permissions: int):
 	"""Say on the console what the connection holds now, and in the Error Log what a person has to look at, both in
 	numbers and without the name of a record."""
 	timesheets = frappe.db.count("Timesheet", {COMPANY: company, KIMAI_ID: ["is", "set"]})
@@ -350,6 +382,11 @@ def _report_counts(company: str, written: releases.Written):
 	}
 	print("Kimai connection migrated: " + ", ".join(f"{what} {number}" for what, number in counts.items()))  # noqa: T201 -- the console of bench migrate
 	lines = []
+	if permissions:
+		lines.append(
+			f"Permissions the site had set for the Stempelwerk Settings: {permissions}. They hold for the Kimai "
+			"Connections now, which a role can also create and delete. Check them in the Role Permissions Manager."
+		)
 	if written.foreign_projects:
 		lines.append(
 			f"Mapped or released projects of other companies: {written.foreign_projects}. A connection imports for one "

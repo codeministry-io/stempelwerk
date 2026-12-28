@@ -19,6 +19,27 @@ Once the app is uninstalled, the hook is gone with it, and the marks stay as the
 # expected there carries no mark of the app, and the fetch must not ask Kimai about each draft it removes. A flag
 # of the document is set by server code only (`flags` of frappe.delete_doc); no request can carry it.
 FETCH_REMOVES = "stempelwerk_fetch_removes"
+# The flag on a Timesheet the app itself writes. Set by server code only as well.
+APP_WRITES = "stempelwerk_app_writes"
+
+
+def keep_own_fields(doc, method=None):
+	"""Timesheet before every write: the fields of the app are taken back to what the database holds, or emptied on a
+	new Timesheet, unless the app writes them.
+
+	They are read only, but that is a property of the form: Frappe stores what an insert or a save over the API names
+	(Document._validate, frappe/model/document.py at v16.68.0, looks at no `read_only`). They decide which connection
+	a Timesheet belongs to and whether its entry is marked in Kimai, so a Timesheet that named an entry of another
+	company would have that company's token take the mark back when it is deleted."""
+	if doc.flags.get(APP_WRITES):
+		return
+	import frappe
+
+	from stempelwerk.timesheet_fields import NAMES, SECTION
+
+	fields = [name for name in NAMES if name != SECTION]
+	stored = None if doc.is_new() else frappe.db.get_value("Timesheet", doc.name, fields, as_dict=True)
+	doc.update(stored or dict.fromkeys(fields))
 
 
 def on_trash(doc, method=None):

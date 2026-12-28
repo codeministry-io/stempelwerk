@@ -20,6 +20,16 @@ def may_see(company: str, user: str | None = None) -> bool:
 	return allowed is None or company in allowed
 
 
+def has_permission(doc, ptype=None, user=None, debug=False) -> bool:
+	"""The hook on every DocType that belongs to a connection. Frappe asks its User Permissions about the document in
+	memory, and a save over the API puts into it whatever company the request names. Here the stored company answers,
+	so nobody opens a document of another company by naming their own."""
+	import frappe
+
+	stored = None if doc.is_new() else frappe.db.get_value(doc.doctype, doc.name, "company")
+	return not stored or may_see(stored, user)
+
+
 def _allowed(user: str | None) -> set[str] | None:
 	"""The companies the User Permissions of the user name, or None when they name none. A permission limited to one
 	DocType counts as well: it is meant to keep other companies away, and showing less is the safe reading."""

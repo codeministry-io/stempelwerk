@@ -13,7 +13,8 @@ from frappe.utils import escape_html
 from stempelwerk import keys
 from stempelwerk.kimai import messages, site
 from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
-from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check
+from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check, is_kept_token
+from stempelwerk.stempelwerk.doctype.stempelwerk_release import stempelwerk_release
 from stempelwerk.sync import hooks
 from stempelwerk.timesheet_fields import COMPANY, KIMAI_ID, PROVIDER
 
@@ -81,9 +82,24 @@ class KimaiConnection(Document):
 		if checked.problems:
 			frappe.throw("<br>".join(message(problem) for problem in checked.problems))
 		self.kimai_url = checked.address or None
-		if not before or not keys.same_instance(before.kimai_url, self.kimai_url):
-			self._change_instance(before)
-		self._check_customers()
+		unchanged = before and (
+			(before.kimai_url or None) == self.kimai_url
+			or keys.same_instance(before.kimai_url, self.kimai_url)
+		)
+		anew = not unchanged and self._change_instance(before)
+		self._check_rows()
+		former = {row.kimai_customer_id for row in before.kimai_customers} if before and not anew else set()
+		claimed = {row.kimai_customer_id for row in self.kimai_customers} - former
+		# Kimai is asked before anything is locked, so that a slow one holds up no other save.
+		joins = bool(anew and self._shared_instance())
+		self._check_claims(claimed, joins=joins)
+		if anew:
+			shared = self._shared_instance(for_update=True)
+			if shared and not joins:
+				# Another connection to this Kimai was saved in between.
+				self._check_claims(claimed, joins=True)
+			self.instance_id = shared or frappe.generate_hash(length=10)
+		self._check_taken()
 
 	def on_update(self):
 		"""Note what was released while its kind was off, once the kind is switched on. The release wrote no note then,
@@ -108,33 +124,83 @@ class KimaiConnection(Document):
 	def _change_instance(self, before):
 		if frappe.flags.get(MOVING) == self.name:
 			# The same Kimai at another address (move_address): every key made with the instance stays right.
-			return
+			return False
 		if before and _in_use(self.name):
+			if not before.kimai_url:
+				# Its Kimai was never named, as after a migration of settings without an address: it is named now.
+				self._check_same_kimai(self.kimai_url, self._token())
+				return False
 			frappe.throw(
 				_(
 					"This connection has imported Timesheets or mappings of its Kimai, so it cannot lead to another one. If the same Kimai has a new address, choose Move to a new Kimai address in the menu."
 				)
 			)
-		self.instance_id = self._instance_id()
+		if before and self.kimai_customers:
+			# Every Kimai counts its customers from 1, so the ids of the former one name others here.
+			former = {row.kimai_customer_id for row in before.kimai_customers}
+			kept = [row for row in self.kimai_customers if row.kimai_customer_id not in former]
+			if len(kept) < len(self.kimai_customers):
+				self.set("kimai_customers", kept)
+				frappe.msgprint(
+					_(
+						"The Kimai customers were taken off the list, because they belong to the former Kimai."
+					),
+					indicator="orange",
+					alert=True,
+				)
+		return True
 
-	def _check_customers(self):
-		"""A customer of a shared Kimai belongs to one connection. The rows of the other connections are read under a
-		lock, so two saves at the same moment cannot both claim one."""
+	def _token(self) -> str | None:
+		"""The token of this save: the one typed, or the stored one where the form sends its asterisks. An emptied
+		field has none: the rules let a new address pass with it, so the stored token must not go there."""
+		if is_kept_token(self.api_token):
+			return None if self.is_new() else self.get_password("api_token", raise_exception=False)
+		return (self.api_token or "").strip() or None
+
+	def _check_claims(self, claimed: set[int], *, joins: bool):
+		"""What a connection takes from a Kimai another one may use as well, it has to be allowed to see there: an
+		address is no secret, and without this it would be enough to take the entries of another company away. So one
+		that joins a Kimai in use needs a token Kimai accepts, and that token has to show each customer it newly
+		names."""
+		if not claimed and not joins:
+			return
+		token = self._token()
+		if not self.kimai_url or not token:
+			frappe.throw(
+				_("Enter the API token: Stempelwerk asks this Kimai whether it may use it and its customers.")
+			)
+		client = _asked(lambda: _answering(site.client_for(self.kimai_url, token)))
+		if not claimed:
+			return
+		seen = {customer.id for customer in _asked(client.customers)}
+		if unseen := claimed - seen:
+			names = [
+				row.kimai_customer_name or row.kimai_customer_id
+				for row in self.kimai_customers
+				if row.kimai_customer_id in unseen
+			]
+			frappe.throw(
+				_("Kimai does not show these customers to the API token: {0}").format(
+					", ".join(escape_html(str(name)) for name in names)
+				)
+			)
+
+	def _check_rows(self):
 		named = [row.kimai_customer_id for row in self.kimai_customers]
 		if any(not kimai_id or kimai_id < 1 for kimai_id in named):
 			frappe.throw(_("Choose the Kimai customers with the button, so that each row names one."))
 		if len(set(named)) < len(named):
 			frappe.throw(_("A Kimai customer stands twice in the list. Remove one of the rows."))
+
+	def _check_taken(self):
+		"""A customer of a shared Kimai belongs to one connection. The rows of the other connections are read under a
+		lock, so two saves at the same moment cannot both claim one."""
+		named = {row.kimai_customer_id for row in self.kimai_customers}
 		if not named:
 			return
-		others = frappe.db.get_values(
-			DOCTYPE,
-			{"instance_id": self.instance_id, "name": ["!=", self.name]},
-			"name",
-			for_update=True,
-			pluck=True,
-		)
-		taken = site.customers_of(others) & set(named)
+		others = {"instance_id": self.instance_id, "name": ["!=", self.name]}
+		held = frappe.db.get_values(DOCTYPE, others, "name", for_update=True, pluck=True)
+		taken = site.customers_of(held, for_update=True) & named
 		if taken:
 			names = [
 				row.kimai_customer_name or row.kimai_customer_id
@@ -182,16 +248,7 @@ class KimaiConnection(Document):
 			frappe.throw(
 				_("Enter the API token again: the stored one is only used for the address it was saved with.")
 			)
-		others = frappe.get_all(
-			DOCTYPE, filters={"instance_id": ["!=", doc.instance_id]}, fields=["kimai_url"]
-		)
-		if any(keys.same_instance(other.kimai_url, kimai_url) for other in others):
-			frappe.throw(_("Another connection uses this address for a different Kimai."))
-		client = _asked(lambda: _answering(site.client_for(kimai_url, api_token)))
-		if not _knows_mapped_customers(doc.name, client):
-			frappe.throw(
-				_("The Kimai at this address knows none of the mapped customers, so it is a different one.")
-			)
+		doc._check_same_kimai(kimai_url, api_token)
 		doc.update({"kimai_url": kimai_url, "api_token": api_token})
 		frappe.flags[MOVING] = doc.name
 		try:
@@ -200,10 +257,22 @@ class KimaiConnection(Document):
 			frappe.flags.pop(MOVING, None)
 		return {"kimai_url": doc.kimai_url}
 
-	@frappe.whitelist()
-	def sharing(self) -> dict[str, bool]:
-		"""Whether another connection leads to the same Kimai; which one is not said."""
-		return {"shared": bool(site.siblings(self._stored("read").name))}
+	def _check_same_kimai(self, kimai_url: str, token: str | None):
+		"""Refuse an address that is not the one of the Kimai this connection imported from, as far as that can be told."""
+		others = frappe.get_all(
+			DOCTYPE,
+			filters={"instance_id": ["!=", self.instance_id], "name": ["!=", self.name]},
+			fields=["kimai_url"],
+		)
+		if any(keys.same_instance(other.kimai_url, kimai_url) for other in others):
+			frappe.throw(_("Another connection uses this address for a different Kimai."))
+		if not token:
+			frappe.throw(_("Enter the new Kimai address and the API token."))
+		client = _asked(lambda: _answering(site.client_for(kimai_url, token)))
+		if not _knows_mapped_customers(self.name, client):
+			frappe.throw(
+				_("The Kimai at this address knows none of the mapped customers, so it is a different one.")
+			)
 
 	@frappe.whitelist(methods=["POST"])
 	def kimai_customer_choices(self) -> list[dict]:
@@ -220,11 +289,7 @@ class KimaiConnection(Document):
 	def _stored(self, right: str):
 		"""The document as it is saved, once the user has the right to it. Frappe builds the document of a called
 		method from what the form sends, and neither its address nor its name is taken from there unasked."""
-		if not self.name or not frappe.db.exists(DOCTYPE, self.name):
-			raise frappe.PermissionError
-		doc = frappe.get_doc(DOCTYPE, self.name)
-		doc.check_permission(right)
-		return doc
+		return _permitted(self.name, right)
 
 	def before_rename(self, old, new, merge=False):
 		# The name is the company, so only the company itself is renamed (company_renamed).
@@ -237,14 +302,35 @@ class KimaiConnection(Document):
 		if not self.connection_id:
 			self.connection_id = frappe.generate_hash(length=10)
 
-	def _instance_id(self) -> str:
-		"""The id another connection to the same Kimai has already, or a new one."""
-		for other in frappe.get_all(
-			DOCTYPE, filters={"name": ["!=", self.name]}, fields=["kimai_url", "instance_id"]
+	def _shared_instance(self, *, for_update: bool = False) -> str | None:
+		"""The id another connection to the same Kimai has already. `for_update` sees one that was saved since this
+		transaction began, too, and lets no further one be saved until this one is."""
+		for other in frappe.db.get_values(
+			DOCTYPE,
+			{"name": ["!=", self.name or ""]},
+			["kimai_url", "instance_id"],
+			as_dict=True,
+			for_update=for_update,
 		):
 			if other.instance_id and keys.same_instance(other.kimai_url, self.kimai_url):
 				return other.instance_id
-		return frappe.generate_hash(length=10)
+		return None
+
+
+@frappe.whitelist()
+def sharing(connection: str) -> dict[str, bool]:
+	"""Whether another connection leads to the same Kimai; which one is not said. No method of the document: Frappe
+	answers one with the document as well (run_doc_method in frappe/handler.py at v16.68.0), and the form would take
+	that over what was typed while it asked."""
+	return {"shared": bool(site.siblings(_permitted(connection, "read").name))}
+
+
+def _permitted(name: str | None, right: str):
+	if not name or not frappe.db.exists(DOCTYPE, name):
+		raise frappe.PermissionError
+	doc = frappe.get_doc(DOCTYPE, name)
+	doc.check_permission(right)
+	return doc
 
 
 def _in_use(company: str) -> bool:
@@ -322,6 +408,7 @@ def company_renamed(doc, method, old, new, merge=False):
 		rename_doc(DOCTYPE, old, new, force=True, ignore_permissions=True, show_alert=False)
 	finally:
 		frappe.flags[RENAMING] = False
+	stempelwerk_release.follow_company(new)
 
 
 def message(problem: Problem) -> str:

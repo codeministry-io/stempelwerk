@@ -676,3 +676,6 @@ A customer that is restricted to other companies cannot be released here.,Ein au
 Restricted to other companies,Auf andere Unternehmen beschränkt
 {0} · restricted to other companies,{0} · auf andere Unternehmen beschränkt
 These customers are restricted to companies without a Kimai connection that you may use.,"Diese Kunden sind auf Unternehmen beschränkt, für die es keine Kimai-Verbindung gibt, die Sie nutzen dürfen."
+Enter the API token: Stempelwerk asks this Kimai whether it may use it and its customers.,"Geben Sie das API-Token ein: Stempelwerk fragt dieses Kimai, ob es dieses Kimai und seine Kunden verwenden darf."
+Kimai does not show these customers to the API token: {0},Kimai zeigt dem API-Token diese Kunden nicht: {0}
+"The Kimai customers were taken off the list, because they belong to the former Kimai.","Die Kimai-Kunden wurden aus der Liste genommen, weil sie zum bisherigen Kimai gehören."

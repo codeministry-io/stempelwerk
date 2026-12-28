@@ -364,9 +364,9 @@ def catch_up(company: str) -> None:
 	frappe.db.after_commit.add(functools.partial(_enqueue_noted, company))
 
 
-def _enqueue_noted(company: str) -> None:
+def _enqueue_noted(company: str, queue: str = "short") -> None:
 	if _open(company):
-		_enqueue(company)
+		_enqueue(company, queue)
 
 
 def enqueue(company: str) -> SyncQueued:
@@ -397,6 +397,8 @@ def scheduled() -> None:
 	Kimai did not answer. Before that it notes the mapped records that went out of use or into use without a save
 	(`note_drift`). A connection with every kind switched off, or with nothing noted, gets no job. Each has a job of
 	its own, in the queue `default`, so that a Kimai that does not answer holds back no other connection."""
+	import frappe
+
 	from stempelwerk import settings_rules
 
 	for connection in site.connections():
@@ -404,8 +406,8 @@ def scheduled() -> None:
 		if not any(site.sync_on(company, doctype) for doctype in settings_rules.SYNC_SWITCHES):
 			continue
 		note_drift(company)
-		if _open(company):
-			_enqueue(company, "default")
+		# Behind the commit of the notes: a job that started before would not see them.
+		frappe.db.after_commit.add(functools.partial(_enqueue_noted, company, "default"))
 
 
 def note_drift(company: str) -> int:

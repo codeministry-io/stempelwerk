@@ -77,6 +77,7 @@ def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) ->
 
 	from stempelwerk.kimai import fetch, fetch_rules
 	from stempelwerk.kimai import site as kimai_site
+	from stempelwerk.timesheet_events import APP_WRITES
 	from stempelwerk.timesheet_fields import (
 		COMPANY,
 		KIMAI_ID,
@@ -151,6 +152,7 @@ def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) ->
 				fetch.write_resolution(doc, resolution)
 				# The fields are the app's, not a person's: the mapping that changes them is checked by its own
 				# permissions, and the Timesheets follow it whoever saved it.
+				doc.flags[APP_WRITES] = True
 				doc.save(ignore_permissions=True)
 			except kimai_site.queue_timeout():
 				# A row the master data sync writes is applied inside its job (write_synced): the timeout of the

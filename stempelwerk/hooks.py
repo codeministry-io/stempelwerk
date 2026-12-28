@@ -64,7 +64,13 @@ doc_events = {
 		"before_rename": f"{_CONNECTION}.company_merging",
 		"after_rename": f"{_CONNECTION}.company_renamed",
 	},
-	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},
+	# What the app keeps on a Timesheet is taken from the app alone, on each way Frappe writes a document.
+	"Timesheet": {
+		"before_validate": "stempelwerk.timesheet_events.keep_own_fields",
+		"before_update_after_submit": "stempelwerk.timesheet_events.keep_own_fields",
+		"before_cancel": "stempelwerk.timesheet_events.keep_own_fields",
+		"on_trash": "stempelwerk.timesheet_events.on_trash",
+	},
 	# A customer that is restricted to other companies loses its release for the rest before the save is noted.
 	"Customer": {
 		**_SYNC_EVENTS,
@@ -76,6 +82,16 @@ doc_events = {
 		"on_update": ["stempelwerk.sync.release.moved", "stempelwerk.sync.hooks.on_update"],
 	},
 	"Activity Type": _SYNC_EVENTS,
+}
+
+# The documents of a connection are judged by the company they are stored with, whatever a request names.
+has_permission = {
+	"Kimai Connection": "stempelwerk.companies.has_permission",
+	"Kimai Mapping": "stempelwerk.companies.has_permission",
+	"Kimai Fetch Log": "stempelwerk.companies.has_permission",
+	"Kimai Sync Log": "stempelwerk.companies.has_permission",
+	"Kimai Sync Item": "stempelwerk.companies.has_permission",
+	"Stempelwerk Release": "stempelwerk.companies.has_permission",
 }
 
 # `bench run-tests --app stempelwerk` runs the before_tests hooks of this app alone, not those of ERPNext

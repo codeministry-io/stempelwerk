@@ -88,6 +88,10 @@ CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {
 
 def after_install():
 	ensure_fields()
+	# Imported here, as the migration takes its names from this module.
+	from stempelwerk.patches.v0_4 import connections
+
+	connections.report_leftovers()
 
 
 def after_migrate():
