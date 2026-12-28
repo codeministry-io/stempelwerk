@@ -148,7 +148,9 @@ another connection exists, never whose it is.
 - **An address alone opens nothing.** A connection that joins a Kimai another one uses needs a token Kimai accepts
   there, and each customer it newly names has to be one Kimai shows to that token. The save asks Kimai and is refused
   while Kimai cannot answer. Otherwise knowing the address would be enough to take the entries of another company away
-  (`_check_claims` in `kimai_connection.py`, `stempelwerk/tests/test_shared_claims.py`).
+  (`_check_claims` in `kimai_connection.py`, `stempelwerk/tests/test_shared_claims.py`). A row of the list is therefore
+  written and deleted with its connection only: Frappe can save a row of a child table on its own, past the checks of
+  the document it belongs to, and that is refused (`kimai_connection_customer.py`).
 - **An entry of a customer in no list is neither imported nor marked.** It is counted under "Entries in No Connection"
   of the fetch log, with one detail row per customer that names its id, its name and how many entries wait. It does not
   make the run partial. Once the customer stands in a list, the next fetch of that connection reads its entries
@@ -556,7 +558,9 @@ one that does not exist are refused with the same words, so a refusal tells nobo
 For a document that is saved already, the stored company decides, not the one a request sends along (`has_permission` in
 `stempelwerk/hooks.py` and `stempelwerk/companies.py`): Frappe checks a User Permission against the document in memory,
 which a save over the API fills with the values of the request before it checks (`frappe/client.py` and
-`frappe/permissions.py` at v16.68.0).
+`frappe/permissions.py` at v16.68.0). A new document is judged by the company it is made for, and the lists, reports and
+links of these DocTypes are filtered by the same rule (`permission_query_conditions`), since Frappe leaves out a User
+Permission that is limited to another DocType.
 
 The dashboard and the import overview are open to the Accounts Manager, the Accounts User, the Projects Manager and
 the Projects User;
