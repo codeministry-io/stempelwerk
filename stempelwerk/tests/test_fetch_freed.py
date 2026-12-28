@@ -130,7 +130,7 @@ class FetchFreedTest(SubmittedCase):
 		self.submit()
 		other = site_data.activity_type(name="Fetch Test Design")
 		self.map("Activity", self.kimai_activity, other)
-		apply_mapping("Activity", self.kimai_activity)
+		apply_mapping(self.company, "Activity", self.kimai_activity)
 
 		self.assertEqual(self.stale(self.a1), Stale.CHANGED)
 		self.assertEqual(self.timesheet(self.a1).time_logs[0].activity_type, self.activity_type)
