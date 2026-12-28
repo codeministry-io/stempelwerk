@@ -416,6 +416,6 @@ export function releases(record_type, connections, records) {
 			const [company, sync = true, hides = 0] = [one].flat();
 			return { company, sync, hides };
 		}),
-		records: records.map((one) => ({ record: "R-1", company: null, released: [], waiting_for: null, ...one })),
+		records: records.map((one) => ({ record: "R-1", company: null, released: [], waiting_for: null, unavailable: [], ...one })),
 	};
 }

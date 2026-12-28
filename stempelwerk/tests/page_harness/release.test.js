@@ -193,6 +193,24 @@ test("the result stays as a dialog and names only what happened, in its order", 
 	expect([view.cleared, view.refreshed]).toEqual([1, 1]);
 });
 
+test("customers that are restricted to other companies have a line of their own", async () => {
+	const { answer, calls, dialog, dialogs } = await open(RELEASE_ACTION, "Customer", ["C-1", "C-2"], releases("Customer", ["North Ltd"], [{}]));
+	dialog.press();
+	await answer(calls[1], outcome({ released: 1, restricted: 1 }));
+
+	expect(dialogs[1].fields_dict.body.wrapper.all("li").map((line) => line.text)).toEqual(["Released: 1", "Restricted to other companies: 1"]);
+});
+
+test("a connection none of the chosen customers may go to is not offered", async () => {
+	const answer = releases("Customer", ["East Ltd", "North Ltd"], [{ unavailable: ["East Ltd"] }, { unavailable: ["East Ltd", "North Ltd"] }]);
+	const { dialog } = await open(RELEASE_ACTION, "Customer", ["C-1", "C-2"], answer);
+	expect(dialog.options.fields.find((df) => df.fieldname === "company").options.map(({ value }) => value)).toEqual(["North Ltd"]);
+
+	const nowhere = await open(RELEASE_ACTION, "Customer", ["C-1"], releases("Customer", ["North Ltd"], [{ unavailable: ["North Ltd"] }]));
+	expect(nowhere.dialog).toBeUndefined();
+	expect(nowhere.messages[0].message).toBe("These customers are restricted to companies without a Kimai connection that you may use.");
+});
+
 test("the result of a withdrawal has its own lines, and every state of the contract has one", async () => {
 	const { answer, calls, dialog, dialogs } = await open(WITHDRAW_ACTION, "Customer", ["C-1"], releases("Customer", ["North Ltd"], [{ released: ["North Ltd"] }]));
 	dialog.press();

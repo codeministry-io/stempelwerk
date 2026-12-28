@@ -12,6 +12,7 @@ import pytest
 
 from stempelwerk.kimai.records import KimaiActivity, KimaiCustomer, KimaiEntry, KimaiProject, KimaiUser
 from stempelwerk.mapping.rules import (
+	CUSTOMER_OF_OTHER_COMPANY,
 	EMPLOYEE_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_CUSTOMER,
@@ -558,6 +559,7 @@ def test_the_conflict_reason_reads_as_the_two_kinds_to_correct():
 def test_a_record_of_another_company_reads_as_the_kind_to_correct():
 	assert parse_missing_reason(PROJECT_OF_OTHER_COMPANY) == (MappingKind.PROJECT,)
 	assert parse_missing_reason(EMPLOYEE_OF_OTHER_COMPANY) == (MappingKind.USER,)
+	assert parse_missing_reason(CUSTOMER_OF_OTHER_COMPANY) == (MappingKind.CUSTOMER,)
 
 
 @pytest.mark.parametrize(

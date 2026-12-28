@@ -193,6 +193,12 @@ describe("the Link control of the desk", () => {
 		expect([frappe.control.focused, frappe.control.removed]).toEqual([1, 1]);
 	});
 
+	test("asks the server for the records the company may use", () => {
+		const frappe = desk();
+		create_link_control("parent", { label: "Customer", fieldname: "target", doctype: "Customer", company: "North Ltd", on_change: () => {} }, frappe);
+		expect(frappe.made[0].df.get_query()).toEqual({ query: "stempelwerk.search.targets", filters: { company: "North Ltd" } });
+	});
+
 	test("takes a value to start with, and is null outside the desk", () => {
 		const frappe = desk();
 		create_link_control("parent", { label: "Project", fieldname: "target", doctype: "Project", value: "PROJ-7", on_change: () => {} }, frappe);

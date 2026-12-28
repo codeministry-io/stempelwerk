@@ -54,6 +54,20 @@ test("a new record, a user without a role of the app and a site without a connec
 	expect((await record("Customer", releases("Customer", ["North Ltd"], []))).section.visible).toBe(false);
 });
 
+test("a customer restricted to other companies says so per connection and is offered no change there", async () => {
+	const answer = releases("Customer", ["East Ltd", "North Ltd"], [{ unavailable: ["East Ltd"] }]);
+	const { dialogs, section } = await record("Customer", answer);
+	expect(badges(section)).toEqual([
+		["East Ltd · restricted to other companies", "gray"],
+		["North Ltd · not released", "gray"],
+	]);
+	button(section).fire("click");
+	expect(dialogs[0].options.fields.map((df) => df.label)).toEqual(["North Ltd"]);
+
+	const nowhere = await record("Customer", releases("Customer", ["East Ltd"], [{ unavailable: ["East Ltd"] }]));
+	expect(button(nowhere.section)).toBeUndefined();
+});
+
 test("who may only read the record sees the marks and no button", async () => {
 	const { section } = await record("Customer", releases("Customer", ["North Ltd"], [{}]), { write: 0 });
 

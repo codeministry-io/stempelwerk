@@ -45,6 +45,7 @@ from stempelwerk.kimai.records import (
 	KimaiUser,
 )
 from stempelwerk.mapping.rules import (
+	CUSTOMER_OF_OTHER_COMPANY,
 	EMPLOYEE_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_CUSTOMER,
@@ -113,6 +114,7 @@ def draft(**changes) -> Draft:
 		"company": "Invented Company",
 		"project_company": None,
 		"employee_company": None,
+		"customer_elsewhere": False,
 		"project_customer": "Invented Customer Ltd",
 	}
 	values.update(changes)
@@ -279,6 +281,11 @@ class TestDraft:
 		made = draft(employee_company="Another Company")
 		assert (made.company, made.employee, made.project) == ("Invented Company", None, "PROJ-0031")
 		assert (made.state, made.missing_part) == (State.UNMAPPED, EMPLOYEE_OF_OTHER_COMPANY)
+
+	def test_a_customer_restricted_to_other_companies_is_left_off_and_names_its_reason(self):
+		made = draft(customer_elsewhere=True)
+		assert (made.company, made.customer, made.project) == ("Invented Company", None, "PROJ-0031")
+		assert (made.state, made.missing_part) == (State.UNMAPPED, CUSTOMER_OF_OTHER_COMPANY)
 
 	def test_a_project_and_an_employee_of_the_same_company_are_mapped(self):
 		made = draft(project_company="Invented Company", employee_company="Invented Company")
@@ -475,6 +482,7 @@ def resolution(**changes) -> Resolution:
 		"company": "Invented Company",
 		"project_company": None,
 		"employee_company": None,
+		"customer_elsewhere": False,
 		"project_customer": "Invented Customer Ltd",
 	}
 	values.update(changes)
@@ -488,6 +496,7 @@ class TestResolution:
 			{},
 			{"project_company": "Another Company"},
 			{"employee_company": "Another Company"},
+			{"customer_elsewhere": True},
 			{"project_customer": "Another Customer"},
 			{
 				"result": mapped(

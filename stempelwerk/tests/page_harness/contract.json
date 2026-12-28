@@ -62,6 +62,7 @@
 		"released",
 		"already",
 		"other_company",
+		"restricted",
 		"not_permitted",
 		"withdrawn",
 		"not_released"
@@ -248,7 +249,8 @@
 			"record",
 			"company",
 			"released",
-			"waiting_for"
+			"waiting_for",
+			"unavailable"
 		],
 		"sync_kind": [
 			"kind",

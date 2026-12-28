@@ -141,12 +141,20 @@ def test_the_answers_about_releases_say_what_became_of_each_record():
 	held = contract.Releases(
 		"Project",
 		(contract.ReleaseConnection(COMPANY, 1, 2),),
-		(contract.ReleaseRecord("P-1", COMPANY, (COMPANY,), "C-1"),),
+		(contract.ReleaseRecord("P-1", COMPANY, (COMPANY,), "C-1", ("Other Ltd",)),),
 	).as_json()
 	assert held == {
 		"record_type": "Project",
 		"connections": [{"company": COMPANY, "sync": True, "hides": 2}],
-		"records": [{"record": "P-1", "company": COMPANY, "released": [COMPANY], "waiting_for": "C-1"}],
+		"records": [
+			{
+				"record": "P-1",
+				"company": COMPANY,
+				"released": [COMPANY],
+				"waiting_for": "C-1",
+				"unavailable": ["Other Ltd"],
+			}
+		],
 	}
 	assert tuple(held) == answer_of("releases")
 	assert tuple(held["connections"][0]) == contract.RELEASE_CONNECTION_KEYS
@@ -1088,7 +1096,7 @@ def test_the_contract_describes_itself_in_plain_values():
 		"fetch_status": ["company", "enabled", "last_run", "running", "queued", "export_mark"],
 		"setup": ["company", "enabled", "complete", "ready", "problems", "can_open_settings"],
 		"release_connection": ["company", "sync", "hides"],
-		"release_record": ["record", "company", "released", "waiting_for"],
+		"release_record": ["record", "company", "released", "waiting_for", "unavailable"],
 		"sync_kind": list(contract.SYNC_KIND_KEYS),
 		"sync_row": list(contract.SYNC_ROW_KEYS),
 		"sync_failure": list(contract.SYNC_FAILURE_KEYS),
@@ -1104,6 +1112,7 @@ def test_the_contract_describes_itself_in_plain_values():
 		"released",
 		"already",
 		"other_company",
+		"restricted",
 		"not_permitted",
 		"withdrawn",
 		"not_released",
