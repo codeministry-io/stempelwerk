@@ -4,7 +4,7 @@ company. The release follows its record."""
 import frappe
 
 from stempelwerk.tests import site_data
-from stempelwerk.tests.release_case import RELEASE, ReleaseCase
+from stempelwerk.tests.release_case import NOTE, RELEASE, ReleaseCase
 
 
 class ReleaseTest(ReleaseCase):
@@ -67,3 +67,36 @@ class ReleaseTest(ReleaseCase):
 		doc.company = self.b.company
 		doc.save()
 		self.assertEqual(self.released("Project", project), [])
+
+	def test_a_release_given_while_its_kind_is_off_counts_once_the_kind_is_switched_on(self):
+		self.change(self.a, sync_customers=0, sync_activity_types=0)
+		self.change(self.b, sync_customers=0)
+		customer = self.customer("Invented Released While Off")
+		unreleased = self.customer("Invented Never Released")
+		activity = site_data.activity_type("Invented Activity While Off")
+		self.release(self.a, "Customer", customer)
+		self.release(self.a, "Activity Type", activity)
+		self.assertEqual(frappe.db.count(NOTE), 0)
+
+		self.change(self.b, sync_customers=1)
+		self.change(self.a, sync_customers=1)
+
+		notes = frappe.get_all(NOTE, fields=["company", "kind", "record"])
+		self.assertEqual(
+			[(note.company, note.kind, note.record) for note in notes],
+			[(self.a.company, "Customer", customer)],
+		)
+		self.sync()
+		sent = self.names(self.a, "customers")
+		self.assertIn(customer, sent)
+		self.assertNotIn(unreleased, sent)
+		self.assertNotIn(activity, self.names(self.a, "activities"))
+		self.assertEqual(self.writes(self.b), [])
+
+	def test_a_save_that_switches_no_kind_on_notes_nothing(self):
+		customer = self.customer("Invented Sent Before The Save")
+		self.release(self.a, "Customer", customer)
+		self.sync()
+		self.change(self.a, fetch_interval="Daily")
+		self.change(self.a, sync_customers=0)
+		self.assertEqual(frappe.db.count(NOTE), 0)
