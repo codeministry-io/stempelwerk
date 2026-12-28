@@ -200,6 +200,12 @@ def own_entries_text(_: Translate) -> str:
 	)
 
 
+def undistributed_text(kimai_id: int, name: str, entries: int, _: Translate) -> str:
+	"""What the fetch log says about a customer of a shared Kimai that no connection names. The name stands last: the
+	log keeps 140 characters (fetch_result.MAX_DETAIL_TEXT), and the id is what finds the customer."""
+	return _("Kimai customer {0} is in no connection, {1} entries wait: {2}").format(kimai_id, entries, name)
+
+
 def export_mark_text(_: Translate) -> str:
 	"""What "Check Connection" says about the export mark: Kimai 2.74.0 cannot be asked without toggling it."""
 	return _(
@@ -242,7 +248,7 @@ def release_mark_off_text(_: Translate) -> str:
 	then changes no time entry in Kimai, so the mark stays, and the Timesheet with it. Both ways out are named by
 	the labels of the settings."""
 	return _(
-		"Marking entries as exported is switched off in the Stempelwerk Settings, so Stempelwerk changes no time "
+		"Marking entries as exported is switched off in the Kimai connection, so Stempelwerk changes no time "
 		'entry in Kimai. Switch "Mark entries as exported after import" on to take the mark back, or switch '
 		'"Release the mark when a Timesheet is deleted" off to delete the Timesheet and leave its entry marked.'
 	)

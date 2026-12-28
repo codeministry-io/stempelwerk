@@ -564,8 +564,17 @@ def _run(settings, token, started, caught_up: list):
 		collected = fetch_rules.collect(
 			parse_page(page.entries) for page in client.timesheet_pages(fetch_rules.query(start_date))
 		)
-		# One request: its total header is the count, however many running entries there are.
-		running = client.timesheet_count(fetch_rules.running_query(start_date))
+		own, others = site.shared_customers(settings.company)
+		if own is None:
+			# One request: its total header is the count, however many running entries there are.
+			running = client.timesheet_count(fetch_rules.running_query(start_date))
+		else:
+			query = fetch_rules.running_query(start_date, read=True)
+			running = sum(
+				entry.project.customer.id in own
+				for page in client.timesheet_pages(query)
+				for entry in parse_page(page.entries).entries
+			)
 	except KimaiError as error:
 		# A read that did not get through writes nothing: half a set cannot tell which drafts to remove, and the
 		# next run reads the whole set again anyway. What the catch-up settled before it stays settled and counted.
@@ -576,17 +585,22 @@ def _run(settings, token, started, caught_up: list):
 		0,
 	)
 	own_only = _own_only(client, collected)
+	split = fetch_rules.split(collected.entries, own, others)
 	# First, so that the cap of fetch_result.MAX_DETAILS never cuts the one warning of the run.
 	details = [fetch_rules.own_only(messages.own_entries_text(_))] if own_only else []
+	details += [
+		fetch_rules.undistributed(messages.undistributed_text(customer.id, customer.name, count, _))
+		for customer, count in split.undistributed
+	]
 	details += [fetch_rules.unreadable(error) for error in collected.refused]
 	details += export_rules.details(exports)
 	caught = export_rules.summarise(exports)
 	writer = _Writer(
 		settings, table, stored, tally, details, marks=export.marks_after_import(settings.company)
 	)
-	for entry in collected.entries:
+	for entry in split.own:
 		writer.keep(entry)
-	writer.remove_vanished(collected)
+	writer.remove_vanished(collected, foreign=split.foreign)
 	marks = _mark_stored(client, settings.company, writer.to_mark, deadline=begun + MARK_SHARE * budget)
 	marked = export_rules.summarise(marks)
 	# An entry deleted in Kimai between the read and the mark is named by no detail: its draft has no mark and no
@@ -600,8 +614,8 @@ def _run(settings, token, started, caught_up: list):
 	)
 
 	counters = Counters(
-		read=len(collected.entries),
-		skipped_running=max(running, collected.running),
+		read=len(split.own),
+		skipped_running=running if own is not None else max(running, collected.running),
 		refused=len(collected.refused),
 		marked=marked.marked,
 		# One meaning per counter: what the catch-up found changed is counted as changed, with what the marks of
@@ -609,8 +623,9 @@ def _run(settings, token, started, caught_up: list):
 		export_caught_up=caught.settled - caught.changed,
 		export_pending=caught.pending + marked.pending,
 		export_changed=caught.changed + marked.changed,
-		users=len(fetch_rules.users_of(collected.entries)),
+		users=len(fetch_rules.users_of(split.own)),
 		own_only=len(collected.entries) if own_only else 0,
+		undistributed=sum(count for _customer, count in split.undistributed),
 		**tally,
 	)
 	return FetchResult(started=started, finished=datetime.now(UTC), counters=counters, details=details)
@@ -895,20 +910,24 @@ class _Writer:
 			self.to_mark.append(export_rules.Target(doc.name, entry_id))
 		return outcome
 
-	def remove_vanished(self, collected):
+	def remove_vanished(self, collected, *, foreign: frozenset[int] = frozenset()):
 		"""Delete the drafts of entries that left Kimai's open set (deleted, exported elsewhere or no longer
 		billable), and mark the submitted Timesheets of such entries stale, after a clean read only.
 
 		A Timesheet whose entry the app itself marked as exported is neither: the mark is what took the entry out of
 		the open set, so its absence says nothing about the entry (fetch_rules.marked). "Left the open set" applies
-		only to an entry that is expected there."""
+		only to an entry that is expected there.
+
+		`foreign` are the entries of a shared Kimai whose customer another connection names by now: they left the set
+		of this one, so their drafts make room for that company, which stores them with its next run. An entry whose
+		customer no connection names is still seen here, and its Timesheet stays as it is."""
 		import frappe
 
 		from stempelwerk.kimai import fetch_rules, site
 		from stempelwerk.timesheet_events import FETCH_REMOVES
 		from stempelwerk.timesheet_fields import parse_kimai_id
 
-		fetched = {entry.id for entry in collected.entries}
+		fetched = {entry.id for entry in collected.entries} - foreign
 		unmarked = {kimai_id: row for kimai_id, row in self.existing.items() if not _marked(row)}
 		submitted = {kimai_id: row for kimai_id, row in unmarked.items() if _submitted(row)}
 		for kimai_id in fetch_rules.vanished(submitted, fetched, clean=collected.clean):

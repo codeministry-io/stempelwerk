@@ -33,6 +33,7 @@
   "exports_changed",
   "kimai_users",
   "own_entries_only",
+  "entries_undistributed",
   "section_error",
   "error_code",
   "error_message",
@@ -220,6 +221,14 @@
    "non_negative": 1,
    "read_only": 1,
    "description": "Entries read when every one of them belonged to the API token's own Kimai user: its role may lack the permission view_other_timesheet. A warning that leaves the outcome as it is."
+  },
+  {
+   "fieldname": "entries_undistributed",
+   "fieldtype": "Int",
+   "label": "Entries in No Connection",
+   "non_negative": 1,
+   "read_only": 1,
+   "description": "Entries of a Kimai several connections share whose customer none of them names. They were neither imported nor marked; add the customer to a connection, and its next fetch reads them."
   },
   {
    "fieldname": "section_error",

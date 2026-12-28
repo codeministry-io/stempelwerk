@@ -227,12 +227,27 @@ def note_sent(
 	resolved again."""
 	import frappe
 
+	from stempelwerk.kimai import site
+
 	frappe.db.set_value(
 		DOCTYPE,
 		{"company": company, "kind": MappingKind(kind).value, "kimai_id": kimai_id},
 		{"kimai_name": kimai_name, "sent_fingerprint": fingerprint, "hidden_in_kimai": int(hidden)},
 		update_modified=False,
 	)
+	# Another connection to the same Kimai may map this very record, an activity as a rule. What Kimai holds is as
+	# true for it, so its next change is compared with that and not with what it once sent itself.
+	for other in site.siblings(company):
+		theirs = {"company": other, "kind": MappingKind(kind).value, "kimai_id": kimai_id}
+		frappe.db.set_value(DOCTYPE, theirs, "hidden_in_kimai", int(hidden), update_modified=False)
+		if fingerprint:
+			frappe.db.set_value(
+				DOCTYPE,
+				{**theirs, "sent_fingerprint": ["is", "set"]},
+				"sent_fingerprint",
+				fingerprint,
+				update_modified=False,
+			)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:

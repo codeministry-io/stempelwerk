@@ -14,6 +14,7 @@ from stempelwerk.kimai.client import KimaiClient, KimaiError, Transport
 
 CONNECTION = "Kimai Connection"
 RELEASE = "Stempelwerk Release"
+CONNECTION_CUSTOMER = "Kimai Connection Customer"
 
 # The transport of every client built here; None means the real one, urllib with its timeout. Tests replace it with
 # `FakeKimai.transport()`, for instance through `unittest.mock.patch.object(site, "transport", ...)`, so that no test
@@ -57,7 +58,12 @@ def client(company: str) -> KimaiClient:
 				frappe.bold(company)
 			)
 		)
-	return KimaiClient(doc.kimai_url, token, transport=transport)
+	return client_for(doc.kimai_url, token)
+
+
+def client_for(address: str, token: str) -> KimaiClient:
+	"""A client for an address and a token a person typed together, before either is saved."""
+	return KimaiClient(address, token, transport=transport)
 
 
 def connections(*, enabled: bool = False) -> list:
@@ -70,6 +76,44 @@ def connections(*, enabled: bool = False) -> list:
 		fields=["name", "company", "enabled", "connection_id", "fetch_interval", "last_fetch"],
 		order_by="company asc",
 	)
+
+
+def siblings(company: str) -> list[str]:
+	"""The companies whose connections lead to the same instance as the one of `company`, without it. A connection
+	that is gone by now has none."""
+	import frappe
+
+	instance = frappe.db.get_value(CONNECTION, company, "instance_id")
+	if not instance:
+		return []
+	return frappe.get_all(
+		CONNECTION,
+		filters={"instance_id": instance, "name": ["!=", company]},
+		pluck="company",
+		order_by="company asc",
+	)
+
+
+def customers_of(companies: list[str]) -> frozenset[int]:
+	"""The ids of the Kimai customers the connections of these companies name."""
+	import frappe
+
+	if not companies:
+		return frozenset()
+	return frozenset(
+		frappe.get_all(
+			CONNECTION_CUSTOMER,
+			filters={"parenttype": CONNECTION, "parent": ["in", companies]},
+			pluck="kimai_customer_id",
+		)
+	)
+
+
+def shared_customers(company: str) -> tuple[frozenset[int] | None, frozenset[int]]:
+	"""The Kimai customers the connection of a company names and those the other connections to the same Kimai name,
+	as fetch_rules.split takes them: None for the own ones while no other connection leads there."""
+	others = siblings(company)
+	return (customers_of([company]), customers_of(others)) if others else (None, frozenset())
 
 
 def switch(company: str | None, fieldname: str) -> bool:

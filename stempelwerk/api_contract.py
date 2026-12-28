@@ -405,6 +405,7 @@ COUNT_KEYS = (
 	"export_changed",
 	"users",
 	"own_only",
+	"undistributed",
 )
 # The counters of the export mark among them: `marked`, the entries the run stored and Kimai then showed as
 # exported; `export_caught_up`, the marks Kimai did not take before and the run settled; `export_pending`, the

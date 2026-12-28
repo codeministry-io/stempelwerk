@@ -251,11 +251,14 @@ def _records(company: str, kind: rules.Kind, doctype: str) -> tuple[Record, ...]
 
 def _held(state, kind: rules.Kind) -> tuple[Held, ...]:
 	"""The records of a kind as Kimai lists them, the hidden ones among them, each with the customer of a project
-	or the project of an activity as its parent."""
+	or the project of an activity as its parent. A customer of a shared Kimai that belongs to another connection is
+	left out: it is none this company could take over."""
+	elsewhere = run._customers_elsewhere(state.company) if kind is rules.Kind.CUSTOMER else ()
 	parent = {rules.Kind.PROJECT: "customer", rules.Kind.ACTIVITY: "project"}.get(kind, "")
 	return tuple(
 		Held(id=held.id, name=held.name, visible=held.visible, parent=getattr(held, parent, None))
 		for held in run._listed(state, kind)
+		if held.id not in elsewhere
 	)
 
 

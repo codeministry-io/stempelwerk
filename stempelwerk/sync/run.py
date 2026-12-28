@@ -490,7 +490,9 @@ def _held_elsewhere(company: str, kind: str, kimai_id: int) -> bool:
 	other. A mapping the other made by hand counts as well: whoever books on it would lose it."""
 	import frappe
 
-	for other in _siblings(company):
+	if kind == rules.Kind.CUSTOMER and kimai_id in _customers_elsewhere(company):
+		return True
+	for other in site.siblings(company):
 		target = frappe.db.get_value(
 			mapping_site.DOCTYPE, {"company": other, "kind": kind, "kimai_id": kimai_id}, "target"
 		)
@@ -510,21 +512,44 @@ def _held_elsewhere(company: str, kind: str, kimai_id: int) -> bool:
 	return False
 
 
-def _siblings(company: str) -> list[str]:
-	"""The companies whose connections lead to the same instance as the one of `company`, without it."""
+def _customers_elsewhere(company: str) -> set[int]:
+	"""The customers of a shared Kimai that belong to another connection: the ones it names, and the ones it maps
+	while this connection does not name them. Each company keeps a customer of its own there, also for the same
+	customer of ERPNext, since the customer is what tells whose the time entries are."""
 	import frappe
 
-	# A connection that is gone by now has none: this is also asked on the way out of a run that failed, where an
-	# error of its own would hide the one that ended the run.
-	instance = frappe.db.get_value(site.CONNECTION, company, "instance_id")
-	if not instance:
-		return []
-	return frappe.get_all(
-		site.CONNECTION,
-		filters={"instance_id": instance, "name": ["!=", company]},
-		pluck="company",
-		order_by="company asc",
+	own, others = site.shared_customers(company)
+	if own is None:
+		return set()
+	mapped = frappe.get_all(
+		mapping_site.DOCTYPE,
+		filters={"company": ["in", site.siblings(company)], "kind": rules.Kind.CUSTOMER.value},
+		pluck="kimai_id",
 	)
+	return (others | set(mapped)) - own
+
+
+def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
+	"""Name a customer this connection created or took over in a shared Kimai as one of its own, so that its time
+	entries are imported here and by no other company. The connection counts as changed, so a form a person has open
+	cannot save the customer away unseen."""
+	import frappe
+
+	own, _others = site.shared_customers(company)
+	if own is None or kimai_id in own:
+		return
+	frappe.get_doc(
+		{
+			"doctype": site.CONNECTION_CUSTOMER,
+			"parenttype": site.CONNECTION,
+			"parentfield": "kimai_customers",
+			"parent": company,
+			"idx": len(own) + 1,
+			"kimai_customer_id": kimai_id,
+			"kimai_customer_name": kimai_name[:140],
+		}
+	).insert(ignore_permissions=True)
+	frappe.db.set_value(site.CONNECTION, company, "modified", frappe.utils.now())
 
 
 def lock_seconds() -> int:
@@ -557,7 +582,7 @@ def _wake_waiting(company: str) -> None:
 	only the notes of its own connection, so without this those would wait for the scheduler."""
 	import frappe
 
-	for other in _siblings(company):
+	for other in site.siblings(company):
 		if frappe.cache.get_value(_waiting_key(other)):
 			frappe.cache.delete_value(_waiting_key(other))
 			_enqueue(other)
@@ -1101,8 +1126,10 @@ def _hide(state: _State, note) -> Outcome:
 	kind, record, kimai_id = note.kind, note.record, note.kimai_id
 	if not site.sync_on(state.company, rules.doctype_of(kind)):
 		return Outcome(kind, record, SKIPPED, SWITCHED_OFF)
-	users = [state.company, *_siblings(state.company)]
-	if frappe.db.exists(mapping_site.DOCTYPE, {"company": ["in", users], "kind": kind, "kimai_id": kimai_id}):
+	users = [state.company, *site.siblings(state.company)]
+	if frappe.db.exists(
+		mapping_site.DOCTYPE, {"company": ["in", users], "kind": kind, "kimai_id": kimai_id}
+	) or (kind == rules.Kind.CUSTOMER and kimai_id in _customers_elsewhere(state.company)):
 		_forget_note(note)
 		return Outcome(kind, record, SKIPPED, MAPPED_AGAIN)
 	if not site.sync_action(state.company, settings_rules.SYNC_HIDE):
@@ -1357,9 +1384,14 @@ def _send(
 
 	try:
 		records = _listed(state, kind)
+		elsewhere = _customers_elsewhere(state.company) if kind == rules.Kind.CUSTOMER else ()
 		found = rules.adoption(
 			payload.name,
-			[(listed.id, listed.name) for listed in _candidates(kind, records, customer)],
+			[
+				(listed.id, listed.name)
+				for listed in _candidates(kind, records, customer)
+				if listed.id not in elsewhere
+			],
 			mapped=_mapped_ids(state.company, kind),
 		)
 		if found.ambiguous:
@@ -1400,6 +1432,8 @@ def _send(
 	# The name as Kimai holds it, which may carry spaces around it that the comparison cut off, and the
 	# fingerprint of what Kimai holds.
 	mapping_site.write_synced(state.company, kind, held.id, held.name, record)
+	if kind == rules.Kind.CUSTOMER:
+		_claim_customer(state.company, held.id, held.name)
 	mapping_site.note_sent(
 		state.company, kind, held.id, held.name, _held(kind, held), hidden=not held.visible
 	)

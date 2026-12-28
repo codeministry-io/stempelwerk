@@ -50,6 +50,9 @@ class Reason(StrEnum):
 	# A warning rather than an entry: every entry a clean read found belongs to the API token's own Kimai user, so
 	# the token may see only its own entries (fetch_rules.sole_user). It names no entry and is given once per run.
 	OWN_ONLY = "own_only"
+	# A Kimai customer of a Kimai several connections share that none of them names, given once per customer: its
+	# entries are neither imported nor marked. It names no entry.
+	UNDISTRIBUTED = "undistributed"
 
 
 def _whole(value: object) -> bool:
@@ -92,6 +95,9 @@ class Counters:
 	# The entries read when every one of them belongs to the API token's own Kimai user (fetch_rules.sole_user),
 	# otherwise 0; the page shows the warning from it, as the fetch status carries the counters and no details.
 	own_only: int = 0
+	# The entries of a shared Kimai whose customer no connection names. They wait in Kimai's open set, and the next
+	# run after a person added the customer to a connection reads them.
+	undistributed: int = 0
 
 	def __post_init__(self):
 		for counter in dataclasses.fields(self):
@@ -130,7 +136,8 @@ def outcome_of(counters: Counters, error_code: str | None) -> Outcome:
 	# Kimai user is the token's, would otherwise get a partial run for good and stop noticing the real ones. The
 	# warning stays in the details and the page shows it from the own_only counter. Nor is an entry left unmarked
 	# because it changed in Kimai (export_changed): its mark is not pending, the entry is in the open set again,
-	# and the next run reads it like every other; that run is partial should the Timesheet not follow.
+	# and the next run reads it like every other; that run is partial should the Timesheet not follow. Nor is an
+	# entry of a customer no connection names: customers that belong to none of the companies may stay for good.
 	if counters.refused or counters.not_saved or counters.export_pending:
 		return Outcome.PARTIAL
 	return Outcome.SUCCESS
@@ -198,6 +205,7 @@ class FetchResult:
 			),
 			# The warning about the token's own entries is one sentence for the whole run.
 			(Reason.OWN_ONLY, min(self.counters.own_only, 1)),
+			(Reason.UNDISTRIBUTED, self.counters.undistributed),
 		):
 			if sum(detail.reason is reason for detail in details) > counted:
 				raise FetchResultError(f"more {reason} details than the counter says")

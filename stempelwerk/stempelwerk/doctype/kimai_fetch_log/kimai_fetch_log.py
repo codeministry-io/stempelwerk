@@ -35,6 +35,7 @@ REASON_LABELS = {
 	Reason.NOT_SAVED: "Not saved",
 	Reason.EXPORT: "Export mark",
 	Reason.OWN_ONLY: "Own entries only",
+	Reason.UNDISTRIBUTED: "Customer in no connection",
 }
 # Each counter of the result and the field that stores it.
 COUNTER_FIELDS = {
@@ -53,6 +54,7 @@ COUNTER_FIELDS = {
 	"export_changed": "exports_changed",
 	"users": "kimai_users",
 	"own_only": "own_entries_only",
+	"undistributed": "entries_undistributed",
 }
 
 

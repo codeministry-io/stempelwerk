@@ -19,7 +19,7 @@ The values a Timesheet takes follow ERPNext v16.61.0 (erpnext/projects/doctype/t
 """
 
 import dataclasses
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Set
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from enum import StrEnum
@@ -28,7 +28,7 @@ from types import MappingProxyType
 from stempelwerk import settings_rules
 from stempelwerk.kimai.client import TimesheetQuery
 from stempelwerk.kimai.fetch_result import Detail, Reason
-from stempelwerk.kimai.records import KimaiEntry, KimaiPage, KimaiRecordError
+from stempelwerk.kimai.records import KimaiCustomer, KimaiEntry, KimaiPage, KimaiRecordError
 from stempelwerk.mapping.rules import (
 	EMPLOYEE_OF_OTHER_COMPANY,
 	PROJECT_OF_OTHER_COMPANY,
@@ -105,17 +105,18 @@ def query(start_date: date) -> TimesheetQuery:
 	)
 
 
-def running_query(start_date: date) -> TimesheetQuery:
+def running_query(start_date: date, *, read: bool = False) -> TimesheetQuery:
 	"""The running entries of the same set, only to count them: one entry per page, whose X-Total-Count header
-	gives the number without reading them."""
+	gives the number without reading them. With `read` whole pages, for a shared Kimai, where only the entries of
+	the own customers count and the header knows no customer."""
 	return TimesheetQuery(
 		begin=datetime.combine(start_date, time.min),
 		user="all",
 		active=True,
 		exported=False,
 		billable=True,
-		full=False,
-		size=1,
+		full=read,
+		**({} if read else {"size": 1}),
 	)
 
 
@@ -164,6 +165,40 @@ def collect(pages: Iterable[KimaiPage]) -> Collected:
 			entries.pop(entry.id, None)
 			entries[entry.id] = entry
 	return Collected(entries=tuple(entries.values()), refused=tuple(refused), running=running)
+
+
+@dataclass(frozen=True, slots=True)
+class Split:
+	"""The entries of one read as they concern a connection: its own, the ids of the ones that belong to another
+	connection to the same Kimai, and the ones whose customer no connection names, by that customer."""
+
+	own: tuple[KimaiEntry, ...]
+	foreign: frozenset[int] = frozenset()
+	undistributed: tuple[tuple[KimaiCustomer, int], ...] = ()
+
+
+def split(entries: Iterable[KimaiEntry], own: Set[int] | None, others: Set[int] = frozenset()) -> Split:
+	"""Divide the open set of a Kimai that several connections share by the Kimai customer of each entry. `own` are
+	the customers the connection names, `others` those the other connections name; None for `own` says that no other
+	connection leads to this Kimai, and then every entry is the connection's own.
+
+	A customer that no connection names is nobody's: its entries are neither imported nor marked, only counted per
+	customer, until a person says whose they are. One that both lists held would be decided for neither; the
+	connection refuses to be saved like that."""
+	entries = tuple(entries)
+	if own is None:
+		return Split(entries)
+	mine, foreign, nobodys = [], set(), {}
+	for entry in entries:
+		customer = entry.project.customer
+		if customer.id in own and customer.id not in others:
+			mine.append(entry)
+		elif customer.id in others and customer.id not in own:
+			foreign.add(entry.id)
+		else:
+			_, count = nobodys.get(customer.id, (customer, 0))
+			nobodys[customer.id] = (customer, count + 1)
+	return Split(tuple(mine), frozenset(foreign), tuple(nobodys[key] for key in sorted(nobodys)))
 
 
 def users_of(entries: Iterable[KimaiEntry]) -> frozenset[int]:
@@ -474,6 +509,11 @@ def seen_open(*, marks: bool, pending: object, exported_at: object) -> Seen:
 	if marks:
 		return Seen.KEEP if pending else Seen.FLAG
 	return Seen.FORGET if pending or exported_at else Seen.KEEP
+
+
+def undistributed(text: str) -> Detail:
+	"""One Kimai customer of a shared Kimai that no connection names; `text` is messages.undistributed_text."""
+	return Detail(None, Reason.UNDISTRIBUTED, text)
 
 
 def not_saved(entry_id: int, problem: Problem) -> Detail:
