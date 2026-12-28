@@ -67,7 +67,7 @@ Every state is read from the fields the app keeps on the Timesheet
 | mark `set` | Exported to Kimai holds a time | Kimai took the export mark the app set after the import. |
 | mark `pending` | Kimai Export Pending is ticked and no time is kept | The Timesheet is stored and its entry is still to be marked; the next fetch tries again. |
 | mark `none` | neither | The app neither marked the entry nor is about to. |
-| stale `gone`, `changed` | Stale Reason | A submitted Timesheet that no longer matches Kimai. It stands beside the state of an entry and is no filter. |
+| stale `gone`, `changed` | Stale Reason | A submitted Timesheet that no longer matches Kimai. It stands beside the state of an entry; the filter `stale` lists these. |
 
 An entry that cannot be mapped is imported all the same. It is kept as a draft Timesheet with what is known, the
 missing kinds as its reason and the Kimai ids and names of all four parts, it is marked as exported in Kimai like a
@@ -247,8 +247,8 @@ with another value, stays (`forget_route_options` in `stempelwerk/public/js/impo
 One tile per state with the number of entries and the hours: All, Mapped, Unmapped, Mark set, Mark pending and
 Outdated, the submitted Timesheets that no longer match Kimai. Each tile is a filter of the list, one at a time, and
 pressing the pressed tile again lifts it. Below 768 pixels two states stand in a row and there is no tile "All". The
-totals follow the period and the customer, never the state, and are always computed by the server. With the export
-mark switched off, the tiles, the column and the texts of the mark are not shown.
+totals follow the company, the period and the customer, never the state, and are always computed by the server. With
+the export mark switched off, the tiles, the column and the texts of the mark are not shown.
 
 ### The list
 

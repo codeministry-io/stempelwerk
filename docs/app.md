@@ -38,7 +38,8 @@ with a text: Fetching off, Not fetched yet, Fetched, Partial or Failed. The menu
 A connection is named like its company, and a company has at most one
 (`stempelwerk/tests/test_connection_unique.py`). The company cannot be changed once the connection is saved, and the
 connection cannot be renamed; when the *company* is renamed, its connection follows with its token. Two companies that
-both have a connection cannot be merged into one: delete one of the connections first.
+both have a connection cannot be merged into one: delete one of the connections first. That works only for one that never
+imported or mapped anything ([below](#what-protects-the-data)); where both did, the companies stay apart.
 
 ### The fields
 
@@ -56,7 +57,7 @@ tabs, "Connection", "Timesheets" and "Master data sync". The fields, in the orde
 | Fetch interval | `fetch_interval` | Every 15 minutes, Hourly (the default), Every 6 hours or Daily. Always required. |
 | Start date | `start_date` | Entries that began before this day are never fetched. Defaults to today; required once fetching is on. |
 | Last fetch, Last outcome | `last_fetch`, `last_outcome` | When the last fetch of this connection ran and how it ended. Written by the fetch alone. |
-| Connection ID, Instance ID | `connection_id`, `instance_id` | Two keys the app sets itself. The first stays with the connection for good, also when its company is renamed. The second is the same for every connection that leads to the same Kimai. |
+| Connection ID, Instance ID | `connection_id`, `instance_id` | Hidden. Two keys the app sets itself. The first stays with the connection for good, also when its company is renamed. The second is the same for every connection that leads to the same Kimai. |
 | Users must be mapped to employees | `require_employee_mapping` | Ticked by default: an entry counts as mapped only once its Kimai user is mapped to an Employee. Unticked, the user is not needed. |
 | Mark entries as exported after import | `mark_after_import` | Ticked by default: once the Timesheet of an entry is stored, the fetch marks the entry as exported in Kimai. Unticked, the entry stays in Kimai's open set and every fetch follows it there. |
 | Release the mark when a Timesheet is deleted | `release_on_delete` | Ticked by default: deleting an imported Timesheet takes the export mark of its entry back in Kimai first, or is refused. Unticked, the Timesheet is deleted without a request to Kimai and its entry stays marked. |
@@ -160,16 +161,18 @@ another connection exists, never whose it is.
   left removes their drafts, and the next fetch of the other one imports them for its company. When the other one
   fetches first, the entry still has its old Timesheet, so it is reported as not saved and imported by a later run; it
   is never stored twice. Where the connection it left is switched off, the other one removes that draft itself. A mark
-  that was still pending is not set any more. A submitted Timesheet stays with the company it was submitted for and is marked stale; the
-  fetch log of that company names it as `stale_moved`, the one of the other company as `held_elsewhere`, on every run
-  until the entry is marked as exported in Kimai.
+  that was still pending is not set any more. A submitted Timesheet stays with the company it was submitted for and is
+  marked stale; the fetch log of that company names it as `stale_moved`, the one of the other company as
+  `held_elsewhere`, on every run until the entry is marked as exported in Kimai.
 - **The master data sync** enters a customer it creates or takes over in the list of its own connection by itself, also
-  before the Kimai is shared where the connection has a list already; what
-  else it does in a shared Kimai is in [sync.md](sync.md#one-kimai-for-several-companies).
+  before the Kimai is shared where the connection has a list already; what else it does in a shared Kimai is in [sync.md](sync.md#one-kimai-for-several-companies).
 
 While a connection has its Kimai for itself, the list is neither shown nor read, and every entry is its own. So before
 you add the second connection to a Kimai, know which customers belong to the first: from the moment the second one is
-saved, the first imports only what its list names. Whoever saves the second one is told when the first lists no customer.
+saved, the first imports only what its list names. Whoever saves the second one is told when the first lists no
+customer. A connection counts for this also while its fetching is switched off. Once it is deleted or leads to another
+Kimai, the remaining one has the Kimai for itself again: its list is no longer read, and its next fetch imports the
+entries of every customer.
 
 ### What protects the data
 
@@ -182,7 +185,8 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   saved only with the address and a token of a Kimai that knows a customer one of them names, by id and name, and goes
   on with their keys; another Kimai would overwrite them, since the ids are the same there
   (`_instance_of_former_installation`, `stempelwerk/tests/test_connection_upkeep.py`). Where that Kimai is shared, make
-  this connection before the others.
+  this connection before the others. Until the company has its connection again, a Timesheet that carries a mark or a
+  pending one cannot be deleted, because there is no Kimai to take the mark back in.
 - Its address **cannot be changed to another Kimai or emptied** by a save. A different Kimai needs a connection, and so
   a company, of its own. A connection that holds data but no address, as after a migration of settings without one,
   takes an address under the checks of the move below.
@@ -197,7 +201,8 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   its name. The last check is left out where no customer is mapped with a name or the token may not list customers.
   Every Timesheet, mapping and release stays; nothing is imported twice. Where another company uses the same Kimai, only
   someone who may see all of its connections can move one: they count as one Kimai by their Instance ID, and at a
-  server of someone's own one would speak for the entries and customers of the others.
+  server of someone's own one would speak for the entries and customers of the others. Only the connection the move is
+  made in gets the new address and token; move the others one by one.
 
 Whether it is really the same Kimai remains the statement of the person who moves it: a copy of the instance with the
 same customers passes the check.
@@ -328,9 +333,13 @@ company cannot be made, but a project may change its company later. Such a proje
 into the other company's books, so it is left off the Timesheet, and the entry stays Unmapped with the reason "Project
 of other Company" or "Employee of other Company" (`resolution_for` in `stempelwerk/kimai/fetch_rules.py`,
 `stempelwerk/tests/test_foreign_company.py`). A customer ERPNext restricts to other companies is left off in the same
-way, with the reason "Customer of other Company" ([below](#customers-restricted-to-companies)). An entry whose parts are not all mapped is stored as well, as Unmapped
-with the missing part named (see [Mappings](#mappings)). An entry that cannot be read with certainty, or whose Timesheet
-ERPNext refuses, is not stored and is named in the fetch log.
+way, with the reason "Customer of other Company" ([below](#customers-restricted-to-companies)). A draft whose entry is
+marked in Kimai already is read by no later fetch: it becomes unmapped when its *project* moves, but keeps an *employee*
+that moves to another company afterwards.
+
+An entry whose parts are not all mapped is stored as well, as Unmapped with the missing part named (see
+[Mappings](#mappings)). An entry that cannot be read with certainty, or whose Timesheet ERPNext refuses, is not stored
+and is named in the fetch log.
 
 What a run does in order (`_run` in `stempelwerk/kimai/fetch.py`):
 
@@ -374,8 +383,8 @@ switched off.
   neither read nor change it (`settle` and `RESUME_KEY` in `stempelwerk/kimai/export.py`).
 - **The time a run may mark.** A fetch is a queue job, and Frappe stops a job of the queues it runs in after 300
   seconds unless the site configures another timeout ([`get_queues_timeout`](https://github.com/frappe/frappe/blob/v16.61.0/frappe/utils/background_jobs.py#L54-L73);
-  "Fetch now" runs in `short`, the scheduler's entry in `default`,
-  [`get_queue_name`](https://github.com/frappe/frappe/blob/v16.61.0/frappe/core/doctype/scheduled_job_type/scheduled_job_type.py#L190-L191)).
+  "Fetch now" runs in `short`, a fetch the scheduler queues in `default`, `enqueue` and `scheduled` in
+  `stempelwerk/kimai/fetch.py`).
   The app reads that timeout as Frappe does (`job_timeout` in `stempelwerk/kimai/fetch.py`) and gives the marking a
   share of it, counted from the start of the run: the catch-up of pending marks stops asking at 30 % (90 seconds),
   the marks of the Timesheets the run stored at 70 % (210 seconds). An entry whose turn came before the deadline is
@@ -451,6 +460,10 @@ mark, with the Kimai id, a reason (Unreadable, Not saved, Export mark, Own entri
 a short text with a stable code, never the entry's content. The row of a customer in no connection stands for the
 customer: it names the customer and the number of its entries, not one entry. Rows beyond 50 are counted under "Further
 Entries Not Listed" (`MAX_DETAILS` in `stempelwerk/kimai/fetch_result.py`).
+
+The texts are written in the language a background job of Frappe starts with, which is `lang` of the site's
+configuration or English ([`init`](https://github.com/frappe/frappe/blob/v16.68.0/frappe/__init__.py#L200)), not the
+language of the user or of the System Settings. For German texts set it once: `bench --site <site> set-config lang de`.
 
 Each counter of the export mark has one meaning. Marked as Exported: entries this run stored and Kimai then showed
 as exported. Export Marks Caught Up: marks pending from earlier runs that this run settled, because Kimai shows
@@ -566,7 +579,8 @@ the rights on that DocType and the right to change the record as well ([sync.md]
 starts only what belongs to the companies it names: in the pages, in every method of the app, in the lists and forms of
 Kimai Connection, Kimai Mapping, the logs and Stempelwerk Release, and in the event that ends a fetch. A User Permission
 on Company that is limited to one DocType counts here as well. A company of someone else, one without a connection and
-one that does not exist are refused with the same words, so a refusal tells nobody which companies there are.
+one that does not exist are refused with the same words, so a refusal tells nobody which companies there are. Only the
+import overview goes on showing the entries of a company whose connection is gone to those who may see that company.
 
 For a document that is saved already, the stored company decides, not the one a request sends along (`has_permission` in
 `stempelwerk/hooks.py` and `stempelwerk/companies.py`): Frappe checks a User Permission against the document in memory,
@@ -617,7 +631,9 @@ save, submit and cancel of a Timesheet they are taken back to what the database 
 unless the app itself writes (`keep_own_fields` in `stempelwerk/timesheet_events.py`,
 `stempelwerk/tests/test_timesheet_own_fields.py`). They decide whose connection an entry belongs to and whether its mark
 is taken back in Kimai. A Data Import cannot fill them either. A deleted Timesheet that a System Manager restores gets
-them back, and is refused when its entry was imported again meanwhile.
+them back, and is refused when its entry was imported again meanwhile. One that was deleted before the migration from
+version 0.3.0 comes back without them, as a plain Timesheet: the app no longer knows its entry, and an entry that is open
+in Kimai is imported beside it.
 
 The last five may change on a submitted Timesheet too: the fetch still sees its entry, and a mark Kimai did not
 take at once is settled by a later fetch.
@@ -774,7 +790,11 @@ A project gets a release only when it belongs to the company of the connection.
   connection imports for one company. New time on such a project becomes unmapped, and so does a draft whose entry is
   still open in Kimai, at the first fetch, when it moves to the company of the connection. The sync leaves these
   projects as they are in Kimai. The way out is a second connection with the same address for the company they belong to
-  ([above](#several-companies-in-one-kimai)). A submitted Timesheet is not changed.
+  ([above](#several-companies-in-one-kimai)). The Kimai is shared from then on: choose the Kimai customers of the first
+  connection too, since its list is empty after the migration and it imports nothing without one. A Kimai customer
+  belongs to one connection with all its projects, so one with projects of both companies has to be split in Kimai
+  first. A submitted Timesheet keeps its company and its project; when its entry is still open in Kimai, the fetch marks
+  it stale as "Changed" and reports it on every run.
 - **Mapped employees of other companies.** Their time becomes unmapped in the same way.
 - **Mapped or released customers that are restricted to other companies.** Their time becomes unmapped in the same way.
   They get no release, and the sync leaves them as they are in Kimai.
@@ -786,11 +806,20 @@ A project gets a release only when it belongs to the company of the connection.
 
 ### When the site names no company
 
-When neither the settings nor the Global Defaults name a company that exists, there is nobody to belong to. The patch
+When the settings name no company and the Global Defaults name none either, or when the settings name one that no longer
+exists, there is nobody to belong to. The patch
 then changes nothing, says so in the Error Log, and `bench migrate` goes on. While Timesheets or mappings of 0.3.0 wait
 like that, the app exchanges nothing with Kimai at all: a fetch ends as `migration_pending`, and the sync, "Check
 Connection" and the release of an export mark are refused with the same sentence (`migration_pending` in
-`stempelwerk/kimai/site.py`). Set the default company in the Global Defaults, make no Kimai Connection by hand, and run:
+`stempelwerk/kimai/site.py`). Make no Kimai Connection by hand. Where the settings name no company, set the default
+company in the Global Defaults. Where they name one that is gone, the default company is not asked, whatever the Error
+Log says; name the right one:
+
+```sh
+bench --site <site> execute frappe.db.set_single_value --args "['Stempelwerk Settings', 'company', '<company>']"
+```
+
+Then run:
 
 ```sh
 bench --site <site> execute stempelwerk.patches.v0_4.connections.execute

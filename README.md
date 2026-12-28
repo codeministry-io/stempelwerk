@@ -75,8 +75,8 @@ flowchart LR
    at once, the Timesheet keeps a pending flag and the next fetch tries again. Deleting an imported Timesheet takes
    the mark back first, so the entry is imported again; while Kimai cannot do that, the delete is refused.
 4. **Import overview.** For a period and, if wanted, a company and a customer, the page shows the imported entries in
-   numbers per state (mapped, unmapped, mark set, mark pending) and as a list, with the missing part of every unmapped
-   entry and "Map" to add the mapping in place.
+   numbers per state (mapped, unmapped, mark set, mark pending, outdated) and as a list, with the missing part of every
+   unmapped entry and "Map" to add the mapping in place.
 5. **Billing, with ERPNext.** A person submits a Timesheet and uses ERPNext's "Create Sales Invoice". The fetch
    leaves the row billable with the hours of the Kimai entry and the rate empty, so ERPNext prices it.
 6. **Master data sync, when switched on.** Releasing a Customer, a Project or an Activity Type for a

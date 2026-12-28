@@ -5,7 +5,7 @@ All notable changes to Stempelwerk are recorded in this file. The format follows
 Each release gets a section headed `## [X.Y.Z] - YYYY-MM-DD`, which the release workflow copies into the release
 notes.
 
-## [0.4.0] - 2026-12-29
+## [0.4.0] - 2026-12-28
 
 Several companies of one ERPNext site can import from Kimai, each through a connection of its own, also when they share
 one Kimai. What goes from ERPNext to Kimai is now released record by record and connection by connection.
@@ -18,13 +18,15 @@ behind. There is no way back but the backup. Three things to know before:
 
 **The company of a Timesheet is now that of its connection.** 0.3.0 took it from the project. Time on a project or by an
 employee of another company becomes unmapped until that company has a connection of its own; the migrate names how many
-mapped projects and employees that concerns.
+mapped projects and employees that concerns. When that second connection leads to the same Kimai, the first one imports
+nothing either until its own Kimai customers are chosen: its list is empty after the migrate.
 
 **There is no mode "All" any more.** What went to Kimai under it stays released, but a new customer, project or activity
 type goes there only once a person releases it.
 
-**On a site without a default company nothing is changed,** and the app exchanges nothing with Kimai until the default
-company is set and the migration was run again. The steps are in `docs/app.md` under "Coming from version 0.3.0".
+**Where the old settings name no company and the site has no default company, or they name one that is gone, nothing is
+changed,** and the app exchanges nothing with Kimai until a company is named and the migration was run by hand; a second
+`bench migrate` does not repeat it. The steps are in `docs/app.md` under "Coming from version 0.3.0".
 
 ### Added
 
@@ -39,7 +41,8 @@ company is set and the migration was run again. The steps are in `docs/app.md` u
   and counts for one connection. A project can be released only for the connection of its company and loses its release
   when it changes the company.
 - "Move to a new Kimai address" in the menu of a connection, for the same Kimai at a new address. It asks for the token
-  again and checks that the Kimai there knows a mapped customer by id and name.
+  again and checks that the Kimai there knows a mapped customer by id and name. Where companies share the Kimai, only
+  someone who may see all of its connections can move one.
 - In the import overview and on the dashboard, a choice of the company (`company` in the address), the state of each
   connection in a row of its own, and "Retry" for the one that failed. An entry names its company where several may
   appear.
@@ -49,7 +52,7 @@ company is set and the migration was run again. The steps are in `docs/app.md` u
   of a document decides, whatever a request names.
 - A connection that joins the Kimai of another one needs a token Kimai accepts, and can name only customers Kimai shows
   to that token.
-- The methods `release`, `withdraw` and `releases` of `stempelwerk.api`.
+- The methods `release` and `withdraw`, which require a `company`, and `releases` of `stempelwerk.api`.
 - The reasons "Project of other Company" and "Employee of other Company" on an unmapped Timesheet, and the sync code
   `customer_not_released`.
 - Customers restricted to companies in ERPNext ("Restrict to Companies") are kept out of the connections of the other
@@ -61,9 +64,9 @@ company is set and the migration was run again. The steps are in `docs/app.md` u
 ### Changed
 
 - "Settings" in the sidebar and in the menu of the pages opens the list of the Kimai Connections.
-- The methods of `stempelwerk.api` take a `company`: `map`, `sync_plan`, `sync_confirm` and `sync_now` require it, the
-  others take all permitted companies without it. `setup_status`, `fetch_status` and `fetch_now` answer with a list,
-  `connections`.
+- The methods of `stempelwerk.api` take a `company`: `map`, `sync_plan`, `sync_confirm` and `sync_now` require it;
+  `setup_status`, `fetch_status`, `fetch_now`, `overview` and `entries` take all permitted companies without it.
+  `setup_status`, `fetch_status` and `fetch_now` answer with a list, `connections`.
 - The three kinds of the master data sync are switches, on or off, and send the released records alone. Switching a kind
   on sends what is released for it by then.
 - A released project no longer takes its customer along. It waits, says so once in the sync log, and follows when the

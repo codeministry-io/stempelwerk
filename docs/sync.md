@@ -46,13 +46,14 @@ at v16.68.0): a customer released for a second company would close to everyone w
 **In a list.** Tick records in the list of Customer, Project or Activity Type and choose "Release for Kimai" or
 "Withdraw release" under Actions. The dialog names the number of records and asks for the Kimai Connection, which is
 filled in when there is only one to choose. It says when the connection does not send this kind at the moment, and
-before a withdrawal how many records the next run will hide. The answer counts what happened: released, already
-released, belonging to another company, restricted to other companies, without permission. When released projects wait for customers that are not
-released, "Show these customers" opens their list.
+before a withdrawal how many of them the sync sent before and the next run may hide. The answer counts what happened:
+released, already released, belonging to another company, restricted to other companies, without permission. When
+released projects wait for customers that are not released, "Show these customers" opens their list.
 
 **On a record.** The section "Released for Kimai" shows each connection with its state: released, released while the
 sync of the kind is switched off, not released, or, for a customer, restricted to other companies. "Change" ticks and
-unticks them, without the restricted ones.
+unticks them, without the restricted ones. A project shows the connection of its own company alone, with "Release for
+Kimai" or "Withdraw release" in place of "Change", and names the customer it waits for when that one is not released.
 
 | Record | May be released for |
 |---|---|
@@ -67,7 +68,9 @@ release everything, tick everything in the list.
 noted or sent. Switching the kind on later notes every record released for it by then.
 **Withdrawing** hides a record the sync sent before; its mapping stays, and releasing it again shows it again. Until then
 nothing else of the record goes to Kimai, no new name and no other customer (`_visibility_only` in `run.py`). A record
-that was never sent, one a person only mapped by hand among them, is left as it is in Kimai.
+that was never sent, one a person only mapped by hand among them, is left as it is in Kimai. A release withdrawn while
+the kind is switched off hides nothing yet: the first scheduled run after the kind is switched on does
+([A change without a save](#a-change-without-a-save)).
 
 **A project that changes its company** loses its release, with a message, because it was given for another one. The save
 hides it in the Kimai it was sent to. Release it anew for the new company. The open drafts of the project become
@@ -86,7 +89,7 @@ A release follows its record when that is renamed or merged into another one, an
 |---|---|---|---|
 | `release` | POST | `record_type` (Customer, Project or Activity Type), `records` (a list of document names, at most 2500), `company` | `counts` per result, `records` with the result of each one, and `waiting_for`, the customers released projects wait for. Results: `released`, `already`, `other_company`, `restricted` (a customer ERPNext keeps to other companies), `not_permitted`. |
 | `withdraw` | POST | the same | The same, with the results `withdrawn`, `not_released` and `not_permitted`. |
-| `releases` | POST | `record_type`, `records` | `connections`, those the user may see and whether they send and hide this kind, and `records` with the companies each one is released for and, under `unavailable`, those a customer is restricted from. It writes nothing; it is a POST because it may name more records than an address holds. |
+| `releases` | POST | `record_type`, `records` | `connections`, those the user may see, each with `sync`, whether it sends this kind, and `hides`, how many of these records it sent before and withdrawing the release may hide in Kimai; and `records`, those the user may read, each with the `company` of a project, the companies it is `released` for, under `waiting_for` the customer a released project waits for and, under `unavailable`, the companies a customer is restricted from. It writes nothing; it is a POST because it may name more records than an address holds. |
 
 A record that does not exist and one the user may not change get the same `not_permitted`. Other refusals:
 `bad_record_type`, `bad_records`, `bad_company` and, for a company the user may not see or that has no connection,
@@ -241,8 +244,9 @@ activity is ever taken over or compared for it (`_candidates` in `run.py`,
 ## A record Kimai does not know yet
 
 For a noted record without a mapping the run reads the list of its kind from Kimai, once per run and with the
-hidden records, and looks for a record of the same name that no Kimai Mapping row names yet (`adoption` in
-`rules.py`). The names are compared letter for letter after the spaces around both are cut off; upper and lower
+hidden records, and looks for a record of the same name that no Kimai Mapping row of this connection names yet
+(`adoption` in `rules.py`); in a shared Kimai the customers of another connection are left out
+([below](#one-kimai-for-several-companies)). The names are compared letter for letter after the spaces around both are cut off; upper and lower
 case count. A project is compared only with the projects of its own customer in Kimai, an activity type only with
 the global activities.
 
@@ -315,7 +319,7 @@ Kimai shows a record while it is in use in ERPNext (`visible` and `shown` in `ru
 | Customer | "Disabled" is ticked | `erpnext/selling/doctype/customer/customer.json:266-270` |
 | Project | "Is Active" is No, or the status is Completed or Cancelled. A project on hold stays shown, and so does one whose "Is Active" was never set. | `erpnext/projects/doctype/project/project.json:137-142` and `114-122` |
 | Activity Type | "Disabled" is ticked | `erpnext/projects/doctype/activity_type/activity_type.json:46-49` |
-| Any | The release for this connection was withdrawn from a record the sync sent before. The record keeps its row. In a shared Kimai it is hidden only once no connection releases it ([below](#one-kimai-for-several-companies)). | `shown` in `rules.py` |
+| Any | The release for this connection was withdrawn from a record the sync sent before. The record keeps its row. In a shared Kimai it is hidden only once no other connection needs it ([below](#one-kimai-for-several-companies)). | `shown` in `rules.py` |
 
 The record is shown again by the save that takes it into use again, or by its next release, and a change that came
 without a save is caught up by the scheduled run ([below](#a-change-without-a-save)). Hiding a customer leaves its
@@ -334,8 +338,8 @@ its Kimai records is changed.
 
 With the kind switched off nothing is sent. A record that was never released and that the sync never sent, one a person
 only mapped by hand among them, is left alone: the rule reads the checksum only the sync writes to the row (`synced` in
-`hooks.py`). For a record whose release was taken away the sync still keeps its row up to date: the record is hidden,
-and a later change of its name reaches the hidden record of Kimai.
+`hooks.py`). A record whose release was taken away is hidden and nothing more: a later change of its name or its
+customer is not sent until it is released again (`_visibility_only` in `run.py`).
 
 ### A change without a save
 
@@ -413,10 +417,12 @@ off what belongs to the other:
   (`stempelwerk/tests/test_shared_customers.py`).
 - **A customer the sync creates or takes over is entered in the list of its own connection,** in the same transaction as
   its mapping, so the next fetch knows whose its entries are (`stempelwerk/tests/test_shared_customer_list.py`). A
-  connection that has its Kimai for itself keeps no list.
+  connection that has its Kimai for itself needs no list and starts none; one that has a list already gets the customer
+  entered as well, so the list is whole when a second connection joins.
 - **Global activities may be shared.** An activity type both companies release is one activity in Kimai, mapped by each
-  connection. It is hidden only when no connection releases it any more (`stempelwerk/tests/test_shared_activity.py`),
-  and a record deleted in ERPNext stays shown while another connection maps its Kimai record.
+  connection. It is hidden only when no connection needs it any more: none releases it, and none has a row for it made by
+  hand whose activity type is in use (`_held_elsewhere` in `run.py`, `stempelwerk/tests/test_shared_activity.py`). A
+  record deleted in ERPNext stays shown while another connection maps its Kimai record.
 - **What one connection sent is noted on the mappings of the other** that name the same Kimai record, so neither sends
   it again.
 
@@ -431,8 +437,9 @@ that has its row is no longer part of it.
 
 Switching a kind on notes every record released for it by then, also while it was off (`on_update` in
 `kimai_connection.py`), and the run behind the save sends them at once. To look at the plan before anything is written
-in Kimai, untick "Create in Kimai" and "Change in Kimai" before switching the kind on. The run then only maps the
-records whose name Kimai holds, the plan shows the others as left open, and they go once both are ticked again.
+in Kimai, untick all three actions before switching the kind on: with "Hide and show in Kimai" left on, the run would
+show a hidden record it takes over. The run then only maps the records whose name Kimai holds, the plan shows the
+others as left open, and what was held back goes once the actions are ticked again.
 
 ### What is compared
 
@@ -443,7 +450,7 @@ lower case count, and nothing else is cleaned.
 |---|---|
 | A kind that is switched off | Takes no part, and its list is not read from Kimai. Its rows are read all the same, since a project is compared under the Kimai customer its customer is mapped to. |
 | A kind that is switched on | Its released records and no other. A project brings no customer along. |
-| A Kimai customer of another connection to the same Kimai | Takes no part and is not listed. |
+| A Kimai customer of another connection to the same Kimai | Takes no part and is not listed. Its projects are never mapped here, but the plan lists them as `foreign`. |
 | A record that has its row | Is done and not looked at. |
 | A record out of use in ERPNext | Neither mapped nor created: a Kimai Mapping refuses a target out of use, and the run creates no record only to hide it. |
 | A project | Is compared only with the Kimai projects of the Kimai customer its own customer is mapped to, by a row or by the same plan. Under a customer the plan creates, the project is created. |
@@ -548,7 +555,7 @@ passed over, leaves no record (`worth_a_record` in `stempelwerk/sync/result.py`,
 
 | Field | Meaning |
 |---|---|
-| Company, Provider, Connection ID | The connection the run was for. |
+| Company, Provider | The connection the run was for. |
 | Started, Finished | The time of the run. |
 | Status | Success; Partial when a record failed or the run used up its time; Failed when it ended early for another reason. |
 | Created | Records of ERPNext the run created in Kimai. |
@@ -642,7 +649,7 @@ Kimai, `stempelwerk/kimai/messages.py`; each has a German row.
 | `customer_switched_off` | The customer of the project is not in Kimai, and customers are switched off. | Switch customers on, or map the customer by hand. |
 | `customer_not_released` | The customer of the project is neither released for this connection nor mapped in it. | Release the customer; the project follows with the same run. Or map the customer by hand. Where the customer is restricted to other companies, allow this one in ERPNext first. |
 | `customer_disabled` | The customer of the project is disabled and not in Kimai. | Enable the customer, or map it by hand. |
-| `customer_hidden` | Kimai hides the customer of the project, by what its row says, and takes no new project under it. | Nothing, when the customer's own entry in the log says why it is not shown and that is put right: the project follows by itself. Otherwise take the customer into use, release it, or switch "Hide and show in Kimai" on. |
+| `customer_hidden` | Kimai hides the customer of the project, by what its row says, and takes no new project under it. | Nothing, when the customer's own entry in the log says why it is not shown and that is put right: the project follows by itself. Otherwise take the customer into use, release it, or switch customers or "Hide and show in Kimai" on. |
 | `customer_not_synced` | The customer of the project could not be sent, or is left open by the reconciliation. | See the customer's own entry in the log or the plan. |
 | `customer_ambiguous` | Several Kimai customers are mapped to the customer of the project. | Create the project in Kimai and map it by hand. |
 | `create_switched_off` | Kimai lacks the record, and "Create in Kimai" is off. | Switch it on, or create the record in Kimai and map it. |
@@ -688,6 +695,9 @@ A code of the rules without a sentence of its own gets the general one, "This re
   plan row by row, what it says after "Sync master data now", which plan a confirmation names and what it does with two
   readings whose answers cross. What a real desk does with it, the dialog of Frappe, its buttons, the freeze during a
   confirmation and the look, is not exercised.
+- **The sync of a project can show its customer again in a shared Kimai.** Where this connection still maps a customer the
+  other one names and has hidden, sending a project of that customer shows it, until the other connection's next
+  scheduled run hides it again.
 - **A change of a name that came without a save is not noticed.** The scheduled run compares the visibility alone.
 - **A mapping blocks the delete in ERPNext while its kind is switched off.** The app removes the rows of a deleted
   record only for a kind that goes to Kimai; otherwise Frappe refuses the delete for the link, as it did before the

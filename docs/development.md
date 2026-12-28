@@ -18,7 +18,8 @@ are in [CONTRIBUTING.md](https://github.com/codeministry-io/stempelwerk/blob/mai
 2. **The thin Frappe layer.** It reads and writes the site and calls the pure modules: the `site.py` modules in
    `kimai/`, `mapping/` and `overview/`, the fetch (`stempelwerk/kimai/fetch.py`), the export mark on the site
    (`stempelwerk/kimai/export.py`), the hook of a deleted Timesheet (`stempelwerk/timesheet_events.py`), the companies a
-   user may see (`stempelwerk/companies.py`), the hooks, the run, the releases and the reconciliation of the master data
+   user may see (`stempelwerk/companies.py`), the customers a company may not use
+   (`stempelwerk/company_restriction.py`), the search of the link fields (`stempelwerk/search.py`), the hooks, the run, the releases and the reconciliation of the master data
    sync (`stempelwerk/sync/hooks.py`, `run.py`, `release.py`, `reconcile.py`, which import Frappe only inside their
    functions), the migration (`stempelwerk/patches/`), the DocType controllers, the hooks, the installer
    (`stempelwerk/install.py`), the functions callers use without the page (`stempelwerk/operations.py`) and the
@@ -59,7 +60,8 @@ pure modules. These tests need neither Frappe nor a network.
 
 ### The harness of the page
 
-`stempelwerk/tests/page_harness/` checks the import overview without a bench. It is development tooling: the app
+`stempelwerk/tests/page_harness/` checks the import overview, the dashboard and the form
+of a connection without a bench. It is development tooling: the app
 does not import it and Frappe does not build it. Its `README.md` lists every file; in short:
 
 - `contract.json` is a copy of `stempelwerk.api_contract.describe()`, which the tests of the harness hold the page
@@ -122,7 +124,7 @@ records.
 
 The presence and absence checks read one list of kinds in `stempelwerk/tests/ci.py`: DocTypes and their tables,
 custom fields and property setters, the module's records, the passwords of the connections, user settings of the app's
-views, the naming series, the scheduled job, the dock entry, and the traces Frappe keeps of deleted records. Before
+views, the naming series, the scheduled jobs, the dock entry, and the traces Frappe keeps of deleted records. Before
 the removal the presence step makes one invented example of each kind that exists only once the app was used, so the
 removal has something to remove.
 
