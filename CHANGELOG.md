@@ -5,7 +5,7 @@ All notable changes to Stempelwerk are recorded in this file. The format follows
 Each release gets a section headed `## [X.Y.Z] - YYYY-MM-DD`, which the release workflow copies into the release
 notes.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-29
 
 Several companies of one ERPNext site can import from Kimai, each through a connection of its own, also when they share
 one Kimai. What goes from ERPNext to Kimai is now released record by record and connection by connection.
@@ -295,7 +295,9 @@ source at 2.74.0; it has never run against a real Kimai or a productive ERPNext,
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.2.1...main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.4.0...main
+[0.4.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.0
+[0.3.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.3.0
 [0.2.1]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.2.1
 [0.2.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.2.0
 [0.1.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.1.0
