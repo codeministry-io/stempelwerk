@@ -67,7 +67,7 @@ class ReleaseRemovedTest(ReleaseCase):
 		self.assertEqual(self.methods(), {"PATCH"})
 		self.assertEqual(frappe.db.count(MAPPING, {"kind": ["in", list(records)]}), 3)
 
-	def test_a_record_hidden_for_its_release_is_not_hidden_again_and_its_name_still_follows(self):
+	def test_a_record_hidden_for_its_release_is_not_hidden_again_and_its_name_stays_in_erpnext(self):
 		records = self.released("Unreleased Once")
 		self.set("Activity", records["Activity"], **{FIELD: 0})
 		run.run(self.company)
@@ -79,11 +79,13 @@ class ReleaseRemovedTest(ReleaseCase):
 		self.assertEqual(self.kimai.requests, [])
 		self.assertEqual(self.outcomes(again), [("Activity", records["Activity"], "skipped", "unchanged")])
 
+		before = self.held("Activity", records["Activity"]).name
 		activity = self.rename("Activity", records["Activity"], "Invented Unreleased Once Renamed")
 		run.run(self.company)
 
 		held = self.held("Activity", activity)
-		self.assertEqual((held.name, held.visible), ("Invented Unreleased Once Renamed", False))
+		self.assertEqual((held.name, held.visible), (before, False))
+		self.assertEqual(self.kimai.requests, [])
 
 	def test_a_released_record_out_of_use_stays_hidden(self):
 		records = self.released("Released Out Of Use")

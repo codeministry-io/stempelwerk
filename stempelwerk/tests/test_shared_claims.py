@@ -117,6 +117,7 @@ class SharedClaimsTest(SharedKimaiCase):
 
 	def test_who_joins_a_kimai_learns_that_the_other_connection_lists_no_customers(self):
 		"""From here on the first connection imports only what its list names, and it has none yet."""
+		frappe.clear_messages()
 		self.join(api_token=self.b.token)
 		(said,) = [one.message for one in frappe.message_log if "imports nothing" in one.message]
 		self.assertNotIn(self.b.company, said)

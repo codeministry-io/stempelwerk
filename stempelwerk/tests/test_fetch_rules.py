@@ -454,7 +454,9 @@ class TestDetails:
 			"error",
 			"timesheet_cancelled",
 			"not_removed",
+			"held_elsewhere",
 			"stale_gone",
+			"stale_moved",
 			"stale_changed",
 		]
 
@@ -662,6 +664,7 @@ class TestStale:
 
 	def test_the_stale_reason_of_a_problem(self):
 		assert fetch_rules.stale_reason(Problem.STALE_GONE) is Stale.GONE
+		assert fetch_rules.stale_reason(Problem.STALE_MOVED) is Stale.GONE
 		assert fetch_rules.stale_reason(Problem.STALE_CHANGED) is Stale.CHANGED
 		assert fetch_rules.stale_reason(Problem.OVERLAP) is None
 
