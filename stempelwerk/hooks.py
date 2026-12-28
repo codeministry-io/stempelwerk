@@ -47,7 +47,12 @@ _SYNC_EVENTS = {
 	"after_rename": "stempelwerk.sync.hooks.after_rename",
 	"on_trash": "stempelwerk.sync.hooks.on_trash",
 }
+_CONNECTION = "stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection"
 doc_events = {
+	"Company": {
+		"before_rename": f"{_CONNECTION}.company_merging",
+		"after_rename": f"{_CONNECTION}.company_renamed",
+	},
 	"Timesheet": {"on_trash": "stempelwerk.timesheet_events.on_trash"},
 	"Customer": _SYNC_EVENTS,
 	"Project": _SYNC_EVENTS,

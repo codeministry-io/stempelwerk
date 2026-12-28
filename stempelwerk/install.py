@@ -25,6 +25,10 @@ PREFIX = "stempelwerk_"
 SIDEBAR = "Stempelwerk"
 # The single DocType of the settings, which holds the Kimai address and the API token.
 SETTINGS = "Stempelwerk Settings"
+# The connection of each company to Kimai with its child table, and the releases of records for a connection.
+CONNECTION = "Kimai Connection"
+CONNECTION_CUSTOMER = "Kimai Connection Customer"
+RELEASE = "Stempelwerk Release"
 # The log of the fetch runs and its child table of details.
 FETCH_LOG = "Kimai Fetch Log"
 FETCH_LOG_DETAIL = "Kimai Fetch Log Detail"
@@ -41,7 +45,18 @@ SYNC_LOG = "Kimai Sync Log"
 SYNC_LOG_DETAIL = "Kimai Sync Log Detail"
 # Every DocType of the app. The records that other DocTypes keep about them name them, not the module, so the
 # removal needs the names after Frappe has deleted the DocTypes; a bench test compares the list with the module.
-DOCTYPES = (SETTINGS, MAPPING, FETCH_LOG, FETCH_LOG_DETAIL, SYNC_ITEM, SYNC_LOG, SYNC_LOG_DETAIL)
+DOCTYPES = (
+	SETTINGS,
+	CONNECTION,
+	CONNECTION_CUSTOMER,
+	RELEASE,
+	MAPPING,
+	FETCH_LOG,
+	FETCH_LOG_DETAIL,
+	SYNC_ITEM,
+	SYNC_LOG,
+	SYNC_LOG_DETAIL,
+)
 # The DocTypes among them that keep their values in the table Singles instead of a table of their own.
 SINGLES = (SETTINGS,)
 # The workspace of the module and its two pages, "Import overview" and "Dashboard". Frappe removes them with the

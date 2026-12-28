@@ -1,0 +1,321 @@
+{
+ "actions": [],
+ "allow_rename": 0,
+ "autoname": "field:company",
+ "creation": "2026-12-28 12:00:00.000000",
+ "description": "The connection of one company to Kimai: where its time entries come from, how often and from which day on, and which released master data goes there.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "tab_connection",
+  "section_company",
+  "company",
+  "column_break_company",
+  "enabled",
+  "section_connection",
+  "kimai_url",
+  "column_break_connection",
+  "api_token",
+  "section_kimai_customers",
+  "kimai_customers",
+  "section_fetching",
+  "fetch_interval",
+  "column_break_fetching",
+  "start_date",
+  "section_state",
+  "last_fetch",
+  "last_outcome",
+  "column_break_state",
+  "connection_id",
+  "instance_id",
+  "tab_timesheets",
+  "section_employees",
+  "require_employee_mapping",
+  "section_kimai_actions",
+  "mark_after_import",
+  "column_break_kimai_actions",
+  "release_on_delete",
+  "tab_master_data_sync",
+  "section_master_data_sync",
+  "sync_customers",
+  "sync_create",
+  "column_break_sync_projects",
+  "sync_projects",
+  "sync_update",
+  "column_break_sync_activity_types",
+  "sync_activity_types",
+  "sync_hide"
+ ],
+ "fields": [
+  {
+   "fieldname": "tab_connection",
+   "fieldtype": "Tab Break",
+   "label": "Connection"
+  },
+  {
+   "fieldname": "section_company",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "label": "Company",
+   "options": "Company",
+   "description": "The company this connection imports time entries for. Each company has at most one connection to Kimai, and the company cannot be changed later.",
+   "reqd": 1,
+   "unique": 1,
+   "set_only_once": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_company",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Fetch time entries from Kimai",
+   "default": "0",
+   "description": "When ticked, Stempelwerk fetches finished time entries from Kimai at the interval below. Leave it unticked while you fill in these settings.",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "section_connection",
+   "fieldtype": "Section Break",
+   "label": "Connection to Kimai"
+  },
+  {
+   "fieldname": "kimai_url",
+   "fieldtype": "Data",
+   "label": "Kimai address",
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "The address you open Kimai with in the browser, for example https://kimai.example.com. A pasted /api at the end is removed when you save.",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_connection",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "api_token",
+   "fieldtype": "Password",
+   "label": "API token",
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "The API token of the Kimai user Stempelwerk fetches with; create it in that user's profile in Kimai. It is stored encrypted and not shown again after saving."
+  },
+  {
+   "fieldname": "section_kimai_customers",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "kimai_customers",
+   "fieldtype": "Table",
+   "label": "Kimai customers of this company",
+   "options": "Kimai Connection Customer",
+   "description": "Used only when another connection leads to the same Kimai: this connection then imports the entries of these customers of Kimai and of no other."
+  },
+  {
+   "fieldname": "section_fetching",
+   "fieldtype": "Section Break",
+   "label": "Fetching"
+  },
+  {
+   "fieldname": "fetch_interval",
+   "fieldtype": "Select",
+   "label": "Fetch interval",
+   "options": "Every 15 minutes\nHourly\nEvery 6 hours\nDaily",
+   "default": "Hourly",
+   "reqd": 1,
+   "description": "How often Stempelwerk fetches new and changed time entries from Kimai."
+  },
+  {
+   "fieldname": "column_break_fetching",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "start_date",
+   "fieldtype": "Date",
+   "label": "Start date",
+   "default": "Today",
+   "mandatory_depends_on": "eval:doc.enabled",
+   "description": "Time entries that began before this day are never fetched. Set it to the day you start working with ERPNext, so that time already settled in your previous system does not come back."
+  },
+  {
+   "fieldname": "section_state",
+   "fieldtype": "Section Break",
+   "label": "State"
+  },
+  {
+   "fieldname": "last_fetch",
+   "fieldtype": "Datetime",
+   "label": "Last fetch",
+   "in_list_view": 1,
+   "description": "When Stempelwerk last fetched from Kimai for this company.",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "last_outcome",
+   "fieldtype": "Select",
+   "label": "Last outcome",
+   "options": "\nSuccess\nPartial\nFailed",
+   "description": "How that fetch ended. The Kimai Fetch Log holds the details.",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "column_break_state",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "connection_id",
+   "fieldtype": "Data",
+   "label": "Connection ID",
+   "hidden": 1,
+   "description": "Set once by Stempelwerk; it stays when the company is renamed.",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "instance_id",
+   "fieldtype": "Data",
+   "label": "Instance ID",
+   "hidden": 1,
+   "description": "Set by Stempelwerk; the same for every connection that leads to the same Kimai.",
+   "read_only": 1,
+   "no_copy": 1
+  },
+  {
+   "fieldname": "tab_timesheets",
+   "fieldtype": "Tab Break",
+   "label": "Timesheets"
+  },
+  {
+   "fieldname": "section_employees",
+   "fieldtype": "Section Break",
+   "label": "Employees"
+  },
+  {
+   "fieldname": "require_employee_mapping",
+   "fieldtype": "Check",
+   "label": "Users must be mapped to employees",
+   "default": "1",
+   "description": "When ticked, a time entry counts as mapped only once its Kimai user is mapped to an employee in ERPNext; until then it waits as unmapped. Untick it to accept the entries of users without an employee as well."
+  },
+  {
+   "fieldname": "section_kimai_actions",
+   "fieldtype": "Section Break",
+   "label": "Actions in Kimai"
+  },
+  {
+   "fieldname": "mark_after_import",
+   "fieldtype": "Check",
+   "label": "Mark entries as exported after import",
+   "default": "1",
+   "description": "When ticked, Stempelwerk marks a time entry as exported in Kimai once its Timesheet is stored, which locks the entry there. Untick it and Stempelwerk changes no time entry in Kimai: the entries stay open there, and each fetch takes over what changes and removes what is deleted."
+  },
+  {
+   "fieldname": "column_break_kimai_actions",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "release_on_delete",
+   "fieldtype": "Check",
+   "label": "Release the mark when a Timesheet is deleted",
+   "default": "1",
+   "description": "When ticked, deleting an imported Timesheet first takes the export mark of its time entry back in Kimai, so that the next fetch imports the entry again; while Kimai cannot do that, the Timesheet is not deleted. Untick it to delete without asking Kimai; the entry then stays marked there."
+  },
+  {
+   "fieldname": "tab_master_data_sync",
+   "fieldtype": "Tab Break",
+   "label": "Master data sync"
+  },
+  {
+   "fieldname": "section_master_data_sync",
+   "fieldtype": "Section Break",
+   "label": "Master data sync"
+  },
+  {
+   "fieldname": "sync_customers",
+   "fieldtype": "Check",
+   "label": "Sync released customers",
+   "default": "0",
+   "description": "When ticked, the customers released for this connection go to Kimai. Nothing goes there without a release."
+  },
+  {
+   "fieldname": "sync_create",
+   "fieldtype": "Check",
+   "label": "Create in Kimai",
+   "default": "1",
+   "description": "Creates a record in Kimai for a record of ERPNext that Kimai does not hold yet. Switched off, nothing is created in Kimai; a record Kimai holds already under the same name is still taken over."
+  },
+  {
+   "fieldname": "column_break_sync_projects",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sync_projects",
+   "fieldtype": "Check",
+   "label": "Sync released projects",
+   "default": "0",
+   "description": "When ticked, the projects of this company released for this connection go to Kimai. Nothing goes there without a release."
+  },
+  {
+   "fieldname": "sync_update",
+   "fieldtype": "Check",
+   "label": "Change in Kimai",
+   "default": "1",
+   "description": "Sends a changed name, and the changed customer of a project, to the record in Kimai. Switched off, Kimai keeps the name and the customer it has."
+  },
+  {
+   "fieldname": "column_break_sync_activity_types",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "sync_activity_types",
+   "fieldtype": "Check",
+   "label": "Sync released activity types",
+   "default": "0",
+   "description": "When ticked, the activity types released for this connection go to Kimai. Nothing goes there without a release."
+  },
+  {
+   "fieldname": "sync_hide",
+   "fieldtype": "Check",
+   "label": "Hide and show in Kimai",
+   "default": "1",
+   "description": "Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Stempelwerk",
+ "name": "Kimai Connection",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "write": 1
+  },
+  {
+   "role": "Accounts Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "report": 1,
+   "write": 1
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -16,7 +16,9 @@ from stempelwerk.kimai.records import KimaiActivity, KimaiCustomer, KimaiEntry, 
 from stempelwerk.mapping.rules import MappingKind
 from stempelwerk.timesheet_fields import (
 	AFTER,
+	COMPANY,
 	DOCTYPE,
+	ENTRY_KEY,
 	EXPORT_PENDING,
 	EXPORTED_AT,
 	FIELDS,
@@ -24,6 +26,7 @@ from stempelwerk.timesheet_fields import (
 	LAST_SEEN,
 	MISSING_PART,
 	NAMES,
+	PROVIDER,
 	REFERENCES,
 	SECTION,
 	STALE,
@@ -47,6 +50,9 @@ CET = timezone(timedelta(hours=1))
 EXPECTED = [
 	("stempelwerk_section", "Section Break", None),
 	("stempelwerk_kimai_id", "Data", None),
+	("stempelwerk_provider", "Data", None),
+	("stempelwerk_company", "Link", "Company"),
+	("stempelwerk_entry_key", "Data", None),
 	("stempelwerk_state", "Select", "\nUnmapped\nMapped"),
 	("stempelwerk_missing_part", "Data", None),
 	("stempelwerk_stale_reason", "Select", "\nGone from Kimai\nChanged"),
@@ -70,6 +76,9 @@ def test_names_types_and_options_of_the_contract():
 	assert (
 		SECTION,
 		KIMAI_ID,
+		PROVIDER,
+		COMPANY,
+		ENTRY_KEY,
 		STATE,
 		MISSING_PART,
 		STALE,
@@ -120,7 +129,7 @@ def test_the_kimai_id_is_a_unique_nullable_text_column_and_never_a_number():
 	assert field["fieldtype"] == "Data"
 	assert field["unique"] == 1
 	assert "length" not in field
-	assert [f["fieldname"] for f in FIELDS if f.get("unique")] == [KIMAI_ID]
+	assert [f["fieldname"] for f in FIELDS if f.get("unique")] == [KIMAI_ID, ENTRY_KEY]
 
 
 def test_the_states_are_a_closed_set_with_stable_values_and_an_empty_first_option():
@@ -139,8 +148,8 @@ def test_only_the_fields_the_fetch_writes_after_a_person_submitted_may_change_on
 	]
 
 
-def test_only_the_kimai_references_are_hidden():
-	assert [f["fieldname"] for f in FIELDS if f.get("hidden")] == [REFERENCES]
+def test_only_the_entry_key_and_the_kimai_references_are_hidden():
+	assert [f["fieldname"] for f in FIELDS if f.get("hidden")] == [ENTRY_KEY, REFERENCES]
 
 
 def test_text_values_are_kimai_data_or_a_persons_words_and_never_offered_for_translation():

@@ -540,3 +540,42 @@ Total of all entries · {0},Summe aller Einträge · {0}
 {0} of {1} entries shown,{0} von {1} Einträgen angezeigt
 {0} more entries loaded. {1} of {2} shown.,{0} weitere Einträge geladen. {1} von {2} angezeigt.
 latest first,neueste zuerst
+"The company this connection imports time entries for. Each company has at most one connection to Kimai, and the company cannot be changed later.","Das Unternehmen, für das diese Verbindung Zeiteinträge importiert. Jedes Unternehmen hat höchstens eine Verbindung zu Kimai, und das Unternehmen lässt sich später nicht ändern."
+Sync released customers,Freigegebene Kunden syncen
+Sync released projects,Freigegebene Projekte syncen
+Sync released activity types,Freigegebene Tätigkeitsarten syncen
+"When ticked, the customers released for this connection go to Kimai. Nothing goes there without a release.","Wenn angehakt, gehen die für diese Verbindung freigegebenen Kunden nach Kimai. Ohne Freigabe geht nichts dorthin."
+"When ticked, the projects of this company released for this connection go to Kimai. Nothing goes there without a release.","Wenn angehakt, gehen die für diese Verbindung freigegebenen Projekte dieses Unternehmens nach Kimai. Ohne Freigabe geht nichts dorthin."
+"When ticked, the activity types released for this connection go to Kimai. Nothing goes there without a release.","Wenn angehakt, gehen die für diese Verbindung freigegebenen Tätigkeitsarten nach Kimai. Ohne Freigabe geht nichts dorthin."
+Kimai customers of this company,Kimai-Kunden dieses Unternehmens
+Used only when another connection leads to the same Kimai: this connection then imports the entries of these customers of Kimai and of no other.,"Wird nur gebraucht, wenn eine andere Verbindung zum selben Kimai führt: Diese Verbindung importiert dann die Einträge dieser Kimai-Kunden und keiner anderen."
+Last fetch,Letzter Abruf
+When Stempelwerk last fetched from Kimai for this company.,Wann Stempelwerk zuletzt für dieses Unternehmen aus Kimai abgerufen hat.
+Last outcome,Letztes Ergebnis
+How that fetch ended. The Kimai Fetch Log holds the details.,Wie dieser Abruf ausging. Die Einzelheiten stehen im Kimai-Abrufprotokoll.
+Connection ID,Verbindungs-ID
+Set once by Stempelwerk; it stays when the company is renamed.,"Von Stempelwerk einmal gesetzt; sie bleibt, wenn das Unternehmen umbenannt wird."
+Instance ID,Instanz-ID
+Set by Stempelwerk; the same for every connection that leads to the same Kimai.,"Von Stempelwerk gesetzt; gleich für alle Verbindungen, die zum selben Kimai führen."
+Kimai Connection,Kimai-Verbindung
+"The connection of one company to Kimai: where its time entries come from, how often and from which day on, and which released master data goes there.","Die Verbindung eines Unternehmens zu Kimai: woher seine Zeiteinträge kommen, wie oft und ab welchem Tag, und welche freigegebenen Stammdaten dorthin gehen."
+Kimai Connection Customer,Kunde der Kimai-Verbindung
+A customer of Kimai whose time entries belong to the company of the connection.,"Ein Kunde in Kimai, dessen Zeiteinträge zum Unternehmen der Verbindung gehören."
+Stempelwerk Release,Stempelwerk-Freigabe
+"The release of one customer, project or activity type for the connection of one company. Without it nothing of the record goes to Kimai.","Die Freigabe eines Kunden, eines Projekts oder einer Tätigkeitsart für die Verbindung eines Unternehmens. Ohne sie geht nichts von dem Datensatz nach Kimai."
+The company whose connection the record is released for.,"Das Unternehmen, für dessen Verbindung der Datensatz freigegeben ist."
+Provider,Anbieter
+Release Key,Freigabeschlüssel
+"Where the record comes from, such as Kimai.","Woher der Datensatz kommt, zum Beispiel aus Kimai."
+The company whose connection the row belongs to.,"Das Unternehmen, zu dessen Verbindung die Zeile gehört."
+Mapping Key,Zuordnungsschlüssel
+"Names the connection, the kind and the Kimai ID; no two rows share it.","Nennt die Verbindung, die Art und die Kimai-ID; keine zwei Zeilen haben denselben."
+The company whose connection the run belongs to.,"Das Unternehmen, zu dessen Verbindung der Lauf gehört."
+"The company whose connection the record goes to, as plain text; the Connection ID decides.","Das Unternehmen, zu dessen Verbindung der Datensatz geht, als reiner Text; maßgeblich ist die Verbindungs-ID."
+Imported for,Importiert für
+The company whose connection fetched the time entry.,"Das Unternehmen, dessen Verbindung den Zeiteintrag abgerufen hat."
+Entry Key,Eintragsschlüssel
+"Names the provider, the instance and the ID of the time entry; no two Timesheets share it.","Nennt den Anbieter, die Instanz und die ID des Zeiteintrags; keine zwei Zeiterfassungen haben denselben."
+"Only a customer, a project or an activity type can be released.","Freigeben lassen sich nur ein Kunde, ein Projekt oder eine Tätigkeitsart."
+A Kimai connection is named like its company. Rename the company instead.,Eine Kimai-Verbindung heißt wie ihr Unternehmen. Benennen Sie stattdessen das Unternehmen um.
+Both companies have a Kimai connection. Delete the one of {0} before you merge them.,"Beide Unternehmen haben eine Kimai-Verbindung. Löschen Sie die von {0}, bevor Sie die Unternehmen zusammenführen."

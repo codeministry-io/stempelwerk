@@ -5,8 +5,9 @@ from frappe.utils import escape_html
 
 from stempelwerk import about
 from stempelwerk.kimai import messages, site
-from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
-from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check
+from stempelwerk.kimai.client import Access, Answer, KimaiError
+from stempelwerk.settings_rules import SYNC_SWITCHES, SyncMode, check
+from stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection import message
 
 DOCTYPE = "Stempelwerk Settings"
 
@@ -63,57 +64,13 @@ class StempelwerkSettings(Document):
 			sync_modes=[self.get(fieldname) for fieldname in SYNC_SWITCHES.values()],
 		)
 		if checked.problems:
-			frappe.throw("<br>".join(_message(problem) for problem in checked.problems))
+			frappe.throw("<br>".join(message(problem) for problem in checked.problems))
 		self.kimai_url = checked.address or None
 		# Settings saved before the master data sync existed hold no value of its fields, and their form sends none;
 		# such a kind is off (settings_rules.sync_mode) and is stored as that, so the form shows what the app reads.
 		for fieldname in SYNC_SWITCHES.values():
 			if not self.get(fieldname):
 				self.set(fieldname, SyncMode.OFF.value)
-
-
-def _message(problem: Problem) -> str:
-	"""The translated text of a problem. Each text is written out in its own call, so the translation guard and
-	Frappe's extraction both see it."""
-	match problem:
-		case Problem.ADDRESS_MISSING:
-			return _("Enter the Kimai address before you switch fetching on.")
-		case Problem.ADDRESS_INVALID:
-			return _(
-				"The Kimai address is not a complete web address. Enter it the way you open Kimai in the browser, "
-				"for example https://kimai.example.com."
-			)
-		case Problem.ADDRESS_INSECURE:
-			# The very sentence the client's refusal reads as at "Check Connection" (messages.text).
-			return messages.text(ErrorCode.INSECURE_ADDRESS, _)
-		case Problem.TOKEN_MISSING:
-			return _("Enter the API token before you switch fetching on.")
-		case Problem.NEW_ADDRESS_NEEDS_TOKEN:
-			return _(
-				"The Kimai address now points to another server. Enter the API token again in the same save, so that "
-				"the token stored for the old server is never sent to the new one."
-			)
-		case Problem.STORED_TOKEN_NEEDS_ADDRESS:
-			return _(
-				"Enter the API token again together with the address: a stored token is only used for the address it "
-				"was saved with."
-			)
-		case Problem.TOKEN_INVALID:
-			return _(
-				"The API token contains a character that no Kimai token has. Copy the token from Kimai again."
-			)
-		case Problem.INTERVAL_UNKNOWN:
-			return _("Choose how often Stempelwerk fetches from Kimai.")
-		case Problem.START_DATE_MISSING:
-			return _(
-				"Enter the start date before you switch fetching on, so that no time entry from before it is fetched."
-			)
-		case Problem.SYNC_MODE_UNKNOWN:
-			return _(
-				"Choose for each kind of master data whether none, the released or all records go to Kimai."
-			)
-		case Problem.SYNC_NEEDS_CONNECTION:
-			return _("Enter the Kimai address and the API token before you switch the master data sync on.")
 
 
 @frappe.whitelist(methods=["POST"])

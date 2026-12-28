@@ -35,6 +35,12 @@ SECTION = "stempelwerk_section"
 #   empty Kimai id, and two Timesheets with the same Kimai id are refused by the database itself.
 # The id is therefore stored as its decimal text; kimai_id_value and parse_kimai_id are the only ways in and out.
 KIMAI_ID = "stempelwerk_kimai_id"
+# Where the entry came from: the provider, such as Kimai, and the company whose connection fetched it. A person may
+# change the company of a draft; this one stays what the fetch knew.
+PROVIDER = "stempelwerk_provider"
+COMPANY = "stempelwerk_company"
+# The provider, the instance and the id of the entry in one text (stempelwerk.keys.entry_key), unique in the table.
+ENTRY_KEY = "stempelwerk_entry_key"
 STATE = "stempelwerk_state"
 # The machine-readable reason of mapping.rules.missing_reason, such as "Project,User".
 MISSING_PART = "stempelwerk_missing_part"
@@ -91,6 +97,32 @@ _FIELDS = (
 		"label": "Kimai ID",
 		"description": "The ID of the time entry in Kimai. Empty on a Timesheet that does not come from Kimai.",
 		"unique": 1,
+		**_COMMON,
+	},
+	{
+		"fieldname": PROVIDER,
+		"fieldtype": "Data",
+		"label": "Provider",
+		"description": "Where the record comes from, such as Kimai.",
+		**_COMMON,
+	},
+	{
+		"fieldname": COMPANY,
+		"fieldtype": "Link",
+		"label": "Imported for",
+		"description": "The company whose connection fetched the time entry.",
+		"options": "Company",
+		# A reader limited to one company is limited by the company of the Timesheet itself, which a person may change.
+		"ignore_user_permissions": 1,
+		**_COMMON,
+	},
+	{
+		"fieldname": ENTRY_KEY,
+		"fieldtype": "Data",
+		"label": "Entry Key",
+		"description": "Names the provider, the instance and the ID of the time entry; no two Timesheets share it.",
+		"unique": 1,
+		"hidden": 1,
 		**_COMMON,
 	},
 	{
