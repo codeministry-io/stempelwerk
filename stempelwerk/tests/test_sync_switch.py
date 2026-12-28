@@ -312,7 +312,11 @@ class SyncNoteTest(SyncSwitchCase):
 		self.assertEqual(meta.get_field("state").options, "Pending\nRefused")
 		# A plain text and no link, so that a note never stands in the way of deleting or renaming its record.
 		self.assertEqual(meta.get_field("record").fieldtype, "Data")
-		self.assertEqual([field.fieldname for field in meta.fields if field.fieldtype.endswith("Link")], [])
+		# The company alone is a link: a user limited to one company by a User Permission sees no note of another.
+		links = [
+			(field.fieldname, field.options) for field in meta.fields if field.fieldtype.endswith("Link")
+		]
+		self.assertEqual(links, [("company", "Company")])
 
 	def test_there_is_one_note_per_connection_kind_and_record(self):
 		values = {

@@ -56,6 +56,19 @@ def emptied(doctype: str, *fields: str):
 
 
 class MigrationCase(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		# The column of the tick stays on a site that had 0.3.0; a site that never did gets it here. The statement
+		# commits, so it comes before anything a test writes.
+		for doctype in ("Customer", "Project", "Activity Type"):
+			if not frappe.db.has_column(doctype, TICK):
+				frappe.db.commit()
+				frappe.db.sql_ddl(
+					f"alter table `tab{doctype}` add column `{TICK}` tinyint not null default 0"
+				)
+				frappe.client_cache.delete_value(f"table_columns::tab{doctype}")
+
 	def setUp(self):
 		super().setUp()
 		frappe.set_user("Administrator")

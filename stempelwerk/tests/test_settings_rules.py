@@ -348,27 +348,14 @@ def test_a_value_that_is_no_mode_or_was_never_stored_is_off(stored):
 	assert settings_rules.sync_mode(stored) is settings_rules.SyncMode.OFF
 
 
-def test_only_the_mode_all_notes_a_record_whose_release_is_not_named():
-	assert settings_rules.sync_notes("All") is True
-	for stored in ("Off", "Released only", None, "", "On", 1, ["All"]):
-		assert settings_rules.sync_notes(stored) is False, stored
-
-
 @pytest.mark.parametrize("released", [1, "1", True])
-def test_released_only_notes_a_record_whose_release_is_ticked(released):
-	assert settings_rules.sync_notes("Released only", released) is True
+def test_a_tick_is_read_as_a_check_stores_it(released):
+	assert settings_rules.is_ticked(released) is True
 
 
 @pytest.mark.parametrize("released", [0, "0", False, None, "", "yes", 2, [1]])
-def test_released_only_notes_no_record_whose_release_is_not_exactly_a_tick(released):
-	assert settings_rules.sync_notes("Released only", released) is False
-
-
-@pytest.mark.parametrize("released", [0, 1, None])
-def test_all_notes_every_record_and_off_none_whatever_its_release(released):
-	assert settings_rules.sync_notes("All", released) is True
-	for stored in ("Off", None, "", "On", 1, ["All"]):
-		assert settings_rules.sync_notes(stored, released) is False, stored
+def test_anything_else_is_no_tick(released):
+	assert settings_rules.is_ticked(released) is False
 
 
 def test_settings_checked_without_the_modes_are_judged_as_before():
