@@ -3,7 +3,7 @@
 import frappe
 
 from stempelwerk.tests.shared_connections import SharedKimaiCase
-from stempelwerk.timesheet_fields import KIMAI_ID, STALE
+from stempelwerk.timesheet_fields import EXPORT_PENDING, KIMAI_ID, STALE
 
 
 class SharedNoDuplicatesTest(SharedKimaiCase):
@@ -84,3 +84,38 @@ class SharedNoDuplicatesTest(SharedKimaiCase):
 			self.assertIn(code, detail.text)
 			for side in self.sides:
 				self.assertNotIn(side.company, detail.text)
+
+	def moved(self) -> int:
+		"""An entry that is a draft of the first company while its customer goes to the second one."""
+		self.without_marks()
+		entry = self.a.entry()
+		self.fetch()
+		self.change(self.a, kimai_customers=[])
+		self.change(self.b, kimai_customers=self.rows(self.b.kimai_customer, self.a.kimai_customer))
+		return entry
+
+	def test_an_entry_whose_mark_is_pending_goes_to_the_other_company_unmarked(self):
+		entry = self.moved()
+		name = self.timesheet(self.a, entry).name
+		frappe.db.set_value("Timesheet", name, EXPORT_PENDING, 1)
+		self.change(self.a, mark_after_import=1)
+		(left,) = self.fetch(self.a)
+		self.assertFalse(self.kimai.entry(entry).exported)
+		self.assertEqual((left.counters.removed, left.counters.marked), (1, 0))
+		self.fetch(self.b)
+		self.assertEqual(self.holders(entry), [self.b.company])
+
+	def test_the_draft_of_a_connection_that_no_longer_fetches_makes_room(self):
+		entry = self.moved()
+		self.change(self.a, enabled=0)
+		(result,) = self.fetch(self.b)
+		self.assertEqual((result.counters.created, result.counters.not_saved), (1, 0))
+		self.assertEqual(self.holders(entry), [self.b.company])
+
+	def test_a_submitted_timesheet_of_a_connection_that_no_longer_fetches_stays(self):
+		entry = self.moved()
+		self.timesheet(self.a, entry).submit()
+		self.change(self.a, enabled=0)
+		(result,) = self.fetch(self.b)
+		self.assertEqual((result.counters.created, result.counters.not_saved), (0, 1))
+		self.assertEqual(self.holders(entry), [self.a.company])

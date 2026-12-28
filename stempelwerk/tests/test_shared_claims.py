@@ -10,6 +10,7 @@ from frappe.desk.form.save import savedocs
 
 from stempelwerk.kimai import site
 from stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection import KimaiConnection
+from stempelwerk.tests.fake_kimai import FakeKimai, FakeKimaiNetwork
 from stempelwerk.tests.shared_connections import SharedKimaiCase
 from stempelwerk.timesheet_fields import COMPANY
 
@@ -126,3 +127,36 @@ class SharedClaimsTest(SharedKimaiCase):
 		frappe.delete_doc(DOCTYPE, self.a.company)
 		self.join(api_token=self.b.token)
 		self.assertEqual([one for one in frappe.message_log if "imports nothing" in one.message], [])
+
+	def test_only_who_may_see_every_connection_to_a_kimai_moves_one_of_them(self):
+		"""Both count as one Kimai by their instance, so a connection moved to a server of someone's own would speak
+		for the Kimai of the other company: for its entries, its customers and what the sync knows of it."""
+		self.join(api_token=self.b.token)
+		user = "invented-mover@example.com"
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": user,
+				"first_name": "Invented Mover",
+				"send_welcome_email": 0,
+				"roles": [{"role": "Accounts Manager"}],
+			}
+		).insert(ignore_permissions=True)
+		permission = frappe.get_doc(
+			{"doctype": "User Permission", "user": user, "allow": "Company", "for_value": self.a.company}
+		).insert(ignore_permissions=True)
+		elsewhere = FakeKimai(token="invented-elsewhere", base_url="https://elsewhere.example.com")
+		network = FakeKimaiNetwork(self.kimai, elsewhere)
+		with patch.object(site, "transport", network.transport()):
+			frappe.set_user(user)
+			with self.assertRaises(frappe.PermissionError) as refused:
+				frappe.get_doc(DOCTYPE, self.a.company).move_address(elsewhere.base_url, elsewhere.token)
+			self.assertNotIn(self.b.company, str(refused.exception))
+			self.assertEqual(network.requests, [])
+			self.assertEqual(frappe.db.get_value(DOCTYPE, self.a.company, "kimai_url"), self.b.url)
+
+			frappe.set_user("Administrator")
+			permission.delete()
+			frappe.set_user(user)
+			frappe.get_doc(DOCTYPE, self.a.company).move_address(elsewhere.base_url, elsewhere.token)
+		self.assertEqual(frappe.db.get_value(DOCTYPE, self.a.company, "kimai_url"), elsewhere.base_url)

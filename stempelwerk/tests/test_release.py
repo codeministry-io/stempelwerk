@@ -5,6 +5,7 @@ import frappe
 
 from stempelwerk.tests import site_data
 from stempelwerk.tests.release_case import NOTE, RELEASE, ReleaseCase
+from stempelwerk.timesheet_fields import EXPORTED_AT, MISSING_PART, STATE
 
 
 class ReleaseTest(ReleaseCase):
@@ -204,3 +205,18 @@ class WithdrawnRecordTest(ReleaseCase):
 			frappe.get_all(NOTE, filters={"company": self.a.company}, pluck="error_code"),
 			["hide_switched_off"],
 		)
+
+
+class MovedProjectTest(ReleaseCase):
+	def test_the_drafts_of_a_project_that_went_to_another_company_say_so_at_once(self):
+		"""Their entries are marked in Kimai already, so no later fetch reads them again."""
+		entry = self.a.entry()
+		self.fetch(self.a)
+		before = self.timesheet(self.a, entry)
+		self.assertEqual((before.get(STATE), bool(before.get(EXPORTED_AT))), ("Mapped", True))
+		doc = frappe.get_doc("Project", self.a.project)
+		doc.update({"company": self.b.company, "cost_center": None})
+		doc.save()
+		after = self.timesheet(self.a, entry)
+		self.assertEqual((after.get(STATE), after.get(MISSING_PART)), ("Unmapped", "Project of other Company"))
+		self.assertFalse(after.parent_project)

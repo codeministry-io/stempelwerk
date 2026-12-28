@@ -4,8 +4,10 @@ is invented."""
 
 import frappe
 import frappe.client
+from frappe.core.doctype.deleted_document.deleted_document import restore
 from frappe.desk.form.save import savedocs
 
+from stempelwerk.kimai import site
 from stempelwerk.tests.two_connections import TwoConnectionsCase
 from stempelwerk.timesheet_fields import (
 	COMPANY,
@@ -90,3 +92,45 @@ class TimesheetOwnFieldsTest(TwoConnectionsCase):
 				savedocs(sent.as_json(), action)
 				self.assertEqual(self.stored(doc.name), before)
 		self.assertEqual(frappe.db.get_value("Timesheet", doc.name, "docstatus"), 2)
+
+	def test_a_restored_timesheet_is_the_one_of_its_entry_again(self):
+		self.change(self.a, mark_after_import=0)
+		doc = self.imported()
+		before = self.stored(doc.name)
+		frappe.delete_doc("Timesheet", doc.name)
+		restore(self.deleted(doc.name), alert=False)
+		(restored,) = self.timesheets(self.a)
+		self.assertEqual(self.stored(restored.name), before)
+		(result,) = self.fetch(self.a)
+		self.assertEqual((result.counters.created, result.counters.not_saved), (0, 0))
+
+	def test_one_whose_entry_was_imported_again_is_not_restored_beside_it(self):
+		self.change(self.a, mark_after_import=0)
+		doc = self.imported()
+		frappe.delete_doc("Timesheet", doc.name)
+		self.fetch(self.a)
+		for setting in ("ignore_user_time_overlap", "ignore_employee_time_overlap"):
+			frappe.db.set_single_value("Projects Settings", setting, 1)
+		with self.assertRaises(frappe.UniqueValidationError):
+			restore(self.deleted(doc.name), alert=False)
+
+	def test_one_deleted_before_the_migration_comes_back_as_a_plain_timesheet(self):
+		"""It knows its entry by the id alone, and one such Timesheet would hold up the exchange with every Kimai."""
+		self.change(self.a, mark_after_import=0)
+		doc = self.imported()
+		frappe.db.set_value("Timesheet", doc.name, {ENTRY_KEY: None, COMPANY: None, PROVIDER: None})
+		frappe.delete_doc("Timesheet", doc.name)
+		deleted = self.deleted(doc.name)
+		restore(deleted, alert=False)
+		name = frappe.db.get_value("Deleted Document", deleted, "new_name")
+		self.assertFalse(any(self.stored(name).values()))
+		self.assertFalse(site.migration_pending())
+
+	def deleted(self, name: str) -> str:
+		return frappe.get_all(
+			"Deleted Document",
+			filters={"deleted_doctype": "Timesheet", "deleted_name": name},
+			pluck="name",
+			order_by="creation desc",
+			limit=1,
+		)[0]

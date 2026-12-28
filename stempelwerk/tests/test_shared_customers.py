@@ -99,3 +99,20 @@ class SharedCustomersTest(SharedKimaiCase):
 				self.sync(side)
 			self.assertFalse(self.kimai.customers[mine].visible)
 		self.assertEqual(frappe.db.count("Kimai Sync Item", {"company": self.a.company}), 0)
+
+	def test_a_connection_with_a_list_names_a_new_customer_before_its_kimai_is_shared(self):
+		"""Its list starts to count the moment a second connection joins, and must hold what the sync created by then."""
+		frappe.db.delete("Kimai Mapping", {"company": self.b.company})
+		frappe.delete_doc("Kimai Connection", self.b.company)
+		self.note(self.a)
+		self.sync(self.a)
+		(mine,) = self.mapped(self.a, "Customer", self.customer)
+		self.assertEqual(self.listed(self.a), sorted([self.a.kimai_customer, mine]))
+
+	def test_a_connection_alone_that_lists_none_starts_no_list(self):
+		frappe.db.delete("Kimai Mapping", {"company": self.b.company})
+		frappe.delete_doc("Kimai Connection", self.b.company)
+		self.change(self.a, kimai_customers=[])
+		self.note(self.a)
+		self.sync(self.a)
+		self.assertEqual(self.listed(self.a), [])

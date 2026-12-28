@@ -86,6 +86,53 @@ class ConnectionUpkeepTest(ReleaseCase):
 				callback()
 		self.assertIn(((self.a.company, "default"), {}), [tuple(call) for call in enqueue.call_args_list])
 
+	def test_erpnext_deletes_no_document_of_the_app_with_the_transactions_of_a_company(self):
+		"""Its list takes every DocType with a link to the company and deletes the rows by SQL, past `on_trash`."""
+		record = frappe.get_doc(
+			{"doctype": "Transaction Deletion Record", "company": self.a.company}
+		).insert()
+		record.generate_to_delete_list()
+		listed = {row.doctype_name for row in record.doctypes_to_delete}
+		self.assertTrue(listed)
+		own = frappe.get_all("DocType", filters={"module": "Stempelwerk", "istable": 0}, pluck="name")
+		self.assertIn(CONNECTION, own)
+		self.assertEqual(listed & set(own), set())
+
+	def test_what_was_released_before_the_connection_was_made_is_noted_with_it(self):
+		company = self.a.company
+		frappe.db.delete("Kimai Mapping", {"company": company})
+		frappe.delete_doc(CONNECTION, company)
+		name = self.customer("Invented Customer Released Early")
+		frappe.get_doc(
+			{
+				"doctype": RELEASE,
+				"company": company,
+				"reference_doctype": "Customer",
+				"reference_name": name,
+			}
+		).insert()
+		self.connect(self.a, sync_customers=1)
+		self.assertTrue(frappe.db.exists(NOTE, {"company": company, "record": name}))
+		self.sync(self.a)
+		self.assertIn(name, self.names(self.a, "customers"))
+
+	def test_a_waiting_note_to_hide_does_not_go_along_to_another_kimai(self):
+		name = self.customer("Invented Customer Of The First Kimai")
+		self.release(self.a, "Customer", name)
+		self.sync(self.a)
+		(kimai_id,) = frappe.get_all(
+			"Kimai Mapping", filters={"company": self.a.company, "target": name}, pluck="kimai_id"
+		)
+		frappe.delete_doc("Customer", name)
+		note = {"company": self.a.company, "action": "Hide"}
+		self.assertTrue(frappe.db.exists(NOTE, note))
+		self.b.kimai.add_customer("Invented Customer With The Same Id", id=kimai_id)
+		frappe.db.delete("Kimai Mapping", {"company": self.a.company})
+		self.change(self.a, kimai_url=self.b.url, api_token=self.b.token)
+		self.assertFalse(frappe.db.exists(NOTE, note))
+		self.sync(self.a)
+		self.assertTrue(self.b.kimai.customers[kimai_id].visible)
+
 	def reinstalled(self):
 		"""The app was removed and installed again: its DocTypes are empty, the Timesheets kept their fields."""
 		for doctype in ("Kimai Mapping", RELEASE, "Kimai Connection Customer", CONNECTION):
