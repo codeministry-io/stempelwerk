@@ -16,7 +16,15 @@ from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
 from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check, is_kept_token
 from stempelwerk.stempelwerk.doctype.stempelwerk_release import stempelwerk_release
 from stempelwerk.sync import hooks
-from stempelwerk.timesheet_fields import COMPANY, KIMAI_ID, PROVIDER
+from stempelwerk.timesheet_fields import (
+	COMPANY,
+	ENTRY_KEY,
+	KIMAI_ID,
+	PROVIDER,
+	REFERENCES,
+	ReferencesError,
+	load_references,
+)
 
 DOCTYPE = "Kimai Connection"
 # What only the app writes, past the controller.
@@ -64,6 +72,10 @@ class KimaiConnection(Document):
 		if not self.is_new():
 			# Frappe puts the company back to the name after this method, so the rules must see that one.
 			self.company = self.name
+		elif self.name != self.company:
+			# Frappe names it by its company, but the second version of the REST API lets a request choose the name,
+			# and the company is set to the name after this method: the right was asked about another company then.
+			frappe.throw(_("A Kimai connection is named like its company."))
 		self.provider = keys.KIMAI
 		before = self.get_doc_before_save()
 		self._keep_own_fields(before)
@@ -91,6 +103,7 @@ class KimaiConnection(Document):
 		former = {row.kimai_customer_id for row in before.kimai_customers} if before and not anew else set()
 		claimed = {row.kimai_customer_id for row in self.kimai_customers} - former
 		# Kimai is asked before anything is locked, so that a slow one holds up no other save.
+		former_instance = None if before else self._instance_of_former_installation()
 		joins = bool(anew and self._shared_instance())
 		self._check_claims(claimed, joins=joins)
 		if anew:
@@ -98,7 +111,15 @@ class KimaiConnection(Document):
 			if shared and not joins:
 				# Another connection to this Kimai was saved in between.
 				self._check_claims(claimed, joins=True)
-			self.instance_id = shared or frappe.generate_hash(length=10)
+			if shared and former_instance and shared != former_instance:
+				frappe.throw(
+					_(
+						"This company still has Timesheets of a former installation from this Kimai. Create its connection before the others to the same Kimai."
+					)
+				)
+			self.instance_id = shared or former_instance or frappe.generate_hash(length=10)
+			if shared:
+				self._warn_of_empty_lists()
 		self._check_taken()
 
 	def on_update(self):
@@ -183,6 +204,58 @@ class KimaiConnection(Document):
 				_("Kimai does not show these customers to the API token: {0}").format(
 					", ".join(escape_html(str(name)) for name in names)
 				)
+			)
+
+	def _instance_of_former_installation(self) -> str | None:
+		"""The instance the Timesheets of this company came from when the app was removed and installed again: they
+		keep their fields, their connection is gone. The fetch finds them by their Kimai id, and every Kimai counts
+		its entries from 1, so another Kimai would overwrite them. A new connection therefore has to lead to a Kimai
+		that knows a customer one of them names, by id and name, and goes on with the keys they have."""
+		rows = frappe.get_all(
+			"Timesheet",
+			filters={PROVIDER: keys.KIMAI, COMPANY: self.company, ENTRY_KEY: ["is", "set"]},
+			fields=[ENTRY_KEY, REFERENCES],
+		)
+		if not rows:
+			return None
+		token = self._token()
+		if not self.kimai_url or not token:
+			frappe.throw(
+				_(
+					"This company still has Timesheets of a former installation. Enter the address and the API token of the Kimai they came from."
+				)
+			)
+		client = _asked(lambda: _answering(site.client_for(self.kimai_url, token)))
+		held = {(customer.id, customer.name) for customer in _asked(client.customers)}
+		named = set()
+		for row in rows:
+			try:
+				customer = load_references(row[REFERENCES]).customer
+			except ReferencesError:
+				continue
+			named.add((customer.id, customer.name))
+		instances = {row[ENTRY_KEY].split(":")[1] for row in rows}
+		if len(instances) > 1 or not named & held:
+			frappe.throw(
+				_(
+					"This company still has Timesheets of a former installation, and this Kimai knows none of their customers, so it is a different one."
+				)
+			)
+		return instances.pop()
+
+	def _warn_of_empty_lists(self):
+		"""Say to whoever makes a Kimai a shared one that a connection to it lists no customers: it needed no list so
+		far and imports nothing from now on. Whose it is, is not said."""
+		others = frappe.db.get_values(
+			DOCTYPE, {"instance_id": self.instance_id, "name": ["!=", self.name or ""]}, "name", pluck=True
+		)
+		if any(not site.customers_of([other]) for other in others):
+			frappe.msgprint(
+				_(
+					"Another connection to this Kimai lists no Kimai customers yet. It imports nothing from now on until its customers are chosen in it."
+				),
+				title=_("This Kimai is shared now"),
+				indicator="orange",
 			)
 
 	def _check_rows(self):

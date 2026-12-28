@@ -34,6 +34,7 @@ class StempelwerkRelease(Document):
 	def validate(self):
 		if self.reference_doctype not in KINDS:
 			frappe.throw(_("Only a customer, a project or an activity type can be released."))
+		self._check_record()
 		if self.reference_doctype == "Project" and self.company != frappe.db.get_value(
 			"Project", self.reference_name, "company"
 		):
@@ -46,6 +47,16 @@ class StempelwerkRelease(Document):
 		self.release_key = keys.release_key(
 			self.provider, self.company, self.reference_doctype, self.reference_name
 		)
+
+	def on_trash(self):
+		self._check_record()
+
+	def _check_record(self):
+		"""Releasing a record and taking the release back need the right to change that record, whichever way it is
+		done. The app's own calls have asked already, or follow a change of the record itself."""
+		if self.flags.ignore_permissions or not frappe.db.exists(self.reference_doctype, self.reference_name):
+			return
+		frappe.has_permission(self.reference_doctype, "write", doc=self.reference_name, throw=True)
 
 	def after_insert(self):
 		self._tell()

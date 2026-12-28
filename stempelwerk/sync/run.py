@@ -456,9 +456,10 @@ def note_drift(company: str) -> int:
 				DOCTYPE, filters={"company": company, "kind": kind.value, "action": UPSERT}, pluck="record"
 			)
 		)
+		elsewhere = _customers_named_elsewhere(company) if kind is rules.Kind.CUSTOMER else ()
 		for mapping in mappings:
 			values = records.get(mapping.target)
-			if not values or mapping.target in waiting:
+			if not values or mapping.target in waiting or mapping.kimai_id in elsewhere:
 				continue
 			if _wanted(company, kind.value, mapping.target, mapping.kimai_id, values) != bool(
 				mapping.hidden_in_kimai
@@ -492,7 +493,7 @@ def _held_elsewhere(company: str, kind: str, kimai_id: int) -> bool:
 	other. A mapping the other made by hand counts as well: whoever books on it would lose it."""
 	import frappe
 
-	if kind == rules.Kind.CUSTOMER and kimai_id in _customers_elsewhere(company):
+	if kind == rules.Kind.CUSTOMER and kimai_id in _customers_named_elsewhere(company):
 		return True
 	for other in site.siblings(company):
 		target = frappe.db.get_value(
@@ -512,6 +513,13 @@ def _held_elsewhere(company: str, kind: str, kimai_id: int) -> bool:
 		if not sync_hooks.synced(other, kind, target) or site.released(other, doctype, target):
 			return True
 	return False
+
+
+def _customers_named_elsewhere(company: str) -> frozenset[int]:
+	"""The customers of a shared Kimai that stand in the list of another connection and not in this one. That
+	connection alone decides what Kimai shows of them; two that did would undo each other's change at every run."""
+	own, others = site.shared_customers(company)
+	return frozenset() if own is None else others - own
 
 
 def _customers_elsewhere(company: str) -> set[int]:
@@ -922,9 +930,8 @@ def _work(state: _State, note) -> Outcome:
 	mapped = _kimai_ids_of(state.company, note.kind, note.record)
 	# A record that was sent before and is no longer released is still looked at: the release that was taken away hides
 	# it (rules.shown). One the sync never sent stays out of it.
-	if not site.released(state.company, doctype, note.record) and not (
-		mapped and sync_hooks.synced(state.company, note.kind, note.record)
-	):
+	released = site.released(state.company, doctype, note.record)
+	if not released and not (mapped and sync_hooks.synced(state.company, note.kind, note.record)):
 		# Noted while it was released, and not released any more before a run sent it: there is nothing to send, and
 		# no run could ever work the note off. A new release notes the record again.
 		_forget_note(note)
@@ -940,8 +947,15 @@ def _work(state: _State, note) -> Outcome:
 		# a Kimai Mapping refuses a disabled target. Taking it into use again is a save, which notes it again.
 		_forget_note(note)
 		return outcome(SKIPPED, RECORD_DISABLED)
+	if note.kind == rules.Kind.CUSTOMER and _customers_named_elsewhere(state.company).intersection(mapped):
+		_forget_note(note)
+		return outcome(SKIPPED, MAPPED_AGAIN)
 	if mapped:
 		visible = _wanted(state.company, note.kind, note.record, mapped[0], values)
+	if not released:
+		if len(mapped) > 1:
+			return _refuse(state.company, note.kind, note.record, note, MAPPED_AMBIGUOUS, {"mapped": mapped})
+		return _visibility_only(state, note, mapped[0], visible)
 
 	def first() -> Outcome | None:
 		# Whether Kimai shows a mapped record goes before a refusal of the rest (`_visibility_first`).
@@ -976,6 +990,23 @@ def _work(state: _State, note) -> Outcome:
 	if mapped:
 		return _update(state, note, name, visible, mapped[0], customer)
 	return _send(state, note, note.kind, note.record, name, customer)
+
+
+def _visibility_only(state: _State, note, kimai_id: int, visible: bool) -> Outcome:
+	"""Hide a record that is no longer released in Kimai, or show it while another connection needs it, and send
+	nothing else of it: its name and its customer may have changed since, for a project that went to another company
+	to what is no business of this Kimai."""
+	if visible != bool(_known(state.company, note.kind, kimai_id).hidden_in_kimai):
+		_forget_note(note)
+		return Outcome(note.kind, note.record, SKIPPED, UNCHANGED)
+	if not site.sync_action(state.company, settings_rules.SYNC_HIDE):
+		return _refuse(state.company, note.kind, note.record, note, rules.HIDE_SWITCHED_OFF, {})
+	ended = _visibility_first(state, note, kimai_id, visible)
+	if ended:
+		return ended
+	_forget_note(note)
+	# The one change was the whole work on this note, not something sent ahead of it.
+	return state.along.pop()
 
 
 def _visibility_first(state: _State, note, kimai_id: int, visible: bool) -> Outcome | None:

@@ -803,11 +803,23 @@ class _Writer:
 		if _submitted(row):
 			self._check_submitted(entry.id, row, draft)
 			return
+		if row is None and self._held_elsewhere(entry.id):
+			self._refuse(entry.id, fetch_rules.Problem.HELD_ELSEWHERE)
+			return
 		outcome = self._save(entry.id, row, draft)
 		if outcome is not None:
 			self.tally[outcome] += 1
 			if draft.state is State.UNMAPPED:
 				self.tally["unmapped"] += 1
+
+	def _held_elsewhere(self, entry_id: int) -> bool:
+		"""Whether another connection to the same Kimai has the Timesheet of an entry: its customer was in that list
+		before. The key is unique on the site, so ERPNext would refuse a second one without saying why."""
+		import frappe
+
+		from stempelwerk.timesheet_fields import ENTRY_KEY
+
+		return bool(frappe.db.exists("Timesheet", {ENTRY_KEY: entry_key(KIMAI, self.instance_id, entry_id)}))
 
 	def _check_submitted(self, entry_id: int, row, draft):
 		"""ERPNext lets no one edit or delete a submitted Timesheet (frappe/model/document.py:3318,
@@ -942,7 +954,11 @@ class _Writer:
 		unmarked = {kimai_id: row for kimai_id, row in self.existing.items() if not _marked(row)}
 		submitted = {kimai_id: row for kimai_id, row in unmarked.items() if _submitted(row)}
 		for kimai_id in fetch_rules.vanished(submitted, fetched, clean=collected.clean):
-			self._mark_stale(parse_kimai_id(kimai_id), submitted[kimai_id], fetch_rules.Problem.STALE_GONE)
+			entry_id = parse_kimai_id(kimai_id)
+			problem = (
+				fetch_rules.Problem.STALE_MOVED if entry_id in foreign else fetch_rules.Problem.STALE_GONE
+			)
+			self._mark_stale(entry_id, submitted[kimai_id], problem)
 		drafts = {kimai_id: row for kimai_id, row in unmarked.items() if row.docstatus == 0}
 		gone = fetch_rules.vanished(drafts, fetched, clean=collected.clean)
 		for kimai_id in gone:

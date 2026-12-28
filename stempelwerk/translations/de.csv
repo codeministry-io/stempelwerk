@@ -680,3 +680,9 @@ Enter the API token: Stempelwerk asks this Kimai whether it may use it and its c
 Kimai does not show these customers to the API token: {0},Kimai zeigt dem API-Token diese Kunden nicht: {0}
 "The Kimai customers were taken off the list, because they belong to the former Kimai.","Die Kimai-Kunden wurden aus der Liste genommen, weil sie zum bisherigen Kimai gehören."
 The Kimai customers are changed in the Kimai Connection and not on their own.,Die Kimai-Kunden werden in der Kimai-Verbindung geändert und nicht einzeln.
+A Kimai connection is named like its company.,Eine Kimai-Verbindung heißt wie ihr Unternehmen.
+This company still has Timesheets of a former installation from this Kimai. Create its connection before the others to the same Kimai.,Dieses Unternehmen hat noch Zeiterfassungen einer früheren Installation aus diesem Kimai. Legen Sie seine Verbindung vor den anderen zu demselben Kimai an.
+This company still has Timesheets of a former installation. Enter the address and the API token of the Kimai they came from.,"Dieses Unternehmen hat noch Zeiterfassungen einer früheren Installation. Geben Sie die Adresse und das API-Token des Kimai ein, aus dem sie stammen."
+"This company still has Timesheets of a former installation, and this Kimai knows none of their customers, so it is a different one.","Dieses Unternehmen hat noch Zeiterfassungen einer früheren Installation, und dieses Kimai kennt keinen ihrer Kunden. Es ist also ein anderes."
+Another connection to this Kimai lists no Kimai customers yet. It imports nothing from now on until its customers are chosen in it.,"Eine andere Verbindung zu diesem Kimai nennt noch keine Kimai-Kunden. Sie importiert ab jetzt nichts mehr, bis dort ihre Kunden ausgewählt sind."
+This Kimai is shared now,Dieses Kimai wird jetzt geteilt

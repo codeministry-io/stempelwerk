@@ -453,7 +453,9 @@ class Problem(StrEnum):
 	ERROR = "error"
 	CANCELLED = "timesheet_cancelled"
 	NOT_REMOVED = "not_removed"
+	HELD_ELSEWHERE = "held_elsewhere"
 	STALE_GONE = "stale_gone"
+	STALE_MOVED = "stale_moved"
 	STALE_CHANGED = "stale_changed"
 
 
@@ -466,6 +468,12 @@ PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
 		Problem.ERROR: "unexpected error while saving the Timesheet",
 		Problem.CANCELLED: "its Timesheet is cancelled and holds the Kimai id",
 		Problem.NOT_REMOVED: "left Kimai's open set, but ERPNext refused to delete its draft",
+		Problem.HELD_ELSEWHERE: (
+			"another connection holds its Timesheet from the time the customer was its own; it is imported here once that one is gone"
+		),
+		Problem.STALE_MOVED: (
+			"its Kimai customer belongs to another connection now, after its Timesheet was submitted; the Timesheet stays as it is"
+		),
 		Problem.STALE_GONE: "left Kimai's open set after its Timesheet was submitted; the Timesheet stays as it is",
 		Problem.STALE_CHANGED: (
 			"changed in Kimai or in its mapping after its Timesheet was submitted; the change was not applied"
@@ -473,7 +481,14 @@ PROBLEM_TEXTS: Mapping[Problem, str] = MappingProxyType(
 	}
 )
 
-_STALE = MappingProxyType({Problem.STALE_GONE: Stale.GONE, Problem.STALE_CHANGED: Stale.CHANGED})
+# An entry whose customer moved to another connection is gone from what this one reads.
+_STALE = MappingProxyType(
+	{
+		Problem.STALE_GONE: Stale.GONE,
+		Problem.STALE_MOVED: Stale.GONE,
+		Problem.STALE_CHANGED: Stale.CHANGED,
+	}
+)
 
 
 def stale_reason(problem: Problem) -> Stale | None:
