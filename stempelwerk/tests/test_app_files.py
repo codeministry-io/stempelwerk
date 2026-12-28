@@ -566,7 +566,7 @@ def test_the_menu_of_the_page_is_filled_in_one_place_the_bundle():
 		"Keyboard shortcuts",
 		"Mappings",
 		"Fetch log",
-		"Stempelwerk Settings",
+		"Settings",
 	]
 	# Whether the user may read the fetch log and the mappings is asked of the desk, by the names of the DocTypes.
 	bundle = (source / BUNDLE).read_text(encoding="utf-8")

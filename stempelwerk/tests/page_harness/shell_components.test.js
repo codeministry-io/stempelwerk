@@ -6,16 +6,16 @@ import States from "../../public/js/import/components/States.vue";
 import DesktopLayout from "../../public/js/import/layouts/DesktopLayout.vue";
 import MobileLayout from "../../public/js/import/layouts/MobileLayout.vue";
 import TabletLayout from "../../public/js/import/layouts/TabletLayout.vue";
-import { LIST, OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
+import { COMPANIES, FETCH_THREE, LIST, OVERVIEW, OVERVIEW_EMPTY, OVERVIEW_WITHOUT_MARK, SETUP_MISSING, SETUP_NONE, SETUP_READY, SETUP_THREE } from "./fixtures.js";
 import { count_of, fake_store, render, text_of } from "./render.js";
 
-const ROUTE = { period: { month: "2026-12" }, customer: null, state: "all" };
+const ROUTE = { period: { month: "2026-12" }, customer: null, state: "all", company: null };
 const LAYOUTS = { mobile: MobileLayout, tablet: TabletLayout, desktop: DesktopLayout };
-const EVERYTHING = ["period", "filter", "fetch", "totals"];
+const EVERYTHING = ["period", "company", "filter", "fetch", "totals"];
 
 // The three layouts take the same regions as named slots; each region here is a marker, so a test sees which
 // regions a layout shows in a state and in which order, without the components themselves.
-const REGIONS = ["period", "filter", "fetch", "help", "totals", "states", "entries"];
+const REGIONS = ["period", "company", "filter", "fetch", "help", "totals", "states", "entries"];
 
 function arranged(name, props = {}, state = {}) {
 	const slots = Object.fromEntries(REGIONS.map((region) => [region, () => h("i", `[${region}]`)]));
@@ -39,7 +39,7 @@ describe("the three layouts", () => {
 
 	test("below 768 pixels: the toolbar with period and customer sticks, the fetch scrolls, then totals, states, list", async () => {
 		const html = await arranged("mobile");
-		expect(order(html)).toEqual(["period", "filter", "fetch", "help", "totals", "states", "entries"]);
+		expect(order(html)).toEqual(["period", "company", "filter", "fetch", "help", "totals", "states", "entries"]);
 		expect(html).toContain("stempelwerk-import__toolbar--sticky");
 		expect(html.indexOf("[fetch]")).toBeGreaterThan(html.indexOf("</section>"));
 	});
@@ -47,7 +47,7 @@ describe("the three layouts", () => {
 	test("from 768 pixels: period and customer, the fetch in the middle, the help at the right, in one toolbar", async () => {
 		for (const name of ["tablet", "desktop"]) {
 			const html = await arranged(name);
-			expect(order(html)).toEqual(["period", "filter", "fetch", "help", "totals", "states", "entries"]);
+			expect(order(html)).toEqual(["period", "company", "filter", "fetch", "help", "totals", "states", "entries"]);
 			expect(html).not.toContain("stempelwerk-import__toolbar--sticky");
 			expect(html.indexOf("[help]")).toBeLessThan(html.indexOf("</section>"));
 		}
@@ -66,6 +66,7 @@ describe("the three layouts", () => {
 		expect(order(await arranged(name, { ready: false, keeps: [] }))).toEqual(["states"]);
 		expect(order(await arranged(name, { ready: false, keeps: EVERYTHING }))).toEqual([
 			"period",
+			"company",
 			"filter",
 			"fetch",
 			"help",
@@ -102,8 +103,14 @@ describe("States", () => {
 	test("not set up lists the problems and links to the settings", async () => {
 		const html = await states({ status: "empty", overview: OVERVIEW_EMPTY, setup: SETUP_MISSING });
 		expect(html).toContain('data-state="not_set_up"');
-		expect(count_of(html, "<li")).toBe(5);
-		expect(html).toMatch(/<a[^>]*href="\/desk\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
+		expect(count_of(html, "<li")).toBe(4);
+		expect(html).toMatch(/<a[^>]*href="\/desk\/kimai-connection"[^>]*>Open the Kimai connections<\/a>/);
+	});
+
+	test("without a connection the one action leads to a new one", async () => {
+		const html = await states({ status: "empty", overview: OVERVIEW_EMPTY, setup: SETUP_NONE });
+		expect(html).toMatch(/<a[^>]*btn-primary[^>]*href="\/desk\/kimai-connection\/new"[^>]*>Create a Kimai connection<\/a>/);
+		expect(html).not.toContain("<li");
 	});
 
 	test("an error is an alert with the server's sentence and a retry", async () => {
@@ -161,6 +168,23 @@ describe("Import, the shell", () => {
 			expect(html).toContain("--stempelwerk-import-duration-short:120ms");
 		}
 	);
+
+	test.each(["mobile", "tablet", "desktop"].map((name) => [name]))("at the %p width the company stands between period and customer, for a user who sees several", async (name) => {
+		const html = await page(name, { setup: SETUP_THREE, connections: FETCH_THREE.connections });
+		const places = ["stempelwerk-import__period", "stempelwerk-company", "stempelwerk-import__filter"].map((piece) => html.indexOf(piece));
+		expect(places.every((place) => place > 0)).toBe(true);
+		expect([...places].sort((a, b) => a - b)).toEqual(places);
+		expect(html).toContain(">Company: All<");
+		// Every entry names its company; with one chosen none does.
+		expect(count_of(html.slice(html.indexOf("stempelwerk-import__list")), COMPANIES[0])).toBeGreaterThanOrEqual(4);
+		expect(await page(name)).not.toContain("stempelwerk-company");
+		expect(text_of(await page(name))).not.toContain(COMPANIES[0]);
+	});
+
+	test("below 768 pixels company and customer share a row of their own", async () => {
+		expect(await page("mobile", { setup: SETUP_THREE, connections: FETCH_THREE.connections })).toContain("stempelwerk-import__choices--row");
+		expect(await page("mobile")).not.toContain("stempelwerk-import__choices--row");
+	});
 
 	test("the period shown is the period of the route, with a step to either side", async () => {
 		const html = await page("desktop");

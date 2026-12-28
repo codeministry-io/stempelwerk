@@ -4,6 +4,7 @@ import Dashboard from "../../public/js/dashboard/Dashboard.vue";
 import { STORE_KEY, create_apis, create_store } from "../../public/js/dashboard/store.js";
 import { DASHBOARD_SCENARIOS, TODAY, figure_of } from "./dashboard_fixtures.js";
 import { period_text } from "../../public/js/import/route.js";
+import { COMPANIES, COMPANY, setup_connection, setup_of } from "./fixtures.js";
 import { count_of, render, text_of } from "./render.js";
 
 const SOURCE = path.resolve(import.meta.dir, "../../public/js/dashboard");
@@ -31,7 +32,7 @@ async function page(name, { layout = "desktop", change = () => {}, ...overrides 
 		every: () => 1,
 		stop_every: () => {},
 	});
-	const started = store.start();
+	const started = store.start(scenario.route ? `?${scenario.route}` : "");
 	if (!scenario.hang) await started;
 	change(store.state);
 	return render(Dashboard, { provide: { [STORE_KEY]: store }, props: { initial_layout: layout } });
@@ -90,9 +91,9 @@ describe("the first steps", () => {
 		expect(html).toMatch(/<h2[^>]*>Get started with Stempelwerk<\/h2>/);
 		expect(count_of(html, 'class="stempelwerk-dashboard__step ')).toBe(3);
 		expect(text_of(html)).toContain("The address of the Kimai server is missing.");
-		expect(html).toMatch(/<a[^>]*btn-primary[^>]*href="\/desk\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
+		expect(html).toMatch(/<a[^>]*btn-primary[^>]*href="\/desk\/kimai-connection"[^>]*>Open the Kimai connections<\/a>/);
 		expect(html).toMatch(/<button[^>]*disabled[^>]*>\s*Fetch now\s*<\/button>/);
-		expect(links(html)).toEqual(["/desk/stempelwerk-settings", "/desk/stempelwerk-import?state=unmapped"]);
+		expect(links(html)).toEqual(["/desk/kimai-connection", "/desk/stempelwerk-import?state=unmapped"]);
 	});
 
 	test("the first is done once the import is set up, and the fetch is the next one", async () => {
@@ -100,7 +101,7 @@ describe("the first steps", () => {
 		expect(count_of(html, 'aria-current="step"')).toBe(1);
 		expect(text_of(html)).toContain("Set up the connection to Kimai Done");
 		expect(html).toMatch(/<button(?![^>]*disabled)[^>]*btn-primary[^>]*>\s*Fetch now\s*<\/button>/);
-		expect(html).not.toContain("/desk/stempelwerk-settings");
+		expect(html).not.toContain("/desk/kimai-connection");
 	});
 
 	test("a fetch that did not start says why in its step", async () => {
@@ -108,19 +109,72 @@ describe("the first steps", () => {
 	});
 
 	test("without the right to the settings or to new Timesheets there is a sentence instead of a button", async () => {
-		const setup = { ...DASHBOARD_SCENARIOS.dashboard_first_steps.setup, can_open_settings: false };
+		const setup = setup_of([setup_connection(COMPANY, ["token_missing"], false)], false);
 		const html = await page("dashboard_first_steps", { setup, can_create: false });
 		expect(links(html)).toEqual(["/desk/stempelwerk-import?state=unmapped"]);
 		expect(html).not.toContain("<button");
-		expect(text_of(html)).toContain("Ask an administrator to complete the Stempelwerk Settings.");
+		expect(text_of(html)).toContain("Ask an administrator to set up a Kimai connection.");
 		expect(text_of(html)).toContain("You may not create Timesheets");
+	});
+});
+
+describe("several connections", () => {
+	const rows = (html) => [...html.matchAll(/data-company="([^"]*)"/g)].map((match) => match[1]);
+
+	test("the choice of the company stands above one card with a row for each, the failed one first with its own way to try again", async () => {
+		const html = await page("dashboard_companies");
+		const text = text_of(html);
+		expect(html.indexOf("stempelwerk-company")).toBeLessThan(html.indexOf("Status of the import"));
+		expect(rows(html)).toEqual([COMPANIES[1], COMPANIES[0], COMPANIES[2]]);
+		expect(text).toContain("1 of 3 connections failed");
+		expect(text).toContain("Failed: Kimai did not answer. Retry");
+		expect(text).toContain("Fetching is off");
+		expect([count_of(html, "data-retry="), count_of(html, 'data-action="fetch"')]).toEqual([1, 1]);
+	});
+
+	test("with one connection there is neither a choice nor a row", async () => {
+		const html = await page("dashboard_ready");
+		expect(html).not.toContain("stempelwerk-company");
+		expect(rows(html)).toEqual([]);
+	});
+
+	test("a chosen company filters the card and stands in the link of every tile", async () => {
+		const html = await page("dashboard_company");
+		expect(rows(html)).toEqual([]);
+		expect(text_of(html)).toContain("The last fetch failed: Kimai did not answer.");
+		const tiles = links(html).filter((href) => href.startsWith("/desk/stempelwerk-import"));
+		expect(tiles).toHaveLength(4);
+		for (const href of tiles) expect(new URLSearchParams(href.split("?")[1]).get("company")).toBe(COMPANIES[1]);
+	});
+
+	test("at most five rows stand open; on a phone only those that need a look", async () => {
+		const wide = await page("dashboard_six");
+		expect(rows(wide)).toHaveLength(5);
+		expect(wide).toMatch(/<button[^>]*aria-expanded="false"[^>]*>1 more connection<\/button>/);
+		const phone = await page("dashboard_six", { layout: "mobile" });
+		expect(rows(phone)).toEqual(["Muster Süd GmbH", "Probe Alpha AG"]);
+		expect(text_of(phone)).toContain("4 more connections");
+	});
+
+	test("without the right to new Timesheets no row can be tried again", async () => {
+		expect(await page("dashboard_companies", { can_create: false })).not.toContain("data-retry=");
+	});
+});
+
+describe("no connection yet", () => {
+	test("the first step leads to a new one, or says whom to ask", async () => {
+		expect(await page("dashboard_first_none")).toMatch(/<a[^>]*href="\/desk\/kimai-connection\/new"[^>]*>Create a Kimai connection<\/a>/);
+		const asked = await page("dashboard_first_ask");
+		expect(asked).not.toContain("/desk/kimai-connection");
+		expect(text_of(asked)).toContain("Ask an administrator to set up a Kimai connection.");
 	});
 });
 
 describe("what a user may not do or see", () => {
 	test("without the rights there is no way to the log or the settings, no fetch and no reason of a failure", async () => {
 		const failed = DASHBOARD_SCENARIOS.dashboard_limited.fetch;
-		const told = { ...failed, last_run: { ...failed.last_run, error: { code: "unreachable", message: "Kimai did not answer." } } };
+		const [one] = failed.connections;
+		const told = { connections: [{ ...one, last_run: { ...one.last_run, error: { code: "unreachable", message: "Kimai did not answer." } } }] };
 		for (const fetch of [failed, told]) {
 			const html = await page("dashboard_limited", { fetch });
 			expect(links(html).filter((href) => !href.startsWith("/desk/stempelwerk-import?"))).toEqual([]);
@@ -134,11 +188,11 @@ describe("what a user may not do or see", () => {
 	test("switched off, the way to the settings takes the place of the fetch", async () => {
 		const html = await page("dashboard_off");
 		expect(text_of(html)).toContain("Fetching from Kimai is switched off.");
-		expect(html).toMatch(/<a[^>]*href="\/desk\/stempelwerk-settings"[^>]*>Open the Stempelwerk Settings<\/a>/);
+		expect(html).toMatch(/<a[^>]*href="\/desk\/kimai-connection"[^>]*>Open the Kimai connections<\/a>/);
 		expect(html).not.toContain("<button");
-		const asked = await page("dashboard_off", { setup: { ...DASHBOARD_SCENARIOS.dashboard_off.setup, can_open_settings: false } });
-		expect(asked).not.toContain("/desk/stempelwerk-settings");
-		expect(text_of(asked)).toContain("Ask an administrator to complete the Stempelwerk Settings.");
+		const asked = await page("dashboard_off", { setup: setup_of([setup_connection(COMPANY, ["disabled"], false)], false) });
+		expect(asked).not.toContain("/desk/kimai-connection");
+		expect(text_of(asked)).toContain("Ask an administrator to set up a Kimai connection.");
 	});
 });
 

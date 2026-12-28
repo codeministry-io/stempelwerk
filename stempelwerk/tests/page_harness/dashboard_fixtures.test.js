@@ -29,13 +29,20 @@ describe("the example answers of the dashboard", () => {
 		expect(name.startsWith("dashboard_")).toBe(true);
 		expect(SCENARIOS).not.toHaveProperty(name);
 		expect(Object.keys(scenario.setup)).toEqual(answer.setup_status);
-		for (const problem of scenario.setup.problems) expect(contract.setup_problems).toContain(problem);
-		expect(Object.keys(scenario.fetch)).toEqual(answer.fetch_status);
-		if (scenario.fetch.last_run) {
-			expect(Object.keys(scenario.fetch.last_run)).toEqual(keys.last_run);
-			expect(contract.run_states).toContain(scenario.fetch.last_run.status);
+		for (const connection of scenario.setup.connections) {
+			expect(Object.keys(connection)).toEqual(keys.setup);
+			for (const problem of connection.problems) expect(contract.setup_problems).toContain(problem);
 		}
-		for (const overview of Object.values(scenario.overviews)) expect(overview.export_mark).toBe(scenario.fetch.export_mark);
+		expect(Object.keys(scenario.fetch)).toEqual(answer.fetch_status);
+		expect(scenario.fetch.connections.map((one) => one.company)).toEqual(scenario.setup.connections.map((one) => one.company));
+		for (const connection of scenario.fetch.connections) {
+			expect(Object.keys(connection)).toEqual(keys.fetch_status);
+			if (connection.last_run) {
+				expect(Object.keys(connection.last_run)).toEqual(keys.last_run);
+				expect(contract.run_states).toContain(connection.last_run.status);
+			}
+			for (const overview of Object.values(scenario.overviews)) expect(overview.export_mark).toBe(connection.export_mark);
+		}
 		for (const failing of Object.keys(scenario.fail || {})) expect(Object.keys(PERIODS)).toContain(failing);
 	});
 });

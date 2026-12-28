@@ -64,6 +64,11 @@ describe("a row", () => {
 		expect(row(STALE).description).toBe("Weekly call <b>with</b> the team");
 	});
 
+	test("names its company only where the list may hold several", () => {
+		expect(row(PENDING).company).toBe("");
+		expect(entry_row(PENDING, { export_mark: true, locale: "de", name_company: true }).company).toBe(PENDING.company);
+	});
+
 	test("links to its Timesheet in the desk and names its Kimai entry", () => {
 		expect(row(UNMAPPED)).toMatchObject({
 			timesheet: "TS-2026-00048",

@@ -11,7 +11,7 @@ const APP = path.resolve(import.meta.dir, "../..");
 const read = (file) => Bun.file(file).text();
 
 const answer = Object.fromEntries(contract.methods.map((method) => [method.name, method.answer]));
-const ACTIONS = ["map", "map_refused", "filter", "period", "shortcuts"];
+const ACTIONS = ["map", "map_refused", "filter", "period", "shortcuts", "company", "details"];
 
 describe("the scenarios of the browser run", () => {
 	test("cover the states of the page, the filters, the fetch and what opens over the page", () => {
@@ -36,6 +36,13 @@ describe("the scenarios of the browser run", () => {
 			"period_desk",
 			"long",
 			"shortcuts",
+			"no_connection",
+			"no_connection_ask",
+			"companies",
+			"companies_chosen",
+			"companies_filter",
+			"companies_fetch",
+			"companies_refused",
 		]);
 	});
 
@@ -43,12 +50,18 @@ describe("the scenarios of the browser run", () => {
 		expect(Object.keys(scenario.overview)).toEqual(answer.overview);
 		expect(Object.keys(scenario.setup)).toEqual(answer.setup_status);
 		expect(Object.keys(scenario.fetch)).toEqual(answer.fetch_status);
-		if (scenario.fetch.last_run) {
-			expect(Object.keys(scenario.fetch.last_run)).toEqual(contract.keys.last_run);
-			expect(contract.run_states).toContain(scenario.fetch.last_run.status);
-			if (scenario.fetch.last_run.error) expect(Object.keys(scenario.fetch.last_run.error)).toEqual(["code", "message"]);
+		for (const connection of scenario.setup.connections) expect(Object.keys(connection)).toEqual(contract.keys.setup);
+		// Both answers name the same connections.
+		expect(scenario.fetch.connections.map((one) => [one.company, one.enabled])).toEqual(scenario.setup.connections.map((one) => [one.company, scenario.fetch.connections.length === 1 || one.enabled]));
+		for (const { last_run, export_mark, ...connection } of scenario.fetch.connections) {
+			expect(Object.keys({ last_run, export_mark, ...connection }).sort()).toEqual(contract.keys.fetch_status.toSorted());
+			if (last_run) {
+				expect(Object.keys(last_run)).toEqual(contract.keys.last_run);
+				expect(contract.run_states).toContain(last_run.status);
+				if (last_run.error) expect(Object.keys(last_run.error)).toEqual(["code", "message"]);
+			}
+			expect(export_mark).toBe(scenario.overview.export_mark);
 		}
-		expect(scenario.fetch.export_mark).toBe(scenario.overview.export_mark);
 		expect(typeof scenario.entries).toBe("boolean");
 		expect(typeof scenario.text).toBe("string");
 	});
@@ -57,7 +70,7 @@ describe("the scenarios of the browser run", () => {
 		for (const scenario of Object.values(SCENARIOS)) {
 			const route = new URLSearchParams(scenario.route || "");
 			for (const [key, value] of route) {
-				expect(["period", "customer", "state"]).toContain(key);
+				expect(["period", "customer", "state", "company"]).toContain(key);
 				if (key === "state") expect(contract.state_filters).toContain(value);
 			}
 		}

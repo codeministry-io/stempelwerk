@@ -4,11 +4,13 @@
 // on a click or a key is decided in the pure module beside it and tested there.
 import { createSSRApp, h, reactive } from "vue";
 import { renderToString } from "vue/server-renderer";
+import { fetch_state, next_order } from "../../public/js/import/connections.js";
 import { STORE_KEY } from "../../public/js/import/store.js";
 
 const ACTIONS = [
 	"change_period",
 	"shift_period",
+	"set_company",
 	"set_customer",
 	"set_state",
 	"toggle_state",
@@ -31,7 +33,7 @@ export function fake_store(state = {}) {
 	const store = {
 		calls,
 		state: reactive({
-			route: { period: { month: "2026-12" }, customer: null, state: "all" },
+			route: { period: { month: "2026-12" }, customer: null, state: "all", company: null },
 			status: "ready",
 			error: null,
 			error_type: null,
@@ -45,11 +47,7 @@ export function fake_store(state = {}) {
 			loading_more: false,
 			setup: null,
 			setup_error: null,
-			fetch: undefined,
-			fetch_error: null,
-			fetch_read_error: null,
-			fetching: false,
-			fetch_mark: null,
+			...fetch_state(),
 			can_read_fetch_log: true,
 			can_read_mappings: true,
 			fresh: [],
@@ -62,6 +60,8 @@ export function fake_store(state = {}) {
 			...state,
 		}),
 	};
+	// The rows stand in the order the store gives them.
+	if (!state.order) store.state.order = next_order(store.state);
 	for (const name of ACTIONS) store[name] = (...args) => calls.push([name, ...args]);
 	return store;
 }

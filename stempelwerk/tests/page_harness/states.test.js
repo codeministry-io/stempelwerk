@@ -1,15 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { SETTINGS_ROUTE, SETUP_PROBLEMS, next_announcement, page_state, problem_text, refusal_text } from "../../public/js/import/states.js";
+import { NEW_CONNECTION_ROUTE, SETTINGS_ROUTE, SETUP_PROBLEMS, next_announcement, page_state, problem_text, refusal_text } from "../../public/js/import/states.js";
 import contract from "./contract.json";
-import { OVERVIEW, OVERVIEW_EMPTY, SETUP_MISSING, SETUP_READY } from "./fixtures.js";
+import { COMPANIES, COMPANY, OVERVIEW, OVERVIEW_EMPTY, SETUP_MISSING, SETUP_NONE, SETUP_READY, SETUP_THREE, setup_connection, setup_of } from "./fixtures.js";
 
-const INCOMPLETE = { enabled: true, complete: false, ready: false, problems: ["address_missing", "token_missing"], can_open_settings: true };
-const SWITCHED_OFF = { enabled: false, complete: true, ready: false, problems: ["disabled"], can_open_settings: false };
-const EVERYTHING = ["period", "filter", "fetch", "totals"];
+const INCOMPLETE = setup_of([setup_connection(COMPANY, ["address_missing", "token_missing"])]);
+const SWITCHED_OFF = setup_of([setup_connection(COMPANY, ["disabled"], false)], false);
+const EVERYTHING = ["period", "company", "filter", "fetch", "totals"];
 
 function state(extra = {}) {
 	return {
-		route: { period: { month: "2026-12" }, customer: null, state: "all" },
+		route: { period: { month: "2026-12" }, customer: null, state: "all", company: null },
 		status: "ready",
 		error: null,
 		error_type: null,
@@ -24,18 +24,18 @@ function state(extra = {}) {
 }
 
 describe("the contract", () => {
-	test("every problem the setup can name has its sentence, and only the five the fetch needs", () => {
+	test("every problem the setup can name has its sentence, and only the four the fetch needs", () => {
 		expect(SETUP_PROBLEMS).toEqual(contract.setup_problems);
-		expect(SETUP_PROBLEMS).toEqual(["disabled", "address_missing", "token_missing", "start_date_missing", "company_missing"]);
+		expect(SETUP_PROBLEMS).toEqual(["disabled", "address_missing", "token_missing", "start_date_missing"]);
 		for (const code of SETUP_PROBLEMS) expect(problem_text(code)).not.toContain(code);
 		expect(problem_text("moon_phase")).toBe("Unknown problem: moon_phase");
 	});
 
 	test("every refusal of the overview's own arguments has its sentence", () => {
-		const own = contract.refusals.filter((code) => ["bad_period", "bad_customer", "bad_state", "bad_page"].includes(code));
-		expect(own).toHaveLength(4);
+		const own = contract.refusals.filter((code) => ["bad_period", "bad_customer", "bad_company", "bad_state", "bad_page"].includes(code));
+		expect(own).toHaveLength(5);
 		for (const code of own) expect(refusal_text(code)).not.toBe("");
-		expect(new Set(own.map(refusal_text)).size).toBe(4);
+		expect(new Set(own.map(refusal_text)).size).toBe(5);
 		expect(refusal_text("bad_target")).toBe("");
 		expect(refusal_text(null)).toBe("");
 	});
@@ -83,17 +83,17 @@ describe("ready", () => {
 			kind: "setup",
 			heading: "The import is not set up completely.",
 			text: "What was imported is shown, but nothing new is fetched until these points are settled:",
-			action: { kind: "settings", label: "Open the Stempelwerk Settings", href: SETTINGS_ROUTE },
+			action: { kind: "settings", label: "Open the Kimai connections", href: SETTINGS_ROUTE },
 			hint: "",
 		});
 		expect(shown.notices[0].problems.map((problem) => problem.code)).toEqual(contract.setup_problems);
-		expect(SETTINGS_ROUTE).toBe("/desk/stempelwerk-settings");
+		expect(SETTINGS_ROUTE).toBe("/desk/kimai-connection");
 	});
 
 	test("without the right to open the settings the notice names whom to ask", () => {
 		const notice = page_state(state({ setup: SWITCHED_OFF })).notices[0];
 		expect(notice.action).toBeNull();
-		expect(notice.hint).toBe("Ask an administrator to complete the Stempelwerk Settings.");
+		expect(notice.hint).toBe("Ask an administrator to set up a Kimai connection.");
 		expect(notice.problems).toEqual([{ code: "disabled", text: "Fetching from Kimai is switched off." }]);
 	});
 
@@ -134,7 +134,7 @@ describe("empty", () => {
 	});
 
 	test("a custom range steps by its own length, a running fetch is not started twice, and a period without a name still has a heading", () => {
-		const range = { period: { first: "2026-12-01", last: "2026-12-14" }, customer: null, state: "all" };
+		const range = { period: { first: "2026-12-01", last: "2026-12-14" }, customer: null, state: "all", company: null };
 		const shown = page_state(state({ status: "empty", route: range, fetching: true }));
 		expect(shown.heading).toBe("No entries in this period");
 		expect(shown.secondary).toEqual({ kind: "previous_period", label: "Previous period" });
@@ -153,10 +153,10 @@ describe("not set up", () => {
 		expect(shown).toMatchObject({
 			kind: "not_set_up",
 			replaces: true,
-			keeps: ["period", "fetch"],
+			keeps: ["period", "company", "fetch"],
 			heading: "The import is not set up yet.",
 			text: "Nothing can be fetched from Kimai until these points are settled:",
-			action: { kind: "settings", label: "Open the Stempelwerk Settings", href: SETTINGS_ROUTE },
+			action: { kind: "settings", label: "Open the Kimai connections", href: SETTINGS_ROUTE },
 			hint: "",
 			notices: [],
 		});
@@ -170,11 +170,82 @@ describe("not set up", () => {
 		const shown = page_state(state({ status: "empty", setup: SWITCHED_OFF }));
 		expect(shown.kind).toBe("not_set_up");
 		expect(shown.action).toBeNull();
-		expect(shown.hint).toBe("Ask an administrator to complete the Stempelwerk Settings.");
+		expect(shown.hint).toBe("Ask an administrator to set up a Kimai connection.");
 	});
 
 	test("it also takes the place of an error, since nothing can work before the setup", () => {
 		expect(page_state(state({ status: "error", overview: null, error: "x", setup: INCOMPLETE })).kind).toBe("not_set_up");
+	});
+});
+
+describe("no connection", () => {
+	test("without data the page leads to a new connection, or names whom to ask", () => {
+		const shown = page_state(state({ status: "empty", overview: OVERVIEW_EMPTY, setup: SETUP_NONE }));
+		expect(shown).toMatchObject({
+			kind: "not_set_up",
+			heading: "The import is not set up yet.",
+			text: "There is no Kimai connection, so nothing is fetched.",
+			action: { kind: "settings", label: "Create a Kimai connection", href: "/desk/kimai-connection/new" },
+			hint: "",
+			problems: [],
+		});
+		expect(NEW_CONNECTION_ROUTE).toBe("/desk/kimai-connection/new");
+		const asked = page_state(state({ status: "empty", overview: OVERVIEW_EMPTY, setup: setup_of([], false) }));
+		expect([asked.action, asked.hint]).toEqual([null, "Ask an administrator to set up a Kimai connection."]);
+	});
+
+	test("what was imported before the connection was deleted stays readable, with a notice", () => {
+		const shown = page_state(state({ setup: SETUP_NONE }));
+		expect(shown.kind).toBe("ready");
+		expect(shown.notices[0]).toMatchObject({ kind: "setup", heading: "The import is not set up completely.", text: "There is no Kimai connection, so nothing is fetched." });
+	});
+});
+
+describe("several connections", () => {
+	const route = (company) => ({ period: { month: "2026-12" }, customer: null, state: "all", company });
+
+	test("one that is switched off beside others that work needs no notice", () => {
+		expect(page_state(state({ setup: SETUP_THREE })).notices).toEqual([]);
+		expect(page_state(state({ status: "empty", setup: SETUP_THREE })).kind).toBe("empty");
+	});
+
+	test("one that is incomplete is named with its company", () => {
+		const setup = setup_of([setup_connection(COMPANIES[0]), setup_connection(COMPANIES[1], ["token_missing"], false), setup_connection(COMPANIES[2], ["disabled"])]);
+		const [notice] = page_state(state({ setup })).notices;
+		expect(notice.problems).toEqual([{ code: "token_missing", text: `${COMPANIES[1]}: The API token for Kimai is missing.` }]);
+		// Another one may be opened, this one not: the way leads to the list only for whoever may open the one it is about.
+		expect([notice.action, notice.hint]).toEqual([null, "Ask an administrator to set up a Kimai connection."]);
+	});
+
+	test("the chosen company is judged alone, without its name", () => {
+		const [notice] = page_state(state({ route: route(COMPANIES[2]), setup: SETUP_THREE })).notices;
+		expect(notice.problems).toEqual([{ code: "disabled", text: "Fetching from Kimai is switched off." }]);
+		expect(page_state(state({ status: "empty", route: route(COMPANIES[2]), setup: SETUP_THREE })).kind).toBe("not_set_up");
+		expect(page_state(state({ route: route(COMPANIES[0]), setup: SETUP_THREE })).notices).toEqual([]);
+	});
+
+	test("where none works every one is named", () => {
+		const setup = setup_of([setup_connection(COMPANIES[0], ["disabled"]), setup_connection(COMPANIES[1], ["address_missing"])]);
+		expect(page_state(state({ status: "empty", setup })).problems.map((problem) => problem.text)).toEqual([
+			`${COMPANIES[0]}: Fetching from Kimai is switched off.`,
+			`${COMPANIES[1]}: The address of the Kimai server is missing.`,
+		]);
+	});
+
+	test("a company the user may not see leaves the page with the way back to all of them", () => {
+		const refused = { route: route("Fremd AG"), status: "error", overview: null, error: "x", error_type: "PermissionError", error_refusal: "not_permitted" };
+		const shown = page_state(state({ ...refused, setup: SETUP_THREE }));
+		expect(shown).toMatchObject({
+			kind: "company_refused",
+			replaces: true,
+			keeps: ["period", "company"],
+			heading: "This company cannot be shown.",
+			text: "There is no Kimai connection of this company that you may use.",
+			action: { kind: "all_companies", label: "All permitted companies" },
+		});
+		// Whoever may not open the page at all is told that instead.
+		expect(page_state(state({ ...refused, setup: null, setup_error: { message: "No.", type: "PermissionError" } })).kind).toBe("forbidden");
+		expect(page_state(state({ ...refused, status: "ready", overview: OVERVIEW, setup: SETUP_THREE })).kind).toBe("company_refused");
 	});
 });
 
@@ -184,7 +255,7 @@ describe("error", () => {
 		expect(shown).toMatchObject({
 			kind: "error",
 			replaces: true,
-			keeps: ["period", "fetch"],
+			keeps: ["period", "company", "fetch"],
 			heading: "The import overview could not be loaded.",
 			text: "The database is busy.",
 			action: { kind: "retry", label: "Try again" },
