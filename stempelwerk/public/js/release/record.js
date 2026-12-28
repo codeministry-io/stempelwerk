@@ -57,7 +57,7 @@
 		);
 		// The desk hides a section in which it finds no control (refresh_sections in
 		// frappe/public/js/frappe/form/layout.js at v16.68.0), so what it holds carries the class of one.
-		section.body.get(0).append(release.element("div", null, "frappe-control form-column col-sm-12"));
+		section.body.get(0).append(release.element("div", null, "frappe-control form-column col-sm-12 pb-4"));
 		const anchor = frm.fields_dict[ANCHORS[frm.doctype]];
 		if (anchor && anchor.section) anchor.section.wrapper.get(0).after(section.wrapper.get(0));
 		frm.stempelwerk_release = section;
