@@ -715,3 +715,37 @@ The project number is longer than the 10 characters Kimai allows. Rename the pro
 Another project in Kimai has this project number already. Change or empty the number of the other project in Kimai.,Ein anderes Projekt in Kimai hat diese Projektnummer schon. Ändern oder leeren Sie die Nummer des anderen Projekts in Kimai.
 The order number is longer than the 50 characters Kimai allows. Shorten the number of the customer's order in the Sales Order.,"Die Bestellnummer ist länger als die 50 Zeichen, die Kimai erlaubt. Kürzen Sie die Bestellnummer des Kunden im Auftrag."
 "A value of this project cannot be read with certainty, so none of these fields go to Kimai. Check the dates, the hours and the Sales Order of the project.","Ein Wert dieses Projekts lässt sich nicht sicher lesen, deshalb geht keines dieser Felder nach Kimai. Prüfen Sie die Daten, die Stunden und den Auftrag des Projekts."
+On,An
+Switch off,Ausschalten
+Switch on …,Einschalten …
+Save this connection first.,Speichern Sie zuerst diese Verbindung.
+Save your changes first.,Speichern Sie zuerst Ihre Änderungen.
+Numbers,Nummern
+Switch on: {0},Einschalten: {0}
+Switch on and send,Einschalten und übertragen
+Switched on. Released projects that wait for the next run: {0},"Eingeschaltet. Freigegebene Projekte, die auf den nächsten Lauf warten: {0}"
+Switch {0} off? Kimai keeps the values it has; later changes in ERPNext no longer go there.,"{0} ausschalten? Kimai behält die Werte, die es hat; spätere Änderungen in ERPNext gehen nicht mehr dorthin."
+Switched off. Kimai keeps the values it has.,"Ausgeschaltet. Kimai behält die Werte, die es hat."
+"Values that change in Kimai: {0}, in {1} of {2} projects.","Werte, die sich in Kimai ändern: {0}, in {1} von {2} Projekten."
+Nothing changes in Kimai now.,In Kimai ändert sich jetzt nichts.
+Change in Kimai is switched off in the section Master data sync. Kimai gets these values only once it is on.,"„In Kimai ändern“ ist im Abschnitt Stammdaten-Sync ausgeschaltet. Kimai bekommt diese Werte erst, wenn es eingeschaltet ist."
+Released projects that are not in Kimai yet: {0}. They get the values as soon as the sync creates them there or takes over a project of the same name.,"Freigegebene Projekte, die noch nicht in Kimai sind: {0}. Sie bekommen die Werte, sobald der Sync sie dort anlegt oder ein Projekt gleichen Namens übernimmt."
+Cleared in Kimai ({0}),Wird in Kimai geleert ({0})
+Changed in Kimai ({0}),Wird in Kimai geändert ({0})
+In Kimai this also counts for a budget of money someone keeps there by hand.,"In Kimai gilt das auch für ein Geldbudget, das dort jemand von Hand pflegt."
+Does not go to Kimai ({0}),Geht nicht nach Kimai ({0})
+Projects without a change: {0},Projekte ohne Änderung: {0}
+Field,Feld
+Value in Kimai,In Kimai
+From ERPNext,Aus ERPNext
+will be cleared,wird geleert
+Start,Beginn,Project in Kimai
+End,Ende,Project in Kimai
+Hours budget,Stundenkontingent
+Hours budget counts,Kontingent gilt
+Project number,Projektnummer
+Customer's order number,Bestellnummer
+Customer's order date,Bestelldatum
+per month,je Monat
+for the whole project,für das ganze Projekt
+(empty),(leer)

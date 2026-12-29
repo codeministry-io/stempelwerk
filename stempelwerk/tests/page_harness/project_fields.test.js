@@ -164,10 +164,10 @@ test("cleared values stand first and say so in words, the others with the old an
 	expect(dialog.lines).toEqual([
 		"Values that change in Kimai: 3, in 2 of 5 projects.",
 		"Cleared in Kimai (1)",
-		"Project", "Field", "In Kimai", "From ERPNext",
+		"Project", "Field", "Value in Kimai", "From ERPNext",
 		"Invented Tower (PROJ-0002)", "End", "31.01.2027", "will be cleared",
 		"Changed in Kimai (2)",
-		"Project", "Field", "In Kimai", "From ERPNext",
+		"Project", "Field", "Value in Kimai", "From ERPNext",
 		"Invented Bridge (PROJ-0001)", "Start", "01.11.2026", "01.12.2026",
 		"End", "(empty)", "31.03.2027",
 		"Projects without a change: 3",
@@ -221,7 +221,7 @@ test("numbers are named, and what comes from ERPNext or Kimai is only ever text"
 	expect(dialog.lines).toEqual([
 		"Values that change in Kimai: 3, in 1 of 1 projects.",
 		"Changed in Kimai (3)",
-		"Project", "Field", "In Kimai", "From ERPNext",
+		"Project", "Field", "Value in Kimai", "From ERPNext",
 		`${hostile} (PROJ-0001)`, "Project number", hostile, "PROJ-0001",
 		"Customer's order number", "(empty)", hostile,
 		"Customer's order date", "(empty)", "30.11.2026",
