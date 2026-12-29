@@ -16,8 +16,10 @@ import json
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
+from stempelwerk.kimai.client import MONTHLY
 from stempelwerk.kimai.records import KimaiProjectRecord
 from stempelwerk.sync.rules import SyncRuleError
 
@@ -26,6 +28,7 @@ class Group(StrEnum):
 	"""The fields that are switched on together."""
 
 	PERIOD = "period"
+	HOURS = "hours"
 
 	@property
 	def switch(self) -> str:
@@ -38,42 +41,56 @@ class Field(StrEnum):
 
 	START = "start"
 	END = "end"
+	TIME_BUDGET = "timeBudget"
+	BUDGET_TYPE = "budgetType"
 
 
 # The attribute of a KimaiProjectRecord that holds each field.
 _HELD = {
 	Field.START: "start",
 	Field.END: "end",
+	Field.TIME_BUDGET: "time_budget",
+	Field.BUDGET_TYPE: "budget_type",
 }
 
 # What is sent together when Kimai refused all fields at once and each is tried on its own. The dates stay together:
 # Kimai keeps one time zone for all dates of a project, that of the one set last, so a request that names one of them
 # could move the others by a day (src/Entity/Project.php:283-365 at 2.78.0). An end is also checked against the start.
-_PARTS = ((Field.START, Field.END),)
+_PARTS = (
+	(Field.START, Field.END),
+	(Field.TIME_BUDGET, Field.BUDGET_TYPE),
+)
+
+# The most hours Kimai takes, in seconds (src/Entity/BudgetTrait.php:38 at 2.78.0).
+TIME_BUDGET_MAX = 2145600000
 
 # A value of ERPNext that is not of the kind its field has, as the code of a SyncRuleError.
 VALUE_UNREADABLE = "project_value_unreadable"
 
 # Why a field cannot go to Kimai, as stable codes.
 END_BEFORE_START = "end_before_start"
+HOURS_OUT_OF_RANGE = "hours_out_of_range"
+TIME_RIGHT_MISSING = "time_right_missing"
 
 type Value = date | str | int | None
 
 
 @dataclass(frozen=True, slots=True)
 class Source:
-	"""A project of ERPNext as far as these fields need it: its name, which is its number, and its expected start and
-	end."""
+	"""A project of ERPNext as far as these fields need it: its name, which is its number, its expected start and
+	end, and its budget of hours, None or 0 for none, for the whole project or `monthly`."""
 
 	name: str
 	start: date | None = None
 	end: date | None = None
+	hours: Decimal | float | None = None
+	monthly: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class Wanted:
 	"""What Kimai should hold for a project, for the groups that are switched on: each field with its value, None
-	for an empty one."""
+	for an empty one, the hours in seconds and 0 for none."""
 
 	values: tuple[tuple[Field, Value], ...]
 
@@ -107,8 +124,9 @@ class Change:
 
 	@property
 	def clears(self) -> bool:
-		"""Whether Kimai loses a value and gets none in its place."""
-		return not self.new
+		"""Whether Kimai loses a value and gets none in its place. The type of a budget is never lost: none means the
+		whole project."""
+		return not self.new and self.field is not Field.BUDGET_TYPE
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +176,12 @@ def wanted(source: Source, groups: Iterable[Group]) -> Wanted:
 	if Group.PERIOD in on:
 		values[Field.START] = _date(source.start)
 		values[Field.END] = _date(source.end)
+	if Group.HOURS in on:
+		values[Field.TIME_BUDGET] = seconds = _seconds(source.hours)
+		# Without hours the type stays what Kimai holds: it counts for a budget of money as well, which a person may
+		# keep there by hand (src/Entity/BudgetTrait.php:105-113 at 2.78.0).
+		if seconds:
+			values[Field.BUDGET_TYPE] = MONTHLY if source.monthly else None
 	return Wanted(tuple(values.items()))
 
 
@@ -188,9 +212,16 @@ def _reason(
 	numbers: Mapping[str, Collection[int]],
 ) -> str | None:
 	"""Why this field cannot go, as far as it can be told without a request, or None."""
-	start, end = values[Field.START], values[Field.END]
-	# Neither of the two is known to be the right one, so none goes (ProjectValidator.php:48-54).
-	return END_BEFORE_START if start and end and end < start else None
+	match field:
+		case Field.START | Field.END:
+			start, end = values[Field.START], values[Field.END]
+			# Neither of the two is known to be the right one, so none goes (ProjectValidator.php:48-54).
+			return END_BEFORE_START if start and end and end < start else None
+		case _:
+			# Without the right Kimai knows neither field and refuses the whole request (EntityFormTrait.php:28-55).
+			if not held.budget_named:
+				return TIME_RIGHT_MISSING
+			return None if 0 <= values[Field.TIME_BUDGET] <= TIME_BUDGET_MAX else HOURS_OUT_OF_RANGE
 
 
 def _held(record: KimaiProjectRecord, field: Field) -> Value:
@@ -202,3 +233,16 @@ def _date(value: object) -> date | None:
 	if value is not None and type(value) is not date:
 		raise SyncRuleError(VALUE_UNREADABLE)
 	return value
+
+
+def _seconds(hours: object) -> int:
+	"""Hours as seconds, to the minute, since Kimai shows hours and minutes: half a minute and more goes up, less goes
+	down. A float is read as the decimal number it is written as, so 8.2 hours are 8:12 and not a fraction less."""
+	if hours is None:
+		return 0
+	if type(hours) not in (int, float, Decimal):
+		raise SyncRuleError(VALUE_UNREADABLE)
+	exact = Decimal(str(hours))
+	if not exact.is_finite():
+		raise SyncRuleError(VALUE_UNREADABLE)
+	return int((exact * 60).to_integral_value(ROUND_HALF_UP)) * 60
