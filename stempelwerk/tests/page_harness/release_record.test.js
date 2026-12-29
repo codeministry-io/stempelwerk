@@ -179,6 +179,27 @@ test("the answer about a record the form has left is not shown", async () => {
 	expect(frm.stempelwerk_release).toBe(section);
 });
 
+test("a new record, or a user without a role of the app, does not get the late answer about the record before", async () => {
+	const without = {
+		"a new record": ({ frm }) => {
+			frm.doc = { doctype: "Customer", name: "new-customer-1" };
+			frm.is_new = () => true;
+		},
+		"a user without a role": ({ desk }) => {
+			desk.frappe.user.has_role = () => undefined;
+		},
+	};
+	for (const [what, change] of Object.entries(without)) {
+		const desk = stand_in([RELEASE, RELEASE_RECORD]);
+		const { frm, refresh } = form(desk, { doctype: "Customer", doc: { name: "R-1" }, anchor: ANCHOR.Customer });
+		change({ desk, frm });
+		refresh();
+		await desk.answer(desk.calls[0], releases("Customer", ["North Ltd"], [{ released: ["North Ltd"] }]));
+
+		expect([what, desk.calls.length, frm.stempelwerk_release.visible]).toEqual([what, 1, false]);
+	}
+});
+
 test("the script run again for the form of the next kind asks the server once per refresh", async () => {
 	const desk = stand_in([RELEASE, RELEASE_RECORD, RELEASE, RELEASE_RECORD]);
 	form(desk, { doctype: "Project", doc: { name: "P-1" }, anchor: "is_active" });
