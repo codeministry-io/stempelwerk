@@ -3,6 +3,7 @@ project of ERPNext, whether that changed since it was sent, what cannot go and w
 holds. All data is invented."""
 
 from datetime import date, datetime
+from decimal import Decimal
 
 import pytest
 
@@ -132,3 +133,126 @@ def test_a_date_that_is_none_is_refused_and_not_shown(value):
 
 def test_what_a_group_that_is_off_holds_is_not_even_read():
 	assert values(Source(name="PROJ-0001", start="soon")) == {}
+
+
+# --- the hours ----------------------------------------------------------------------------------------------------
+
+
+def hours(budget: object, *, monthly: bool = False) -> Source:
+	return Source(name="PROJ-0001", hours=budget, monthly=monthly)
+
+
+@pytest.mark.parametrize(
+	("budget", "seconds"),
+	[
+		(12.5, 45000),
+		(8.2, 29520),
+		(0.1, 360),
+		(1, 3600),
+		(Decimal("0.25"), 900),
+		# To the minute, half a minute up: 20 seconds down, 40 up, and a third of an hour with three decimals.
+		(1.005555, 3600),
+		(1.0112, 3660),
+		(0.333, 1200),
+		(Decimal("0.0083333"), 0),
+		(Decimal("0.025"), 120),
+		(596000, 2145600000),
+	],
+)
+def test_hours_become_seconds_to_the_minute(budget, seconds):
+	assert values(hours(budget), Group.HOURS)[Field.TIME_BUDGET] == seconds
+
+
+def test_the_budget_counts_for_the_whole_project_or_per_month():
+	assert values(hours(10), Group.HOURS) == {Field.TIME_BUDGET: 36000, Field.BUDGET_TYPE: None}
+	assert values(hours(10, monthly=True), Group.HOURS) == {
+		Field.TIME_BUDGET: 36000,
+		Field.BUDGET_TYPE: "month",
+	}
+
+
+@pytest.mark.parametrize("budget", [None, 0, 0.0, 0.001])
+@pytest.mark.parametrize("monthly", [False, True])
+def test_no_hours_are_zero_and_leave_the_type_alone(budget, monthly):
+	"""The type counts for a budget of money as well, which a person may keep in Kimai by hand."""
+	empty = wanted(hours(budget, monthly=monthly), [Group.HOURS])
+
+	outcome = plan(empty, held(time_budget=3600, budget_type="month"), {})
+
+	assert dict(empty.values) == {Field.TIME_BUDGET: 0}
+	assert outcome.send == {Field.TIME_BUDGET: 0}
+	assert outcome.changes == (Change(Field.TIME_BUDGET, 3600, 0),)
+	assert outcome.changes[0].clears
+	assert plan(empty, held(budget_type="month"), {}).changes == ()
+
+
+def test_another_type_is_a_change_that_clears_nothing():
+	target = wanted(hours(1), [Group.HOURS])
+
+	outcome = plan(target, held(time_budget=3600, budget_type="month"), {})
+
+	assert outcome.changes == (Change(Field.BUDGET_TYPE, "month", None),)
+	assert not outcome.changes[0].clears
+	assert outcome.send == {Field.TIME_BUDGET: 3600, Field.BUDGET_TYPE: None}
+
+
+def test_hours_that_differ_by_seconds_are_a_change():
+	outcome = plan(wanted(hours(1), [Group.HOURS]), held(time_budget=3601), {})
+
+	assert outcome.changes == (Change(Field.TIME_BUDGET, 3601, 3600),)
+
+
+def test_hours_kimai_does_not_name_cannot_go_and_keep_nothing_else():
+	"""Kimai leaves the hours out when the token's user may not change them, and would refuse the whole request."""
+	both = Source(name="PROJ-0001", start=FIRST, hours=1)
+
+	outcome = plan(wanted(both, [Group.PERIOD, Group.HOURS]), held(time_budget=None), {})
+
+	assert outcome.blocked == (
+		Blocked(Field.TIME_BUDGET, 3600, project_fields.TIME_RIGHT_MISSING),
+		Blocked(Field.BUDGET_TYPE, None, project_fields.TIME_RIGHT_MISSING),
+	)
+	assert outcome.send == {Field.START: FIRST, Field.END: None}
+	assert plan(wanted(both, [Group.PERIOD]), held(time_budget=None), {}).blocked == ()
+
+
+@pytest.mark.parametrize("budget", [-1, 596000.02])
+def test_hours_below_none_and_beyond_the_range_of_kimai_cannot_go(budget):
+	outcome = plan(wanted(hours(budget), [Group.HOURS]), held(), {})
+
+	assert {blocked.reason for blocked in outcome.blocked} == {project_fields.HOURS_OUT_OF_RANGE}
+	assert [blocked.field for blocked in outcome.blocked] == [Field.TIME_BUDGET, Field.BUDGET_TYPE]
+	assert outcome.send == {}
+
+
+@pytest.mark.parametrize("budget", ["12", True, float("nan"), float("inf"), Decimal("NaN"), [1]])
+def test_hours_that_are_no_number_are_refused(budget):
+	with pytest.raises(SyncRuleError) as refused:
+		wanted(hours(budget), [Group.HOURS])
+
+	assert refused.value.code == project_fields.VALUE_UNREADABLE
+
+
+def test_each_group_changes_the_fingerprint_and_a_group_that_is_off_never_does():
+	full = Source(name="PROJ-0001", start=FIRST, hours=5)
+
+	assert (
+		wanted(full, [Group.PERIOD]).fingerprint
+		== wanted(Source(name="PROJ-0001", start=FIRST, hours=9, monthly=True), [Group.PERIOD]).fingerprint
+	)
+	assert len({wanted(full, on).fingerprint for on in ([], [Group.PERIOD], [Group.HOURS], list(Group))}) == 4
+	# Switching a group on counts even when the project has nothing for it: Kimai may hold something to clear.
+	bare = Source(name="PROJ-0001")
+	assert wanted(bare, [Group.PERIOD]).fingerprint != wanted(bare, [Group.PERIOD, Group.HOURS]).fingerprint
+
+
+def test_a_refused_request_is_split_into_the_dates_and_the_hours():
+	target = wanted(Source(name="PROJ-0001", start=FIRST, end=LAST, hours=1), [Group.PERIOD, Group.HOURS])
+
+	assert plan(target, held(), {}).parts == (
+		{Field.START: FIRST, Field.END: LAST},
+		{Field.TIME_BUDGET: 3600, Field.BUDGET_TYPE: None},
+	)
+	assert plan(target, held(start=FIRST, end=LAST), {}).parts == (
+		{Field.TIME_BUDGET: 3600, Field.BUDGET_TYPE: None},
+	)
