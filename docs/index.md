@@ -4,8 +4,8 @@ Stempelwerk is a Frappe app that keeps time tracked in [Kimai](https://www.kimai
 finished time entries through Kimai's REST API, keeps each one as an ERPNext Timesheet, marks it as exported in
 Kimai, and shows what it imported on a page of its own. Billing the Timesheets stays with ERPNext. Each company
 has a Kimai connection of its own; several may share one Kimai. Switched on, the app also keeps the released customers,
-projects and activity types of ERPNext in Kimai, so the time booked there arrives
-mapped.
+projects and activity types of ERPNext in Kimai, so the time booked there arrives mapped, and, each once it is
+switched on by itself, the period, the hours budget and the numbers of the projects.
 
 This site is the documentation of the app: the pages below and three diagrams, each drawn from the code and
 linked to the lines it stands for.
@@ -14,9 +14,11 @@ linked to the lines it stands for.
 
 - [The app](app.md): installing, the Kimai Connection of each company with every setting, several companies in one
   Kimai, the token, the schedule, the export mark, deleting a Timesheet, the fetch log, mappings, roles, the fields on
-  Timesheet, removing the app, and [the migration from version 0.3.0](app.md#coming-from-version-030).
+  Timesheet and Project, removing the app, and [the migration from version 0.3.0](app.md#coming-from-version-030).
 - [The master data sync](sync.md): what goes from ERPNext to Kimai for a customer, a project and an activity type
-  and what never does, releasing records, the switches, the way from a save to Kimai, hiding and showing, the
+  and what never does, releasing records, the switches,
+  [the period, the hours and the numbers of a project](sync.md#the-period-the-hours-and-the-numbers-of-a-project), the
+  way from a save to Kimai, hiding and showing, the
   reconciliation with a Kimai that holds records already, the sync log, every reason code and the known limits.
 - [The import overview](overview.md): the page, its calls, states and filters, who may read, fetch and map, and the
   way from a Timesheet to an invoice with ERPNext's own means.

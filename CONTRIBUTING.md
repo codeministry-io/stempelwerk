@@ -1,8 +1,8 @@
 # Contributing to Stempelwerk
 
 Issues and pull requests are welcome. Stempelwerk is a Frappe app that fetches finished time entries from Kimai into
-ERPNext 16 as Timesheets, marks them as exported in Kimai and shows what it imported. It is under construction and
-not ready for use.
+ERPNext 16 as Timesheets, marks them as exported in Kimai and shows what it imported. It also keeps
+the released customers, projects and activity types of ERPNext in Kimai, when switched on.
 This page describes how a contribution works; the rules apply to people and coding agents alike, see
 [AGENTS.md](AGENTS.md).
 

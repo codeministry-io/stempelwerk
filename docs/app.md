@@ -1,8 +1,8 @@
 # The app: installing, connections, mapping, roles
 
-Stempelwerk is under construction and has never run against a real Kimai or a productive ERPNext. Everything on
-this page describes the code as it is in this repository; install it only on a site made for testing, with invented
-data.
+Stempelwerk has little use behind it: version 0.4.0 was the first to run against a real Kimai, on a single productive
+site. Everything on this page describes the code as it is in this repository; install it first on a site made for
+testing, with invented data.
 
 ## Installing on a test site
 
@@ -13,10 +13,10 @@ bench get-app https://github.com/codeministry-io/stempelwerk
 bench --site <site> install-app stempelwerk
 ```
 
-Installing creates the app's DocTypes (Kimai Connection, Stempelwerk Release, Kimai Mapping, Kimai Fetch Log and
-Kimai Sync Log, those with their detail rows, and Kimai Sync Item), the workspace, sidebar and dock entry, the custom
-fields on Timesheet (below), and two scheduled jobs, one for the fetch and one for the master data sync. Every migrate
-brings the custom fields up to date and deletes those a former version registered and this one does not
+Installing creates the app's DocTypes (Kimai Connection, Stempelwerk Release, Kimai Mapping, Kimai Fetch Log and Kimai
+Sync Log, those with their detail rows, and Kimai Sync Item), the workspace, sidebar and dock entry, the custom fields
+on Timesheet and Project (below), and two scheduled jobs, one for the fetch and one for the master data sync. Every
+migrate brings the custom fields up to date and deletes those a former version registered and this one does not
 (`after_install` and `after_migrate` in `stempelwerk/hooks.py`, carried out by `stempelwerk/install.py`). The app
 creates no role of its own and adds nothing to Sales Invoice.
 
@@ -656,21 +656,25 @@ the [hours budget](sync.md#the-period-the-hours-and-the-numbers-of-a-project). E
 
 ## What the app adds to Customer, Project and Activity Type
 
-No field. Whether a record goes to Kimai is a document of its own, a Stempelwerk Release for one connection
-([sync.md](sync.md#releasing-records)). The lists of the three DocTypes get the actions "Release for Kimai" and
-"Withdraw release", and each record gets the section "Released for Kimai" (`doctype_list_js` and `doctype_js` in
-`stempelwerk/hooks.py`, the scripts under `stempelwerk/public/js/release/`). Frappe runs these scripts after those of
-ERPNext and takes nothing of theirs away (`add_code_via_hook` in `frappe/desk/form/meta.py` at v16.68.0). Only the four
-roles of the pages see them.
+No field but the two on Project above. Whether a record goes to Kimai is a document of its own, a Stempelwerk Release
+for one connection ([sync.md](sync.md#releasing-records)). The lists of the three DocTypes get the actions "Release
+for Kimai" and "Withdraw release", and each record gets the section "Released for Kimai" (`doctype_list_js` and
+`doctype_js` in `stempelwerk/hooks.py`, the scripts under `stempelwerk/public/js/release/`). Frappe runs these scripts
+after those of ERPNext and takes nothing of theirs away (`add_code_via_hook` in `frappe/desk/form/meta.py` at
+v16.68.0). Only the four roles of the pages see them.
 
 ## The hooks on stock DocTypes
 
-The app adds no field to any DocType but Timesheet. It hooks `on_trash` of Timesheet, for the release of the export
-mark; `before_validate`, `before_update_after_submit` and `before_cancel` of Timesheet, for the fields of its own; `on_update`, `after_rename` and `on_trash` of Customer, Project and Activity Type, for the master data sync and
-the releases; and `before_rename` and `after_rename` of Company, so that a connection follows its company (`doc_events`
-in `stempelwerk/hooks.py`). The hooks of the sync write a note per connection the record concerns and call Kimai never;
-a record no connection wants is left alone ([sync.md](sync.md#from-a-save-to-kimai)). The app reads, writes and hooks no
-Sales Invoice (`stempelwerk/tests/test_no_invoicing.py`).
+The app adds no field to any DocType but Timesheet and Project. It hooks `on_trash` of Timesheet, for the release of
+the export mark; `before_validate`, `before_update_after_submit` and `before_cancel` of Timesheet, for the fields of
+its own; `on_update`, `after_rename` and `on_trash` of Customer, Project and Activity Type, for the master data sync
+and the releases; `on_submit`, `on_update_after_submit` and `on_cancel` of Sales Order, which note the projects linked
+to the order, since its number and its date go to Kimai with them; `on_update` of Employee, which resolves the open
+drafts again when the employee went to another company; and `before_rename` and `after_rename` of Company, so that a
+connection follows its company (`doc_events` in `stempelwerk/hooks.py`). The hooks of the sync write a note per
+connection the record concerns and call Kimai never; a record no connection wants is left alone
+([sync.md](sync.md#from-a-save-to-kimai)). The app reads, writes and hooks no Sales Invoice
+(`stempelwerk/tests/test_no_invoicing.py`).
 
 ## What ERPNext must have
 
@@ -729,8 +733,8 @@ bench --site <site> uninstall-app stempelwerk
 ```
 
 What goes: the app's DocTypes with their records (the connections with their addresses and tokens, the releases, the
-mappings, the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet and what Customize Form
-keeps about them, the three pages, the workspace, sidebar and dock entry, the copies Frappe
+mappings, the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet and Project and what
+Customize Form keeps about them, the three pages, the workspace, sidebar and dock entry, the copies Frappe
 keeps of deleted records of the app, versions, comments and shares on them, the counters of the fetch log's naming
 series, the users' saved settings of the app's views, and the two scheduled jobs (`after_uninstall` in
 `stempelwerk/install.py`). The sync log and the notes are named by hashes and leave no counter behind.
@@ -756,7 +760,7 @@ are taken over; the mappings went with the app and are made again.
 Version 0.3.0 had one set of settings for the whole site. `bench migrate` turns them into the Kimai Connection of one
 company and hands it everything the app has written so far. A CI job fills a site with the code of 0.3.0, migrates it,
 migrates it again without a change, and then fetches and syncs once more: no Timesheet twice, none removed, nothing
-hidden in Kimai ([development.md](development.md#ci)). The migration has not run on a site with real data.
+hidden in Kimai ([development.md](development.md#ci)). It has run on a single site with real data so far.
 
 ### Step by step
 

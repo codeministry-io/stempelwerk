@@ -4,7 +4,8 @@ This file is the entry point for anyone who changes Stempelwerk, a person or a c
 both; [CONTRIBUTING.md](CONTRIBUTING.md) describes how a contribution reaches the repository, and the person who
 opens a pull request answers for every line in it.
 
-> **Stempelwerk is under construction.** Nothing has run against a real Kimai or a productive ERPNext yet.
+> **Stempelwerk has little use behind it.** Version 0.4.0 was the first to run against a real Kimai, on a single
+> productive site; no assumption about Kimai is confirmed one by one yet (`docs/kimai.md`).
 
 ## What Stempelwerk is
 
@@ -18,38 +19,42 @@ them, and never deletes there (`docs/sync.md`).
 
 ## How the repository is laid out
 
-- **Pure modules, without a Frappe import.** `stempelwerk/kimai/` holds the HTTP client for Kimai (`client.py`, standard
-  library only, the network behind a transport), the reading of a time entry into fixed values (`records.py`), what a
-  fetch does with an entry (`fetch_rules.py`), the result of a fetch (`fetch_result.py`), the decisions about the export
-  mark (`export_rules.py`) and the messages (`messages.py`). `stempelwerk/mapping/rules.py` maps a Kimai entry to
-  customer, project, activity type and employee. `stempelwerk/overview/rules.py` decides which Timesheets a request of
-  the overview means and how their stored values read as states and totals. `stempelwerk/sync/` holds the pure half of
-  the master data sync: what is sent per kind and what a run does with a note (`rules.py`), the period, the hours and the
-  numbers of a project (`project_fields.py`), the result of a run
+- **Pure modules, without a Frappe import.** `stempelwerk/kimai/` holds the HTTP client for Kimai (`client.py`,
+  standard library only, the network behind a transport), the reading of a time entry into fixed values
+  (`records.py`), what a fetch does with an entry (`fetch_rules.py`), the result of a fetch (`fetch_result.py`), the
+  decisions about the export mark (`export_rules.py`) and the messages (`messages.py`). `stempelwerk/mapping/rules.py`
+  maps a Kimai entry to customer, project, activity type and employee. `stempelwerk/overview/rules.py` decides which
+  Timesheets a request of the overview means and how their stored values read as states and totals.
+  `stempelwerk/sync/` holds the pure half of the master data sync: what is sent per kind and what a run does with a
+  note (`rules.py`), the period, the hours and the numbers of a project (`project_fields.py`), the result of a run
   (`result.py`) and the plan of the reconciliation (`reconcile_rules.py`). At the top level sit `about.py`,
   `api_contract.py` (what each method of the page accepts and answers), `keys.py` (the keys that tell connections,
-  Kimais and entries apart), `settings_rules.py` (the values of a connection) `timesheet_fields.py` (the fields on
-  Timesheet) and `project_fields.py` (those on Project). Every module listed under `[tool.coverage.run] source` in `pyproject.toml` is tested with plain pytest,
-  without a bench, at 100 % line and branch coverage.
-- **The Frappe layer.** The DocTypes live under `stempelwerk/stempelwerk/doctype/`: `Kimai Connection`, one per company
-  (the Kimai address, the encrypted API token, the fetch settings, the two switches for what the app changes on a time
-  entry in Kimai, and the switches of the master data sync), with `Kimai Connection Customer`, `Stempelwerk Release` (a
-  record released for a connection), `Kimai Mapping`, `Kimai Fetch Log` with `Kimai Fetch Log Detail`, `Kimai Sync Item`
-  (the note of a record that waits for Kimai) and `Kimai Sync Log` with `Kimai Sync Log Detail`. `Stempelwerk Settings`
-  is left from 0.3.0 for one version and read by the migration alone. `stempelwerk/companies.py` says which companies
-  the session user may see, and `stempelwerk/patches/` holds the migration. `stempelwerk/install.py` is the one place
-  that writes outside the app's own DocTypes: it creates the custom fields of the registry on install and migrate,
-  removes on migrate what a former version left, and removes the fields, the menu remnants and the copies of deleted
-  documents on uninstall. `stempelwerk/kimai/fetch.py` is the fetch as the site runs it, `stempelwerk/kimai/export.py`
-  sets the export mark after the import and takes it back, and `stempelwerk/timesheet_events.py` is the `on_trash` hook
-  of Timesheet that asks for the release. `stempelwerk/sync/hooks.py` notes a saved, renamed or deleted Customer,
-  Project or Activity Type and never calls Kimai, `stempelwerk/sync/run.py` is the run that sends the notes,
-  `stempelwerk/sync/release.py` releases records and withdraws that, and `stempelwerk/sync/reconcile.py` carries out the
-  reconciliation; all four import Frappe only inside their functions. `stempelwerk/api.py` holds the whitelisted methods
-  of the page, the three of the master data sync that the form of a connection calls and the three of the releases that
-  the lists and forms call; `stempelwerk/operations.py` holds their plain counterparts for callers without the page. The
-  `site.py` modules in `kimai/`, `mapping/` and `overview/` connect the pure modules to a site and import Frappe only
-  inside their functions. The workspace, the sidebar and the entry on the rail of the desk are files under
+  Kimais and entries apart), `settings_rules.py` (the values of a connection), `timesheet_fields.py` (the fields on
+  Timesheet) and `project_fields.py` (those on Project). Every module listed under `[tool.coverage.run] source` in
+  `pyproject.toml` is tested with plain pytest, without a bench, at 100 % line and branch coverage.
+- **The Frappe layer.** The DocTypes live under `stempelwerk/stempelwerk/doctype/`: `Kimai Connection`, one per
+  company (the Kimai address, the encrypted API token, the fetch settings, the two switches for what the app changes
+  on a time entry in Kimai, and the switches of the master data sync), with `Kimai Connection Customer`, `Stempelwerk
+  Release` (a record released for a connection), `Kimai Mapping`, `Kimai Fetch Log` with `Kimai Fetch Log Detail`,
+  `Kimai Sync Item` (the note of a record that waits for Kimai) and `Kimai Sync Log` with `Kimai Sync Log Detail`.
+  `Stempelwerk Settings` is left from 0.3.0 for one version and read by the migration alone.
+  `stempelwerk/companies.py` says which companies the session user may see, and `stempelwerk/patches/` holds the
+  migration. `stempelwerk/install.py` is the one place that writes outside the app's own DocTypes: it creates the
+  custom fields of the registry on install and migrate, removes on migrate what a former version left, and removes the
+  fields, the menu remnants and the copies of deleted documents on uninstall. `stempelwerk/kimai/fetch.py` is the
+  fetch as the site runs it, `stempelwerk/kimai/export.py` sets the export mark after the import and takes it back,
+  and `stempelwerk/timesheet_events.py` is the `on_trash` hook of Timesheet that asks for the release.
+  `stempelwerk/sync/hooks.py` notes a saved, renamed or deleted Customer, Project or Activity Type, and the projects
+  of a changed Sales Order, and never calls Kimai, `stempelwerk/sync/run.py` is the run that sends the notes,
+  `stempelwerk/sync/release.py` releases records and withdraws that, `stempelwerk/sync/reconcile.py` carries out the
+  reconciliation, `stempelwerk/sync/project_sources.py` reads the period, the hours and the numbers of the projects
+  and `stempelwerk/sync/project_fields_plan.py` shows what they change in Kimai and switches them on for that plan;
+  all six import Frappe only inside their functions. `stempelwerk/jobs.py` gives the background jobs the language of
+  the site. `stempelwerk/api.py` holds the whitelisted methods of the page, the three of the master data sync and the
+  three of the project fields that the form of a connection calls, and the three of the releases that the lists and
+  forms call; `stempelwerk/operations.py` holds their plain counterparts for callers without the page. The `site.py`
+  modules in `kimai/`, `mapping/` and `overview/` connect the pure modules to a site and import Frappe only inside
+  their functions. The workspace, the sidebar and the entry on the rail of the desk are files under
   `stempelwerk/stempelwerk/workspace/`, `stempelwerk/stempelwerk/sidebar/` and `stempelwerk/dock/`.
 - **The page.** The import overview is the desk page `stempelwerk-import`. Its document, a short script and a
   style lie under `stempelwerk/stempelwerk/page/stempelwerk_import/`; the script makes the frame of the page, names
@@ -72,8 +77,9 @@ them, and never deletes there (`docs/sync.md`).
   the user interface has its row in `stempelwerk/translations/de.csv` and every row there belongs to a text of the
   source. `stempelwerk/tests/translation_sources.py` decides what counts as a text, following Frappe's own
   extraction.
-- **The fake Kimai.** `stempelwerk/tests/fake_kimai.py` is an in-memory Kimai 2.74.0 that plugs into `KimaiClient`
-  as its transport and never opens a socket. Every test that talks to Kimai uses it, and
+- **The fake Kimai.** `stempelwerk/tests/fake_kimai.py` is an in-memory Kimai 2.74.0, with the period, the hours
+  and the numbers of a project as 2.78.0 treats them, that plugs into `KimaiClient` as its transport and never opens a
+  socket. Every test that talks to Kimai uses it, and
   `stempelwerk/tests/test_fake_kimai.py` proves it against the real client and parser. Each behaviour names the
   place in the Kimai source it follows.
 
@@ -91,11 +97,12 @@ them, and never deletes there (`docs/sync.md`).
    Timesheet is stored and committed, and taken back when that Timesheet is deleted. The master data sync creates,
    renames, moves, hides and shows a customer, a project or an activity of Kimai for a record of ERPNext; it never calls
    Kimai inside a save and never deletes anything there, and it creates nothing before it looked for a free record of
-   the same name. It sends only what is released for the connection, and nothing goes along with another record. With
+   the same name. It sends only what is released for the connection, and nothing goes along with another record. The
+   period, the hours and the numbers of a project go only once a person confirmed the plan of what they change. With
    the mark and every kind of the sync switched off, the app sends no request that changes anything in Kimai. Kimai
    cannot be rolled back, so no mark is set for a Timesheet that is not durably stored.
    `stempelwerk/tests/test_export_off_no_writes.py`, `test_sync_switch.py`, `test_sync_never_deletes.py`,
-   `test_sync_no_duplicates.py` and `test_release_strict.py` hold that.
+   `test_sync_no_duplicates.py`, `test_release_strict.py` and `test_project_field_switches.py` hold that.
 5. **Connections stay apart.** Code that reads or writes a row of the app names the company of its connection, a Kimai
    id is never used without it, and a Timesheet belongs to the company of its connection.
    `stempelwerk/tests/test_connection_access.py` and `test_connection_isolation.py` hold that.

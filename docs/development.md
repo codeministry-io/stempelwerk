@@ -10,18 +10,21 @@ are in [CONTRIBUTING.md](https://github.com/codeministry-io/stempelwerk/blob/mai
    its result holds (`fetch_rules.py`, `fetch_result.py`), the export mark (`export_rules.py`), the messages
    (`messages.py`), the mapping (`stempelwerk/mapping/rules.py`), the overview (`stempelwerk/overview/rules.py`),
    the rules of a connection's values (`stempelwerk/settings_rules.py`), the keys that tell two connections, two
-   Kimais and their entries apart (`stempelwerk/keys.py`), the fields on Timesheet
-   (`stempelwerk/timesheet_fields.py`), the contract of the page (`stempelwerk/api_contract.py`),
-   `stempelwerk/about.py`, and of the master data sync its rules, its result and the rules of the
-   reconciliation (`stempelwerk/sync/rules.py`, `result.py`, `reconcile_rules.py`). The list that
+   Kimais and their entries apart (`stempelwerk/keys.py`), the fields on Timesheet and on Project
+   (`stempelwerk/timesheet_fields.py`, `project_fields.py`), the contract of the page (`stempelwerk/api_contract.py`),
+   `stempelwerk/about.py`, and of the master data sync its rules, those of the period, the
+   hours and the numbers of a project, its result and the rules of the reconciliation (`stempelwerk/sync/rules.py`,
+   `project_fields.py`, `result.py`, `reconcile_rules.py`). The list that
    counts is `[tool.coverage.run] source` in `pyproject.toml`.
 2. **The thin Frappe layer.** It reads and writes the site and calls the pure modules: the `site.py` modules in
    `kimai/`, `mapping/` and `overview/`, the fetch (`stempelwerk/kimai/fetch.py`), the export mark on the site
    (`stempelwerk/kimai/export.py`), the hook of a deleted Timesheet (`stempelwerk/timesheet_events.py`), the companies a
    user may see (`stempelwerk/companies.py`), the customers a company may not use
-   (`stempelwerk/company_restriction.py`), the search of the link fields (`stempelwerk/search.py`), the hooks, the run, the releases and the reconciliation of the master data
-   sync (`stempelwerk/sync/hooks.py`, `run.py`, `release.py`, `reconcile.py`, which import Frappe only inside their
-   functions), the migration (`stempelwerk/patches/`), the DocType controllers, the hooks, the installer
+   (`stempelwerk/company_restriction.py`), the search of the link fields (`stempelwerk/search.py`), the language of the
+   background jobs (`stempelwerk/jobs.py`), the hooks, the run, the releases and the reconciliation of the master data
+   sync and the reading and the plan of the project fields (`stempelwerk/sync/hooks.py`, `run.py`, `release.py`,
+   `reconcile.py`, `project_sources.py`, `project_fields_plan.py`, which import Frappe only inside their functions), the
+   migration (`stempelwerk/patches/`), the DocType controllers, the hooks, the installer
    (`stempelwerk/install.py`), the functions callers use without the page (`stempelwerk/operations.py`) and the
    whitelisted methods of the page (`stempelwerk/api.py`). `operations.py` itself imports neither Frappe nor `api.py`;
    the `site.py` modules import Frappe only inside their functions.
@@ -130,12 +133,13 @@ removal has something to remove.
 
 ## The rebuilt Kimai
 
-`stempelwerk/tests/fake_kimai.py` is an in-memory Kimai 2.74.0 that plugs into `KimaiClient` as its transport and
-never opens a socket. It serves the routes the app calls, with the query requirements, paging, time zones,
-permissions, error bodies and export toggle of Kimai's source, each with the file and line it follows; what it could
-not check it says. It can take a permission away, fail the next request, change an entry between two pages or toggle
-a mark in between. `stempelwerk/tests/test_fake_kimai.py` checks the fake itself. Every test that talks to Kimai
-uses this one fake. Its assumptions are collected in [kimai.md](kimai.md); none is confirmed against a running Kimai.
+`stempelwerk/tests/fake_kimai.py` is an in-memory Kimai 2.74.0, with the period, the hours and the numbers of a
+project as 2.78.0 treats them, that plugs into `KimaiClient` as its transport and never opens a socket. It serves the
+routes the app calls, with the query requirements, paging, time zones, permissions, error bodies and export toggle of
+Kimai's source, each with the file and line it follows; what it could not check it says. It can take a permission
+away, fail the next request, change an entry between two pages or toggle a mark in between.
+`stempelwerk/tests/test_fake_kimai.py` checks the fake itself. Every test that talks to Kimai uses this one fake. Its
+assumptions are collected in [kimai.md](kimai.md); none is confirmed one by one against a running Kimai.
 
 ## Test first
 

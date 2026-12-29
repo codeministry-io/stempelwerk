@@ -7,15 +7,16 @@ den Bordmitteln von ERPNext. Jedes Unternehmen in ERPNext hat seine eigene Kimai
 Kimai nutzen. Ist er eingeschaltet, hält der Stammdaten-Sync außerdem die freigegebenen Kunden, Projekte und
 Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankommt.
 
-> **Status: im Aufbau, noch nicht einsatzfähig.** Abruf, Zuordnung, die Exportmarkierung nach dem Import samt Rücknahme
+> **Status: jung und noch wenig erprobt.** Abruf, Zuordnung, die Exportmarkierung nach dem Import samt Rücknahme
 > beim Löschen einer Zeiterfassung und die Importübersicht sind gebaut und getestet, gegen ein nachgebautes Kimai,
 > dessen Annahmen am Quellcode von Kimai 2.78.0 geprüft sind, und in der CI auf einer Instanz mit Frappe v16.68.0,
 > ERPNext v16.64.1 und erfundenen Daten, einschließlich der Umstellung von Version 0.3.0. Die Seite „Importübersicht“
 > läuft im Browser auf einem nachgebauten Desk mit dem Stylesheet des echten, in drei Breiten, hell und dunkel und
-> allein mit der Tastatur; in einem laufenden Desk hat sie noch niemand benutzt. Der Stammdaten-Sync und sein Abgleich
-> sind auf dieselbe Weise gebaut und getestet; ihre Dialoge wurden nicht im Browser geprüft. **Gegen ein echtes Kimai
-> und ein produktives ERPNext ist Stempelwerk noch nie gelaufen.** Bitte
-> installieren Sie die App nicht auf einer Instanz mit echten Daten.
+> allein mit der Tastatur. Der Stammdaten-Sync und sein Abgleich sind auf dieselbe Weise gebaut und getestet; ihre
+> Dialoge prüfen die Tests nicht im Browser. **Mit Version 0.4.0 lief Stempelwerk zum ersten Mal gegen ein echtes
+> Kimai, 2.78.0, auf einer einzigen produktiven Instanz.** Dort kam noch nicht jeder Fall vor; Zeitraum,
+> Stundenkontingent und Nummern eines Projekts, neu in 0.4.1, noch gar nicht. Probieren Sie die App auf einer
+> Testinstanz aus, bevor Sie sie an echte Daten lassen.
 
 ## Das Wichtigste
 
@@ -42,11 +43,13 @@ Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankom
   Tätigkeitsart wird in Kimai angelegt oder umbenannt und zugeordnet. Ein Projekt gibt seinen Kunden nicht mit frei,
   sondern wartet, bis auch dieser freigegeben ist. Nehmen Sie die Freigabe zurück, wird der Datensatz in Kimai
   ausgeblendet, ebenso, wenn er in ERPNext deaktiviert oder gelöscht oder ein Projekt abgeschlossen oder abgebrochen
-  wird. Gesendet werden der Name, die Sichtbarkeit und beim Projekt der Kunde. Zeitraum, Stundenkontingent
-  und Nummern eines Projekts schalten Sie einzeln dazu; vorher sehen Sie, was sich in Kimai ändert. Drei Schalter legen
-  fest, ob der Sync in Kimai anlegen, ändern sowie aus- und einblenden darf. In Kimai wird nie etwas gelöscht, und
-  kein Speichern in ERPNext wartet auf Kimai: Gespeichert wird nur eine Vormerkung, gesendet wird danach in einem
-  Hintergrundlauf und alle 15 Minuten nach Zeitplan.
+  wird. Gesendet werden der Name, die Sichtbarkeit und beim Projekt der Kunde. Zeitraum, Stundenkontingent und Nummern
+  eines Projekts schalten Sie einzeln dazu; vorher sehen Sie, was sich in Kimai ändert. Danach gilt, was in ERPNext
+  steht: Ein leeres Feld wird auch in Kimai geleert. Das Kontingent tragen Sie am Projekt ein, in „Stundenkontingent“
+  und „Je Monat“; Nummer und Datum der Bestellung kommen aus dem verknüpften Auftrag. Drei Schalter legen fest, ob der
+  Sync in Kimai anlegen, ändern sowie aus- und einblenden darf. In Kimai wird nie etwas gelöscht, und kein Speichern
+  in ERPNext wartet auf Kimai: Gespeichert wird nur eine Vormerkung, gesendet wird danach in einem Hintergrundlauf und
+  alle 15 Minuten nach Zeitplan.
 - **Der Abgleich ordnet zu, was Kimai schon hat.** „Stammdaten mit Kimai abgleichen“ in der Kimai-Verbindung vergleicht
   die Namen der freigegebenen Datensätze mit denen in Kimai genau (nur Leerzeichen am Rand zählen nicht), zeigt je Art,
   was zugeordnet, was in Kimai angelegt und was offen gelassen würde, und schreibt erst nach der Bestätigung.
@@ -84,9 +87,14 @@ stehen lässt. Die ganze Dokumentation mit den interaktiven Diagrammen steht als
 - [docs/overview.md](docs/overview.md): die Importübersicht, ihre Stände und Filter, welche Rolle lesen, abrufen
   und zuordnen darf, und der Weg von der Zeiterfassung zur Rechnung mit den Bordmitteln von ERPNext.
 - [docs/kimai.md](docs/kimai.md): jede Annahme über die Kimai-API mit ihrer Quelle in Kimai 2.78.0 und die Rechte,
-  die der Kimai-Benutzer des Tokens für den Import und für den Stammdaten-Sync braucht; noch keine ist gegen ein
-  laufendes Kimai bestätigt.
+  die der Kimai-Benutzer des Tokens für den Import und für den Stammdaten-Sync braucht; einzeln gegen ein laufendes
+  Kimai bestätigt ist noch keine.
 - [docs/development.md](docs/development.md): Schichten, Prüfungen und das nachgebaute Kimai der Tests.
+
+## Aktualisierung von Version 0.4.0
+
+Führen Sie `bench --site <site> migrate` und `bench build --app stempelwerk` aus. Nach Kimai geht nichts Neues, bis Sie
+es einschalten.
 
 ## Umstellung von Version 0.3.0
 

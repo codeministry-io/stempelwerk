@@ -9,10 +9,10 @@ them a second time.
 Each company has a connection and so a sync of its own ([app.md](app.md#the-kimai-connection)). "Kimai" on this page is
 the Kimai of the connection in question, and "released" means released for that connection.
 
-> **Nothing on this page has run against a real Kimai.** The sync is tested against the in-memory Kimai of the
+> **Little on this page has been seen against a real Kimai.** The sync is tested against the in-memory Kimai of the
 > tests, which follows the source of Kimai ([kimai.md](kimai.md#customers-projects-and-activities), read at 2.78.0),
-> and on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data. A trial run against a test instance of Kimai
-> is still open. The dialogs were not exercised in a browser by the tests.
+> and on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data. A run that confirms each statement against a
+> running Kimai is still open. The dialogs were not exercised in a browser by the tests.
 
 ## What the sync does and what it never does
 
@@ -772,8 +772,9 @@ The project itself is in Kimai as it should be; only the named field did not go.
 
 ## Known limits
 
-- **Nothing here was run against a real Kimai.** Every statement about Kimai is read in its source at 2.78.0 and rebuilt
-  in the fake of the tests ([kimai.md](kimai.md)). The trial run against a test instance is still open.
+- **No statement here was confirmed one by one against a real Kimai.** Every statement about Kimai is read in its
+  source at 2.78.0 and rebuilt in the fake of the tests ([kimai.md](kimai.md)). The run that confirms them is still
+  open.
 - **The dialog of the reconciliation was not exercised in a browser.** The tests cover the three methods on a site, and
   of the form script that it calls only these methods, sends the checksum of the plan it showed and builds nothing from
   markup (`stempelwerk/tests/test_reconcile_plan.py`). The script itself runs in the tests on a stand-in for `frappe`,

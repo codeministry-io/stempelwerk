@@ -8,15 +8,16 @@ also keeps the released customers, projects and activity types in Kimai, so the 
 
 [Deutsch: README.de.md](README.de.md)
 
-> **Status: under construction, not ready for use.** The fetch from Kimai, the mapping, the export mark after the
+> **Status: young, with little use behind it.** The fetch from Kimai, the mapping, the export mark after the
 > import with its release when a Timesheet is deleted, and the import overview are built and tested: without a
 > bench against an in-memory Kimai that follows the source of Kimai, whose assumptions are checked against Kimai
 > 2.78.0, and in CI on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data, the migration from version
 > 0.3.0 among it. The page "Import overview" is driven in a browser on a stand-in desk with
-> the desk's stylesheet, at three widths in both themes and with the keyboard alone; nobody has used it inside a
-> running desk yet. The master data sync and its reconciliation are built and tested the same way; their dialogs
-> were not driven in a browser. **Stempelwerk has never run against a real Kimai or a productive
-> ERPNext.** Do not install it on a site with real data.
+> the desk's stylesheet, at three widths in both themes and with the keyboard alone. The master data sync and its
+> reconciliation are built and tested the same way; their dialogs were not driven in a browser by the tests.
+> **Version 0.4.0 was the first to run against a real Kimai, 2.78.0, on a single productive site.** Not every case was
+> seen there, and the period, the hours and the numbers of a project, new in 0.4.1, were not. Try it on a site made
+> for testing before you let it near real data.
 
 ## Essentials
 
@@ -36,9 +37,10 @@ also keeps the released customers, projects and activity types in Kimai, so the 
 - **Master data from ERPNext to Kimai, when switched on.** The master data sync ships switched off. It sends the records
   a person released for a connection and no other, one by one or many at once from a list: a released Customer, Project
   or Activity Type is created or renamed in Kimai and mapped, one that goes out of use or loses its release is hidden
-  there, and a reconciliation maps what Kimai holds already by its name instead of creating it twice. Only the name, the
-  visibility and the customer of a project are sent. Nothing is ever deleted in Kimai, and no save in ERPNext waits for
-  Kimai.
+  there, and a reconciliation maps what Kimai holds already by its name instead of creating it twice. The name, the
+  visibility and the customer of a project are sent. The period, the hours budget and the numbers of a project go only
+  once each is switched on, after a look at what changes in Kimai. Nothing is ever deleted in Kimai, and no save in
+  ERPNext waits for Kimai.
 - **The app creates no invoice.** It never creates, changes, submits or reads a Sales Invoice. A person submits a
   Timesheet and bills it with ERPNext's own "Create Sales Invoice".
 - **Fail closed, and lose nothing.** Nothing is guessed: an entry whose parts are not all mapped is imported as
@@ -59,7 +61,7 @@ flowchart LR
     T --> O[Import overview]
     O -->|map in place| M
     T -.->|a person submits and bills<br/>with ERPNext| S[Sales Invoice]
-    D[Customer, Project,<br/>Activity Type] -.->|master data sync, when switched on:<br/>create, rename, hide| K
+    D[Customer, Project,<br/>Activity Type] -.->|master data sync, when switched on:<br/>create, rename, hide,<br/>project fields on request| K
     D -.->|row written by the sync| M
 ```
 
@@ -84,8 +86,9 @@ flowchart LR
    and a scheduled one every 15 minutes, sends what is noted to Kimai: it takes over a record of the same name
    that Kimai holds already or creates one, writes the Kimai Mapping row, and later changes the name, moves a
    project to another customer and hides or shows the record. The period, the hours budget and the numbers of a
-   project go as well once they are switched on, each after a look at what changes in Kimai. A released project waits until its customer is released
-   too. "Reconcile master data with Kimai" on the form of a connection compares
+   project go as well once they are switched on, each after a look at what changes in Kimai; the number and the date of
+   the order come from the Sales Order the project is linked to. A released project waits until its customer is
+   released too. "Reconcile master data with Kimai" on the form of a connection compares
    both systems as a whole, shows what it would map, create and leave open, and writes only on a confirmation.
    Every run that had something to do is recorded in the Kimai Sync Log, kept for 90 days. What is sent, every
    reason code and the known limits are in [docs/sync.md](docs/sync.md).
@@ -106,7 +109,7 @@ name the source of each part, together with every page of the documentation.
   the API token of a Kimai user who may read the time entries of all users and, unless the switches are off, set and
   take back the export mark and, for the master data sync, create and change customers, projects and activities.
 
-The exact Kimai permissions are still to be confirmed against a real Kimai. The source of Kimai 2.78.0, as
+The exact Kimai permissions are still to be confirmed one by one against a running Kimai. The source of Kimai 2.78.0, as
 [docs/kimai.md](docs/kimai.md#permissions-of-the-tokens-user) cites it, shows these on the role of the API user:
 
 | Permission | What it is needed for |
@@ -137,7 +140,7 @@ and should not hold them.
 
 ## Installation, to try it on a test site
 
-Only on a site made for testing, with invented data. See the status above.
+First on a site made for testing, with invented data. See the status above.
 
 ```sh
 bench get-app https://github.com/codeministry-io/stempelwerk
@@ -145,6 +148,15 @@ bench --site <site> install-app stempelwerk
 ```
 
 ERPNext must be installed on the site first; the app declares it as a required app.
+
+### Upgrading from version 0.4.0
+
+```sh
+bench --site <site> migrate
+bench build --app stempelwerk
+```
+
+Nothing new goes to Kimai until a person switches it on.
 
 ### Upgrading from version 0.3.0
 
@@ -186,6 +198,10 @@ company is in [docs/app.md](docs/app.md#coming-from-version-030).
    Actions ([docs/sync.md](docs/sync.md#releasing-records)). For a Kimai that holds records already,
    untick "Create in Kimai" and "Change in Kimai" before you switch a kind on: records of the same name are then
    mapped and nothing is written. "Reconcile master data with Kimai" shows what is left; tick both again to send it.
+9. **Period, hours and numbers of the projects, if wanted.** On the same tab, "Switch on …" shows for each of the three
+   what would change in Kimai, and switches it on only when you confirm. From then on ERPNext is right: an empty field
+   is emptied in Kimai. The hours are planned on the Project, in "Hours Budget" and "Per Month"
+   ([docs/sync.md](docs/sync.md#the-period-the-hours-and-the-numbers-of-a-project)).
 
 ## Removing the app
 
@@ -193,16 +209,16 @@ company is in [docs/app.md](docs/app.md#coming-from-version-030).
 bench --site <site> uninstall-app stempelwerk
 ```
 
-What stays: the Timesheets, which are ERPNext documents, and the columns of the app's fields on Timesheet with their
-values, the Kimai IDs among them, because Frappe keeps the column of a deleted custom field. No form, report or API
-shows those fields any more. The export marks in Kimai stay as they are, and so do the customers, projects and
-activities the master data sync created there.
+What stays: the Timesheets, which are ERPNext documents, and the columns of the app's fields on Timesheet and Project
+with their values, the Kimai IDs among them, because Frappe keeps the column of a deleted custom field. No form,
+report or API shows those fields any more. The export marks in Kimai stay as they are, and so do the customers,
+projects and activities the master data sync created there.
 
 What goes: the app's DocTypes with their records (the connections with their addresses and tokens, the releases, the
-mappings, the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet and what Customize Form
-keeps about them, the workspace, sidebar and dock entry, the copies Frappe keeps of deleted records of the app,
-versions, comments and shares on them, the counters of the fetch log's naming series, the users' saved settings of the
-app's views, and the two scheduled jobs. A CI job removes the app from a site and checks each of these
+mappings, the fetch log, the sync log and the notes of the sync), the custom fields on Timesheet and Project and what
+Customize Form keeps about them, the workspace, sidebar and dock entry, the copies Frappe keeps of deleted records of
+the app, versions, comments and shares on them, the counters of the fetch log's naming series, the users' saved
+settings of the app's views, and the two scheduled jobs. A CI job removes the app from a site and checks each of these
 (`stempelwerk/tests/ci.py`).
 
 ## Development
