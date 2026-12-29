@@ -1152,7 +1152,7 @@ def test_the_contract_describes_itself_in_plain_values():
 		"affected_more",
 	]
 	assert [method["name"] for method in described["methods"]] == list(
-		PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS
+		PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS + PROJECT_FIELDS_METHODS
 	)
 	assert described["methods"][3] == {
 		"name": "entries",

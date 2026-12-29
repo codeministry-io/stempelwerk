@@ -452,6 +452,49 @@ class Method:
 	realtime: str | None = None
 
 
+# The methods of the project fields, which the form of a Kimai Connection calls for SYNC_ROLE alone. A part of
+# METHODS.
+PROJECT_FIELDS_METHODS: tuple[Method, ...] = (
+	Method(
+		"project_fields_plan",
+		# Like sync_plan it changes nothing, but asks Kimai with the stored token, so it is no GET.
+		"POST",
+		(Field.COMPANY.value, Field.GROUP.value),
+		(
+			"plan",
+			"group",
+			"projects",
+			"changed",
+			"unchanged",
+			"values",
+			"cleared",
+			"waits",
+			"uncreated",
+			"changes",
+			"blocked",
+		),
+		"What switching a group of project fields on would change in Kimai now, as ProjectFieldsPlan: the checksum "
+		"that names the plan, the numbers, every value that changes with PROJECT_FIELD_CHANGE_KEYS and every field "
+		"that cannot go with PROJECT_FIELD_BLOCKED_KEYS. It writes nothing.",
+	),
+	Method(
+		"project_fields_on",
+		"POST",
+		(Field.COMPANY.value, Field.GROUP.value, Field.PLAN.value),
+		("status", "group", "noted", "message"),
+		"Switches the group on whose plan the argument names, as ProjectFieldsOn, and notes the released projects for "
+		"the next run, which sends them: `status` is one of PROJECT_FIELDS_STATES, `stale` when the plan is no longer "
+		"what would change, and then nothing was written.",
+	),
+	Method(
+		"project_fields_off",
+		"POST",
+		(Field.COMPANY.value, Field.GROUP.value),
+		("group", "was_on"),
+		"Switches the group off, as ProjectFieldsOff. Kimai keeps the values it has.",
+	),
+)
+
 METHODS: tuple[Method, ...] = (
 	Method(
 		"fetch_now",
@@ -592,48 +635,7 @@ METHODS: tuple[Method, ...] = (
 		"What records are released for, as Releases: the connections the user may see, whether each sends this type "
 		"and how many of the records taking the release back would hide in Kimai, and per record its releases.",
 	),
-)
-
-# The methods of the project fields, which the form of a Kimai Connection calls for SYNC_ROLE alone. They stand apart
-# from METHODS until stempelwerk.api has a function for each: that table names exactly what api.py offers.
-PROJECT_FIELDS_METHODS: tuple[Method, ...] = (
-	Method(
-		"project_fields_plan",
-		# Like sync_plan it changes nothing, but asks Kimai with the stored token, so it is no GET.
-		"POST",
-		(Field.COMPANY.value, Field.GROUP.value),
-		(
-			"plan",
-			"group",
-			"projects",
-			"changed",
-			"unchanged",
-			"values",
-			"cleared",
-			"waits",
-			"changes",
-			"blocked",
-		),
-		"What switching a group of project fields on would change in Kimai now, as ProjectFieldsPlan: the checksum "
-		"that names the plan, the numbers, every value that changes with PROJECT_FIELD_CHANGE_KEYS and every field "
-		"that cannot go with PROJECT_FIELD_BLOCKED_KEYS. It writes nothing.",
-	),
-	Method(
-		"project_fields_on",
-		"POST",
-		(Field.COMPANY.value, Field.GROUP.value, Field.PLAN.value),
-		("status", "group", "noted", "message"),
-		"Switches the group on whose plan the argument names, as ProjectFieldsOn, and notes the released projects for "
-		"the next run, which sends them: `status` is one of PROJECT_FIELDS_STATES, `stale` when the plan is no longer "
-		"what would change, and then nothing was written.",
-	),
-	Method(
-		"project_fields_off",
-		"POST",
-		(Field.COMPANY.value, Field.GROUP.value),
-		("group", "was_on"),
-		"Switches the group off, as ProjectFieldsOff. Kimai keeps the values it has.",
-	),
+	*PROJECT_FIELDS_METHODS,
 )
 
 # The most Timesheets the answer of map names; a mapping that reaches more says so and the page reads the list anew.
@@ -1013,8 +1015,10 @@ class ProjectFieldsPlan:
 	"""The answer of project_fields_plan: `plan`, the checksum a confirmation names; the group; `projects`, how many
 	projects were compared, `changed`, how many of them have a value that changes, and `unchanged`, how many have
 	neither that nor a field that cannot go; `values`, how many values change, and `cleared`, how many of those Kimai
-	loses. `waits` says that "Change in Kimai" is off in the connection, so that the values go once it is on. The rows
-	of `changes` that clear a value come first, the others in the order given.
+	loses. `waits` says that "Change in Kimai" is off in the connection, so that the values go once it is on. `uncreated`
+	counts the released projects Kimai does not hold yet, which `projects` leaves out: they have no value there to
+	compare and get theirs once Kimai has them. The rows of `changes` that clear a value come first, the others in the
+	order given.
 
 	No row is left out, unlike in a SyncPlan: a confirmation of that one writes the listed rows alone, this one reaches
 	every project, and what it overwrites in Kimai no way back restores."""
@@ -1025,6 +1029,7 @@ class ProjectFieldsPlan:
 	changes: tuple[ProjectFieldChange, ...] = ()
 	blocked: tuple[ProjectFieldBlocked, ...] = ()
 	waits: bool = False
+	uncreated: int = 0
 
 	def as_json(self) -> dict:
 		changed = {row.record for row in self.changes}
@@ -1037,6 +1042,7 @@ class ProjectFieldsPlan:
 			"values": len(self.changes),
 			"cleared": sum(1 for row in self.changes if row.clears),
 			"waits": bool(self.waits),
+			"uncreated": int(self.uncreated),
 			"changes": [row.as_json() for row in sorted(self.changes, key=lambda row: not row.clears)],
 			"blocked": [row.as_json() for row in self.blocked],
 		}
