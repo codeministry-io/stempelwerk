@@ -29,7 +29,8 @@ them with invented values and addresses under `example.com`.
   on after a redirect. A way to read it in clear text, or to send it to another address, is a vulnerability.
 - **The permissions of the whitelisted methods** in `stempelwerk/api.py`. Each accepts one HTTP verb, refuses every
   user without one of the roles Accounts Manager, Accounts User, Projects Manager and Projects User, and then
-  demands the right on the DocType the call works on. The overview and the list of entries read only Timesheets the
+  demands the right on the DocType the call works on. The methods of the master data sync and of the project fields ask
+  for the System Manager instead of these roles. The overview and the list of entries read only Timesheets the
   session user may read. A call that reads or changes data without these, as a guest or with the wrong verb, or an
   answer that counts or shows a Timesheet the user may not read, is a vulnerability.
 - **What the app writes into ERPNext:** the custom fields it adds to Timesheet and Project, the Timesheets it keeps

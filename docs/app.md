@@ -576,8 +576,8 @@ the sync write them. The sync writes a Kimai Mapping row for whoever saved the r
 that person holds on Kimai Mapping (`write_synced` in `stempelwerk/mapping/site.py`).
 
 "Check Connection", "Choose Kimai customers" and "Move to a new Kimai address" on the form of a connection are open to
-whoever may write it. "Reconcile master data with Kimai" and "Sync master data now" on the same form are for the System
-Manager alone, although the Accounts Manager may write the connection.
+whoever may write it. "Reconcile master data with Kimai", "Sync master data now" and switching
+the period, the hours and the numbers of the projects on or off on the same form are for the System Manager alone, although the Accounts Manager may write the connection.
 
 Releasing a record and withdrawing a release, in a list, on a record or over the API, need one of the four roles of the
 pages and the right to change that very record. Someone who makes or deletes a Stempelwerk Release in its own list needs
@@ -669,7 +669,7 @@ The app adds no field to any DocType but Timesheet and Project. It hooks `on_tra
 the export mark; `before_validate`, `before_update_after_submit` and `before_cancel` of Timesheet, for the fields of
 its own; `on_update`, `after_rename` and `on_trash` of Customer, Project and Activity Type, for the master data sync
 and the releases; `on_submit`, `on_update_after_submit` and `on_cancel` of Sales Order, which note the projects linked
-to the order, since its number and its date go to Kimai with them; `on_update` of Employee, which resolves the open
+to the order, since the number and the date of the customer's order it holds go to Kimai with them; `on_update` of Employee, which resolves the open
 drafts again when the employee went to another company; and `before_rename` and `after_rename` of Company, so that a
 connection follows its company (`doc_events` in `stempelwerk/hooks.py`). The hooks of the sync write a note per
 connection the record concerns and call Kimai never; a record no connection wants is left alone

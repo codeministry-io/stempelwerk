@@ -262,7 +262,7 @@ of a draft or a cancelled one are empty. An order of another company than that o
 changes nothing in Kimai: ERPNext offers only orders of the same company in the form, but takes any. Hours are sent
 to the minute, half a minute and more rounded up.
 
-**Switching on** is a step of its own on the tab "Master data sync", since a tick saved with the form would overwrite
+**Switching on** is a step of its own on the tab "Master data sync", for the System Manager alone, since a tick saved with the form would overwrite
 values nobody has seen. "Switch on …" shows for every released project Kimai holds already which value stands there and
 which one comes, the ones that are emptied first, and what cannot go with its reason
 (`stempelwerk/sync/project_fields_plan.py`). It writes nothing. Where other groups are on already, their

@@ -98,8 +98,8 @@ them, and never deletes there (`docs/sync.md`).
    renames, moves, hides and shows a customer, a project or an activity of Kimai for a record of ERPNext; it never calls
    Kimai inside a save and never deletes anything there, and it creates nothing before it looked for a free record of
    the same name. It sends only what is released for the connection, and nothing goes along with another record. The
-   period, the hours and the numbers of a project go only once a person confirmed the plan of what they change. With
-   the mark and every kind of the sync switched off, the app sends no request that changes anything in Kimai. Kimai
+   period, the hours and the numbers of a project go only for a group a person switched on after confirming the plan of
+   what it changes; a project released later follows without a plan. With the mark and every kind of the sync switched off, the app sends no request that changes anything in Kimai. Kimai
    cannot be rolled back, so no mark is set for a Timesheet that is not durably stored.
    `stempelwerk/tests/test_export_off_no_writes.py`, `test_sync_switch.py`, `test_sync_never_deletes.py`,
    `test_sync_no_duplicates.py`, `test_release_strict.py` and `test_project_field_switches.py` hold that.

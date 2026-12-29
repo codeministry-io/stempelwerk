@@ -38,7 +38,8 @@ The import overview lists every imported entry, with its state and what it still
 
 ![The import overview: a month of entries counted by state, a notice about two entries without a mapping, and the list with customer, project, activity, person and duration](screenshots/import-overview.png)
 
-Before the period, the hours or the numbers of the projects go to Kimai, you see what changes there:
+Before you switch on the period, the hours or the numbers of the projects, you see what changes in Kimai. A project
+released later gets its values without this look:
 
 ![The dialog before the period of the projects goes to Kimai: each date Kimai holds now beside the one from ERPNext](screenshots/project-fields.png)
 
