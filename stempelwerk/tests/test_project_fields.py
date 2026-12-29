@@ -378,6 +378,20 @@ def test_the_plans_of_a_run_know_a_number_that_another_project_of_it_gives_away(
 	] * 2
 
 
+def test_the_plans_of_a_run_leave_everything_but_the_numbers_to_each_project():
+	target, record = wanted(FULL, Group), held(end=FIRST)
+
+	assert plans({"one": (target, record)}, [record]) == {"one": plan(target, record, {})}
+
+
+@pytest.mark.parametrize("group", Group)
+def test_each_field_names_the_group_it_is_switched_on_with(group):
+	fields = dict(wanted(FULL, [group]).values)
+
+	assert fields
+	assert {one.group for one in fields} == {group}
+
+
 def test_a_plan_says_when_a_date_beside_it_may_move():
 	"""The dates share one zone, and a field of a group that is off is not named."""
 	numbers = wanted(replace(SOURCE, order=ORDER), [Group.NUMBERS])

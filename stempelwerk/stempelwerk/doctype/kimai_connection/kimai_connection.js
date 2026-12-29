@@ -768,6 +768,15 @@ function fields_plan_of(plan) {
 			)
 		);
 	}
+	if (plan.dates_beside) {
+		said(
+			__(
+				"Projects with a date in Kimai that belongs to a group that is off: {0}. Kimai may show that date a day earlier or later afterwards, when the user of the API token has another time zone there than whoever saved the project.",
+				[plan.dates_beside]
+			),
+			"alert alert-warning"
+		);
+	}
 	// A value Kimai loses cannot be brought back, so these stand first.
 	const cleared = plan.changes.filter((row) => row.clears);
 	const changed = plan.changes.filter((row) => !row.clears);
@@ -833,7 +842,12 @@ function changes_table(changes) {
 }
 
 function blocked_text(rows) {
-	const fields = rows.filter((row) => row.field).map((row) => `${field_label(row.field)} ${value_text(row.field, row.value)}`);
+	const fields = rows
+		.filter((row) => row.field)
+		.map((row) => {
+			const wanted = `${field_label(row.field)} ${value_text(row.field, row.value)}`;
+			return row.held ? __("{0} (in Kimai now: {1})", [wanted, value_text(row.field, row.held)]) : wanted;
+		});
 	return fields.length ? __("{0}: {1}", [named(rows[0]), fields.join(", ")]) : named(rows[0]);
 }
 

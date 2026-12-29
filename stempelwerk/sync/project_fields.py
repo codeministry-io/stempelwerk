@@ -15,7 +15,7 @@ import hashlib
 import json
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -48,6 +48,13 @@ class Field(StrEnum):
 	NUMBER = "number"
 	ORDER_NUMBER = "orderNumber"
 	ORDER_DATE = "orderDate"
+
+	@property
+	def group(self) -> Group:
+		"""The group the field is switched on with."""
+		if self in (Field.START, Field.END):
+			return Group.PERIOD
+		return Group.HOURS if self in (Field.TIME_BUDGET, Field.BUDGET_TYPE) else Group.NUMBERS
 
 
 # The attribute of a KimaiProjectRecord that holds each field.
@@ -176,23 +183,27 @@ class Change:
 
 @dataclass(frozen=True, slots=True)
 class Blocked:
-	"""A field that cannot go to Kimai with the value ERPNext wants, and why, as one of the codes above."""
+	"""A field that cannot go to Kimai with the value ERPNext wants, and why, as one of the codes above, and what Kimai
+	holds where that is replaced as soon as something changes there (KIMAI_DECIDES)."""
 
 	field: Field
 	value: Value
 	reason: str
+	held: Value = None
 
 
 @dataclass(frozen=True, slots=True)
 class Plan:
 	"""What becomes of the wanted fields of one project: `allowed` are the values Kimai can take, `changes` those of
 	them Kimai does not hold yet, and `blocked` the fields that cannot go. `kept` are the dates among the blocked ones
-	with the value Kimai holds: a request that names another date names them too, so that none moves (_PARTS)."""
+	with the value Kimai holds: a request that names another date names them too, so that none moves (_PARTS). `beside`
+	says that a request names a date while Kimai holds one of a group that is off, which is never named and may move."""
 
 	allowed: tuple[tuple[Field, Value], ...]
 	changes: tuple[Change, ...]
 	blocked: tuple[Blocked, ...]
 	kept: tuple[tuple[Field, Value], ...] = ()
+	beside: bool = False
 
 	@property
 	def _named(self) -> dict[Field, Value]:
@@ -265,18 +276,49 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 	if target.foreign_order:
 		reasons |= dict.fromkeys((Field.ORDER_NUMBER, Field.ORDER_DATE), ORDER_OF_OTHER_COMPANY)
 	allowed = tuple((field, value) for field, value in values.items() if reasons[field] is None)
+	changes = tuple(
+		Change(field, _held(held, field), value) for field, value in allowed if _held(held, field) != value
+	)
 	return Plan(
 		allowed=allowed,
-		changes=tuple(
-			Change(field, _held(held, field), value)
-			for field, value in allowed
-			if _held(held, field) != value
-		),
+		changes=changes,
 		blocked=tuple(
-			Blocked(field, values[field], reason) for field, reason in reasons.items() if reason is not None
+			Blocked(field, values[field], reason, _held(held, field) if reason in KIMAI_DECIDES else None)
+			for field, reason in reasons.items()
+			if reason is not None
 		),
 		kept=tuple((field, _held(held, field)) for field in _PARTS[0] if reasons.get(field) is not None),
+		beside=bool(changes)
+		and any(field in _PARTS[0] for field, _value in allowed)
+		and any(field not in values and _held(held, field) is not None for field in _PARTS[0]),
 	)
+
+
+def plans[Key](
+	targets: Mapping[Key, tuple[Wanted, KimaiProjectRecord]], records: Iterable[KimaiProjectRecord]
+) -> dict[Key, Plan]:
+	"""The plan of each project of a run that sends them all, given what Kimai holds of each and all `records` of its
+	list. A number that one project gives away is free for the next one, in the same run or the one after it, so it is
+	no reason to call the next one taken: what is shown beforehand would miss a value that is replaced."""
+	stands = {record.id: record for record in records}
+	found = {
+		key: plan(target, held, numbers_held(stands.values())) for key, (target, held) in targets.items()
+	}
+	while True:
+		for key, (_target, held) in targets.items():
+			for change in found[key].changes:
+				if change.field is Field.NUMBER:
+					stands[held.id] = replace(held, number=change.new)
+		numbers = numbers_held(stands.values())
+		freed = {
+			key: plan(target, held, numbers)
+			for key, (target, held) in targets.items()
+			if any(one.reason == NUMBER_TAKEN for one in found[key].blocked)
+		}
+		freed = {key: one for key, one in freed.items() if one != found[key]}
+		if not freed:
+			return found
+		found |= freed
 
 
 @dataclass(frozen=True, slots=True)
@@ -325,13 +367,20 @@ def digests(source: Source, groups: Iterable[Group]) -> dict[Group, str]:
 
 
 def still_due(found: Plan, waited: Collection[Field]) -> Plan:
-	"""What is left of a plan for a project whose fields were sent as they are now, but for those that `waited` for a
-	change in Kimai: only these go, and only these go on waiting. Everything else was sent, and a value a person changed
-	in Kimai since stays until ERPNext has another one."""
+	"""What is left of a plan for a project whose fields were sent as they are now, but for those that `waited`, for a
+	change in Kimai or for their group: only these go, and only these go on waiting. Everything else was sent, and a value
+	a person changed in Kimai since stays until ERPNext has another one, a date also in a request that names another."""
+	olds = {change.field: change.old for change in found.changes}
 	return Plan(
 		allowed=tuple((field, value) for field, value in found.allowed if field in waited),
 		changes=tuple(change for change in found.changes if change.field in waited),
 		blocked=tuple(one for one in found.blocked if one.field in waited or one.reason not in KIMAI_DECIDES),
+		kept=found.kept
+		+ tuple(
+			(field, olds.get(field, value))
+			for field, value in found.allowed
+			if field in _PARTS[0] and field not in waited
+		),
 	)
 
 

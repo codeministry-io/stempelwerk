@@ -103,9 +103,9 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 	client = site.client(company)
 	records = {record.id: record for record in client.projects()}
 	customers = functools.cache(client.customers)
-	numbers = project_fields.numbers_held(records.values())
 	changes: list[ProjectFieldChange] = []
 	blocked: list[ProjectFieldBlocked] = []
+	targets = {}
 	compared = uncreated = 0
 	for record, project in projects.items():
 		ids = mapped.get(record)
@@ -128,18 +128,20 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 			reason = run.refused_before_fields(company, record, project.project_name, held, customers)
 		if not reason:
 			try:
-				wanted = project_fields.wanted(sources[record], groups)
+				targets[about] = project_fields.wanted(sources[record], groups), held
 			except rules.SyncRuleError as error:
 				reason = error.code
 		if reason:
 			blocked.append(ProjectFieldBlocked(*about, None, None, reason, reason_text(reason, _)))
-			continue
-		plan = project_fields.plan(wanted, held, numbers)
+	plans = project_fields.plans(targets, records.values())
+	for about, plan in plans.items():
 		changes += [
 			ProjectFieldChange(*about, one.field.value, one.old, one.new, one.clears) for one in plan.changes
 		]
 		blocked += [
-			ProjectFieldBlocked(*about, one.field.value, one.value, one.reason, reason_text(one.reason, _))
+			ProjectFieldBlocked(
+				*about, one.field.value, one.value, one.reason, reason_text(one.reason, _), one.held
+			)
 			for one in plan.blocked
 		]
 	found = ProjectFieldsPlan(
@@ -150,6 +152,7 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 		tuple(blocked),
 		waits=not site.sync_action(company, SYNC_UPDATE),
 		uncreated=uncreated,
+		dates_beside=sum(plan.beside for plan in plans.values()),
 	)
 	return dataclasses.replace(found, plan=_digest(found))
 
@@ -214,7 +217,7 @@ def reason_text(code: object, _: Callable[[str], str]) -> str:
 		case project_fields.TIME_RIGHT_MISSING:
 			return _(
 				"The user of the API token may not see or change the hours of this project in Kimai. Give the role "
-				"of this user the permission time_project in Kimai."
+				"of this user the permission time_project in Kimai; the next run then replaces the hours Kimai holds."
 			)
 		case project_fields.NUMBER_TOO_LONG:
 			return _(
@@ -229,7 +232,7 @@ def reason_text(code: object, _: Callable[[str], str]) -> str:
 		case project_fields.NUMBER_TAKEN:
 			return _(
 				"Another project in Kimai has this project number already. Change or empty the number of the other "
-				"project in Kimai."
+				"project in Kimai; the next run then replaces the number Kimai holds for this one."
 			)
 		case project_fields.ORDER_NUMBER_TOO_LONG:
 			return _(

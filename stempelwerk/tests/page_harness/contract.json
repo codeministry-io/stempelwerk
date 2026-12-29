@@ -321,7 +321,8 @@
 			"field",
 			"value",
 			"reason",
-			"text"
+			"text",
+			"held"
 		]
 	},
 	"methods": [
@@ -548,6 +549,7 @@
 				"cleared",
 				"waits",
 				"uncreated",
+				"dates_beside",
 				"changes",
 				"blocked"
 			],

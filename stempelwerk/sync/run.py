@@ -1765,16 +1765,22 @@ def _fields(state: _State, note) -> Outcome:
 		_forget_note(note)
 		return Outcome(kind, record, SKIPPED, UNCHANGED)
 	# What changed in ERPNext after the fields of a new project were sent is a change like any other.
-	created = sent.created and (settled or not sent.groups)
+	unchanged = {group: value for group, value in digests.items() if group in sent.groups}
+	created = sent.created and sent.covers(unchanged)
+	may_change = site.sync_action(state.company, settings_rules.SYNC_UPDATE)
+	# What is left to send of a project whose fields went before: what waited and, for one the sync created, a group
+	# that went on since. Everything else counts as sent, unless it changed or is held against Kimai anew.
+	owed = settled or (created and bool(sent.groups) and not may_change)
+	added = {field for field, _value in target.values if field.group not in sent.groups}
 
 	def planned():
 		found = project_fields.plan(target, held, numbers)
-		return project_fields.still_due(found, waited) if settled else found
+		return project_fields.still_due(found, waited | added) if owed else found
 
 	fingerprint = target.fingerprint
 	about = {"kimai_id": kimai_id, "fields": fingerprint}
 	gone = rules.refusal_fingerprint(kind, KIMAI_RECORD_GONE, about)
-	held_back = not created and not site.sync_action(state.company, settings_rules.SYNC_UPDATE)
+	held_back = not created and not may_change
 	off = rules.refusal_fingerprint(kind, FIELDS_SWITCHED_OFF, about)
 	if held_back and (note.state, note.error_code, note.sent_fingerprint) == (
 		REFUSED,

@@ -364,22 +364,28 @@ def note_fields_sent(company: str, kimai_id: int, fingerprint: str | None) -> No
 
 def forget_fields_sent(company: str) -> None:
 	"""Take the checksum of the sent fields off every project of a connection, so that a run holds each against Kimai
-	again. That the sync created a project and has sent none of its fields yet stays: they still belong to the create."""
+	again. That the sync created a project and still owes it some of its fields stays: they belong to the create. With
+	"Change in Kimai" off the whole text of such a project stays, since then only what is owed may go (run._fields)."""
 	import frappe
 
+	from stempelwerk.kimai import site as kimai_site
+	from stempelwerk.settings_rules import SYNC_UPDATE
 	from stempelwerk.sync.project_fields import CREATED
 
-	frappe.db.set_value(
-		DOCTYPE,
-		{
-			"company": company,
-			"kind": MappingKind.PROJECT.value,
-			"sent_fields_fingerprint": ["not in", ["", CREATED]],
-		},
-		"sent_fields_fingerprint",
-		None,
-		update_modified=False,
-	)
+	projects = {"company": company, "kind": MappingKind.PROJECT.value}
+
+	def reset(rows: list, value: str | None) -> None:
+		frappe.db.set_value(
+			DOCTYPE,
+			{**projects, "sent_fields_fingerprint": rows},
+			"sent_fields_fingerprint",
+			value,
+			update_modified=False,
+		)
+
+	if kimai_site.sync_action(company, SYNC_UPDATE):
+		reset(["like", f"{CREATED};%"], CREATED)
+	reset(["not like", f"{CREATED}%"], None)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:
