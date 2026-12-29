@@ -35,6 +35,10 @@ CONNECTION = {
 	"sync_create": ("Check", "1"),
 	"sync_update": ("Check", "1"),
 	"sync_hide": ("Check", "1"),
+	"project_fields": ("HTML", None),
+	"sync_project_period": ("Check", "0"),
+	"sync_project_hours": ("Check", "0"),
+	"sync_project_numbers": ("Check", "0"),
 	"connection_id": ("Data", None),
 	"instance_id": ("Data", None),
 	"last_fetch": ("Datetime", None),
@@ -49,6 +53,13 @@ def test_the_fields_of_a_connection():
 		if field["fieldtype"] not in ("Section Break", "Column Break", "Tab Break")
 	}
 	assert found == CONNECTION
+
+
+def test_the_switches_of_the_project_fields_are_no_boxes_to_tick():
+	"""The form shows them in the section with a button that shows first what changes, and a copy does not take them along."""
+	found = fields("kimai_connection")
+	for name in ("sync_project_period", "sync_project_hours", "sync_project_numbers"):
+		assert (found[name]["read_only"], found[name]["hidden"], found[name]["no_copy"]) == (1, 1, 1), name
 
 
 def test_a_connection_is_the_one_document_of_its_company():
