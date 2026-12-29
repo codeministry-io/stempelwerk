@@ -19,7 +19,7 @@ class ProjectSourcesTest(IntegrationTestCase):
 		doc = frappe.get_doc(
 			{
 				"doctype": "Sales Order",
-				"name": f"Invented Order {docstatus}",
+				"name": f"Invented Order {frappe.generate_hash(length=6)}",
 				"company": site_data.COMPANY,
 				"docstatus": docstatus,
 				"po_no": "INV-4711",
@@ -60,6 +60,15 @@ class ProjectSourcesTest(IntegrationTestCase):
 		self.assertEqual(
 			sources([self.other, self.other]), {self.other: Source(self.other, None, None, 0.0, False, None)}
 		)
+
+	def test_of_the_order_of_another_company_nothing_is_read_but_that_it_is_one(self):
+		order = self.order(1)
+		frappe.db.set_value("Project", self.project, "sales_order", order)
+		for company in (site_data.second_company(), None):
+			with self.subTest(company=company):
+				frappe.db.set_value("Sales Order", order, "company", company)
+
+				self.assertEqual(sources([self.project])[self.project].order, Order(1, foreign=True))
 
 	def test_a_project_that_does_not_exist_is_left_out(self):
 		self.assertEqual(sources([]), {})

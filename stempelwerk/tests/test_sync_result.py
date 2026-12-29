@@ -300,6 +300,7 @@ FIELD_CODES = (
 	project_fields.NUMBER_CHARACTERS,
 	project_fields.NUMBER_TAKEN,
 	project_fields.ORDER_NUMBER_TOO_LONG,
+	project_fields.ORDER_OF_OTHER_COMPANY,
 	"project_fields_switched_off",
 )
 

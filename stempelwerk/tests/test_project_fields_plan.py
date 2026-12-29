@@ -6,7 +6,7 @@ The fake Kimai keeps every request, so "writes nothing" is counted there and in 
 invented."""
 
 import json
-from datetime import date
+from datetime import date, datetime
 from unittest.mock import patch
 
 import frappe
@@ -179,6 +179,37 @@ class PlanTest(ProjectFieldsCase):
 			},
 		)
 
+	def test_what_the_groups_that_are_on_would_change_is_shown_with_the_new_group(self):
+		record, kimai_id = self.project(
+			"Invented Whole Website", expected_end_date="2027-03-31", stempelwerk_hours_budget=2
+		)
+		self.assertEqual(self.on("period", self.plan()["plan"])["status"], "done")
+		self.kimai.projects[kimai_id].end = datetime(2027, 1, 31)
+
+		answer = self.plan("hours")
+
+		self.assertCountEqual(
+			self.changes(answer),
+			[
+				(record, kimai_id, "end", "2027-01-31", "2027-03-31", False),
+				(record, kimai_id, "timeBudget", 0, 7200, False),
+			],
+		)
+		self.kimai.projects[kimai_id].end = datetime(2027, 2, 1)
+		self.assertEqual(self.on("hours", answer["plan"])["status"], "stale")
+
+	def test_a_project_kimai_hides_because_it_is_out_of_use_is_left_out(self):
+		for number, values in enumerate(
+			({"status": "Completed"}, {"status": "Cancelled"}, {"is_active": "No"})
+		):
+			self.project(f"Invented Done Website {number}", expected_start_date="2026-12-01", **values)
+		kept, _ = self.project("Invented Kept Website", expected_start_date="2026-12-01")
+
+		answer = self.plan()
+
+		self.assertEqual((answer["projects"], answer["uncreated"]), (1, 0))
+		self.assertEqual([row["record"] for row in answer["changes"]], [kept])
+
 	def test_the_plan_reads_the_projects_of_kimai_once_and_writes_nothing_anywhere(self):
 		for number in range(3):
 			self.project(f"Invented Unwritten Website {number}", expected_start_date="2026-12-01")
@@ -268,6 +299,7 @@ class PlanTest(ProjectFieldsCase):
 				"NUMBER_CHARACTERS",
 				"NUMBER_TAKEN",
 				"ORDER_NUMBER_TOO_LONG",
+				"ORDER_OF_OTHER_COMPANY",
 				"VALUE_UNREADABLE",
 			)
 		]

@@ -8,7 +8,7 @@ from unittest.mock import patch
 import frappe
 
 from stempelwerk.kimai.client import ErrorCode, KimaiClient, KimaiError
-from stempelwerk.sync import run
+from stempelwerk.sync import reconcile, run
 from stempelwerk.sync.project_fields import Group
 from stempelwerk.tests.project_fields_case import ProjectFieldsCase
 from stempelwerk.tests.release_case import NOTE
@@ -310,3 +310,109 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		result = self.run_a()
 
 		self.assertEqual((result.updated, result.failed, frappe.db.count(NOTE)), (0, 0, 0))
+
+	def test_the_order_of_another_company_goes_nowhere_and_is_told_without_its_values(self):
+		order = self.order("INV-FOREIGN")
+		frappe.db.set_value("Sales Order", order, "company", self.b.company)
+		theirs = self.a.kimai.project(self.mapped_id())
+		theirs.order_number = "BY-HAND"
+		self.save(self.a.project, sales_order=order)
+		self.on(Group.PERIOD, Group.NUMBERS)
+
+		result = self.run_a()
+
+		held = self.held()
+		self.assertEqual((held.order_number, held.order_date), ("BY-HAND", None))
+		self.assertEqual((held.number, held.end), (self.a.project, END))
+		self.told(result, "another company", code="order_of_other_company")
+		self.assertNotIn("INV-FOREIGN", repr((self.bodies, result)))
+		self.quiet()
+
+		self.save(self.a.project, sales_order=None)
+		self.assertEqual(self.run_a().failed, 0)
+		self.assertIsNone(self.held().order_number)
+
+	def test_a_number_that_became_free_goes_alone_and_leaves_what_was_changed_in_kimai(self):
+		other = self.a.kimai.add_project("Invented Other Project", number=self.a.project)
+		self.on(*Group)
+		self.run_a()
+		theirs = self.a.kimai.project(self.mapped_id())
+		theirs.time_budget, theirs.end = 60, None
+		self.a.kimai.project(other).number = None
+		self.forget_requests()
+
+		result = self.run_a()
+
+		held = self.held()
+		self.assertEqual((held.number, held.time_budget, held.end), (self.a.project, 60, None))
+		self.assertEqual(self.named(), [{"number": self.a.project}])
+		self.assertEqual((result.updated, result.failed, frappe.db.count(NOTE)), (1, 0, 0))
+
+	def test_switching_the_group_of_a_waiting_field_off_leaves_what_was_changed_in_kimai(self):
+		self.a.kimai.add_project("Invented Other Project", number=self.a.project)
+		self.on(*Group)
+		self.run_a()
+		theirs = self.a.kimai.project(self.mapped_id())
+		theirs.time_budget, theirs.end = 60, None
+		kept = self.held()
+		self.off(Group.NUMBERS)
+		self.forget_requests()
+
+		self.run_a()
+		self.save(self.a.project)
+		run.note_drift(self.a.company)
+		self.run_a()
+
+		self.assertEqual(self.held(), kept)
+		self.assertEqual((self.bodies, frappe.db.count(NOTE)), ([], 0))
+
+	def test_a_field_that_still_waits_does_so_after_another_group_was_switched_off(self):
+		self.a.kimai.permissions.discard("time_project")
+		self.on(Group.PERIOD, Group.HOURS)
+		self.run_a()
+		self.a.kimai.project(self.mapped_id()).end = None
+		self.off(Group.PERIOD)
+		self.assertEqual(self.failures([self.run_a()]), [])
+
+		self.a.kimai.permissions.add("time_project")
+		self.run_a()
+
+		self.assertEqual((self.held().time_budget, self.held().end), (36000, None))
+		self.assertEqual(frappe.db.count(NOTE), 0)
+
+	def test_a_project_the_sync_created_gets_its_fields_later_with_change_in_kimai_off(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		project = self.new_project("Invented New Project", expected_end_date=END)
+		self.a.kimai.add_project("Invented Other Project", number=project)
+		outage = KimaiError(ErrorCode.UNREACHABLE)
+		with patch.object(KimaiClient, "change_project_fields", side_effect=outage):
+			self.assertEqual(self.run_a().created, 1)
+		self.assertIsNone(self.held(project).end)
+
+		result = self.run_a()
+
+		self.assertEqual(self.held(project).end, END)
+		self.told(result, code="number_taken", project=project)
+
+		# What waited since the create still belongs to it, and what changed after it does not.
+		other = next(one for one in self.a.kimai.projects.values() if one.number == project)
+		other.number = None
+		self.assertEqual(self.run_a().failed, 0)
+		self.assertEqual(self.held(project).number, project)
+		self.save(project, expected_end_date=date(2027, 2, 28))
+		self.told(self.run_a(), code="project_fields_switched_off", project=project)
+		self.assertEqual(self.held(project).end, END)
+
+	def test_a_project_of_the_reconciliation_gets_its_fields_with_change_in_kimai_off(self):
+		self.on(Group.PERIOD)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		project = self.new_project("Invented New Project", expected_end_date=END)
+		self.assertEqual(reconcile.carry_out(self.a.company).created, 1)
+
+		run.note_drift(self.a.company)
+		result = self.run_a()
+
+		self.assertEqual((self.held(project).end, result.failed), (END, 0))

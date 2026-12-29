@@ -20,6 +20,7 @@ from stempelwerk.sync.project_fields import (
 	Source,
 	numbers_held,
 	plan,
+	still_due,
 	wanted,
 )
 from stempelwerk.sync.rules import SyncRuleError
@@ -311,6 +312,27 @@ def test_without_a_submitted_order_its_fields_are_empty_and_clear_those_of_kimai
 	assert outcome.send == {Field.NUMBER: "PROJ-0001", Field.ORDER_NUMBER: None, Field.ORDER_DATE: None}
 
 
+@pytest.mark.parametrize("docstatus", [0, 1, 2])
+def test_the_order_of_another_company_is_named_as_the_reason_and_touches_nothing_in_kimai(docstatus):
+	target = wanted(ordered(Order(docstatus, foreign=True)), [Group.NUMBERS])
+
+	outcome = plan(target, held(order_number="PO 1", order_date=ORDERED), {})
+
+	assert outcome.send == {Field.NUMBER: "PROJ-0001"}
+	assert outcome.blocked == (
+		Blocked(Field.ORDER_NUMBER, None, project_fields.ORDER_OF_OTHER_COMPANY),
+		Blocked(Field.ORDER_DATE, None, project_fields.ORDER_OF_OTHER_COMPANY),
+	)
+	# Taking the order off the project is a change, and clears the fields then.
+	assert target.fingerprint != wanted(ordered(None), [Group.NUMBERS]).fingerprint
+
+
+def test_the_order_of_another_company_is_nothing_to_the_other_groups():
+	foreign = ordered(Order(1, foreign=True))
+
+	assert wanted(foreign, [Group.PERIOD]) == wanted(ordered(None), [Group.PERIOD])
+
+
 def test_the_space_around_a_number_counts_no_more_than_in_kimai():
 	target = wanted(ordered(Order(1, "\u00a0PO  4711\u200b\t", ORDERED), " PROJ-0001 "), [Group.NUMBERS])
 
@@ -451,3 +473,21 @@ def test_what_is_planned_arrives_in_kimai_and_leaves_nothing_to_change():
 		stored = client.change_project_fields(project, part)
 	assert (stored.start, stored.end, stored.order_date, stored.order_number) == (None, None, None, None)
 	assert (stored.number, stored.time_budget, stored.budget_type) == ("PROJ-0001", 0, "month")
+
+
+# --- what waited for Kimai ----------------------------------------------------------------------------------------
+
+
+def test_of_a_project_that_was_sent_only_the_fields_that_waited_go_later():
+	source = Source("PROJ-0001", end=LAST, hours=2, order=Order(1, "X" * 51))
+	target = wanted(source, Group)
+	theirs = held(end=FIRST, time_budget=60, budget_named=False)
+
+	outcome = still_due(plan(target, theirs, {}), {Field.NUMBER})
+
+	assert outcome.send == {Field.NUMBER: "PROJ-0001"}
+	assert outcome.parts == ({Field.NUMBER: "PROJ-0001"},)
+	# The order number is held back as before; the hours went when the right was there, and nothing waits for them.
+	assert [(one.field, one.reason) for one in outcome.blocked] == [
+		(Field.ORDER_NUMBER, project_fields.ORDER_NUMBER_TOO_LONG)
+	]
