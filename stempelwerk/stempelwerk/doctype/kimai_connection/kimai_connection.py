@@ -8,15 +8,25 @@ import frappe
 from frappe import _
 from frappe.model.document import Document
 from frappe.model.rename_doc import rename_doc
-from frappe.utils import escape_html
+from frappe.utils import cint, escape_html
 
 from stempelwerk import companies, keys
 from stempelwerk.kimai import messages, site
 from stempelwerk.kimai.client import Access, Answer, ErrorCode, KimaiError
-from stempelwerk.settings_rules import SYNC_SWITCHES, Problem, SyncMode, check, is_kept_token
+from stempelwerk.mapping import site as mapping_site
+from stempelwerk.settings_rules import (
+	PROJECT_FIELD_SWITCHES,
+	SYNC_PROJECTS,
+	SYNC_SWITCHES,
+	Problem,
+	SyncMode,
+	check,
+	is_kept_token,
+)
 from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import HIDE
 from stempelwerk.stempelwerk.doctype.stempelwerk_release import stempelwerk_release
 from stempelwerk.sync import hooks
+from stempelwerk.sync.project_fields import Group
 from stempelwerk.timesheet_fields import (
 	COMPANY,
 	ENTRY_KEY,
@@ -32,6 +42,7 @@ DOCTYPE = "Kimai Connection"
 OWN_FIELDS = ("connection_id", "instance_id", "last_fetch", "last_outcome")
 RENAMING = "stempelwerk_company_renamed"
 MOVING = "stempelwerk_connection_moving"
+SWITCHING = "stempelwerk_project_fields_on"
 
 
 class KimaiConnection(Document):
@@ -65,6 +76,9 @@ class KimaiConnection(Document):
 		sync_create: DF.Check
 		sync_customers: DF.Check
 		sync_hide: DF.Check
+		sync_project_hours: DF.Check
+		sync_project_numbers: DF.Check
+		sync_project_period: DF.Check
 		sync_projects: DF.Check
 		sync_update: DF.Check
 	# end: auto-generated types
@@ -80,6 +94,7 @@ class KimaiConnection(Document):
 		self.provider = keys.KIMAI
 		before = self.get_doc_before_save()
 		self._keep_own_fields(before)
+		self._check_project_fields(before)
 		checked = check(
 			enabled=bool(self.enabled),
 			address=self.kimai_url,
@@ -411,6 +426,22 @@ class KimaiConnection(Document):
 		if not self.connection_id:
 			self.connection_id = frappe.generate_hash(length=10)
 
+	def _check_project_fields(self, before):
+		"""Refuse a switch of the project fields that goes on, whoever saves the document: the form, the REST API and an
+		import alike. From then on the fields of Kimai are overwritten and emptied, so a person sees which ones first,
+		and only switch_project_fields_on, called for the plan a person confirmed, lets one through. Going off changes
+		nothing in Kimai and is left to every save."""
+		for fieldname in PROJECT_FIELD_SWITCHES.values():
+			# Read as Frappe stores it: a request may send a tick as text.
+			if not cint(self.get(fieldname)) or (before and before.get(fieldname)):
+				continue
+			if frappe.flags.get(SWITCHING) != (self.name, fieldname):
+				frappe.throw(
+					_(
+						"Switch the project fields on with the button in the section Project fields in Kimai: it shows first what changes in Kimai."
+					)
+				)
+
 	def _shared_instance(self, *, for_update: bool = False) -> str | None:
 		"""The id another connection to the same Kimai has already. `for_update` sees one that was saved since this
 		transaction began, too, and lets no further one be saved until this one is."""
@@ -424,6 +455,39 @@ class KimaiConnection(Document):
 			if other.instance_id and keys.same_instance(other.kimai_url, self.kimai_url):
 				return other.instance_id
 		return None
+
+
+def switch_project_fields_on(company: str, group: Group) -> int:
+	"""Switch a group of project fields on in the connection of a company, and answer how many released projects were
+	noted for the next run. The one way to do it (KimaiConnection._check_project_fields), for the plan a person
+	confirmed; it checks neither the plan nor the role of the caller, only the right to change the connection.
+
+	Every project of the connection is held against Kimai anew, also when the group is on already: the plan said
+	what changes there, and an earlier checksum would keep a project from being looked at."""
+	fieldname = Group(group).switch
+	doc = _permitted(company, "write")
+	if not doc.get(SYNC_PROJECTS):
+		frappe.throw(_('Switch "Sync released projects" on first: without it no project goes to Kimai.'))
+	doc.set(fieldname, 1)
+	frappe.flags[SWITCHING] = (doc.name, fieldname)
+	try:
+		doc.save()
+	finally:
+		frappe.flags.pop(SWITCHING, None)
+	mapping_site.forget_fields_sent(doc.name)
+	return hooks.note_released(doc.name, "Project")
+
+
+def switch_project_fields_off(company: str, group: Group) -> bool:
+	"""Switch a group of project fields off in the connection of a company, and answer whether it was on. Kimai keeps
+	the values it has."""
+	fieldname = Group(group).switch
+	doc = _permitted(company, "write")
+	if not doc.get(fieldname):
+		return False
+	doc.set(fieldname, 0)
+	doc.save()
+	return True
 
 
 @frappe.whitelist()

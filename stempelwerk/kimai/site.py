@@ -167,6 +167,21 @@ def sync_on(company: str, doctype: str) -> bool:
 	)
 
 
+def project_field_groups(company: str) -> frozenset:
+	"""The groups of project fields (stempelwerk.sync.project_fields.Group) the connection of a company sends, as last
+	saved. Without a connection, none."""
+	import frappe
+
+	from stempelwerk import settings_rules
+	from stempelwerk.sync.project_fields import Group
+
+	switches = settings_rules.PROJECT_FIELD_SWITCHES
+	stored = frappe.db.get_value(CONNECTION, company, list(switches.values()), as_dict=True) or {}
+	return frozenset(
+		Group(group) for group, fieldname in switches.items() if settings_rules.kind_on(stored.get(fieldname))
+	)
+
+
 def released(company: str, doctype: str, record: str) -> bool:
 	"""Whether a record goes to the Kimai of a company by its own release (settings_rules.is_released). A project
 	belongs to one company, so a release for another one counts for nothing, and so does one of a customer that is

@@ -287,6 +287,17 @@ SYNC_SWITCHES: Mapping[str, str] = MappingProxyType(
 	{"Customer": SYNC_CUSTOMERS, "Project": SYNC_PROJECTS, "Activity Type": SYNC_ACTIVITY_TYPES}
 )
 
+# The switches of the fields of a project beyond its name, by the group of fields each one sends
+# (stempelwerk.sync.project_fields.Group). Each ships switched off, and a person sees what it changes in Kimai before it
+# goes on (KimaiConnection._check_project_fields).
+PROJECT_FIELD_SWITCHES: Mapping[str, str] = MappingProxyType(
+	{
+		"period": "sync_project_period",
+		"hours": "sync_project_hours",
+		"numbers": "sync_project_numbers",
+	}
+)
+
 
 # The switches of the actions of the master data sync, in the same section: whether it creates records in Kimai,
 # changes the name of a record and the customer of a project there, and hides and shows records there. The names

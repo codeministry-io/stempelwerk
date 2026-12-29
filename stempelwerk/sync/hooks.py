@@ -51,18 +51,20 @@ def note_for(company: str, doctype: str, record: str) -> None:
 	run.queue(company)
 
 
-def note_released(company: str, doctype: str) -> None:
-	"""Note every record of a kind that is released for the connection of a company. A record Kimai holds as it is
-	sends nothing: the run compares it with what was sent last."""
+def note_released(company: str, doctype: str) -> int:
+	"""Note every record of a kind that is released for the connection of a company, and answer how many there are. A
+	record Kimai holds as it is sends nothing: the run compares it with what was sent last."""
 	import frappe
 
-	for record in frappe.get_all(
+	records = frappe.get_all(
 		"Stempelwerk Release",
 		filters={"company": company, "reference_doctype": doctype},
 		pluck="reference_name",
 		order_by="reference_name asc",
-	):
+	)
+	for record in records:
 		note_for(company, doctype, record)
+	return len(records)
 
 
 def _concerned(doctype: str, record: str) -> list[str]:

@@ -692,3 +692,12 @@ Another company uses this Kimai too. Only someone who may see all of its connect
 "The customer of the project belongs to another connection to this Kimai, so the project is not sent under it. Give the project another customer, or move the customer to the list of this connection.","Der Kunde des Projekts gehört zu einer anderen Verbindung zu diesem Kimai, deshalb wird das Projekt nicht unter ihm gesendet. Geben Sie dem Projekt einen anderen Kunden oder verschieben Sie den Kunden auf die Liste dieser Verbindung."
 Sent Fields Fingerprint,Fingerabdruck der gesendeten Felder
 "A checksum of the period, the hours and the numbers of a project the master data sync last sent for this row, by which Stempelwerk sees whether they have anything new for Kimai. Empty while none were sent.","Eine Prüfsumme über Zeitraum, Stunden und Nummern eines Projekts, die der Stammdaten-Sync für diese Zeile zuletzt gesendet hat. Daran erkennt Stempelwerk, ob es dazu etwas Neues für Kimai gibt. Leer, solange keine gesendet wurden."
+Project fields in Kimai,Projektfelder in Kimai
+Send the period of a project,Zeitraum eines Projekts senden
+The expected start and end date of a project go to Kimai as its start and end.,Das erwartete Start- und Enddatum eines Projekts gehen als Beginn und Ende nach Kimai.
+Send the hours budget of a project,Stundenkontingent eines Projekts senden
+"The hours budget of a project goes to Kimai, for the whole project or per month.","Das Stundenkontingent eines Projekts geht nach Kimai, für das ganze Projekt oder je Monat."
+Send the numbers of a project,Nummern eines Projekts senden
+The number of a project and the number and date of the customer's order go to Kimai.,Die Nummer eines Projekts sowie Nummer und Datum der Bestellung des Kunden gehen nach Kimai.
+Switch the project fields on with the button in the section Project fields in Kimai: it shows first what changes in Kimai.,"Schalten Sie die Projektfelder mit der Schaltfläche im Abschnitt „Projektfelder in Kimai“ ein: Sie zeigt zuerst, was sich in Kimai ändert."
+"Switch ""Sync released projects"" on first: without it no project goes to Kimai.",Schalten Sie zuerst „Freigegebene Projekte syncen“ ein: Ohne diesen Schalter geht kein Projekt nach Kimai.
