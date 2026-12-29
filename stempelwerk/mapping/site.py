@@ -33,6 +33,7 @@ DOCTYPE = "Kimai Mapping"
 APPLIED_FLAG = "stempelwerk_applied"
 _SAVEPOINT = "stempelwerk_apply_mapping"
 _MOVED_SAVEPOINT = "stempelwerk_employee_moved"
+_MOVED_TITLE = "Stempelwerk employee moved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,40 +200,59 @@ def employee_moved(doc, method=None) -> None:
 	before = doc.get_doc_before_save()
 	if before is None or before.company == doc.company:
 		return
-	# Those of the new company too: an employee who comes back maps the drafts there again.
-	connected = [connection.company for connection in kimai_site.connections()]
-	rows = frappe.get_all(
-		DOCTYPE,
-		filters={"company": ["in", connected], "kind": MappingKind.USER.value, "target": doc.name},
-		fields=["company", "kimai_id"],
-		order_by="company asc, kimai_id asc",
-	)
+	try:
+		# Those of the new company too: an employee who comes back maps the drafts there again.
+		connected = [connection.company for connection in kimai_site.connections()]
+		rows = frappe.get_all(
+			DOCTYPE,
+			filters={"company": ["in", connected], "kind": MappingKind.USER.value, "target": doc.name},
+			fields=["company", "kimai_id"],
+			order_by="company asc, kimai_id asc",
+		)
+	except kimai_site.queue_timeout():
+		raise
+	except Exception:
+		frappe.log_error(title=_MOVED_TITLE)
+		return
 	for row in rows:
-		frappe.db.savepoint(_MOVED_SAVEPOINT)
-		try:
-			apply_mapping(row.company, MappingKind.USER, row.kimai_id)
-		except kimai_site.queue_timeout():
-			raise
-		except Exception:
-			frappe.db.rollback(save_point=_MOVED_SAVEPOINT)
-			frappe.log_error(title="Stempelwerk employee moved")
-			continue
-		frappe.db.release_savepoint(_MOVED_SAVEPOINT)
+		_beside_the_save(lambda row=row: apply_mapping(row.company, MappingKind.USER, row.kimai_id))
 	left = {row.company for row in rows} - {doc.company}
 	if left:
-		frappe.db.set_value(
-			"Timesheet",
-			{
-				"docstatus": 0,
-				PROVIDER: KIMAI,
-				COMPANY: ["in", sorted(left)],
-				KIMAI_ID: ["is", "set"],
-				"employee": doc.name,
-				STATE: State.MAPPED.value,
-			},
-			{STATE: State.UNMAPPED.value, MISSING_PART: EMPLOYEE_OF_OTHER_COMPANY},
-			update_modified=False,
+		_beside_the_save(
+			lambda: frappe.db.set_value(
+				"Timesheet",
+				{
+					"docstatus": 0,
+					PROVIDER: KIMAI,
+					COMPANY: ["in", sorted(left)],
+					KIMAI_ID: ["is", "set"],
+					"employee": doc.name,
+					STATE: State.MAPPED.value,
+				},
+				{STATE: State.UNMAPPED.value, MISSING_PART: EMPLOYEE_OF_OTHER_COMPANY},
+				update_modified=False,
+			)
 		)
+
+
+def _beside_the_save(step) -> None:
+	"""Do one step of `employee_moved`. What goes wrong takes back this step alone and goes to the Error Log. After a
+	deadlock the database has no savepoint left to go back to, as it took back the save as well, and that error passes:
+	the save is lost, and whoever saved has to know."""
+	import frappe
+
+	from stempelwerk.kimai import site as kimai_site
+
+	frappe.db.savepoint(_MOVED_SAVEPOINT)
+	try:
+		step()
+	except kimai_site.queue_timeout():
+		raise
+	except Exception:
+		frappe.db.rollback(save_point=_MOVED_SAVEPOINT)
+		frappe.log_error(title=_MOVED_TITLE)
+		return
+	frappe.db.release_savepoint(_MOVED_SAVEPOINT)
 
 
 def _affected(name: str, state: object, missing_part: object, stale: StaleReason | None) -> Affected | None:

@@ -186,27 +186,34 @@ class Blocked:
 @dataclass(frozen=True, slots=True)
 class Plan:
 	"""What becomes of the wanted fields of one project: `allowed` are the values Kimai can take, `changes` those of
-	them Kimai does not hold yet, and `blocked` the fields that cannot go."""
+	them Kimai does not hold yet, and `blocked` the fields that cannot go. `kept` are the dates among the blocked ones
+	with the value Kimai holds: a request that names another date names them too, so that none moves (_PARTS)."""
 
 	allowed: tuple[tuple[Field, Value], ...]
 	changes: tuple[Change, ...]
 	blocked: tuple[Blocked, ...]
+	kept: tuple[tuple[Field, Value], ...] = ()
+
+	@property
+	def _named(self) -> dict[Field, Value]:
+		allowed = dict(self.allowed)
+		return allowed | dict(self.kept) if allowed.keys() & set(_PARTS[0]) else allowed
 
 	@property
 	def send(self) -> dict[Field, Value]:
 		"""The fields of the one request, for `KimaiClient.change_project_fields`; empty when Kimai holds everything
 		already and no request is needed. As soon as one field differs, every allowed one is named, the dates that
 		did not change among them (_PARTS)."""
-		return dict(self.allowed) if self.changes else {}
+		return self._named if self.changes else {}
 
 	@property
 	def parts(self) -> tuple[dict[Field, Value], ...]:
 		"""The same fields in requests of their own, for the case that Kimai refused `send`: Kimai takes all fields of
 		a request or none, so one refused field would keep the others away. A part Kimai holds already is left out."""
-		allowed = dict(self.allowed)
+		named = self._named
 		changed = {change.field for change in self.changes}
 		return tuple(
-			{field: allowed[field] for field in part if field in allowed}
+			{field: named[field] for field in part if field in named}
 			for part in _PARTS
 			if changed.intersection(part)
 		)
@@ -268,6 +275,7 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 		blocked=tuple(
 			Blocked(field, values[field], reason) for field, reason in reasons.items() if reason is not None
 		),
+		kept=tuple((field, _held(held, field)) for field in _PARTS[0] if reasons.get(field) is not None),
 	)
 
 

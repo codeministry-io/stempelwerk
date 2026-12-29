@@ -16,6 +16,7 @@ the values once the sync has created it or taken over the project of its name.
 Frappe is imported inside the functions, so the package stays importable without a bench."""
 
 import dataclasses
+import functools
 import hashlib
 import json
 from collections.abc import Callable
@@ -99,7 +100,9 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 	projects = _released(company)
 	mapped = _mapped(company)
 	sources = project_sources.sources(name for name in projects if name in mapped)
-	records = {record.id: record for record in site.client(company).projects()}
+	client = site.client(company)
+	records = {record.id: record for record in client.projects()}
+	customers = functools.cache(client.customers)
 	numbers = project_fields.numbers_held(records.values())
 	changes: list[ProjectFieldChange] = []
 	blocked: list[ProjectFieldBlocked] = []
@@ -122,7 +125,7 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 		elif held is None:
 			reason = run.KIMAI_RECORD_GONE
 		else:
-			reason = run.refused_before_fields(company, record, project.project_name, held)
+			reason = run.refused_before_fields(company, record, project.project_name, held, customers)
 		if not reason:
 			try:
 				wanted = project_fields.wanted(sources[record], groups)

@@ -124,6 +124,7 @@ Frappe is imported inside the functions, so the package stays importable without
 import dataclasses
 import functools
 import time
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -306,6 +307,8 @@ class _State:
 	refusals: dict = field(default_factory=dict)
 	denied: list = field(default_factory=list)
 	left: set = field(default_factory=set)
+	# Whether the projects of Kimai were read a second time for one that is not among them (`_project_in_kimai`).
+	projects_read_again: bool = False
 	# The project of Kimai whose name, customer and visibility the note at hand settled and whose fields are next.
 	fields: int | None = None
 
@@ -1499,10 +1502,13 @@ def _customer_barred(company: str, customer: str) -> _Unsent | None:
 	return None
 
 
-def refused_before_fields(company: str, record: str, name: object, held) -> str | None:
+def refused_before_fields(
+	company: str, record: str, name: object, held, customers: Callable[[], Iterable]
+) -> str | None:
 	"""Why a run would refuse a released project that is mapped to `held`, one of the list of Kimai, before it comes to
 	its period, its hours and its numbers, as the code of the refusal; None when it would come to them. For the plan a
-	person confirms (stempelwerk.sync.project_fields_plan): nothing is asked, sent or written here. It follows `_work`
+	person confirms (stempelwerk.sync.project_fields_plan): nothing is sent or written here, and `customers` reads the
+	customers of Kimai only for a project whose customer has no mapping yet. It follows `_work`
 	and `_update`. That "Change in Kimai" is off is said by the plan as a whole, and what Kimai answers to a change of
 	the project that was never sent cannot be known."""
 	import frappe
@@ -1525,7 +1531,7 @@ def refused_before_fields(company: str, record: str, name: object, held) -> str 
 		values = frappe.db.get_value(doctype, customer, [NAME_FIELDS[doctype], "disabled"], as_dict=True)
 		if values and values.disabled:
 			return CUSTOMER_DISABLED
-		if not values or rules.name_problem(values[NAME_FIELDS[doctype]]):
+		if not values or not _customer_can_go(company, customer, values[NAME_FIELDS[doctype]], customers):
 			return CUSTOMER_NOT_SYNCED
 	known = _known(company, kind, held.id)
 	# A mapping made by hand says nothing about what Kimai shows; the list does.
@@ -1543,6 +1549,30 @@ def refused_before_fields(company: str, record: str, name: object, held) -> str 
 		):
 			return RECORD_REFUSED
 	return None
+
+
+def _customer_can_go(company: str, customer: str, name: object, customers: Callable[[], Iterable]) -> bool:
+	"""Whether `_send` would take over or create a released customer without a mapping, as far as it can be told without
+	sending it."""
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
+
+	kind = rules.Kind.CUSTOMER
+	if rules.name_problem(name):
+		return False
+	payload = rules.payload(kind, name, visible=True)
+	note = _note_of(company, kind, customer)
+	refused = (REFUSED, RECORD_REFUSED, rules.fingerprint(payload))
+	if note and (note.state, note.error_code, note.sent_fingerprint) == refused:
+		return False
+	elsewhere = _customers_elsewhere(company)
+	found = rules.adoption(
+		payload.name,
+		[(listed.id, listed.name) for listed in customers() if listed.id not in elsewhere],
+		mapped=_mapped_ids(company, kind),
+	)
+	if found.ambiguous:
+		return False
+	return found.kimai_id is not None or site.sync_action(company, settings_rules.SYNC_CREATE)
 
 
 def _customer_unsent(company: str, customer: str) -> _Unsent:
@@ -1862,7 +1892,8 @@ def _with_fields(done: list[Outcome], fields: list[Outcome]) -> list[Outcome]:
 
 def _project_in_kimai(state: _State, kimai_id: int):
 	"""A project as the list of Kimai holds it, or None. A list read earlier in the run is read once more for one that
-	is not in it: a person may have mapped a project that is newer than the list."""
+	is not in it: a person may have mapped a project that is newer than the list. Once a run, however many are missing,
+	or a run whose token no longer sees many of them would spend its time on the list alone."""
 	kind = rules.Kind.PROJECT
 	read_before = kind in state.lists
 
@@ -1870,7 +1901,8 @@ def _project_in_kimai(state: _State, kimai_id: int):
 		return next((one for one in _listed(state, kind) if one.id == kimai_id), None)
 
 	found = listed()
-	if found is None and read_before:
+	if found is None and read_before and not state.projects_read_again:
+		state.projects_read_again = True
 		del state.lists[kind]
 		found = listed()
 	return found

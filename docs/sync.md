@@ -268,7 +268,7 @@ which one comes, the ones that are emptied first, and what cannot go with its re
 (`stempelwerk/sync/project_fields_plan.py`). It writes nothing. Where other groups are on already, their
 differences are shown as well, since the run holds them against Kimai again too. Projects Kimai hides because they are
 out of use are left out: the run sends them no field. A project the run would refuse before its fields, for its name or
-its customer for instance, is named with the reason instead of a change. "Switch on and send" switches the group on for exactly
+for a customer it could not bring to Kimai, is named with the reason instead of a change. "Switch on and send" switches the group on for exactly
 this plan and notes every released project; when anything changed in ERPNext, in Kimai or in the connection since, it
 switches nothing on and asks to look again. No other way switches a group on: a save of the form, REST and an import are
 refused (`stempelwerk/tests/test_project_field_switches.py`). Switching off leaves the values in Kimai as they are.

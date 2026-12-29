@@ -625,7 +625,8 @@ What the client makes of it (`stempelwerk/kimai/records.py`, `stempelwerk/kimai/
 - A 400 raises `record_refused` as for the other changes. `KimaiError.fields` holds the fields that Kimai's answer names,
   and nothing when it names none.
 - To keep the days of a project from moving with the zone of the token's user, a request that names one date names every
-  date the app is to keep. A date the app is not to touch is never sent, so a day kept by hand in Kimai can still move
+  date the app is to keep. One that cannot go, that of another company's order for instance, is named with the day Kimai
+  holds. A date the app is not to touch is never sent, so a day kept by hand in Kimai can still move
   when its project was saved by a user in another time zone.
 
 ## Error answers
