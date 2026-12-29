@@ -315,7 +315,8 @@ def test_the_space_around_a_number_counts_no_more_than_in_kimai():
 	target = wanted(ordered(Order(1, "\u00a0PO  4711\u200b\t", ORDERED), " PROJ-0001 "), [Group.NUMBERS])
 
 	assert dict(target.values)[Field.ORDER_NUMBER] == "PO  4711"
-	assert target.fingerprint == wanted(ordered(), [Group.NUMBERS]).fingerprint
+	trimmed = ordered(Order(1, "PO  4711", ORDERED))
+	assert target.fingerprint == wanted(trimmed, [Group.NUMBERS]).fingerprint
 
 
 def test_an_empty_text_of_kimai_is_no_number():

@@ -13,6 +13,7 @@ What Kimai takes was read at Kimai 2.78.0 (docs/kimai.md, "The period, the hours
 
 import hashlib
 import json
+import unicodedata
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -21,7 +22,7 @@ from enum import StrEnum
 
 from stempelwerk.kimai.client import MONTHLY
 from stempelwerk.kimai.records import KimaiProjectRecord
-from stempelwerk.sync.rules import SyncRuleError
+from stempelwerk.sync.rules import FORBIDDEN_IN_A_NAME, SyncRuleError
 
 
 class Group(StrEnum):
@@ -29,6 +30,7 @@ class Group(StrEnum):
 
 	PERIOD = "period"
 	HOURS = "hours"
+	NUMBERS = "numbers"
 
 	@property
 	def switch(self) -> str:
@@ -43,6 +45,9 @@ class Field(StrEnum):
 	END = "end"
 	TIME_BUDGET = "timeBudget"
 	BUDGET_TYPE = "budgetType"
+	NUMBER = "number"
+	ORDER_NUMBER = "orderNumber"
+	ORDER_DATE = "orderDate"
 
 
 # The attribute of a KimaiProjectRecord that holds each field.
@@ -51,18 +56,26 @@ _HELD = {
 	Field.END: "end",
 	Field.TIME_BUDGET: "time_budget",
 	Field.BUDGET_TYPE: "budget_type",
+	Field.NUMBER: "number",
+	Field.ORDER_NUMBER: "order_number",
+	Field.ORDER_DATE: "order_date",
 }
 
 # What is sent together when Kimai refused all fields at once and each is tried on its own. The dates stay together:
 # Kimai keeps one time zone for all dates of a project, that of the one set last, so a request that names one of them
 # could move the others by a day (src/Entity/Project.php:283-365 at 2.78.0). An end is also checked against the start.
 _PARTS = (
-	(Field.START, Field.END),
+	(Field.START, Field.END, Field.ORDER_DATE),
 	(Field.TIME_BUDGET, Field.BUDGET_TYPE),
+	(Field.NUMBER,),
+	(Field.ORDER_NUMBER,),
 )
 
 # The most hours Kimai takes, in seconds (src/Entity/BudgetTrait.php:38 at 2.78.0).
 TIME_BUDGET_MAX = 2145600000
+# The most characters of the two numbers (src/Entity/Project.php:186 and 77 at 2.78.0).
+NUMBER_MAX = 10
+ORDER_NUMBER_MAX = 50
 
 # A value of ERPNext that is not of the kind its field has, as the code of a SyncRuleError.
 VALUE_UNREADABLE = "project_value_unreadable"
@@ -71,20 +84,36 @@ VALUE_UNREADABLE = "project_value_unreadable"
 END_BEFORE_START = "end_before_start"
 HOURS_OUT_OF_RANGE = "hours_out_of_range"
 TIME_RIGHT_MISSING = "time_right_missing"
+NUMBER_TOO_LONG = "number_too_long"
+NUMBER_CHARACTERS = "number_characters"
+NUMBER_TAKEN = "number_taken"
+ORDER_NUMBER_TOO_LONG = "order_number_too_long"
 
 type Value = date | str | int | None
 
 
 @dataclass(frozen=True, slots=True)
+class Order:
+	"""The Sales Order a project of ERPNext is linked to: its docstatus, and the number and the date of the order of
+	the customer."""
+
+	docstatus: int
+	po_no: str | None = None
+	po_date: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Source:
 	"""A project of ERPNext as far as these fields need it: its name, which is its number, its expected start and
-	end, and its budget of hours, None or 0 for none, for the whole project or `monthly`."""
+	end, its budget of hours, None or 0 for none, for the whole project or `monthly`, and the order it is linked
+	to."""
 
 	name: str
 	start: date | None = None
 	end: date | None = None
 	hours: Decimal | float | None = None
 	monthly: bool = False
+	order: Order | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,7 +211,25 @@ def wanted(source: Source, groups: Iterable[Group]) -> Wanted:
 		# keep there by hand (src/Entity/BudgetTrait.php:105-113 at 2.78.0).
 		if seconds:
 			values[Field.BUDGET_TYPE] = MONTHLY if source.monthly else None
+	if Group.NUMBERS in on:
+		values[Field.NUMBER] = _text(source.name)
+		if values[Field.NUMBER] is None:
+			# Every project of ERPNext has a name, so none is a mistake and no reason to clear the number of Kimai.
+			raise SyncRuleError(VALUE_UNREADABLE)
+		order = source.order if _submitted(source.order) else None
+		values[Field.ORDER_NUMBER] = _text(order.po_no) if order else None
+		values[Field.ORDER_DATE] = _date(order.po_date) if order else None
 	return Wanted(tuple(values.items()))
+
+
+def numbers_held(projects: Iterable[KimaiProjectRecord]) -> dict[str, set[int]]:
+	"""The ids of the projects of Kimai by the number they have, for `plan`. Kimai compares without regard to case
+	(config/packages/doctrine.yaml:20 at 2.78.0, utf8mb4_unicode_ci), so the numbers are folded here."""
+	found: dict[str, set[int]] = {}
+	for project in projects:
+		if project.number:
+			found.setdefault(project.number.casefold(), set()).add(project.id)
+	return found
 
 
 def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collection[int]]) -> Plan:
@@ -217,6 +264,12 @@ def _reason(
 			start, end = values[Field.START], values[Field.END]
 			# Neither of the two is known to be the right one, so none goes (ProjectValidator.php:48-54).
 			return END_BEFORE_START if start and end and end < start else None
+		case Field.NUMBER:
+			return _number_reason(values[field], held, numbers)
+		case Field.ORDER_NUMBER:
+			return ORDER_NUMBER_TOO_LONG if len(values[field] or "") > ORDER_NUMBER_MAX else None
+		case Field.ORDER_DATE:
+			return None
 		case _:
 			# Without the right Kimai knows neither field and refuses the whole request (EntityFormTrait.php:28-55).
 			if not held.budget_named:
@@ -224,8 +277,24 @@ def _reason(
 			return None if 0 <= values[Field.TIME_BUDGET] <= TIME_BUDGET_MAX else HOURS_OUT_OF_RANGE
 
 
+def _number_reason(
+	number: str, held: KimaiProjectRecord, numbers: Mapping[str, Collection[int]]
+) -> str | None:
+	if len(number) > NUMBER_MAX:
+		return NUMBER_TOO_LONG
+	# The rule of the names holds for this number and not for that of the order
+	# (src/Validator/Constraints/NoSpecialCharacters.php and src/Entity/Project.php:185 at 2.78.0).
+	if any(character in number for character in FORBIDDEN_IN_A_NAME):
+		return NUMBER_CHARACTERS
+	# A number the project has already is no change, whoever else has it (ProjectValidator.php:56-68).
+	others = set(numbers.get(number.casefold(), ())) - {held.id}
+	return NUMBER_TAKEN if others and held.number != number else None
+
+
 def _held(record: KimaiProjectRecord, field: Field) -> Value:
-	return getattr(record, _HELD[field])
+	value = getattr(record, _HELD[field])
+	# An empty text is as empty as none.
+	return None if value == "" else value
 
 
 def _date(value: object) -> date | None:
@@ -246,3 +315,33 @@ def _seconds(hours: object) -> int:
 	if not exact.is_finite():
 		raise SyncRuleError(VALUE_UNREADABLE)
 	return int((exact * 60).to_integral_value(ROUND_HALF_UP)) * 60
+
+
+def _submitted(order: Order | None) -> bool:
+	"""Only a submitted order counts: a draft may still change and a cancelled one is none any more."""
+	if order is None:
+		return False
+	# Frappe hands out its own kind of int, so isinstance() here.
+	if not isinstance(order.docstatus, int) or isinstance(order.docstatus, bool):
+		raise SyncRuleError(VALUE_UNREADABLE)
+	return order.docstatus == 1
+
+
+def _text(value: object) -> str | None:
+	"""A text without the space around it, None when nothing is left. What counts as space is what the forms of Kimai
+	take off, or a number would differ from the stored one for ever: separators, control and format characters
+	(StringUtil::trim of Symfony form 6.4.53)."""
+	if value is None:
+		return None
+	if not isinstance(value, str):
+		raise SyncRuleError(VALUE_UNREADABLE)
+	start, end = 0, len(value)
+	while start < end and _is_space(value[start]):
+		start += 1
+	while end > start and _is_space(value[end - 1]):
+		end -= 1
+	return value[start:end] or None
+
+
+def _is_space(character: str) -> bool:
+	return unicodedata.category(character) in ("Zs", "Zl", "Zp", "Cc", "Cf")
