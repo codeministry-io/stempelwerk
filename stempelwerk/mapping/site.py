@@ -311,6 +311,55 @@ def note_sent(
 			)
 
 
+def fields_sent(company: str, kimai_id: int) -> str | None:
+	"""The checksum of the period, the hours and the numbers the sync last sent for a project of Kimai
+	(stempelwerk.sync.project_fields.Wanted.fingerprint), or None when it sent none."""
+	import frappe
+
+	return (
+		frappe.db.get_value(
+			DOCTYPE,
+			{"company": company, "kind": MappingKind.PROJECT.value, "kimai_id": kimai_id},
+			"sent_fields_fingerprint",
+		)
+		or None
+	)
+
+
+def note_fields_sent(company: str, kimai_id: int, fingerprint: str | None) -> None:
+	"""Keep on the mapping of a project the checksum of the period, the hours and the numbers that were sent, apart from
+	that of the record (`note_sent`), and past the controller like that one. A connection that maps the same project
+	of the same Kimai keeps its own: made equal or taken away, each of the two would send its values after every run
+	of the other."""
+	import frappe
+
+	frappe.db.set_value(
+		DOCTYPE,
+		{"company": company, "kind": MappingKind.PROJECT.value, "kimai_id": kimai_id},
+		"sent_fields_fingerprint",
+		fingerprint or None,
+		update_modified=False,
+	)
+
+
+def forget_fields_sent(company: str) -> None:
+	"""Take the checksum of the sent fields off every project of a connection, so that a run holds each against Kimai
+	again."""
+	import frappe
+
+	frappe.db.set_value(
+		DOCTYPE,
+		{
+			"company": company,
+			"kind": MappingKind.PROJECT.value,
+			"sent_fields_fingerprint": ["is", "set"],
+		},
+		"sent_fields_fingerprint",
+		None,
+		update_modified=False,
+	)
+
+
 def save_mapping(request: MappingRequest) -> MapResult:
 	"""Save the Kimai Mapping record of the request and apply it to every open entry of the same Kimai thing, so
 	those entries are resolved without a new fetch; answer the record, what applying it counted and each Timesheet

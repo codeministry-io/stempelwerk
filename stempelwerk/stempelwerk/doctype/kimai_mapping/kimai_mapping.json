@@ -16,7 +16,8 @@
   "provider",
   "mapping_key",
   "hidden_in_kimai",
-  "sent_fingerprint"
+  "sent_fingerprint",
+  "sent_fields_fingerprint"
  ],
  "fields": [
   {
@@ -114,6 +115,14 @@
    "read_only": 1,
    "no_copy": 1,
    "description": "A checksum of what the master data sync last knew Kimai to hold for this row, by which Stempelwerk sees whether a saved record has anything new for Kimai. Empty for a row made by hand."
+  },
+  {
+   "fieldname": "sent_fields_fingerprint",
+   "fieldtype": "Data",
+   "label": "Sent Fields Fingerprint",
+   "read_only": 1,
+   "no_copy": 1,
+   "description": "A checksum of the period, the hours and the numbers of a project the master data sync last sent for this row, by which Stempelwerk sees whether they have anything new for Kimai. Empty while none were sent."
   }
  ],
  "index_web_pages_for_search": 0,
