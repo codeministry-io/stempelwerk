@@ -14,7 +14,7 @@ from collections.abc import Mapping
 
 import frappe
 
-from stempelwerk import timesheet_fields
+from stempelwerk import project_fields, timesheet_fields
 
 APP = "stempelwerk"
 MODULE = "Stempelwerk"
@@ -83,6 +83,7 @@ TRACES = (
 # so they are tested without a bench.
 CUSTOM_FIELDS: dict[str, tuple[Mapping, ...]] = {
 	timesheet_fields.DOCTYPE: timesheet_fields.FIELDS,
+	project_fields.DOCTYPE: project_fields.FIELDS,
 }
 
 

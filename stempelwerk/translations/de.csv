@@ -701,3 +701,7 @@ Send the numbers of a project,Nummern eines Projekts senden
 The number of a project and the number and date of the customer's order go to Kimai.,Die Nummer eines Projekts sowie Nummer und Datum der Bestellung des Kunden gehen nach Kimai.
 Switch the project fields on with the button in the section Project fields in Kimai: it shows first what changes in Kimai.,"Schalten Sie die Projektfelder mit der Schaltfläche im Abschnitt „Projektfelder in Kimai“ ein: Sie zeigt zuerst, was sich in Kimai ändert."
 "Switch ""Sync released projects"" on first: without it no project goes to Kimai.",Schalten Sie zuerst „Freigegebene Projekte syncen“ ein: Ohne diesen Schalter geht kein Projekt nach Kimai.
+Hours Budget,Stundenkontingent
+The hours planned for this project. They go to Kimai when its Kimai connection sends the hours budget.,"Die für dieses Projekt geplanten Stunden. Sie gehen nach Kimai, wenn seine Kimai-Verbindung das Stundenkontingent überträgt."
+Per Month,Je Monat
+The hours budget counts for each month instead of the whole project.,Das Stundenkontingent gilt für jeden Monat statt für das ganze Projekt.
