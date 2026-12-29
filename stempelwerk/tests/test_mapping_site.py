@@ -193,3 +193,39 @@ class MappingSiteTest(FetchCase):
 		self.assertEqual(doc.modified, before.modified)
 		self.assertEqual(doc.get(STATE), State.MAPPED)
 		self.assertEqual(doc.time_logs[0].project, self.project)
+
+	# --- what was sent of the period, the hours and the numbers of a project ----------------------------------------
+
+	def fingerprints(self, kimai_id: int, company: str | None = None) -> tuple:
+		return frappe.db.get_value(
+			mapping_site.DOCTYPE,
+			{"company": company or self.company, "kind": "Project", "kimai_id": kimai_id},
+			["sent_fingerprint", "sent_fields_fingerprint"],
+		)
+
+	def test_the_fingerprint_of_the_fields_and_that_of_the_record_do_not_touch_each_other(self):
+		project = self.kimai_project
+		self.assertIsNone(mapping_site.fields_sent(self.company, project))
+
+		mapping_site.note_fields_sent(self.company, project, "a" * 64)
+		self.assertEqual(self.fingerprints(project), (None, "a" * 64))
+		self.assertEqual(mapping_site.fields_sent(self.company, project), "a" * 64)
+
+		mapping_site.note_sent(self.company, "Project", project, "Invented", "b" * 64, hidden=False)
+		self.assertEqual(self.fingerprints(project), ("b" * 64, "a" * 64))
+
+	def test_forgetting_the_fields_takes_those_of_every_project_of_the_connection_and_nothing_else(self):
+		project = self.kimai_project
+		other = site_data.second_company()
+		site_data.connection(other, kimai_url="https://other-kimai.example.com")
+		mapping_site.write_synced(
+			other, "Project", project, "Invented", site_data.project("Invented Other Project", company=other)
+		)
+		mapping_site.note_sent(self.company, "Project", project, "Invented", "b" * 64, hidden=False)
+		for company in (self.company, other):
+			mapping_site.note_fields_sent(company, project, "a" * 64)
+
+		mapping_site.forget_fields_sent(self.company)
+
+		self.assertEqual(self.fingerprints(project), ("b" * 64, None))
+		self.assertEqual(self.fingerprints(project, other)[1], "a" * 64)

@@ -1,5 +1,6 @@
-"""What the master data sync keeps on a Kimai Mapping row, "Sent Fingerprint" and "Hidden in Kimai", is written by
-the sync alone: a person who may create or change rows cannot set either, through the form or through the API.
+"""What the master data sync keeps on a Kimai Mapping row, "Sent Fingerprint", "Sent Fields Fingerprint" and "Hidden in
+Kimai", is written by the sync alone: a person who may create or change rows cannot set any of them, through the form
+or through the API.
 
 Frappe does not hold a value back because its field is read only. `read_only` is a property of the form: on the
 server `Document._validate` (frappe/model/document.py:1066 at v16.61.0) and `validate_set_only_once` (line 1141)
@@ -122,3 +123,33 @@ class SyncFieldsOfAMappingTest(IntegrationTestCase):
 
 		self.assertEqual(self.stored(f"{self.connection_id}-Customer-{kimai_id}"), (SENT, 1))
 		self.assertTrue(hooks.synced(self.company, "Customer", self.customer))
+
+	def fields_sent(self, name: str) -> str | None:
+		return frappe.db.get_value(DOCTYPE, name, "sent_fields_fingerprint")
+
+	def test_nobody_gives_a_row_the_fingerprint_of_the_fields_or_takes_it_away(self):
+		kimai_id = fresh_id()
+		frappe.set_user(self.manager)
+		values = {"doctype": DOCTYPE, "company": self.company, "kind": "Project", "kimai_id": kimai_id}
+		name = client.insert({**values, "target": self.project(), "sent_fields_fingerprint": FORGED})["name"]
+		self.assertIsNone(self.fields_sent(name))
+		client.set_value(DOCTYPE, name, "sent_fields_fingerprint", FORGED)
+		self.assertIsNone(self.fields_sent(name))
+
+		site.note_fields_sent(self.company, kimai_id, SENT)
+		for value in (FORGED, ""):
+			client.set_value(DOCTYPE, name, "sent_fields_fingerprint", value)
+			self.assertEqual(self.fields_sent(name), SENT)
+
+	def test_a_row_that_is_pointed_at_another_project_has_sent_no_fields(self):
+		kimai_id = fresh_id()
+		site.write_synced(self.company, "Project", kimai_id, "Invented Project In Kimai", self.project())
+		site.note_fields_sent(self.company, kimai_id, SENT)
+		name = f"{self.connection_id}-Project-{kimai_id}"
+
+		client.set_value(DOCTYPE, name, "target", self.project("Kimai Mapping Sync Fields Other Project"))
+
+		self.assertIsNone(self.fields_sent(name))
+
+	def project(self, name: str = "Kimai Mapping Sync Fields Project") -> str:
+		return site_data.project(name=name, customer=self.customer, company=self.company)
