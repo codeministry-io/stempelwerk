@@ -578,7 +578,8 @@ that person holds on Kimai Mapping (`write_synced` in `stempelwerk/mapping/site.
 "Check Connection", "Choose Kimai customers" and "Move to a new Kimai address" on the form of a connection are open to
 whoever may write it. "Reconcile master data with Kimai", "Sync master data now" and switching the period, the hours and
 the numbers of the projects on or off on the same form are for the System Manager alone, although the Accounts Manager
-may write the connection.
+may write the connection. Switching a group off changes nothing in Kimai, so a save over the API by anyone who may write
+the connection does that too.
 
 Releasing a record and withdrawing a release, in a list, on a record or over the API, need one of the four roles of the
 pages and the right to change that very record. Someone who makes or deletes a Stempelwerk Release in its own list needs
