@@ -2,9 +2,11 @@
 their company with their token, every row of the app belongs to it, a second run changes nothing, and what cannot be
 carried over with certainty stops the migration instead of being guessed. All data is invented."""
 
+import ast
 import contextlib
 import io
 import json
+import re
 from pathlib import Path
 from unittest.mock import patch
 
@@ -226,6 +228,32 @@ class MigrationTest(MigrationCase):
 		frappe.db.set_single_value("Global Defaults", "default_company", self.company)
 		self.migrate()
 		self.assertEqual(frappe.db.count(CONNECTION), 0)
+		self.assertEqual(len(self.reports()), 1)
+
+	def test_the_report_about_a_company_that_is_gone_names_the_steps_that_help(self):
+		self.used_site()
+		self.settings(company="Invented Company That Is Gone")
+		self.migrate()
+		(report,) = self.reports()
+		self.assertIn("Invented Company That Is Gone", report)
+		# The default company is not asked here, and the form of the old settings is open to nobody any more.
+		self.assertNotIn("default company", report)
+
+		steps = re.findall(r'bench --site <site> execute (\S+)(?: --args "([^"]*)")?', report)
+		self.assertEqual(len(steps), 2)
+		for method, args in steps:
+			# As bench does it (execute, frappe/commands/utils.py at v16.68.0): what stands on `frappe.db` is no
+			# function of a module and is looked up on the connection.
+			call = (
+				getattr(frappe.db, method.removeprefix("frappe.db."))
+				if method.startswith("frappe.db.")
+				else frappe.get_attr(method)
+			)
+			call(*(ast.literal_eval(args.replace("<company>", self.company)) if args else ()))
+
+		self.assertEqual(self.connection().company, self.company)
+		self.assertEqual(self.token(CONNECTION, self.company), TOKEN)
+		self.assertEqual(frappe.db.count(MAPPING, {"company": self.company}), 4)
 		self.assertEqual(len(self.reports()), 1)
 
 	def test_a_site_that_never_used_the_settings_gets_no_connection(self):
