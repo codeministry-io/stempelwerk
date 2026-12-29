@@ -136,6 +136,7 @@ from stempelwerk.sync.result import (
 	FAILED,
 	HIDDEN,
 	JOB_TIMEOUT,
+	MIGRATION_PENDING,
 	NOT_CONFIGURED,
 	SKIPPED,
 	TIME_BUDGET,
@@ -299,7 +300,12 @@ class Withheld(RuntimeError):
 
 
 class _NotConfigured(Exception):
-	"""The connection holds no address or no token to build a client from."""
+	"""There is no client to be had: the connection holds no address or no token, or the migration from 0.3.0 waits.
+	`code` says which."""
+
+	def __init__(self, code: str = NOT_CONFIGURED):
+		super().__init__(code)
+		self.code = code
 
 
 class _Contested(Exception):
@@ -1088,8 +1094,8 @@ def _visibility_first(state: _State, note, kimai_id: int, visible: bool) -> Outc
 		changed = getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, visible)
 	except KimaiError as error:
 		return _change_failed(state, note, kimai_id, error, refused, gone)
-	except _NotConfigured:
-		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	except _NotConfigured as error:
+		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 	mapping_site.note_sent(
 		state.company, kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible
 	)
@@ -1162,8 +1168,8 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 		changed = _change(state, kind, kimai_id, payload, parts)
 	except KimaiError as error:
 		return _change_failed(state, note, kimai_id, error, refused, gone)
-	except _NotConfigured:
-		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	except _NotConfigured as error:
+		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 	held = _held(kind, changed)
 	mapping_site.note_sent(state.company, kind, kimai_id, changed.name, held, hidden=not changed.visible)
 	# Hidden is the change that took the record out of sight; every other one, showing it again among them, is an
@@ -1234,17 +1240,17 @@ def _hide(state: _State, note) -> Outcome:
 			_forget_note(note)
 			return Outcome(kind, record, SKIPPED, KIMAI_RECORD_GONE)
 		return _outage(state, note, code, text)
-	except _NotConfigured:
-		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	except _NotConfigured as error:
+		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 	_forget_note(note)
 	return Outcome(kind, record, HIDDEN)
 
 
 def _outage(state: _State, note, code: str, text: str) -> Outcome:
 	"""A change of a record of Kimai that failed for a reason that says nothing about the record: the note stays
-	pending, and a failure the next note would meet as well ends the run (rules.ends_run, and a connection without an
-	address or a token)."""
-	if code == NOT_CONFIGURED or rules.ends_run(code):
+	pending, and a failure the next note would meet as well ends the run (rules.ends_run, a connection without an
+	address or a token, and a migration that waits)."""
+	if code in (NOT_CONFIGURED, MIGRATION_PENDING) or rules.ends_run(code):
 		state.stopped, state.stopped_text = code, text
 	return _pending(state.company, note.kind, note.record, note, code, text)
 
@@ -1513,10 +1519,10 @@ def _send(
 			# next note as well.
 			state.stopped, state.stopped_text = code, text
 		return _pending(state.company, kind, record, note, code, text)
-	except _NotConfigured:
-		state.stopped = NOT_CONFIGURED
-		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
-		return _pending(state.company, kind, record, note, NOT_CONFIGURED, state.stopped_text)
+	except _NotConfigured as error:
+		state.stopped = error.code
+		state.stopped_text = sync_result.run_text(error.code, _)
+		return _pending(state.company, kind, record, note, error.code, state.stopped_text)
 	# The name as Kimai holds it, which may carry spaces around it that the comparison cut off, and the
 	# fingerprint of what Kimai holds.
 	mapping_site.write_synced(state.company, kind, held.id, held.name, record)
@@ -1632,6 +1638,9 @@ def _client(state: _State):
 	import frappe
 
 	if state.client is None:
+		if site.migration_pending():
+			# The client refuses this as well, but its sentence would read as one about the connection here.
+			raise _NotConfigured(MIGRATION_PENDING)
 		try:
 			state.client = site.client(state.company)
 		except frappe.ValidationError:

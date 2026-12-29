@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from stempelwerk.kimai import messages
+
 type Translate = Callable[[str], str]
 
 # What became of a note in a run.
@@ -31,6 +33,8 @@ FAILED = "failed"
 
 # Why a run ended early, beyond the codes of the client.
 NOT_CONFIGURED = "not_configured"
+# The code the fetch gives the same reason (stempelwerk.kimai.fetch).
+MIGRATION_PENDING = "migration_pending"
 TIME_BUDGET = "time_budget"
 JOB_TIMEOUT = "job_timeout"
 UNEXPECTED = "unexpected_error"
@@ -280,6 +284,8 @@ def run_text(code: object, _: Translate) -> str:
 	match code:
 		case "not_configured":
 			return _("The Kimai address or the API token is missing in the Kimai connection.")
+		case "migration_pending":
+			return messages.migration_pending_text(_)
 		case "time_budget":
 			return _(
 				"The run used up the time of its job and stopped. The records it did not get to stay noted for "
