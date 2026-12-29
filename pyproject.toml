@@ -122,6 +122,7 @@ source = [
   "stempelwerk.kimai.export_rules",
   "stempelwerk.overview.rules",
   "stempelwerk.sync.rules",
+  "stempelwerk.sync.project_fields",
   "stempelwerk.sync.result",
   "stempelwerk.sync.reconcile_rules",
 ]

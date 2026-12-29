@@ -1,0 +1,204 @@
+"""The rules for the period, the hours and the numbers of a project: what Kimai should hold for a project of ERPNext,
+and what of it goes there.
+
+No Frappe import and standard library only, so every decision here is tested without a bench. What decides beforehand
+what a switch would change and the run that sends it both ask `wanted` and `plan`, so a person sees exactly what is
+sent.
+
+The fields come in three groups, each with a switch of the connection. For a group that is switched on ERPNext is
+right: another value of Kimai is replaced, and a field that is empty in ERPNext is emptied in Kimai. The fields of a
+group that is off are neither read nor compared nor sent, and they change no fingerprint.
+
+What Kimai takes was read at Kimai 2.78.0 (docs/kimai.md, "The period, the hours and the numbers of a project")."""
+
+import hashlib
+import json
+from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date
+from enum import StrEnum
+
+from stempelwerk.kimai.records import KimaiProjectRecord
+from stempelwerk.sync.rules import SyncRuleError
+
+
+class Group(StrEnum):
+	"""The fields that are switched on together."""
+
+	PERIOD = "period"
+
+	@property
+	def switch(self) -> str:
+		"""The field of the Kimai Connection that switches the group on."""
+		return f"sync_project_{self.value}"
+
+
+class Field(StrEnum):
+	"""The fields of a project in Kimai, in Kimai's spelling, as `KimaiClient.change_project_fields` takes them."""
+
+	START = "start"
+	END = "end"
+
+
+# The attribute of a KimaiProjectRecord that holds each field.
+_HELD = {
+	Field.START: "start",
+	Field.END: "end",
+}
+
+# What is sent together when Kimai refused all fields at once and each is tried on its own. The dates stay together:
+# Kimai keeps one time zone for all dates of a project, that of the one set last, so a request that names one of them
+# could move the others by a day (src/Entity/Project.php:283-365 at 2.78.0). An end is also checked against the start.
+_PARTS = ((Field.START, Field.END),)
+
+# A value of ERPNext that is not of the kind its field has, as the code of a SyncRuleError.
+VALUE_UNREADABLE = "project_value_unreadable"
+
+# Why a field cannot go to Kimai, as stable codes.
+END_BEFORE_START = "end_before_start"
+
+type Value = date | str | int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+	"""A project of ERPNext as far as these fields need it: its name, which is its number, and its expected start and
+	end."""
+
+	name: str
+	start: date | None = None
+	end: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Wanted:
+	"""What Kimai should hold for a project, for the groups that are switched on: each field with its value, None
+	for an empty one."""
+
+	values: tuple[tuple[Field, Value], ...]
+
+	@property
+	def fingerprint(self) -> str:
+		"""A checksum of the fields and their values: the same for the same values, another one as soon as one of them
+		differs or a group is switched on or off. Kept with the mapping of the project for what was sent, it tells
+		without a request whether there is anything to send. Empty when no group is switched on, otherwise 64
+		characters of lower-case hex."""
+		if not self.values:
+			return ""
+		canonical = json.dumps(
+			{
+				field.value: value.isoformat() if isinstance(value, date) else value
+				for field, value in self.values
+			},
+			sort_keys=True,
+			separators=(",", ":"),
+			ensure_ascii=False,
+		)
+		return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+	"""A field whose value in Kimai is another one than ERPNext wants."""
+
+	field: Field
+	old: Value
+	new: Value
+
+	@property
+	def clears(self) -> bool:
+		"""Whether Kimai loses a value and gets none in its place."""
+		return not self.new
+
+
+@dataclass(frozen=True, slots=True)
+class Blocked:
+	"""A field that cannot go to Kimai with the value ERPNext wants, and why, as one of the codes above."""
+
+	field: Field
+	value: Value
+	reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+	"""What becomes of the wanted fields of one project: `allowed` are the values Kimai can take, `changes` those of
+	them Kimai does not hold yet, and `blocked` the fields that cannot go."""
+
+	allowed: tuple[tuple[Field, Value], ...]
+	changes: tuple[Change, ...]
+	blocked: tuple[Blocked, ...]
+
+	@property
+	def send(self) -> dict[Field, Value]:
+		"""The fields of the one request, for `KimaiClient.change_project_fields`; empty when Kimai holds everything
+		already and no request is needed. As soon as one field differs, every allowed one is named, the dates that
+		did not change among them (_PARTS)."""
+		return dict(self.allowed) if self.changes else {}
+
+	@property
+	def parts(self) -> tuple[dict[Field, Value], ...]:
+		"""The same fields in requests of their own, for the case that Kimai refused `send`: Kimai takes all fields of
+		a request or none, so one refused field would keep the others away. A part Kimai holds already is left out."""
+		allowed = dict(self.allowed)
+		changed = {change.field for change in self.changes}
+		return tuple(
+			{field: allowed[field] for field in part if field in allowed}
+			for part in _PARTS
+			if changed.intersection(part)
+		)
+
+
+def wanted(source: Source, groups: Iterable[Group]) -> Wanted:
+	"""What Kimai should hold for the project `source`, for the groups that are switched on. A value that is not of
+	the kind its field has raises SyncRuleError with VALUE_UNREADABLE; a value Kimai would refuse is still wanted,
+	and `plan` says why it cannot go."""
+	on = set(groups)
+	values: dict[Field, Value] = {}
+	if Group.PERIOD in on:
+		values[Field.START] = _date(source.start)
+		values[Field.END] = _date(source.end)
+	return Wanted(tuple(values.items()))
+
+
+def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collection[int]]) -> Plan:
+	"""What of the wanted fields goes to Kimai, given the project as Kimai holds it and the numbers its projects have
+	(`numbers_held`). The same for what a person is shown beforehand and for the run. After a request the answer of
+	Kimai can be held against the same wanted fields: a change that is left is one Kimai did not store."""
+	values = dict(target.values)
+	reasons = {field: _reason(field, values, held, numbers) for field in values}
+	allowed = tuple((field, value) for field, value in values.items() if reasons[field] is None)
+	return Plan(
+		allowed=allowed,
+		changes=tuple(
+			Change(field, _held(held, field), value)
+			for field, value in allowed
+			if _held(held, field) != value
+		),
+		blocked=tuple(
+			Blocked(field, values[field], reason) for field, reason in reasons.items() if reason is not None
+		),
+	)
+
+
+def _reason(
+	field: Field,
+	values: Mapping[Field, Value],
+	held: KimaiProjectRecord,
+	numbers: Mapping[str, Collection[int]],
+) -> str | None:
+	"""Why this field cannot go, as far as it can be told without a request, or None."""
+	start, end = values[Field.START], values[Field.END]
+	# Neither of the two is known to be the right one, so none goes (ProjectValidator.php:48-54).
+	return END_BEFORE_START if start and end and end < start else None
+
+
+def _held(record: KimaiProjectRecord, field: Field) -> Value:
+	return getattr(record, _HELD[field])
+
+
+def _date(value: object) -> date | None:
+	# type() and not isinstance(): a datetime is a date to Python, and its day depends on a time zone.
+	if value is not None and type(value) is not date:
+		raise SyncRuleError(VALUE_UNREADABLE)
+	return value
