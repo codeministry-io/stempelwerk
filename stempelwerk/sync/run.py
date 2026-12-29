@@ -247,6 +247,8 @@ NOT_RELEASED = "not_released"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
 # A customer that another connection named, or may be naming, while this one took it over (`_claim_customer`).
 CUSTOMER_CONTESTED = "customer_contested"
+# The customer of a project is mapped here and stands in the list of another connection to the same Kimai.
+CUSTOMER_ELSEWHERE = "customer_elsewhere"
 # A record with a mapping whose values are what Kimai holds already: nothing is sent and nothing is reported.
 UNCHANGED = "unchanged"
 # The record of Kimai a mapping names is gone there, and several records of Kimai are mapped to one of ERPNext.
@@ -1302,7 +1304,9 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	run (`_State.along`). With customers switched off the app writes no customer to Kimai, whatever asks for it. A
 	disabled customer is not created in Kimai either, and a customer this run could not send before is not tried a
 	second time. A customer that several customers of Kimai are mapped to, which a person may do by hand, leaves open
-	under which of them the project belongs; none is guessed.
+	under which of them the project belongs; none is guessed. A customer another connection to the same Kimai names is
+	that company's: what is booked under it is imported there, and it alone decides whether Kimai shows it, so no
+	project of this one goes under it.
 
 	Each of these is a refusal of the project, reported once, and none of them is final: the next run asks here
 	again and finds the mapping a person made, the release, the switch, or the customer in use again. Only a customer that failed at an outage leaves the project pending."""
@@ -1311,6 +1315,8 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	mapped = _kimai_ids_of(state.company, rules.Kind.CUSTOMER, customer)
 	if len(mapped) > 1:
 		return _Unsent(CUSTOMER_AMBIGUOUS, True, {"customer": customer, "mapped": mapped})
+	if mapped and mapped[0] in site.customers_named_elsewhere(state.company):
+		return _Unsent(CUSTOMER_ELSEWHERE, True, {"customer": customer, "mapped": mapped})
 	if mapped:
 		_show_customer(state, customer, mapped[0])
 		return mapped[0]

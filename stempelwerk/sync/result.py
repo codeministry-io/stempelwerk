@@ -240,6 +240,12 @@ def record_text(code: object, _: Translate) -> str:
 				"The customer lists of the connections to this Kimai were changed at the same moment, so the "
 				"customer was not added to the list of this one. The next run tries again."
 			)
+		case "customer_elsewhere":
+			return _(
+				"The customer of the project belongs to another connection to this Kimai, so the project is not "
+				"sent under it. Give the project another customer, or move the customer to the list of this "
+				"connection."
+			)
 		case "create_switched_off":
 			return _(
 				"Kimai does not hold this record yet, and Create in Kimai is switched off in the Kimai "
