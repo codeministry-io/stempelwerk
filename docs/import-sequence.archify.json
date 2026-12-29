@@ -10,7 +10,7 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "8395b2bc37fed0792894fce77a6774cacf83bc9a"
+      "revision": "18f2cf424959524b74a00276e599165792f610ad"
     }
   },
   "participants": [
@@ -68,8 +68,8 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 856,
-          "end_line": 913,
+          "line": 907,
+          "end_line": 964,
           "label": "_save"
         },
         {
@@ -89,13 +89,13 @@
         {
           "path": "stempelwerk/kimai/export.py",
           "line": 69,
-          "end_line": 141,
+          "end_line": 157,
           "label": "catch_up and settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 360,
-          "end_line": 405,
+          "line": 376,
+          "end_line": 421,
           "label": "_settle_one"
         }
       ]
@@ -108,14 +108,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 715,
-          "end_line": 791,
+          "line": 770,
+          "end_line": 846,
           "label": "timesheet_pages"
         },
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 793,
-          "end_line": 877,
+          "line": 848,
+          "end_line": 932,
           "label": "set_exported"
         }
       ]
@@ -128,8 +128,8 @@
       "sources": [
         {
           "path": "docs/kimai.md",
-          "line": 184,
-          "end_line": 223,
+          "line": 204,
+          "end_line": 243,
           "label": "the export toggle"
         }
       ]

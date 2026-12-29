@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "8395b2bc37fed0792894fce77a6774cacf83bc9a"
+      "revision": "18f2cf424959524b74a00276e599165792f610ad"
     }
   },
   "mainPath": [
@@ -30,14 +30,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 95,
-          "end_line": 105,
+          "line": 96,
+          "end_line": 106,
           "label": "query: the open set"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 764,
-          "end_line": 801,
+          "line": 775,
+          "end_line": 816,
           "label": "keep one entry"
         }
       ]
@@ -59,14 +59,14 @@
         },
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 281,
-          "end_line": 311,
+          "line": 282,
+          "end_line": 316,
           "label": "resolution_for"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 856,
-          "end_line": 913,
+          "line": 907,
+          "end_line": 964,
           "label": "create or update the draft"
         }
       ]
@@ -82,20 +82,20 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 95,
-          "end_line": 141,
+          "line": 111,
+          "end_line": 157,
           "label": "settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 451,
-          "end_line": 481,
+          "line": 467,
+          "end_line": 497,
           "label": "write the flag and the time"
         },
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 477,
-          "end_line": 486,
+          "line": 499,
+          "end_line": 508,
           "label": "marked: not expected in the open set"
         }
       ]
@@ -156,13 +156,13 @@
         {
           "path": "stempelwerk/kimai/export.py",
           "line": 69,
-          "end_line": 92,
+          "end_line": 98,
           "label": "catch_up"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 360,
-          "end_line": 405,
+          "line": 376,
+          "end_line": 421,
           "label": "one entry under its lock"
         }
       ]
@@ -177,14 +177,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 181,
-          "end_line": 188,
+          "line": 197,
+          "end_line": 204,
           "label": "marks_after_import"
         },
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 497,
-          "end_line": 511,
+          "line": 519,
+          "end_line": 533,
           "label": "seen_open"
         }
       ]
@@ -199,14 +199,14 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/fetch_rules.py",
-          "line": 417,
-          "end_line": 432,
+          "line": 424,
+          "end_line": 439,
           "label": "vanished"
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 915,
-          "end_line": 955,
+          "line": 966,
+          "end_line": 1016,
           "label": "remove_vanished"
         }
       ]
@@ -227,8 +227,8 @@
         },
         {
           "path": "stempelwerk/kimai/fetch.py",
-          "line": 828,
-          "end_line": 838,
+          "line": 879,
+          "end_line": 889,
           "label": "_mark_stale"
         }
       ]
@@ -332,7 +332,7 @@
       "title": "Conditions on the arrows",
       "items": [
         "fetch: part missing: a Kimai value without a mapping, a project of another customer, or a project or employee of another company",
-        "mapping saved: a row saved in the desk or on the import overview; a changed or deleted row makes a draft Unmapped again",
+        "mapping saved: a row saved in the desk or on the import overview; a changed or deleted row makes a draft Unmapped again; an employee who goes to another company does so too",
         "marked: the run commits its Timesheets first and marks their entries after that",
         "Kimai fails: no answer, a refusal or a lock; never fails the run. An entry edited in Kimai since it was stored loses the flag instead, and the next read picks it up",
         "caught up: every later fetch tries the pending marks first",

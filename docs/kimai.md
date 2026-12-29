@@ -3,10 +3,13 @@
 Stempelwerk talks to Kimai through its REST API and nothing else. This page lists every assumption the app makes
 about that API, where the app relies on it and where in Kimai's source it comes from.
 
-> **None of these assumptions has been confirmed against a running Kimai.** Each one was read in the source of Kimai
-> at tag [2.78.0](https://github.com/kimai/kimai/tree/2.78.0) and is rebuilt in the in-memory Kimai the tests use,
-> `stempelwerk/tests/fake_kimai.py`. The app has never talked to a real Kimai. A first run against a test instance of
-> Kimai 2.78.0 with invented data has to confirm at least:
+> **None of these assumptions has been confirmed one by one against a running Kimai.** Each one was read in the source
+> of Kimai at tag [2.78.0](https://github.com/kimai/kimai/tree/2.78.0) and is rebuilt in the in-memory Kimai the tests
+> use, `stempelwerk/tests/fake_kimai.py`. Version 0.4.0 of the app was the first to talk to a real Kimai, 2.78.0, on a
+> single site; that shows the fetch at work there and proves no row below. Version 0.4.1 was tried against a Kimai
+> 2.78.0 with invented entries: the fetch and the export mark worked, the start and the end of a project arrived to
+> the day for a token user in UTC, America/New_York and Pacific/Auckland, and 100 hours arrived as 360000 seconds. A
+> run against a test instance of Kimai 2.78.0 with invented data has to confirm at least:
 >
 > 1. that `GET /api/version` and `GET /api/timesheets` accept the token as `Authorization: Bearer <token>`, and what
 >    a wrong token, a missing `api_access` and a missing `view_other_timesheet` each answer;
