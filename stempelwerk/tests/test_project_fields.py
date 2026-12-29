@@ -2,15 +2,28 @@
 project of ERPNext, whether that changed since it was sent, what cannot go and why, and what differs from what Kimai
 holds. All data is invented."""
 
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
 
+from stempelwerk.kimai.client import KimaiClient
 from stempelwerk.kimai.records import KimaiProjectRecord
 from stempelwerk.sync import project_fields
-from stempelwerk.sync.project_fields import Blocked, Change, Field, Group, Source, plan, wanted
+from stempelwerk.sync.project_fields import (
+	Blocked,
+	Change,
+	Field,
+	Group,
+	Order,
+	Source,
+	numbers_held,
+	plan,
+	wanted,
+)
 from stempelwerk.sync.rules import SyncRuleError
+from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 
 FIRST, LAST = date(2026, 3, 1), date(2026, 9, 30)
 SOURCE = Source(name="PROJ-0001", start=FIRST, end=LAST)
@@ -256,3 +269,184 @@ def test_a_refused_request_is_split_into_the_dates_and_the_hours():
 	assert plan(target, held(start=FIRST, end=LAST), {}).parts == (
 		{Field.TIME_BUDGET: 3600, Field.BUDGET_TYPE: None},
 	)
+
+
+# --- the numbers --------------------------------------------------------------------------------------------------
+
+ORDERED = date(2026, 2, 14)
+ORDER = Order(docstatus=1, po_no="PO 4711", po_date=ORDERED)
+
+
+def ordered(order: Order | None = ORDER, name: str = "PROJ-0001") -> Source:
+	return Source(name=name, order=order)
+
+
+def test_the_name_is_the_number_and_a_submitted_order_gives_its_own():
+	assert values(ordered(), Group.NUMBERS) == {
+		Field.NUMBER: "PROJ-0001",
+		Field.ORDER_NUMBER: "PO 4711",
+		Field.ORDER_DATE: ORDERED,
+	}
+
+
+@pytest.mark.parametrize(
+	"order",
+	[
+		None,
+		Order(0, "PO 4711", ORDERED),
+		Order(2, "PO 4711", ORDERED),
+		Order(1),
+		Order(1, " \u00a0\u200b\n", None),
+	],
+)
+def test_without_a_submitted_order_its_fields_are_empty_and_clear_those_of_kimai(order):
+	target = wanted(ordered(order), [Group.NUMBERS])
+
+	outcome = plan(target, held(number="PROJ-0001", order_number="PO 1", order_date=ORDERED), {})
+
+	assert outcome.changes == (
+		Change(Field.ORDER_NUMBER, "PO 1", None),
+		Change(Field.ORDER_DATE, ORDERED, None),
+	)
+	assert outcome.send == {Field.NUMBER: "PROJ-0001", Field.ORDER_NUMBER: None, Field.ORDER_DATE: None}
+
+
+def test_the_space_around_a_number_counts_no_more_than_in_kimai():
+	target = wanted(ordered(Order(1, "\u00a0PO  4711\u200b\t", ORDERED), " PROJ-0001 "), [Group.NUMBERS])
+
+	assert dict(target.values)[Field.ORDER_NUMBER] == "PO  4711"
+	assert target.fingerprint == wanted(ordered(), [Group.NUMBERS]).fingerprint
+
+
+def test_an_empty_text_of_kimai_is_no_number():
+	target = wanted(ordered(None), [Group.NUMBERS])
+
+	assert plan(target, held(number="PROJ-0001", order_number=""), {}).changes == ()
+
+
+@pytest.mark.parametrize(
+	("name", "reason"),
+	[
+		("PROJ-00001", None),
+		("PROJ-000001", project_fields.NUMBER_TOO_LONG),
+		("ÄÖÜ-000001", None),
+		("P<1", project_fields.NUMBER_CHARACTERS),
+		("P>1", project_fields.NUMBER_CHARACTERS),
+		('P"1', project_fields.NUMBER_CHARACTERS),
+		("P=1", project_fields.NUMBER_CHARACTERS),
+		("P'1&/", None),
+	],
+)
+def test_a_name_kimai_takes_as_no_number_cannot_go(name, reason):
+	outcome = plan(wanted(ordered(name=name), [Group.NUMBERS]), held(), {})
+
+	assert outcome.blocked == (() if reason is None else (Blocked(Field.NUMBER, name, reason),))
+	# The two fields of the order go all the same.
+	assert outcome.send.keys() >= {Field.ORDER_NUMBER, Field.ORDER_DATE}
+	assert (Field.NUMBER in outcome.send) is (reason is None)
+
+
+def test_an_order_number_beyond_fifty_characters_cannot_go_and_is_not_cut():
+	fits = wanted(ordered(Order(1, "<" * 50)), [Group.NUMBERS])
+	long = wanted(ordered(Order(1, "X" * 51)), [Group.NUMBERS])
+
+	assert plan(fits, held(), {}).blocked == ()
+	assert plan(long, held(), {}).blocked == (
+		Blocked(Field.ORDER_NUMBER, "X" * 51, project_fields.ORDER_NUMBER_TOO_LONG),
+	)
+
+
+def test_a_number_another_project_of_kimai_has_cannot_go():
+	target = wanted(ordered(), [Group.NUMBERS])
+	mine, other = held(), held(id=201, number="proj-0001")
+
+	taken = plan(target, mine, numbers_held([mine, other]))
+	own = plan(target, held(number="PROJ-0001"), numbers_held([held(number="PROJ-0001"), held(id=202)]))
+
+	assert taken.blocked == (Blocked(Field.NUMBER, "PROJ-0001", project_fields.NUMBER_TAKEN),)
+	assert Field.NUMBER not in taken.send
+	assert (own.blocked, [change.field for change in own.changes]) == (
+		(),
+		[Field.ORDER_NUMBER, Field.ORDER_DATE],
+	)
+
+
+def test_a_number_two_projects_share_already_is_left_alone():
+	"""Kimai allows it with project.allow_duplicate_number; there is nothing to change and nothing to report."""
+	mine, other = held(number="PROJ-0001"), held(id=201, number="PROJ-0001")
+
+	outcome = plan(wanted(ordered(None), [Group.NUMBERS]), mine, numbers_held([mine, other]))
+
+	assert (outcome.blocked, outcome.changes) == ((), ())
+
+
+def test_the_numbers_held_leave_out_projects_without_one():
+	assert numbers_held(
+		[held(number="A"), held(id=201, number="a"), held(id=202), held(id=203, number="")]
+	) == {"a": {200, 201}}
+
+
+@pytest.mark.parametrize(
+	"order", [Order("1"), Order(True), Order(None), Order(1, 4711), Order(1, None, "2026-02-14")]
+)
+def test_an_order_that_cannot_be_read_is_refused(order):
+	with pytest.raises(SyncRuleError) as refused:
+		wanted(ordered(order), [Group.NUMBERS])
+
+	assert refused.value.code == project_fields.VALUE_UNREADABLE
+
+
+@pytest.mark.parametrize("name", ["", " ", None, 12])
+def test_a_project_without_a_readable_name_is_refused_and_clears_no_number(name):
+	with pytest.raises(SyncRuleError) as refused:
+		wanted(ordered(name=name), [Group.NUMBERS])
+
+	assert refused.value.code == project_fields.VALUE_UNREADABLE
+
+
+# --- all groups ---------------------------------------------------------------------------------------------------
+
+FULL = Source(name="PROJ-0001", start=FIRST, end=LAST, hours=12.5, monthly=True, order=ORDER)
+
+
+def test_every_date_goes_along_as_soon_as_one_differs():
+	target = wanted(FULL, Group)
+	there = held(start=FIRST, end=LAST, number="PROJ-0001", order_number="PO 4711", time_budget=45000)
+	there = replace(there, budget_type="month")
+
+	outcome = plan(target, there, {})
+
+	assert outcome.changes == (Change(Field.ORDER_DATE, None, ORDERED),)
+	assert outcome.send == dict(target.values)
+	assert outcome.parts == ({Field.START: FIRST, Field.END: LAST, Field.ORDER_DATE: ORDERED},)
+
+
+def test_a_refused_request_is_split_so_that_one_field_does_not_keep_the_others():
+	assert plan(wanted(FULL, Group), held(), {}).parts == (
+		{Field.START: FIRST, Field.END: LAST, Field.ORDER_DATE: ORDERED},
+		{Field.TIME_BUDGET: 45000, Field.BUDGET_TYPE: "month"},
+		{Field.NUMBER: "PROJ-0001"},
+		{Field.ORDER_NUMBER: "PO 4711"},
+	)
+
+
+def test_what_is_planned_arrives_in_kimai_and_leaves_nothing_to_change():
+	"""The rule, the client and the fake Kimai together: a second plan finds nothing to send."""
+	kimai = FakeKimai(permissions=DEFAULT_PERMISSIONS | SYNC_PERMISSIONS | {"time_project"})
+	client = KimaiClient(BASE_URL, TOKEN, transport=kimai.transport())
+	kimai.add_project("Invented Other Project", number="0001")
+	project = kimai.add_project("Invented Project", number="0002", order_number="old")
+	target = wanted(FULL, Group)
+	listed = client.projects()
+
+	stored = client.change_project_fields(
+		project, plan(target, next(row for row in listed if row.id == project), numbers_held(listed)).send
+	)
+
+	assert plan(target, stored, numbers_held(listed)).changes == ()
+	again = client.projects()
+	assert plan(target, next(row for row in again if row.id == project), numbers_held(again)).send == {}
+	for part in plan(wanted(Source(name="PROJ-0001"), Group), stored, {}).parts:
+		stored = client.change_project_fields(project, part)
+	assert (stored.start, stored.end, stored.order_date, stored.order_number) == (None, None, None, None)
+	assert (stored.number, stored.time_budget, stored.budget_type) == ("PROJ-0001", 0, "month")
