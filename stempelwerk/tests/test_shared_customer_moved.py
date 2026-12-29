@@ -97,12 +97,26 @@ class SharedCustomerMovedTest(SharedKimaiCase):
 		self.assertFalse(self.kimai.projects[held].visible)
 		self.assertEqual(len(self.writes()), 1)
 
-	def test_the_reconciliation_does_not_create_one_there_either(self):
+	def test_the_reconciliation_leaves_one_open_and_says_why(self):
 		self.move()
 		project = self.project()
 		self.release(self.a, "Project", project)
 
+		found = reconcile.plan(self.a.company).of("Project")
+
+		self.assertNotIn(project, [row.record for row in (*found.map, *found.create)])
+		self.assertIn((project, "customer_elsewhere"), [(row.record, row.reason) for row in found.open])
 		result = reconcile.carry_out(self.a.company)
+		self.assertEqual(self.writes(), [])
+		self.assertNotIn(project, [one.record for one in result.outcomes])
+
+	def test_the_reconciliation_does_not_create_one_when_the_customer_moves_after_its_plan(self):
+		project = self.project()
+		self.release(self.a, "Project", project)
+		read = reconcile._read(self.a.company)
+		self.move()
+
+		result = reconcile._carry_out(read, float("inf"))
 
 		self.assertEqual(self.writes(), [])
 		self.assertIn(

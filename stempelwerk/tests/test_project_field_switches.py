@@ -193,6 +193,22 @@ class ProjectFieldSwitchesTest(TwoConnectionsCase):
 					[{"company": self.a.company, "kind": "Project", "record": self.a.project}],
 				)
 
+	def test_an_unused_connection_that_goes_to_another_kimai_has_all_three_off(self):
+		"""What a person confirmed was said about the former Kimai; the same Kimai under another spelling keeps them."""
+		for group in Group:
+			self.switched_on(group)
+		on = dict.fromkeys(SWITCHES, 1)
+		self.change(self.a, kimai_url=f"{self.a.url}/")
+		self.assertEqual(self.stored(), on)
+		frappe.db.delete(MAPPING, {"company": self.a.company})
+		frappe.clear_messages()
+
+		self.change(self.a, kimai_url=self.b.url, api_token=self.b.token, kimai_customers=[])
+
+		self.assertEqual(self.stored(), OFF)
+		self.assertIn("switched off", str(frappe.get_message_log()))
+		self.assert_refused(lambda: self.change(self.a, sync_project_period=1))
+
 	def test_switching_off_notes_nothing(self):
 		self.release(self.a, self.a.project)
 		self.switched_on(Group.PERIOD)
