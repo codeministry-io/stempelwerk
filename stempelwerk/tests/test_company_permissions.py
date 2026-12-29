@@ -72,6 +72,7 @@ class CompanyPermissionsTest(ReleaseCase):
 			"kimai_id": 7,
 			"target": self.b.customer,
 			"plan": "a" * 64,
+			"group": "hours",
 			"record_type": "Customer",
 			"records": [self.b.customer],
 		}
