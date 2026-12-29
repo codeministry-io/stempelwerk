@@ -348,4 +348,6 @@ test("the section brings its own look: blocks where it is narrow, and a visible 
 	expect(css).toContain("@container (max-width: 480px)");
 	expect(css).toContain(":focus-visible");
 	expect(css).toContain("overflow-wrap: anywhere");
+	// Else a long project name takes the room and the words of the other columns break in the middle.
+	expect(css).toContain("table-layout: fixed");
 });
