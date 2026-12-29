@@ -85,6 +85,13 @@ doc_events = {
 		"on_update": ["stempelwerk.sync.release.moved", "stempelwerk.sync.hooks.on_update"],
 	},
 	"Activity Type": _SYNC_EVENTS,
+	# An order never goes to Kimai; its number and its date go with the projects linked to it, once it is submitted. A
+	# draft and a cancelled one count as none, so neither a save nor a delete of one changes anything.
+	"Sales Order": {
+		"on_submit": "stempelwerk.sync.hooks.order_changed",
+		"on_update_after_submit": "stempelwerk.sync.hooks.order_changed",
+		"on_cancel": "stempelwerk.sync.hooks.order_changed",
+	},
 	# An employee never goes to Kimai; only the open drafts follow one who went to another company.
 	"Employee": {"on_update": "stempelwerk.mapping.site.employee_moved"},
 }
