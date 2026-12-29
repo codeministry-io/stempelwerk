@@ -360,6 +360,15 @@ def test_an_answer_that_names_no_failed_field_gives_none(answer):
 	assert (error.code, error.fields) == (ErrorCode.RECORD_REFUSED, ())
 
 
+def test_a_token_in_the_answer_reaches_neither_the_fields_nor_the_detail():
+	kimai, client, _ = setup()
+	kimai.answer_next(400, {"errors": {"children": {TOKEN: {"errors": [TOKEN]}}}})
+
+	error = refused(lambda: client.change_project_fields(200, {"number": "P-1"}))
+
+	assert (error.fields, error.detail) == (("***",), "***: ***")
+
+
 def test_a_refusal_that_is_no_json_gives_no_field():
 	client = KimaiClient(
 		BASE_URL, TOKEN, transport=lambda request: Response(status=400, headers={}, body=b"<html>")
