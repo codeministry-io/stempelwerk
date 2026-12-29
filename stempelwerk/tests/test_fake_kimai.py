@@ -1404,7 +1404,7 @@ def test_a_project_names_its_period_and_its_numbers_and_null_for_the_empty_ones(
 
 def test_the_hours_are_answered_only_to_who_may_see_them():
 	"""`timeBudget` needs `time` on the project, `budgetType` needs `time` or `budget`; without it the field is left
-	out (src/API/Serializer/BudgetExclusionStrategy.php:36-40 at 2.78.0)."""
+	out (src/API/ProjectController.php:60-78 at 2.78.0)."""
 	fake = syncing()
 	project = fake.add_project("Example Project", time_budget=7200, budget_type="month")
 
