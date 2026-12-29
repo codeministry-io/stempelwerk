@@ -118,6 +118,8 @@ class KimaiConnection(Document):
 						"This company still has Timesheets of a former installation from this Kimai. Create its connection before the others to the same Kimai."
 					)
 				)
+			if former_instance and not shared:
+				self._check_former_companies(former_instance)
 			self.instance_id = shared or former_instance or frappe.generate_hash(length=10)
 			if shared:
 				self._warn_of_empty_lists()
@@ -246,6 +248,27 @@ class KimaiConnection(Document):
 				)
 			)
 		return instances.pop()
+
+	def _check_former_companies(self, instance: str):
+		"""Connections with one instance trust each other's ids. Whoever takes the one of a former installation along to
+		an address no other connection vouches for speaks for every company it still belongs to, as in move_address: at
+		a server of their own the fetch would touch the Timesheets of the others."""
+		held = frappe.get_all(
+			"Timesheet",
+			filters={PROVIDER: keys.KIMAI, ENTRY_KEY: ["like", f"{keys.KIMAI}:{instance}:%"]},
+			pluck=COMPANY,
+			distinct=True,
+			order_by=None,
+		)
+		# A mapping names its connection only, and one with mappings cannot be deleted, so the connections cover them.
+		connected = frappe.get_all(DOCTYPE, filters={"instance_id": instance}, pluck="company")
+		if not all(companies.may_see(company) for company in {*held, *connected}):
+			frappe.throw(
+				_(
+					"Timesheets of a former installation from this Kimai belong to another company too. Only someone who may see all of these companies can create the connection."
+				),
+				frappe.PermissionError,
+			)
 
 	def _warn_of_empty_lists(self):
 		"""Say to whoever makes a Kimai a shared one that a connection to it lists no customers: it needed no list so

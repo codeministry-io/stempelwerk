@@ -815,7 +815,8 @@ class _Writer:
 	def _free_of_others(self, entry_id: int) -> bool:
 		"""Whether no other connection to the same Kimai has the Timesheet of an entry: its customer was in that list
 		before. The key is unique on the site, so ERPNext would refuse a second one without saying why. The next run
-		of the other connection removes its draft (`remove_vanished`); where it no longer fetches, this one does."""
+		of the other connection removes its draft (`remove_vanished`); where it no longer fetches, this one does. A
+		draft whose company has no connection, as after the app was installed again, was never given away: it stays."""
 		import frappe
 
 		from stempelwerk.kimai import site
@@ -830,7 +831,10 @@ class _Writer:
 		)
 		if not held:
 			return True
-		if held.docstatus != 0 or held[COMPANY] in {row.company for row in site.connections(enabled=True)}:
+		off = {row.company for row in site.connections() if not row.enabled} & set(
+			site.siblings(self.company)
+		)
+		if held.docstatus != 0 or held[COMPANY] not in off:
 			return False
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
