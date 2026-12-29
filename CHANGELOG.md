@@ -7,6 +7,23 @@ notes.
 
 ## [Unreleased]
 
+Run `bench migrate` and `bench build --app stempelwerk` after the update. Nothing new goes to Kimai until a person
+switches it on.
+
+### Added
+
+- The period, the hours budget and the numbers of a released project can go to Kimai: expected start and end, a budget of
+  hours for the project or per month, the project number, and the number and the date of the customer's order. Each of
+  the three is switched on by itself in the Kimai Connection, off by default, after a look at every value that would
+  change in Kimai. From then on ERPNext is right, and an empty field is emptied in Kimai.
+- Two fields on Project: "Hours Budget" and "Per Month".
+- The user of the API token needs `time_project` in Kimai for the hours budget; without it everything else goes, and the
+  sync log says so.
+
+### Changed
+
+- Every assumption about Kimai is backed by the source of 2.78.0, the new form of its API tokens included.
+
 ### Fixed
 
 - The import overview shows no entries and no numbers of another company to a user whose permission on Company is

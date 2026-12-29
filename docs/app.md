@@ -65,6 +65,7 @@ tabs, "Connection", "Timesheets" and "Master data sync". The fields, in the orde
 | Create in Kimai | `sync_create` | Ticked by default: the master data sync may create a record in Kimai. Without effect while every kind is off. |
 | Change in Kimai | `sync_update` | Ticked by default: the sync may change the name of a record in Kimai, and the customer of a project. |
 | Hide and show in Kimai | `sync_hide` | Ticked by default: the sync may hide a record in Kimai and show it again. |
+| Project fields in Kimai | `sync_project_period`, `sync_project_hours`, `sync_project_numbers` | Off by default: whether the period, the hours budget and the numbers of the released projects go to Kimai. Switched on by a button that first shows what changes there ([sync.md](sync.md#the-period-the-hours-and-the-numbers-of-a-project)), never by a save. |
 
 What the app writes itself (`connection_id`, `instance_id`, `last_fetch`, `last_outcome`) is never taken from a request
 (`OWN_FIELDS` in `kimai_connection.py`), although Frappe would store what a request names for a read-only field.
@@ -234,8 +235,8 @@ a first setup in two saves (the token saved first while fetching is off, the add
 emptied in one save and filled in again in the next. That case has a sentence of its own, which asks for the token
 together with the address instead of speaking of another server (`Problem.STORED_TOKEN_NEEDS_ADDRESS`). A typed token
 may hold letters, digits and `-._~+/=` only; any other character is refused on save (`Problem.TOKEN_INVALID`,
-`TOKEN_CHARACTERS`). Kimai 2.77.0 creates every token itself as 25 lowercase hexadecimal digits, and the user cannot
-choose it (see [kimai.md](kimai.md#authentication)), so no real token is refused. The rule exists for safety: Frappe
+`TOKEN_CHARACTERS`). Kimai 2.78.0 creates every token itself as `kimai_` and 25 lowercase hexadecimal digits, older ones
+without the prefix, and the user cannot choose it (see [kimai.md](kimai.md#authentication)), so no real token is refused. The rule exists for safety: Frappe
 strips markup from a text before it stores a password (`Document._sanitize_content`, then `_save_passwords`,
 `frappe/model/document.py:1066-1077` at v16.61.0), so asterisks followed by a tag would arrive as asterisks alone, which
 Frappe reads as the mask and which would keep the stored token for a new address. The rule applies to a save only: when
@@ -253,7 +254,7 @@ appears in the answer of "Check Connection", in a refusal or in the Error Log
 
 The button "Check Connection" on the form of a connection asks Kimai for its version (`GET /api/version`) with its saved
 address and token, and then, with reads only, whether the token may read the time entries of every user
-(`KimaiClient.access`). It answers in a dialog: "Connected to Kimai 2.77.0." or similar, then one sentence each for
+(`KimaiClient.access`). It answers in a dialog: "Connected to Kimai 2.78.0." or similar, then one sentence each for
 
 - **reading all entries** (`view_other_timesheet`): "yes", "no" or "cannot be told". Kimai lists only the token
   user's own entries, without an error, when that permission is missing, so the check compares: an entry of another
@@ -644,6 +645,13 @@ in Kimai is imported beside it.
 
 The last five may change on a submitted Timesheet too: the fetch still sees its entry, and a mark Kimai did not
 take at once is settled by a later fetch.
+
+## What the app adds to Project
+
+Two fields below the expected end date (`stempelwerk/project_fields.py`), since ERPNext has none for them: "Hours Budget"
+(`stempelwerk_hours_budget`) and "Per Month" (`stempelwerk_hours_monthly`), whether the hours count for each month
+instead of the whole project. A person fills them in; they are always shown and go to Kimai only once a connection sends
+the [hours budget](sync.md#the-period-the-hours-and-the-numbers-of-a-project). ERPNext does not reckon with them.
 
 ## What the app adds to Customer, Project and Activity Type
 

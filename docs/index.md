@@ -20,7 +20,7 @@ linked to the lines it stands for.
   reconciliation with a Kimai that holds records already, the sync log, every reason code and the known limits.
 - [The import overview](overview.md): the page, its calls, states and filters, who may read, fetch and map, and the
   way from a Timesheet to an invoice with ERPNext's own means.
-- [Kimai](kimai.md): every assumption about the Kimai API with its source in Kimai 2.77.0, and the permissions the
+- [Kimai](kimai.md): every assumption about the Kimai API with its source in Kimai 2.78.0, and the permissions the
   role of the token's user needs for the import and for the master data sync.
 - [Development](development.md): the layers, the checks and the rebuilt Kimai of the tests.
 

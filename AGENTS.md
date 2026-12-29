@@ -24,11 +24,12 @@ them, and never deletes there (`docs/sync.md`).
   mark (`export_rules.py`) and the messages (`messages.py`). `stempelwerk/mapping/rules.py` maps a Kimai entry to
   customer, project, activity type and employee. `stempelwerk/overview/rules.py` decides which Timesheets a request of
   the overview means and how their stored values read as states and totals. `stempelwerk/sync/` holds the pure half of
-  the master data sync: what is sent per kind and what a run does with a note (`rules.py`), the result of a run
+  the master data sync: what is sent per kind and what a run does with a note (`rules.py`), the period, the hours and the
+  numbers of a project (`project_fields.py`), the result of a run
   (`result.py`) and the plan of the reconciliation (`reconcile_rules.py`). At the top level sit `about.py`,
   `api_contract.py` (what each method of the page accepts and answers), `keys.py` (the keys that tell connections,
-  Kimais and entries apart), `settings_rules.py` (the values of a connection) and `timesheet_fields.py` (the fields on
-  Timesheet). Every module listed under `[tool.coverage.run] source` in `pyproject.toml` is tested with plain pytest,
+  Kimais and entries apart), `settings_rules.py` (the values of a connection) `timesheet_fields.py` (the fields on
+  Timesheet) and `project_fields.py` (those on Project). Every module listed under `[tool.coverage.run] source` in `pyproject.toml` is tested with plain pytest,
   without a bench, at 100 % line and branch coverage.
 - **The Frappe layer.** The DocTypes live under `stempelwerk/stempelwerk/doctype/`: `Kimai Connection`, one per company
   (the Kimai address, the encrypted API token, the fetch settings, the two switches for what the app changes on a time
@@ -116,7 +117,7 @@ them, and never deletes there (`docs/sync.md`).
    version as a comment; Frappe, ERPNext and the semgrep rules in CI at a fixed tag or commit. A new dependency
    needs a reason in the pull request.
 12. **Sources, not memory.** Every assumption about the Kimai API or about Frappe and ERPNext is backed by their
-    documentation or their source at a named version, such as Kimai 2.77.0 or Frappe v16.68.0. The evidence is
+    documentation or their source at a named version, such as Kimai 2.78.0 or Frappe v16.68.0. The evidence is
     written down under `docs/` (`docs/kimai.md` for the Kimai API) and named in the docstring or comment next to
     the code that relies on it, as in `stempelwerk/kimai/client.py` and `stempelwerk/tests/fake_kimai.py`. Where
     something could not be checked, the comment says so.

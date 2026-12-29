@@ -186,7 +186,8 @@ def _is_empty(stored_address: object) -> bool:
 	return not (stored_address.strip() if isinstance(stored_address, str) else stored_address)
 
 
-# The characters a typed API token may hold. Kimai 2.74.0 creates every API token itself, as the first 25
+# The characters a typed API token may hold. Since 2.78.0 Kimai puts `kimai_` in front of a new token (docs/kimai.md).
+# Kimai 2.74.0 creates every API token itself, as the first 25
 # characters of bin2hex(random_bytes(100)), so 25 lowercase hexadecimal digits (src/Controller/ProfileController.php:
 # 190); its form lets the user choose only the token's name and expiry, never the token (src/Form/AccessTokenForm.php:
 # 25 and :28), and the column holds 2 to 100 characters (src/Entity/AccessToken.php:33-36). The legacy API password,
