@@ -9,8 +9,16 @@
 	// The field that says whether the record is in use: the section stands behind the one that holds it.
 	const ANCHORS = { Customer: "disabled", Project: "is_active", "Activity Type": "disabled" };
 
+	// The desk takes the outline of a link away; the doubled class outweighs it, as on the page about the app. Frappe has
+	// no hook that adds a stylesheet to the form of a DocType, so the script brings the one rule itself.
+	const STYLE = `.stempelwerk-release.stempelwerk-release a:focus-visible {
+	outline: 2px solid var(--ink-gray-9, var(--text-color));
+	outline-offset: 2px;
+}`;
+
 	if (release.on_forms) return;
 	release.on_forms = true;
+	frappe.dom.set_style(STYLE, "stempelwerk-release-style");
 	for (const doctype of release.TYPES) frappe.ui.form.on(doctype, { refresh });
 
 	function refresh(frm) {
