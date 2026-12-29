@@ -767,3 +767,5 @@ Customer's order date,Bestelldatum
 per month,je Monat
 for the whole project,für das ganze Projekt
 (empty),(leer)
+"The number and the date of the customer's order were not sent, because the sales order of the project belongs to another company. Choose a sales order of the project's company, or none.","Nummer und Datum der Kundenbestellung wurden nicht gesendet, weil der Auftrag des Projekts zu einem anderen Unternehmen gehört. Wählen Sie einen Auftrag vom Unternehmen des Projekts oder keinen."
+"The Sales Order of this project belongs to another company, so neither its number nor its date goes to Kimai. Choose a Sales Order of the project's company, or none.","Der Auftrag dieses Projekts gehört zu einem anderen Unternehmen, deshalb gehen weder Nummer noch Datum der Bestellung nach Kimai. Wählen Sie einen Auftrag vom Unternehmen des Projekts oder keinen."

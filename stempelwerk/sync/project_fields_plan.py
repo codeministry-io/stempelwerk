@@ -88,11 +88,14 @@ def switch_off(company: str, group: str) -> ProjectFieldsOff:
 
 
 def _read(company: str, group: Group) -> ProjectFieldsPlan:
+	"""The plan for `group` and the groups that are on already: the run after the switch holds every one of them against
+	Kimai anew, so a value of theirs that was changed in Kimai is replaced as well and is shown here."""
 	import frappe
 	from frappe import _
 
 	if not site.sync_on(company, PROJECT):
 		frappe.throw(_('Switch "Sync released projects" on first: without it no project goes to Kimai.'))
+	groups = {group} | site.project_field_groups(company)
 	projects = _released(company)
 	mapped = _mapped(company)
 	sources = project_sources.sources(name for name in projects if name in mapped)
@@ -107,6 +110,9 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 			# One out of use is not created in Kimai (run._work), so nothing is said about it.
 			uncreated += rules.visible(rules.Kind.PROJECT, status=project.status, is_active=project.is_active)
 			continue
+		if not run.wants_shown(company, rules.Kind.PROJECT.value, record, ids[0], project):
+			# Kimai hides it, and the run sends no field of a project that is hidden.
+			continue
 		compared += 1
 		about = (record, project.project_name or record, ids[0])
 		held = records.get(ids[0])
@@ -117,7 +123,7 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 			reason = run.KIMAI_RECORD_GONE
 		else:
 			try:
-				wanted = project_fields.wanted(sources[record], {group})
+				wanted = project_fields.wanted(sources[record], groups)
 			except rules.SyncRuleError as error:
 				reason = error.code
 		if reason:
@@ -224,6 +230,11 @@ def reason_text(code: object, _: Callable[[str], str]) -> str:
 			return _(
 				"The order number is longer than the 50 characters Kimai allows. Shorten the number of the "
 				"customer's order in the Sales Order."
+			)
+		case project_fields.ORDER_OF_OTHER_COMPANY:
+			return _(
+				"The Sales Order of this project belongs to another company, so neither its number nor its date goes "
+				"to Kimai. Choose a Sales Order of the project's company, or none."
 			)
 		case project_fields.VALUE_UNREADABLE:
 			return _(

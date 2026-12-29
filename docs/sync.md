@@ -258,12 +258,16 @@ Three groups of fields, each switched on for a connection by itself and off as s
 ERPNext is emptied in Kimai (`stempelwerk/tests/test_sync_project_fields_win.py`). A value a person changes in Kimai is
 not watched: it is replaced with the next change of one of these fields in ERPNext. The type of the budget stays when
 the hours are empty, since Kimai uses it for a budget of money as well. Only a submitted Sales Order counts; the fields
-of a draft or a cancelled one are empty. Hours are sent to the minute, half a minute and more rounded up.
+of a draft or a cancelled one are empty. An order of another company than that of the project sends nothing and
+changes nothing in Kimai: ERPNext offers only orders of the same company in the form, but takes any. Hours are sent
+to the minute, half a minute and more rounded up.
 
 **Switching on** is a step of its own on the tab "Master data sync", since a tick saved with the form would overwrite
 values nobody has seen. "Switch on …" shows for every released project Kimai holds already which value stands there and
 which one comes, the ones that are emptied first, and what cannot go with its reason
-(`stempelwerk/sync/project_fields_plan.py`). It writes nothing. "Switch on and send" switches the group on for exactly
+(`stempelwerk/sync/project_fields_plan.py`). It writes nothing. Where other groups are on already, their
+differences are shown as well, since the run holds them against Kimai again too. Projects Kimai hides because they are
+out of use are left out: the run sends them no field. "Switch on and send" switches the group on for exactly
 this plan and notes every released project; when anything changed in ERPNext, in Kimai or in the connection since, it
 switches nothing on and asks to look again. No other way switches a group on: a save of the form, REST and an import are
 refused (`stempelwerk/tests/test_project_field_switches.py`). Switching off leaves the values in Kimai as they are.
@@ -275,12 +279,15 @@ those Kimai holds, without a plan. So look at the dates and numbers in ERPNext b
 (`_fields` in `run.py`). The row keeps a checksum of what was sent (`sent_fields_fingerprint`), beside that of the
 record: while it is the one of the values in ERPNext, nothing is asked and nothing is sent. Submitting, changing or
 cancelling a Sales Order notes its projects, and the scheduled run compares the checksum with ERPNext for changes that
-came without an event. With "Change in Kimai" off the fields of a project that is in Kimai already wait; one the run
-creates gets them. After a reconciliation created a project, they follow with the next scheduled run.
+came without an event. With "Change in Kimai" off the fields of a project that is in Kimai already wait; one the sync
+created gets them, also when that takes a later run. After a reconciliation created a project, they follow with the next
+scheduled run.
 
 **A field that cannot go holds nothing else back.** The app leaves it out of the request, and where Kimai refuses all
 fields together it sends them once more in parts: the dates, the hours, the project number, the order number. Each
-reason is written into the sync log once ([below](#about-a-field-of-a-project)). The dates always go together, because
+reason is written into the sync log once ([below](#about-a-field-of-a-project)). Where a field waits for a change in
+Kimai, a right or a number that is taken, every run looks again and then sends this field alone. The dates
+always go together, because
 Kimai keeps one time zone for all dates of a project. A date a person keeps there for a group that is off can shift by a
 day when the user of the token has another time zone than that person.
 
@@ -399,7 +406,7 @@ may have failed with no note left.
 
 So every scheduled run compares, for each kind that is switched on, what Kimai should show with "Hidden in Kimai"
 of the row, and notes each record where the two differ; the run that follows sends the change like that of a saved
-record (`note_drift` and `_wanted` in `run.py`, `stempelwerk/tests/test_sync_drift.py`). Such a change reaches
+record (`note_drift` and `wants_shown` in `run.py`, `stempelwerk/tests/test_sync_drift.py`). Such a change reaches
 Kimai up to 15 minutes late.
 
 - Only a row that holds the checksum of the sync is compared. A row made by hand says nothing about Kimai and is
@@ -725,6 +732,7 @@ The project itself is in Kimai as it should be; only the named field did not go.
 | `number_characters` | The project number holds `<`, `>`, `"` or `=`. | Rename the project. |
 | `number_taken` | Another project in Kimai has this number. | Give that one another number in Kimai; the next run sends it. |
 | `order_number_too_long` | The order number has more than the 50 characters Kimai allows. | Shorten it in the Sales Order. |
+| `order_of_other_company` | The sales order of the project belongs to another company, so its number and its date do not go. | Choose an order of the project's company, or none. |
 | `project_value_unreadable` | A value of the project or its order cannot be read with certainty, so none of the fields goes. | Enter the value again and save. |
 | `project_field_refused` | Kimai refused the field; the sentence gives Kimai's reason. | Change it in ERPNext; it is sent again with the next change of one of these fields. |
 | `project_field_not_stored` | Kimai took the change and holds another value. | Compare the project in Kimai with ERPNext. |

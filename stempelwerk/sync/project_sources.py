@@ -13,7 +13,8 @@ from stempelwerk.sync.project_fields import Order, Source
 
 def sources(projects: Iterable[str]) -> dict[str, Source]:
 	"""The projects of these names as the rules take them; one that does not exist is left out. An order that is gone
-	counts as none."""
+	counts as none, and of an order of another company than that of its project nothing is handed on but that it is one:
+	ERPNext offers only orders of the same company in the form, but takes any."""
 	import frappe
 
 	names = sorted(set(projects))
@@ -24,6 +25,7 @@ def sources(projects: Iterable[str]) -> dict[str, Source]:
 		filters={"name": ["in", names]},
 		fields=[
 			"name",
+			"company",
 			"expected_start_date",
 			"expected_end_date",
 			"sales_order",
@@ -35,11 +37,11 @@ def sources(projects: Iterable[str]) -> dict[str, Source]:
 	linked = sorted({row.sales_order for row in rows if row.sales_order})
 	orders = (
 		{
-			order.name: Order(order.docstatus, order.po_no, order.po_date)
+			order.name: order
 			for order in frappe.get_all(
 				"Sales Order",
 				filters={"name": ["in", linked]},
-				fields=["name", "docstatus", "po_no", "po_date"],
+				fields=["name", "company", "docstatus", "po_no", "po_date"],
 			)
 		}
 		if linked
@@ -52,7 +54,15 @@ def sources(projects: Iterable[str]) -> dict[str, Source]:
 			end=row.expected_end_date,
 			hours=row[HOURS_BUDGET],
 			monthly=bool(row[HOURS_MONTHLY]),
-			order=orders.get(row.sales_order),
+			order=_order(orders.get(row.sales_order), row.company),
 		)
 		for row in rows
 	}
+
+
+def _order(order, company: str | None) -> Order | None:
+	if order is None:
+		return None
+	if not company or order.company != company:
+		return Order(order.docstatus, foreign=True)
+	return Order(order.docstatus, order.po_no, order.po_date)

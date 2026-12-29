@@ -88,6 +88,9 @@ NUMBER_TOO_LONG = "number_too_long"
 NUMBER_CHARACTERS = "number_characters"
 NUMBER_TAKEN = "number_taken"
 ORDER_NUMBER_TOO_LONG = "order_number_too_long"
+ORDER_OF_OTHER_COMPANY = "order_of_other_company"
+# The reasons that end once something changes in Kimai, and not in ERPNext.
+KIMAI_DECIDES = (TIME_RIGHT_MISSING, NUMBER_TAKEN)
 
 type Value = date | str | int | None
 
@@ -95,11 +98,13 @@ type Value = date | str | int | None
 @dataclass(frozen=True, slots=True)
 class Order:
 	"""The Sales Order a project of ERPNext is linked to: its docstatus, and the number and the date of the order of
-	the customer."""
+	the customer. Of an order of another company than that of the project only that is known (`foreign`): ERPNext lets
+	a project name one, and its values are no business of this company's Kimai."""
 
 	docstatus: int
 	po_no: str | None = None
 	po_date: date | None = None
+	foreign: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,9 +124,11 @@ class Source:
 @dataclass(frozen=True, slots=True)
 class Wanted:
 	"""What Kimai should hold for a project, for the groups that are switched on: each field with its value, None
-	for an empty one, the hours in seconds and 0 for none."""
+	for an empty one, the hours in seconds and 0 for none. With `foreign_order` the project names the order of another
+	company, and the fields of the order cannot go."""
 
 	values: tuple[tuple[Field, Value], ...]
+	foreign_order: bool = False
 
 	@property
 	def fingerprint(self) -> str:
@@ -131,11 +138,14 @@ class Wanted:
 		characters of lower-case hex."""
 		if not self.values:
 			return ""
+		named = {
+			field.value: value.isoformat() if isinstance(value, date) else value
+			for field, value in self.values
+		}
+		if self.foreign_order:
+			named["foreignOrder"] = True
 		canonical = json.dumps(
-			{
-				field.value: value.isoformat() if isinstance(value, date) else value
-				for field, value in self.values
-			},
+			named,
 			sort_keys=True,
 			separators=(",", ":"),
 			ensure_ascii=False,
@@ -202,6 +212,7 @@ def wanted(source: Source, groups: Iterable[Group]) -> Wanted:
 	and `plan` says why it cannot go."""
 	on = set(groups)
 	values: dict[Field, Value] = {}
+	foreign = Group.NUMBERS in on and source.order is not None and source.order.foreign
 	if Group.PERIOD in on:
 		values[Field.START] = _date(source.start)
 		values[Field.END] = _date(source.end)
@@ -216,10 +227,10 @@ def wanted(source: Source, groups: Iterable[Group]) -> Wanted:
 		if values[Field.NUMBER] is None:
 			# Every project of ERPNext has a name, so none is a mistake and no reason to clear the number of Kimai.
 			raise SyncRuleError(VALUE_UNREADABLE)
-		order = source.order if _submitted(source.order) else None
+		order = source.order if not foreign and _submitted(source.order) else None
 		values[Field.ORDER_NUMBER] = _text(order.po_no) if order else None
 		values[Field.ORDER_DATE] = _date(order.po_date) if order else None
-	return Wanted(tuple(values.items()))
+	return Wanted(tuple(values.items()), foreign)
 
 
 def numbers_held(projects: Iterable[KimaiProjectRecord]) -> dict[str, set[int]]:
@@ -238,6 +249,8 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 	Kimai can be held against the same wanted fields: a change that is left is one Kimai did not store."""
 	values = dict(target.values)
 	reasons = {field: _reason(field, values, held, numbers) for field in values}
+	if target.foreign_order:
+		reasons |= dict.fromkeys((Field.ORDER_NUMBER, Field.ORDER_DATE), ORDER_OF_OTHER_COMPANY)
 	allowed = tuple((field, value) for field, value in values.items() if reasons[field] is None)
 	return Plan(
 		allowed=allowed,
@@ -249,6 +262,17 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 		blocked=tuple(
 			Blocked(field, values[field], reason) for field, reason in reasons.items() if reason is not None
 		),
+	)
+
+
+def still_due(found: Plan, waited: Collection[Field]) -> Plan:
+	"""What is left of a plan for a project whose fields were sent as they are now, but for those that `waited` for a
+	change in Kimai: only these go, and only these go on waiting. Everything else was sent, and a value a person changed
+	in Kimai since stays until ERPNext has another one."""
+	return Plan(
+		allowed=tuple((field, value) for field, value in found.allowed if field in waited),
+		changes=tuple(change for change in found.changes if change.field in waited),
+		blocked=tuple(one for one in found.blocked if one.field in waited or one.reason not in KIMAI_DECIDES),
 	)
 
 

@@ -324,6 +324,11 @@ def record_text(code: object, _: Translate) -> str:
 				"The order number of the customer was not sent, because it is longer than the 50 characters Kimai "
 				"allows. Shorten it in the sales order."
 			)
+		case "order_of_other_company":
+			return _(
+				"The number and the date of the customer's order were not sent, because the sales order of the project "
+				"belongs to another company. Choose a sales order of the project's company, or none."
+			)
 	return _("This record could not be sent to Kimai.")
 
 

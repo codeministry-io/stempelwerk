@@ -481,7 +481,7 @@ def test_what_is_planned_arrives_in_kimai_and_leaves_nothing_to_change():
 def test_of_a_project_that_was_sent_only_the_fields_that_waited_go_later():
 	source = Source("PROJ-0001", end=LAST, hours=2, order=Order(1, "X" * 51))
 	target = wanted(source, Group)
-	theirs = held(end=FIRST, time_budget=60, budget_named=False)
+	theirs = held(end=FIRST, time_budget=None)
 
 	outcome = still_due(plan(target, theirs, {}), {Field.NUMBER})
 
