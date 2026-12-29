@@ -240,6 +240,29 @@ class PlanTest(ProjectFieldsCase):
 		held = {one.id: one.end for one in self.kimai.client().projects()}
 		self.assertEqual([id for id, day in held.items() if day], [kept_id])
 
+	def test_a_customer_the_run_could_not_bring_to_kimai_holds_its_project_back_in_the_plan(self):
+		"""One Kimai lacks while "Create in Kimai" is off, and one it holds twice; one it holds once is taken over."""
+		frappe.db.set_value(CONNECTION, self.company, "sync_create", 0)
+		records = {}
+		for name, copies in (("Missing", 0), ("Doubled", 2), ("Held", 1)):
+			customer = f"Invented {name} Customer Ltd"
+			for _ in range(copies):
+				self.kimai.add_customer(customer)
+			record, _id = self.project(f"Invented {name} Website", expected_end_date="2027-03-31")
+			frappe.db.set_value("Project", record, "customer", site_data.customer(customer))
+			records[name] = record
+
+		answer = self.plan()
+
+		self.assertEqual([row["record"] for row in answer["changes"]], [records["Held"]])
+		self.assertEqual(
+			[(row["record"], row["reason"]) for row in answer["blocked"]],
+			[(records["Missing"], "customer_not_synced"), (records["Doubled"], "customer_not_synced")],
+		)
+		self.on("period", answer["plan"])
+		run.run_locked(self.company)
+		self.assertEqual(len([one for one in self.kimai.client().projects() if one.end]), 1)
+
 	def test_a_project_kimai_refused_as_it_is_has_no_change_in_the_plan(self):
 		record, _ = self.project("Invented Refused Website", expected_end_date="2027-03-31")
 		refused = KimaiError(ErrorCode.RECORD_REFUSED, status=400, detail="name: an invented reason")

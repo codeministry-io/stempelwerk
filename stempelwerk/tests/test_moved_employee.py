@@ -83,6 +83,23 @@ class MovedEmployeeTest(TwoConnectionsCase):
 			self.move(self.a.employee, self.b)
 		self.assertEqual(self.state(entry)[:2], ("Unmapped", REASON))
 
+	def test_a_draft_that_is_locked_elsewhere_does_not_refuse_the_save_of_the_employee(self):
+		entry = self.a.entry()
+		self.fetch(self.a)
+		set_value = frappe.db.set_value
+
+		def locked(doctype, *args, **kwargs):
+			if doctype == "Timesheet":
+				raise frappe.QueryTimeoutError("invented lock")
+			return set_value(doctype, *args, **kwargs)
+
+		with patch.object(frappe.db, "set_value", locked):
+			self.move(self.a.employee, self.b)
+
+		self.assertTrue(frappe.db.exists("Error Log", {"method": "Stempelwerk employee moved"}))
+		# What was resolved before stays.
+		self.assertEqual(self.state(entry)[0], "Unmapped")
+
 	def test_nothing_is_resolved_for_an_employee_without_a_mapping_or_without_a_move(self):
 		unmapped = site_data.employee(name="Two Test Unmapped Person", company=self.a.company)
 		with patch.object(mapping_site, "apply_mapping") as applied:

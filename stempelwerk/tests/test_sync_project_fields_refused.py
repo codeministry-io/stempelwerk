@@ -4,6 +4,7 @@ helps, and keeps nothing else away: neither the project nor its other fields. Al
 import dataclasses
 from datetime import date
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 import frappe
 
@@ -444,3 +445,38 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		self.run_a()
 
 		self.assertEqual((self.held(project).end, self.held(project).time_budget), (END, 10800))
+
+	def test_an_order_date_that_is_held_back_keeps_its_day_in_kimai(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		order = self.order("INV-FOREIGN")
+		frappe.db.set_value("Sales Order", order, "company", self.b.company)
+		self.a.kimai.add_project(
+			"Invented Kept Project",
+			customer=self.a.kimai.project(self.mapped_id()).customer,
+			order_date=date(2026, 3, 1),
+			zone=ZoneInfo("Pacific/Auckland"),
+		)
+		project = self.new_project("Invented Kept Project", expected_end_date=END, sales_order=order)
+
+		self.run_a()
+
+		self.assertEqual((self.held(project).end, self.held(project).order_date), (END, date(2026, 3, 1)))
+
+	def test_projects_that_are_missing_in_the_list_cost_one_more_reading_of_it_a_run(self):
+		for number in range(4):
+			self.new_project(f"Invented Project {number}", expected_end_date=END)
+		self.run_a()
+		self.on(Group.PERIOD)
+		self.forget_requests()
+
+		projects = KimaiClient.projects
+
+		def none(client):
+			projects(client)
+			return ()
+
+		with patch.object(KimaiClient, "projects", none):
+			result = self.run_a()
+
+		self.assertEqual(result.failed, 5)
+		self.assertEqual(len(self.a.kimai.requests), 2)

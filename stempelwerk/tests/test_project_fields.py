@@ -329,6 +329,26 @@ def test_the_order_of_another_company_is_named_as_the_reason_and_touches_nothing
 	assert target.fingerprint != wanted(ordered(None), [Group.NUMBERS]).fingerprint
 
 
+def test_a_date_that_is_held_back_goes_along_as_kimai_holds_it_so_that_it_does_not_move():
+	"""Kimai gives all dates of a project the zone of the request, which moves the day of one that is not named."""
+	foreign = wanted(replace(SOURCE, order=Order(1, foreign=True)), [Group.PERIOD, Group.NUMBERS])
+	backwards = wanted(replace(SOURCE, start=LAST, end=FIRST, order=ORDER), [Group.PERIOD, Group.NUMBERS])
+
+	first = plan(foreign, held(number="PROJ-0001", order_date=ORDERED), {})
+	second = plan(backwards, held(number="PROJ-0001", start=FIRST), {})
+
+	assert first.send == {
+		Field.START: FIRST,
+		Field.END: LAST,
+		Field.NUMBER: "PROJ-0001",
+		Field.ORDER_DATE: ORDERED,
+	}
+	assert first.parts == ({Field.START: FIRST, Field.END: LAST, Field.ORDER_DATE: ORDERED},)
+	assert [change.field for change in first.changes] == [Field.START, Field.END]
+	assert (second.send[Field.START], second.send[Field.END]) == (FIRST, None)
+	assert [change.field for change in second.changes] == [Field.ORDER_NUMBER, Field.ORDER_DATE]
+
+
 def test_the_order_of_another_company_is_nothing_to_the_other_groups():
 	foreign = ordered(Order(1, foreign=True))
 
