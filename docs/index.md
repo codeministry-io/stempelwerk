@@ -26,6 +26,22 @@ linked to the lines it stands for.
   role of the token's user needs for the import and for the master data sync.
 - [Development](development.md): the layers, the checks and the rebuilt Kimai of the tests.
 
+## What it looks like
+
+Version 0.4.1 in ERPNext 16. Companies, customers, people and entries are invented.
+
+The dashboard shows whether the import runs and what is open:
+
+![The dashboard: the last fetch of two companies, the hours and entries of the month, the unmapped entries and the pending marks](screenshots/dashboard.png)
+
+The import overview lists every imported entry, with its state and what it still lacks:
+
+![The import overview: a month of entries counted by state, a notice about two entries without a mapping, and the list with customer, project, activity, person and duration](screenshots/import-overview.png)
+
+Before the period, the hours or the numbers of the projects go to Kimai, you see what changes there:
+
+![The dialog before the period of the projects goes to Kimai: each date Kimai holds now beside the one from ERPNext](screenshots/project-fields.png)
+
 ## Diagrams
 
 Each drawing opens its interactive version, which names the source of every part.
