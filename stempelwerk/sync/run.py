@@ -62,6 +62,12 @@ one that moves, only under a customer it shows, so a customer in use that the ma
 before its project is sent (`_show_customer`); a project that would be created under a customer left hidden is
 refused with a code of its own before Kimai is asked, and the run that finds the customer shown sends it.
 
+The period, the hours and the numbers of a project go in a step and a request of their own (`_fields`), for the groups
+the connection has switched on, once the name, the customer and the visibility are settled and committed. So neither a
+field Kimai does not take nor an outage in between holds the project itself up, and the fingerprint of the record stays
+what it was. Which value goes, and which cannot, is decided by stempelwerk.sync.project_fields. The mapping keeps a
+second fingerprint of what was sent (`sent_fields_fingerprint`).
+
 What keeps a record from Kimai is one of two things, and a note says which (`state`). An outage says nothing about
 the record: Kimai does not answer, answers with an error of its own, or the token lacks a permission. The note
 stays pending with the code of the reason, and every run tries again; the scheduler starts one in the cadence of
@@ -156,8 +162,8 @@ LOCK = "stempelwerk_sync_lock"
 # The queues a job of the sync runs in: `short` for the run a save or "Sync now" queues, `default` for the cron
 # entry (`scheduled`), and the timeout Frappe gives a job of either unless the site names another.
 JOB_QUEUES = ("short", "default")
-# How many records one scheduled run notes at most because Kimai shows them and should not, or the other way round
-# (`note_drift`); the rest is found by the next one.
+# How many records one scheduled run notes at most because Kimai shows them and should not, the other way round, or
+# because a project has other fields than were sent (`note_drift`); the rest is found by the next one.
 DRIFT_NOTES = 100
 # The title of the Error Log of a failure.
 ERROR_TITLE = "Stempelwerk master data sync"
@@ -443,8 +449,8 @@ def scheduled() -> None:
 	"""The cron entry, in the cadence of the fetch (hooks.scheduler_events): for each connection one job for what the
 	saves noted and no run has sent, because the queue did not take the job of a save, a run ran out of time, or
 	Kimai did not answer. Before that it notes the mapped records that went out of use or into use without a save
-	(`note_drift`). A connection with every kind switched off, or with nothing noted, gets no job. Each has a job of
-	its own, in the queue `default`, so that a Kimai that does not answer holds back no other connection."""
+	(`note_drift`), and the projects whose period, hours or numbers changed so. A connection with every kind switched
+	off, or with nothing noted, gets no job. Each has a job of its own, in the queue `default`, so that a Kimai that does not answer holds back no other connection."""
 	import frappe
 
 	from stempelwerk import settings_rules
@@ -473,7 +479,11 @@ def note_drift(company: str) -> int:
 
 	Only a mapping that holds the fingerprint of the sync is compared: one a person made by hand says nothing about
 	Kimai. A record that has a note already is left to that note, a refused one among them, so a difference that
-	may not be sent is reported once and not noted again. No more than DRIFT_NOTES records are noted per run."""
+	may not be sent is reported once and not noted again. No more than DRIFT_NOTES records are noted per run.
+
+	A project Kimai should show is noted as well when the period, the hours or the numbers it has in ERPNext are not
+	those that were sent last (`_fields_differ`): the order it is linked to may have changed past its events, and a
+	project the reconciliation created has none yet."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import DOCTYPE, UPSERT
@@ -486,7 +496,7 @@ def note_drift(company: str) -> int:
 		mappings = frappe.get_all(
 			mapping_site.DOCTYPE,
 			filters={"company": company, "kind": kind.value, "sent_fingerprint": ["is", "set"]},
-			fields=["target", "kimai_id", "hidden_in_kimai"],
+			fields=["target", "kimai_id", "hidden_in_kimai", "sent_fields_fingerprint"],
 			order_by="kimai_id asc",
 		)
 		if not mappings:
@@ -505,12 +515,18 @@ def note_drift(company: str) -> int:
 			)
 		)
 		elsewhere = site.customers_named_elsewhere(company) if kind is rules.Kind.CUSTOMER else ()
+		others = (
+			_fields_differ(company, [mapping for mapping in mappings if mapping.target not in waiting])
+			if kind is rules.Kind.PROJECT
+			else ()
+		)
 		for mapping in mappings:
 			values = records.get(mapping.target)
 			if not values or mapping.target in waiting or mapping.kimai_id in elsewhere:
 				continue
-			if _wanted(company, kind.value, mapping.target, mapping.kimai_id, values) != bool(
-				mapping.hidden_in_kimai
+			shown = _wanted(company, kind.value, mapping.target, mapping.kimai_id, values)
+			if shown != bool(mapping.hidden_in_kimai) and not (
+				shown and mapping.target in others and site.released(company, doctype, mapping.target)
 			):
 				continue
 			if noted >= DRIFT_NOTES:
@@ -519,6 +535,30 @@ def note_drift(company: str) -> int:
 			waiting.add(mapping.target)
 			noted += 1
 	return noted
+
+
+def _fields_differ(company: str, mappings: list) -> set[str]:
+	"""The projects of these mappings, none of which has a note, whose period, hours or numbers are not those the sync
+	sent last, for the groups that are on. Kimai is not asked. One that waits for a change in Kimai (`_WAITING`) and
+	lost its note is among them, and so is one with a value that cannot be read: the run tells it."""
+	groups = site.project_field_groups(company)
+	if not groups:
+		return set()
+	sources = project_sources.sources(mapping.target for mapping in mappings)
+	found = set()
+	for mapping in mappings:
+		source, sent = sources.get(mapping.target), mapping.sent_fields_fingerprint or ""
+		if source is None:
+			continue
+		try:
+			as_sent = project_fields.wanted(source, groups).fingerprint == sent or _sent_with_more(
+				sent, source, groups
+			)
+		except rules.SyncRuleError:
+			as_sent = False
+		if not as_sent:
+			found.add(mapping.target)
+	return found
 
 
 def _wanted(company: str, kind: str, record: str, kimai_id: int, values) -> bool:
