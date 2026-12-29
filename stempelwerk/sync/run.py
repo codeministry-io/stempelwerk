@@ -117,6 +117,7 @@ Frappe is imported inside the functions, so the package stays importable without
 
 import dataclasses
 import functools
+import itertools
 import time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -1590,17 +1591,21 @@ def _fields(state: _State, note) -> Outcome:
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
 
 	kind, record, kimai_id = note.kind, note.record, state.fields.kimai_id
+	groups = site.project_field_groups(state.company)
 	source = project_sources.sources([record]).get(record)
 	if source is None:
 		# Deleted at this moment; the note of its delete hides it.
 		_forget_note(note)
 		return Outcome(kind, record, SKIPPED, RECORD_GONE)
 	try:
-		target = project_fields.wanted(source, site.project_field_groups(state.company))
+		target = project_fields.wanted(source, groups)
 	except rules.SyncRuleError as error:
 		return _refuse(state.company, kind, record, note, error.code, {"source": repr(source)})
 	fingerprint = target.fingerprint
-	if (mapping_site.fields_sent(state.company, kimai_id) or "") == fingerprint:
+	known = mapping_site.fields_sent(state.company, kimai_id)
+	if known == fingerprint or _sent_with_more(known, source, groups):
+		if known != fingerprint:
+			mapping_site.note_fields_sent(state.company, kimai_id, fingerprint)
 		_forget_note(note)
 		return Outcome(kind, record, SKIPPED, UNCHANGED)
 	about = {"kimai_id": kimai_id, "fields": fingerprint}
@@ -1634,6 +1639,23 @@ def _fields(state: _State, note) -> Outcome:
 	mapping_site.note_fields_sent(state.company, kimai_id, fingerprint)
 	_forget_note(note)
 	return Outcome(kind, record, UPDATED) if plan.changes else Outcome(kind, record, SKIPPED, UNCHANGED)
+
+
+def _sent_with_more(known: str | None, source, groups) -> bool:
+	"""Whether the fingerprint on a mapping is that of the project as it is in ERPNext with a group more, one that was
+	switched off since: then the fields of the groups that are left were sent as they are. Without this, switching a
+	group off would send the others anew, over a value a person changed in Kimai meanwhile."""
+	off = [group for group in project_fields.Group if group not in groups]
+	if not known:
+		return False
+	for count in range(1, len(off) + 1):
+		for more in itertools.combinations(off, count):
+			try:
+				if project_fields.wanted(source, {*groups, *more}).fingerprint == known:
+					return True
+			except rules.SyncRuleError:
+				continue
+	return False
 
 
 def _with_fields(done: list[Outcome], fields: list[Outcome]) -> list[Outcome]:
