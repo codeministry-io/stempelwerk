@@ -7,6 +7,8 @@ notes.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
 Run `bench migrate` and `bench build --app stempelwerk` after the update. Nothing new goes to Kimai until a person
 switches it on.
 
@@ -346,7 +348,8 @@ source at 2.74.0; it has never run against a real Kimai or a productive ERPNext,
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.4.0...main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.4.1...main
+[0.4.1]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.1
 [0.4.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.0
 [0.3.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.3.0
 [0.2.1]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.2.1
