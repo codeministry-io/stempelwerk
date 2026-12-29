@@ -958,6 +958,7 @@ def test_no_hook_belongs_to_the_removed_flow():
 		"Project",
 		"Activity Type",
 		"Employee",
+		"Sales Order",
 	}
 	scheduled = [method for methods in hooks.scheduler_events["cron"].values() for method in methods]
 	assert scheduled == ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]
