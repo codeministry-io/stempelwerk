@@ -160,7 +160,8 @@ another connection exists, never whose it is.
 - **A customer that moves from one list to the other** takes its open entries along. The next fetch of the connection it
   left removes their drafts, and the next fetch of the other one imports them for its company. When the other one
   fetches first, the entry still has its old Timesheet, so it is reported as not saved and imported by a later run; it
-  is never stored twice. Where the connection it left is switched off, the other one removes that draft itself. A mark
+  is never stored twice. Where the connection it left is switched off, the other one removes that draft itself. A draft
+  whose company has no connection was never given away: it stays, and its entry is reported as `held_elsewhere`. A mark
   that was still pending is not set any more. A submitted Timesheet stays with the company it was submitted for and is
   marked stale; the fetch log of that company names it as `stale_moved`, the one of the other company as
   `held_elsewhere`, on every run until the entry is marked as exported in Kimai.
@@ -185,7 +186,9 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   saved only with the address and a token of a Kimai that knows a customer one of them names, by id and name, and goes
   on with their keys; another Kimai would overwrite them, since the ids are the same there
   (`_instance_of_former_installation`, `stempelwerk/tests/test_connection_upkeep.py`). Where that Kimai is shared, make
-  this connection before the others. Until the company has its connection again, a Timesheet that carries a mark or a
+  this connection before the others. When the keys belong to other companies too, by their Timesheets or connections,
+  and no other connection leads to this address, only someone who may see all of these companies can make it
+  (`stempelwerk/tests/test_shared_reinstall.py`). Until the company has its connection again, a Timesheet that carries a mark or a
   pending one cannot be deleted, because there is no Kimai to take the mark back in.
 - Its address **cannot be changed to another Kimai or emptied** by a save. A different Kimai needs a connection, and so
   a company, of its own. A connection that holds data but no address, as after a migration of settings without one,
@@ -334,8 +337,11 @@ into the other company's books, so it is left off the Timesheet, and the entry s
 of other Company" or "Employee of other Company" (`resolution_for` in `stempelwerk/kimai/fetch_rules.py`,
 `stempelwerk/tests/test_foreign_company.py`). A customer ERPNext restricts to other companies is left off in the same
 way, with the reason "Customer of other Company" ([below](#customers-restricted-to-companies)). A draft whose entry is
-marked in Kimai already is read by no later fetch: it becomes unmapped when its *project* moves, but keeps an *employee*
-that moves to another company afterwards.
+marked in Kimai already is read by no later fetch: it becomes unmapped as soon as its *project* or its
+*employee* moves to another company, and is mapped again when an employee comes back (`employee_moved` in
+`stempelwerk/mapping/site.py`, `stempelwerk/tests/test_moved_employee.py`). A draft ERPNext does not save without its
+employee, because two of them would overlap, keeps the name and gets the state and the reason alone. A submitted
+Timesheet of an employee who moved stays as it is and is not marked stale.
 
 An entry whose parts are not all mapped is stored as well, as Unmapped with the missing part named (see
 [Mappings](#mappings)). An entry that cannot be read with certainty, or whose Timesheet ERPNext refuses, is not stored
@@ -461,9 +467,9 @@ a short text with a stable code, never the entry's content. The row of a custome
 customer: it names the customer and the number of its entries, not one entry. Rows beyond 50 are counted under "Further
 Entries Not Listed" (`MAX_DETAILS` in `stempelwerk/kimai/fetch_result.py`).
 
-The texts are written in the language a background job of Frappe starts with, which is `lang` of the site's
-configuration or English ([`init`](https://github.com/frappe/frappe/blob/v16.68.0/frappe/__init__.py#L200)), not the
-language of the user or of the System Settings. For German texts set it once: `bench --site <site> set-config lang de`.
+The texts are written in the language of the System Settings, whoever started the run: several people read a log. The
+same holds for the sync log (`stempelwerk/jobs.py`, `stempelwerk/tests/test_job_language.py`). The reconciliation runs
+in the request of a person and writes in the language of that person.
 
 Each counter of the export mark has one meaning. Marked as Exported: entries this run stored and Kimai then showed
 as exported. Export Marks Caught Up: marks pending from earlier runs that this run settled, because Kimai shows
@@ -530,7 +536,8 @@ references name that Kimai thing, against the mapping table as it is now, withou
 Unmapped as well when its mapped project belongs to another customer than its mapped customer; the reason then reads
 "Project of other Customer". A project or an employee of another company, or a customer restricted to others, is left
 off and named as the reason ([above](#the-schedule)). A Timesheet ERPNext refuses to save stays as it was and is counted. A submitted Timesheet is
-never edited: when the mapping no longer gives what it holds, it gets the Stale Reason "Changed". A cancelled Timesheet
+never edited: when the mapping no longer gives what it holds, it gets the Stale Reason "Changed"; an employee who only
+moved to another company is no such change. A cancelled Timesheet
 is never touched.
 
 Rows are made in the Kimai Mapping list or with "Map" on an unmapped entry of the
@@ -812,8 +819,8 @@ then changes nothing, says so in the Error Log, and `bench migrate` goes on. Whi
 like that, the app exchanges nothing with Kimai at all: a fetch ends as `migration_pending`, and the sync, "Check
 Connection" and the release of an export mark are refused with the same sentence (`migration_pending` in
 `stempelwerk/kimai/site.py`). Make no Kimai Connection by hand. Where the settings name no company, set the default
-company in the Global Defaults. Where they name one that is gone, the default company is not asked, whatever the Error
-Log says; name the right one:
+company in the Global Defaults. Where they name one that is gone, the default company is not asked; name the right
+one, as the Error Log says:
 
 ```sh
 bench --site <site> execute frappe.db.set_single_value --args "['Stempelwerk Settings', 'company', '<company>']"

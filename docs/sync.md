@@ -89,7 +89,7 @@ A release follows its record when that is renamed or merged into another one, an
 |---|---|---|---|
 | `release` | POST | `record_type` (Customer, Project or Activity Type), `records` (a list of document names, at most 2500), `company` | `counts` per result, `records` with the result of each one, and `waiting_for`, the customers released projects wait for. Results: `released`, `already`, `other_company`, `restricted` (a customer ERPNext keeps to other companies), `not_permitted`. |
 | `withdraw` | POST | the same | The same, with the results `withdrawn`, `not_released` and `not_permitted`. |
-| `releases` | POST | `record_type`, `records` | `connections`, those the user may see, each with `sync`, whether it sends this kind, and `hides`, how many of these records it sent before and withdrawing the release may hide in Kimai; and `records`, those the user may read, each with the `company` of a project, the companies it is `released` for, under `waiting_for` the customer a released project waits for and, under `unavailable`, the companies a customer is restricted from. It writes nothing; it is a POST because it may name more records than an address holds. |
+| `releases` | POST | `record_type`, `records` | `connections`, those the user may see, each with `sync`, whether it sends this kind, and `hides`, how many of these records the next run hides in Kimai once the release is withdrawn, so without those that are hidden already, that another connection to the same Kimai still needs, that several Kimai records are mapped to, or that the user may not change; and `records`, those the user may read, each with the `company` of a project, the companies it is `released` for, under `waiting_for` the customer a released project waits for and, under `unavailable`, the companies a customer is restricted from. It writes nothing; it is a POST because it may name more records than an address holds. |
 
 A record that does not exist and one the user may not change get the same `not_permitted`. Other refusals:
 `bad_record_type`, `bad_records`, `bad_company` and, for a company the user may not see or that has no connection,
@@ -190,7 +190,8 @@ fail the same way:
 
 | What happened | Code of the run | Status of its log record |
 |---|---|---|
-| The connection holds no address or no token, or the site still waits for its [migration](app.md#when-the-site-names-no-company) | `not_configured` | Failed |
+| The connection holds no address or no token | `not_configured` | Failed |
+| The site still waits for its [migration](app.md#when-the-site-names-no-company) | `migration_pending` | Failed |
 | Kimai refused the token, did not answer, or the client refused the address or the token before a request | `token_refused`, `unreachable`, `timeout`, `tls`, `insecure_address`, `invalid_address`, `invalid_token` | Failed |
 | The list of a kind could not be read from Kimai, for any reason | the code of that failure | Failed |
 | The time of the run was used up | `time_budget` | Partial |
@@ -652,6 +653,8 @@ Kimai, `stempelwerk/kimai/messages.py`; each has a German row.
 | `customer_hidden` | Kimai hides the customer of the project, by what its row says, and takes no new project under it. | Nothing, when the customer's own entry in the log says why it is not shown and that is put right: the project follows by itself. Otherwise take the customer into use, release it, or switch customers or "Hide and show in Kimai" on. |
 | `customer_not_synced` | The customer of the project could not be sent, or is left open by the reconciliation. | See the customer's own entry in the log or the plan. |
 | `customer_ambiguous` | Several Kimai customers are mapped to the customer of the project. | Create the project in Kimai and map it by hand. |
+| `customer_elsewhere` | The customer of the project stands in the list of another connection to the same Kimai, so no project of this one goes under it. | Give the project another customer, or move the customer to the list of this connection. |
+| `customer_contested` | The customer lists of this Kimai were changed at the same moment. | Nothing, the next run tries again. |
 | `create_switched_off` | Kimai lacks the record, and "Create in Kimai" is off. | Switch it on, or create the record in Kimai and map it. |
 | `update_switched_off` | The name, or the customer of the project, differs from Kimai, and "Change in Kimai" is off. | Switch it on. |
 | `hide_switched_off` | The record is to be hidden or shown, and "Hide and show in Kimai" is off. | Switch it on. |
@@ -671,7 +674,8 @@ A code of the rules without a sentence of its own gets the general one, "This re
 
 | Code | Meaning | What to do |
 |---|---|---|
-| `not_configured` | The Kimai address or the API token of the connection is missing, or the site still waits for its migration. | Enter both, or finish the [migration](app.md#when-the-site-names-no-company). |
+| `not_configured` | The Kimai address or the API token of the connection is missing. | Enter both. |
+| `migration_pending` | The site still waits for its migration from 0.3.0. | Finish the [migration](app.md#when-the-site-names-no-company). |
 | `token_refused` | Kimai answered 401. | Check that the token is complete and neither expired nor deleted. |
 | `permission_missing` | Kimai answered 403; the sentence names the permission of the refused call. | Grant it to the role of the token's user ([kimai.md](kimai.md#what-the-master-data-sync-needs)). |
 | `unreachable`, `timeout`, `tls` | Kimai did not answer, not in time, or the secure connection failed. | Check the server and its certificate; the scheduled run tries again. |
