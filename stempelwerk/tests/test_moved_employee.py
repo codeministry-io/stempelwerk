@@ -89,3 +89,8 @@ class MovedEmployeeTest(TwoConnectionsCase):
 			self.move(unmapped, self.b)
 			frappe.get_doc("Employee", self.a.employee).save()
 		applied.assert_not_called()
+
+	def test_a_site_without_a_connection_saves_a_moved_employee(self):
+		for doctype in ("Kimai Mapping", "Kimai Connection"):
+			frappe.db.delete(doctype)
+		self.move(self.a.employee, self.b)

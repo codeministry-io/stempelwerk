@@ -85,6 +85,8 @@ doc_events = {
 		"on_update": ["stempelwerk.sync.release.moved", "stempelwerk.sync.hooks.on_update"],
 	},
 	"Activity Type": _SYNC_EVENTS,
+	# An employee never goes to Kimai; only the open drafts follow one who went to another company.
+	"Employee": {"on_update": "stempelwerk.mapping.site.employee_moved"},
 }
 
 # The documents of a connection are judged by the company they are stored with, whatever a request names.

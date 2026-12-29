@@ -32,6 +32,7 @@ DOCTYPE = "Kimai Mapping"
 # The flag on a Kimai Mapping record that holds what applying it did, set by its controller for save_mapping.
 APPLIED_FLAG = "stempelwerk_applied"
 _SAVEPOINT = "stempelwerk_apply_mapping"
+_MOVED_SAVEPOINT = "stempelwerk_employee_moved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +133,10 @@ def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) ->
 			result,
 			company=company,
 			project_company=project_company,
-			employee_company=fetch.employee_company(result.employee),
+			# A submitted Timesheet that names the employee stays right, as one that names the customer does.
+			employee_company=None
+			if row.docstatus == 1 and doc.employee == result.employee
+			else fetch.employee_company(result.employee),
 			project_customer=project_customer,
 			customer_elsewhere=fetch.customer_elsewhere(company, result.customer)
 			and not (row.docstatus == 1 and doc.customer == result.customer),
@@ -176,6 +180,59 @@ def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) ->
 			)
 		)
 	return Applied(mapped=mapped, unmapped=unmapped, not_saved=not_saved, affected=tuple(affected))
+
+
+def employee_moved(doc, method=None) -> None:
+	"""Employee on_update: the open drafts of an employee who went to another company are resolved again, as those of a
+	project are (stempelwerk.sync.release.moved), so they say at once that they are unmapped and why. No fetch reads the
+	entry of a draft again once it is marked in Kimai.
+
+	The save of an employee is not the app's, so nothing that goes wrong here refuses it: it goes to the Error Log, and
+	the timeout of the queue passes. A draft that could not be saved without its employee gets its state alone. ERPNext
+	refuses one whose time overlaps another draft without an employee, as when two colleagues move."""
+	import frappe
+
+	from stempelwerk.kimai import site as kimai_site
+	from stempelwerk.mapping.rules import EMPLOYEE_OF_OTHER_COMPANY
+	from stempelwerk.timesheet_fields import COMPANY, KIMAI_ID, MISSING_PART, PROVIDER, STATE, State
+
+	before = doc.get_doc_before_save()
+	if before is None or before.company == doc.company:
+		return
+	# Those of the new company too: an employee who comes back maps the drafts there again.
+	connected = [connection.company for connection in kimai_site.connections()]
+	rows = frappe.get_all(
+		DOCTYPE,
+		filters={"company": ["in", connected], "kind": MappingKind.USER.value, "target": doc.name},
+		fields=["company", "kimai_id"],
+		order_by="company asc, kimai_id asc",
+	)
+	for row in rows:
+		frappe.db.savepoint(_MOVED_SAVEPOINT)
+		try:
+			apply_mapping(row.company, MappingKind.USER, row.kimai_id)
+		except kimai_site.queue_timeout():
+			raise
+		except Exception:
+			frappe.db.rollback(save_point=_MOVED_SAVEPOINT)
+			frappe.log_error(title="Stempelwerk employee moved")
+			continue
+		frappe.db.release_savepoint(_MOVED_SAVEPOINT)
+	left = {row.company for row in rows} - {doc.company}
+	if left:
+		frappe.db.set_value(
+			"Timesheet",
+			{
+				"docstatus": 0,
+				PROVIDER: KIMAI,
+				COMPANY: ["in", sorted(left)],
+				KIMAI_ID: ["is", "set"],
+				"employee": doc.name,
+				STATE: State.MAPPED.value,
+			},
+			{STATE: State.UNMAPPED.value, MISSING_PART: EMPLOYEE_OF_OTHER_COMPANY},
+			update_modified=False,
+		)
 
 
 def _affected(name: str, state: object, missing_part: object, stale: StaleReason | None) -> Affected | None:
