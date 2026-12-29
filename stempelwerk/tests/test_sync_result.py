@@ -246,6 +246,7 @@ RECORD_CODES = (
 	"customer_not_synced",
 	"customer_ambiguous",
 	"customer_contested",
+	"customer_elsewhere",
 	"kimai_record_gone",
 	"create_switched_off",
 	"update_switched_off",
