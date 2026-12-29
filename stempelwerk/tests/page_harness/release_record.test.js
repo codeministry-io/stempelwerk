@@ -167,6 +167,23 @@ test("a released project whose customer is not released names the customer and l
 	expect([link.textContent, link.attributes.href]).toEqual(["Invented <i>A</i> / B", "/desk/customer/Invented%20%3Ci%3EA%3C%2Fi%3E%20%2F%20B"]);
 });
 
+test("the link to the customer shows that it has the focus", async () => {
+	// The desk takes the outline of a link away, so the class of the section is doubled to outweigh it.
+	const { section, styles } = await record("Project", releases("Project", ["North Ltd"], [{ company: "North Ltd" }]));
+	const css = Object.values(styles).join("\n");
+	const [, rule] = css.match(/\.stempelwerk-release\.stempelwerk-release a:focus-visible \{([^}]*)\}/) ?? [];
+
+	expect(section.df.css_class).toBe("stempelwerk-release");
+	expect(rule).toContain("outline: 2px solid var(--ink-gray-9, var(--text-color))");
+	expect(rule).toContain("outline-offset: 2px");
+});
+
+test("the script run again for the form of the next kind adds no second style", () => {
+	const { styles } = stand_in([RELEASE, RELEASE_RECORD, RELEASE, RELEASE_RECORD]);
+
+	expect(Object.keys(styles)).toEqual(["stempelwerk-release-style"]);
+});
+
 test("the answer about a record the form has left is not shown", async () => {
 	const { answer, calls, frm, refresh, section } = await record("Customer", releases("Customer", ["North Ltd"], [{}]));
 	refresh();
