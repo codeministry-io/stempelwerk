@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import frappe
 
-from stempelwerk.kimai.client import KimaiClient
+from stempelwerk.kimai.client import ErrorCode, KimaiClient, KimaiError
 from stempelwerk.sync import run
 from stempelwerk.sync.project_fields import Group
 from stempelwerk.tests.project_fields_case import ProjectFieldsCase
@@ -216,6 +216,25 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 			self.save(self.a.project, expected_end_date=date(2027, 2, 28))
 			self.run_a()
 			self.assertEqual(self.held().end, date(2027, 2, 28))
+
+	def test_the_dates_kimai_refuses_together_are_told_together_and_once(self):
+		self.save(self.a.project, expected_start_date=date(2026, 12, 1))
+		self.on(Group.PERIOD, Group.HOURS)
+		change = KimaiClient.change_project_fields
+
+		def refused(client, project_id, fields):
+			if "end" in fields:
+				raise KimaiError(
+					ErrorCode.RECORD_REFUSED, status=400, detail="end: an invented reason", fields=("end",)
+				)
+			return change(client, project_id, fields)
+
+		with patch.object(KimaiClient, "change_project_fields", refused):
+			result = self.run_a()
+
+		self.assertEqual((self.held().end, self.held().time_budget), (None, 36000))
+		self.told(result, "the start, the end", "an invented reason", code="project_field_refused")
+		self.quiet()
 
 	def test_a_value_kimai_answers_otherwise_is_told_and_not_sent_again(self):
 		self.on(Group.PERIOD)
