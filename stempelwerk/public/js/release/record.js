@@ -17,15 +17,22 @@
 		// A new record has no release, and one the user has no business with is not asked for.
 		if (frm.is_new() || !release.allowed()) {
 			if (frm.stempelwerk_release) frm.stempelwerk_release.hide();
+			// The answer about the record before may still be on its way.
+			next_request(frm);
 			return;
 		}
 		load(frm);
 	}
 
+	// Only the answer of the latest reading is shown: a form shows one record after the other.
+	function next_request(frm) {
+		frm.stempelwerk_release_request = (frm.stempelwerk_release_request || 0) + 1;
+		return frm.stempelwerk_release_request;
+	}
+
 	function load(frm) {
 		const name = frm.doc.name;
-		// Only the answer of the latest reading is shown: a form shows one record after the other.
-		const request = (frm.stempelwerk_release_request = (frm.stempelwerk_release_request || 0) + 1);
+		const request = next_request(frm);
 		const section = section_of(frm);
 		section.hide();
 		release.read(frm.doctype, [name]).then(
