@@ -756,11 +756,14 @@ class _Writer:
 			self.projects[project] = project_values(project)
 		return self.projects[project]
 
-	def _employee_company(self, employee: str | None) -> str | None:
-		"""The company of a mapped employee, read once per run."""
+	def _employee_company(self, employee: str | None, row) -> str | None:
+		"""The company of a mapped employee, read once per run; a submitted Timesheet that names one who moved to
+		another company since stays right, so none is told for it."""
 		if employee not in self.employees:
 			self.employees[employee] = employee_company(employee)
-		return self.employees[employee]
+		company = self.employees[employee]
+		moved = company and company != self.company
+		return None if moved and _submitted(row) and names_employee(row.name, employee) else company
 
 	def _customer_elsewhere(self, customer: str | None, row) -> bool:
 		"""Whether the mapped customer is restricted to other companies, read once per run; a submitted Timesheet
@@ -784,7 +787,7 @@ class _Writer:
 				zone=self.zone,
 				company=self.company,
 				project_company=project_company,
-				employee_company=self._employee_company(result.employee),
+				employee_company=self._employee_company(result.employee, row),
 				project_customer=project_customer,
 				customer_elsewhere=self._customer_elsewhere(result.customer, row),
 			)
@@ -815,7 +818,8 @@ class _Writer:
 	def _free_of_others(self, entry_id: int) -> bool:
 		"""Whether no other connection to the same Kimai has the Timesheet of an entry: its customer was in that list
 		before. The key is unique on the site, so ERPNext would refuse a second one without saying why. The next run
-		of the other connection removes its draft (`remove_vanished`); where it no longer fetches, this one does."""
+		of the other connection removes its draft (`remove_vanished`); where it no longer fetches, this one does. A
+		draft whose company has no connection, as after the app was installed again, was never given away: it stays."""
 		import frappe
 
 		from stempelwerk.kimai import site
@@ -830,7 +834,10 @@ class _Writer:
 		)
 		if not held:
 			return True
-		if held.docstatus != 0 or held[COMPANY] in {row.company for row in site.connections(enabled=True)}:
+		off = {row.company for row in site.connections() if not row.enabled} & set(
+			site.siblings(self.company)
+		)
+		if held.docstatus != 0 or held[COMPANY] not in off:
 			return False
 		frappe.db.savepoint(_SAVEPOINT)
 		try:
@@ -1101,6 +1108,13 @@ def names_customer(timesheet: str, customer: str | None) -> bool:
 	import frappe
 
 	return frappe.db.get_value("Timesheet", timesheet, "customer") == customer
+
+
+def names_employee(timesheet: str, employee: str) -> bool:
+	"""Whether a stored Timesheet names this employee."""
+	import frappe
+
+	return frappe.db.get_value("Timesheet", timesheet, "employee") == employee
 
 
 def _fill(doc, draft, now):

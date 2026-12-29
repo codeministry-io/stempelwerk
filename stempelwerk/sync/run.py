@@ -136,6 +136,7 @@ from stempelwerk.sync.result import (
 	FAILED,
 	HIDDEN,
 	JOB_TIMEOUT,
+	MIGRATION_PENDING,
 	NOT_CONFIGURED,
 	SKIPPED,
 	TIME_BUDGET,
@@ -245,6 +246,10 @@ CUSTOMER_NOT_RELEASED = "customer_not_released"
 # Why the note of a record is taken away that is not released any more and was never sent.
 NOT_RELEASED = "not_released"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
+# A customer that another connection named, or may be naming, while this one took it over (`_claim_customer`).
+CUSTOMER_CONTESTED = "customer_contested"
+# The customer of a project is mapped here and stands in the list of another connection to the same Kimai.
+CUSTOMER_ELSEWHERE = "customer_elsewhere"
 # A record with a mapping whose values are what Kimai holds already: nothing is sent and nothing is reported.
 UNCHANGED = "unchanged"
 # The record of Kimai a mapping names is gone there, and several records of Kimai are mapped to one of ERPNext.
@@ -295,7 +300,17 @@ class Withheld(RuntimeError):
 
 
 class _NotConfigured(Exception):
-	"""The connection holds no address or no token to build a client from."""
+	"""There is no client to be had: the connection holds no address or no token, or the migration from 0.3.0 waits.
+	`code` says which."""
+
+	def __init__(self, code: str = NOT_CONFIGURED):
+		super().__init__(code)
+		self.code = code
+
+
+class _Contested(Exception):
+	"""Another connection to the same Kimai names a customer by now that this one was about to name, or its list is being
+	saved at this moment."""
 
 
 def clock() -> float:
@@ -535,7 +550,12 @@ def _customers_elsewhere(company: str) -> set[int]:
 def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	"""Name a customer this connection created or took over in a shared Kimai, or while it has a list, as one of its own, so that its time
 	entries are imported here and by no other company. The connection counts as changed, so a form a person has open
-	cannot save the customer away unseen."""
+	cannot save the customer away unseen.
+
+	The connections to this Kimai and their lists are read under a lock, as a save of the form reads them
+	(KimaiConnection._check_taken), so that a person who names the customer elsewhere at this moment either comes
+	first or finds it taken. The lock is not waited for: the save that holds it wants the row of this connection
+	next, and two that wait for each other end in a deadlock. Whoever comes second here gives way (`_Contested`)."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_connection_customer.kimai_connection_customer import (
@@ -546,6 +566,21 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	if kimai_id in own or not (own or site.siblings(company)):
 		# Alone with its Kimai a connection needs no list; one it has must be whole when a second one joins.
 		return
+	instance = frappe.db.get_value(site.CONNECTION, company, "instance_id")
+	try:
+		connections = frappe.db.get_values(
+			site.CONNECTION, {"instance_id": instance}, "name", for_update=True, wait=False, pluck=True
+		)
+		own = site.customers_of([company], for_update=True)
+		others = site.customers_of([name for name in connections if name != company], for_update=True)
+	except frappe.QueryTimeoutError, frappe.QueryDeadlockError:
+		# A save is under way, or one was committed since this transaction began, which MariaDB reports like a deadlock
+		# where innodb_snapshot_isolation is on (error 1020).
+		raise _Contested from None
+	if kimai_id in own:
+		return
+	if kimai_id in others:
+		raise _Contested
 	row = frappe.get_doc(
 		{
 			"doctype": site.CONNECTION_CUSTOMER,
@@ -873,10 +908,17 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	except site.queue_timeout():
 		# The job's time is up: what this note wrote is taken back, the run ends here, and `run_locked` writes
 		# the record of the run and frees the lock.
-		frappe.db.rollback(save_point=_SAVEPOINT)
+		_take_back()
 		raise
+	except _Contested:
+		# Nothing is mapped, and the note stays: the next run sees whose the customer is.
+		_take_back()
+		state.along.clear()
+		return Outcome(
+			note.kind, note.record, FAILED, CUSTOMER_CONTESTED, sync_result.record_text(CUSTOMER_CONTESTED, _)
+		)
 	except Exception:
-		frappe.db.rollback(save_point=_SAVEPOINT)
+		_take_back()
 		# The mapping of a customer sent ahead went with the savepoint; Kimai holds the customer, and the next
 		# run takes it over by its name.
 		state.along.clear()
@@ -887,6 +929,17 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	frappe.db.release_savepoint(_SAVEPOINT)
 	_commit()
 	return outcome
+
+
+def _take_back() -> None:
+	"""Undo what the note at hand wrote. A deadlock this run lost took the whole transaction back already, and the
+	savepoint with it; the notes before were committed."""
+	import frappe
+
+	try:
+		frappe.db.rollback(save_point=_SAVEPOINT)
+	except frappe.db.OperationalError:
+		frappe.db.rollback()
 
 
 def _commit() -> None:
@@ -1041,8 +1094,8 @@ def _visibility_first(state: _State, note, kimai_id: int, visible: bool) -> Outc
 		changed = getattr(_client(state), CLIENT_CALLS[kind][3])(kimai_id, visible)
 	except KimaiError as error:
 		return _change_failed(state, note, kimai_id, error, refused, gone)
-	except _NotConfigured:
-		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	except _NotConfigured as error:
+		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 	mapping_site.note_sent(
 		state.company, kind, kimai_id, changed.name, _held(kind, changed), hidden=not changed.visible
 	)
@@ -1115,8 +1168,8 @@ def _update(state: _State, note, name: object, visible: bool, kimai_id: int, cus
 		changed = _change(state, kind, kimai_id, payload, parts)
 	except KimaiError as error:
 		return _change_failed(state, note, kimai_id, error, refused, gone)
-	except _NotConfigured:
-		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	except _NotConfigured as error:
+		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 	held = _held(kind, changed)
 	mapping_site.note_sent(state.company, kind, kimai_id, changed.name, held, hidden=not changed.visible)
 	# Hidden is the change that took the record out of sight; every other one, showing it again among them, is an
@@ -1187,17 +1240,17 @@ def _hide(state: _State, note) -> Outcome:
 			_forget_note(note)
 			return Outcome(kind, record, SKIPPED, KIMAI_RECORD_GONE)
 		return _outage(state, note, code, text)
-	except _NotConfigured:
-		return _outage(state, note, NOT_CONFIGURED, sync_result.run_text(NOT_CONFIGURED, _))
+	except _NotConfigured as error:
+		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 	_forget_note(note)
 	return Outcome(kind, record, HIDDEN)
 
 
 def _outage(state: _State, note, code: str, text: str) -> Outcome:
 	"""A change of a record of Kimai that failed for a reason that says nothing about the record: the note stays
-	pending, and a failure the next note would meet as well ends the run (rules.ends_run, and a connection without an
-	address or a token)."""
-	if code == NOT_CONFIGURED or rules.ends_run(code):
+	pending, and a failure the next note would meet as well ends the run (rules.ends_run, a connection without an
+	address or a token, and a migration that waits)."""
+	if code in (NOT_CONFIGURED, MIGRATION_PENDING) or rules.ends_run(code):
 		state.stopped, state.stopped_text = code, text
 	return _pending(state.company, note.kind, note.record, note, code, text)
 
@@ -1257,7 +1310,9 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	run (`_State.along`). With customers switched off the app writes no customer to Kimai, whatever asks for it. A
 	disabled customer is not created in Kimai either, and a customer this run could not send before is not tried a
 	second time. A customer that several customers of Kimai are mapped to, which a person may do by hand, leaves open
-	under which of them the project belongs; none is guessed.
+	under which of them the project belongs; none is guessed. A customer another connection to the same Kimai names is
+	that company's: what is booked under it is imported there, and it alone decides whether Kimai shows it, so no
+	project of this one goes under it.
 
 	Each of these is a refusal of the project, reported once, and none of them is final: the next run asks here
 	again and finds the mapping a person made, the release, the switch, or the customer in use again. Only a customer that failed at an outage leaves the project pending."""
@@ -1266,6 +1321,8 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	mapped = _kimai_ids_of(state.company, rules.Kind.CUSTOMER, customer)
 	if len(mapped) > 1:
 		return _Unsent(CUSTOMER_AMBIGUOUS, True, {"customer": customer, "mapped": mapped})
+	if mapped and mapped[0] in site.customers_named_elsewhere(state.company):
+		return _Unsent(CUSTOMER_ELSEWHERE, True, {"customer": customer, "mapped": mapped})
 	if mapped:
 		_show_customer(state, customer, mapped[0])
 		return mapped[0]
@@ -1462,10 +1519,10 @@ def _send(
 			# next note as well.
 			state.stopped, state.stopped_text = code, text
 		return _pending(state.company, kind, record, note, code, text)
-	except _NotConfigured:
-		state.stopped = NOT_CONFIGURED
-		state.stopped_text = sync_result.run_text(NOT_CONFIGURED, _)
-		return _pending(state.company, kind, record, note, NOT_CONFIGURED, state.stopped_text)
+	except _NotConfigured as error:
+		state.stopped = error.code
+		state.stopped_text = sync_result.run_text(error.code, _)
+		return _pending(state.company, kind, record, note, error.code, state.stopped_text)
 	# The name as Kimai holds it, which may carry spaces around it that the comparison cut off, and the
 	# fingerprint of what Kimai holds.
 	mapping_site.write_synced(state.company, kind, held.id, held.name, record)
@@ -1581,6 +1638,9 @@ def _client(state: _State):
 	import frappe
 
 	if state.client is None:
+		if site.migration_pending():
+			# The client refuses this as well, but its sentence would read as one about the connection here.
+			raise _NotConfigured(MIGRATION_PENDING)
 		try:
 			state.client = site.client(state.company)
 		except frappe.ValidationError:

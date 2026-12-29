@@ -116,6 +116,7 @@ export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager
 	const routes = [];
 	const lists = [];
 	const handlers = {};
+	const styles = {};
 
 	class Dialog {
 		constructor(options) {
@@ -247,6 +248,12 @@ export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager
 				return promise;
 			},
 		},
+		// A style of the same id takes the place of the one before (frappe/public/js/frappe/dom.js at v16.68.0).
+		dom: {
+			set_style: (css, id) => {
+				styles[id] = css;
+			},
+		},
 		is_mobile: () => false,
 		call,
 		confirm: (message, confirmed) => confirms.push({ message, confirmed }),
@@ -273,6 +280,7 @@ export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager
 		/** Run a script once more, as the desk does for the next DocType it is attached to. */
 		load,
 		handlers,
+		styles,
 		calls,
 		dialogs,
 		alerts,

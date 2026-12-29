@@ -160,7 +160,7 @@ overrides it. A call without its right is refused with `not_permitted`
 (`test_a_role_of_the_page_without_the_right_to_read_timesheets_is_refused_with_the_code` in
 `stempelwerk/tests/test_overview_site.py`).
 
-These are rights on a DocType. Beyond them, which Timesheets a user sees is decided by Frappe alone: the overview
+These are rights on a DocType. Beyond them, which Timesheets a user sees is decided by Frappe: the overview
 and the list read only Timesheets Frappe's own list query lets the session user read, so a role restricted to its
 own documents, User Permissions on a link field of the Timesheet (a customer, a company, an employee), permission
 query conditions and shares all apply, and no count and no row comes from a Timesheet the user may not read
@@ -170,7 +170,9 @@ holds.
 
 **A User Permission on Company limits all of it:** the companies the page offers, the connections it reports on, the
 numbers, the list, what "Fetch now" starts, the mapping and the realtime event (`stempelwerk/companies.py`,
-`stempelwerk/tests/test_overview_company.py`, `stempelwerk/tests/test_company_permissions.py`).
+`stempelwerk/tests/test_overview_company.py`, `stempelwerk/tests/test_company_permissions.py`). One that is limited to a
+single DocType counts here as well. A Timesheet names two companies, the one whose connection imported it and the one it
+is booked for; the user has to be allowed both.
 
 The connections are a matter of their own: a Kimai Connection can be read and written by the System Manager and the
 Accounts Manager ([app.md](app.md#roles)).

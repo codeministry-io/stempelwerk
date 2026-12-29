@@ -31,6 +31,9 @@ scheduler_events = {
 	"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]}
 }
 
+# What a job of the app writes down is in the language of the site, whoever started it.
+before_job = ["stempelwerk.jobs.before_job"]
+
 # The export mark in Kimai follows the Timesheet: the fetch sets it once the Timesheet is stored
 # (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).
 #
@@ -82,6 +85,8 @@ doc_events = {
 		"on_update": ["stempelwerk.sync.release.moved", "stempelwerk.sync.hooks.on_update"],
 	},
 	"Activity Type": _SYNC_EVENTS,
+	# An employee never goes to Kimai; only the open drafts follow one who went to another company.
+	"Employee": {"on_update": "stempelwerk.mapping.site.employee_moved"},
 }
 
 # The documents of a connection are judged by the company they are stored with, whatever a request names.

@@ -83,7 +83,6 @@ def releases(record_type: str, records: tuple[str, ...]) -> Releases:
 
 	from stempelwerk import companies, company_restriction, settings_rules
 	from stempelwerk.kimai import site
-	from stempelwerk.sync import hooks
 
 	seen = companies.permitted()
 	found, hides = [], dict.fromkeys(seen, 0)
@@ -98,8 +97,10 @@ def releases(record_type: str, records: tuple[str, ...]) -> Releases:
 			continue
 		own = record.get("company") if record_type == "Project" else None
 		released = tuple(company for company in seen if _held(company, record_type, name))
-		for company in released:
-			hides[company] += company in hiding and hooks.synced(company, KINDS[record_type], name)
+		# A release the user may not take back hides nothing.
+		if hiding.intersection(released) and frappe.has_permission(record_type, "write", doc=name):
+			for company in hiding.intersection(released):
+				hides[company] += _would_hide(company, KINDS[record_type], name)
 		customer = record.get("customer")
 		waits = bool(customer) and own in released and _waits(own, customer)
 		unavailable = (
@@ -118,6 +119,23 @@ def releases(record_type: str, records: tuple[str, ...]) -> Releases:
 			ReleaseConnection(company, site.sync_on(company, record_type), hides[company]) for company in seen
 		),
 		tuple(found),
+	)
+
+
+def _would_hide(company: str, kind: str, name: str) -> bool:
+	"""Whether the next run hides a released record in Kimai once its release is taken back, by the rules of the run
+	(run._work, run._visibility_only): the sync sent it, one record of Kimai alone is mapped to it, Kimai still shows
+	that one, and no other connection to the same Kimai needs it."""
+	from stempelwerk.sync import run
+
+	kimai_ids = run._kimai_ids_of(company, kind, name)
+	if len(kimai_ids) != 1:
+		return False
+	known = run._known(company, kind, kimai_ids[0])
+	return (
+		bool(known.sent_fingerprint)
+		and not known.hidden_in_kimai
+		and not run._held_elsewhere(company, kind, kimai_ids[0])
 	)
 
 

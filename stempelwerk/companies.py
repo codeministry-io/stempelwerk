@@ -40,6 +40,27 @@ def query_conditions(user: str | None = None, doctype: str | None = None):
 	return None if allowed is None else frappe.qb.DocType(doctype).company.isin(sorted(allowed))
 
 
+def timesheet_condition(user: str | None = None):
+	"""The same for the imported Timesheets, which Frappe narrows by the User Permissions that apply to Timesheets alone:
+	a condition for a query on them, or None where the user sees every company. A Timesheet names two companies, the
+	one whose connection imported it and the one it is booked for, and someone may have changed the second: the user
+	has to see both. One that waits for its connection (stempelwerk.kimai.site.migration_pending) is judged by the
+	second alone, and one that names neither is nobody's to show."""
+	import frappe
+	from frappe.query_builder.functions import Coalesce
+
+	from stempelwerk.timesheet_fields import COMPANY
+
+	allowed = _allowed(user)
+	if allowed is None:
+		return None
+	sheet, names = frappe.qb.DocType("Timesheet"), sorted(allowed)
+	imported_by, booked_for = Coalesce(sheet[COMPANY], ""), Coalesce(sheet.company, "")
+	return (imported_by.isin(names) & booked_for.isin(["", *names])) | (
+		(imported_by == "") & booked_for.isin(names)
+	)
+
+
 def _allowed(user: str | None) -> set[str] | None:
 	"""The companies the User Permissions of the user name, or None when they name none. A permission limited to one
 	DocType counts as well: it is meant to keep other companies away, and showing less is the safe reading."""

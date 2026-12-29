@@ -9,23 +9,38 @@
 	// The field that says whether the record is in use: the section stands behind the one that holds it.
 	const ANCHORS = { Customer: "disabled", Project: "is_active", "Activity Type": "disabled" };
 
+	// The desk takes the outline of a link away; the doubled class outweighs it, as on the page about the app. Frappe has
+	// no hook that adds a stylesheet to the form of a DocType, so the script brings the one rule itself.
+	const STYLE = `.stempelwerk-release.stempelwerk-release a:focus-visible {
+	outline: 2px solid var(--ink-gray-9, var(--text-color));
+	outline-offset: 2px;
+}`;
+
 	if (release.on_forms) return;
 	release.on_forms = true;
+	frappe.dom.set_style(STYLE, "stempelwerk-release-style");
 	for (const doctype of release.TYPES) frappe.ui.form.on(doctype, { refresh });
 
 	function refresh(frm) {
 		// A new record has no release, and one the user has no business with is not asked for.
 		if (frm.is_new() || !release.allowed()) {
 			if (frm.stempelwerk_release) frm.stempelwerk_release.hide();
+			// The answer about the record before may still be on its way.
+			next_request(frm);
 			return;
 		}
 		load(frm);
 	}
 
+	// Only the answer of the latest reading is shown: a form shows one record after the other.
+	function next_request(frm) {
+		frm.stempelwerk_release_request = (frm.stempelwerk_release_request || 0) + 1;
+		return frm.stempelwerk_release_request;
+	}
+
 	function load(frm) {
 		const name = frm.doc.name;
-		// Only the answer of the latest reading is shown: a form shows one record after the other.
-		const request = (frm.stempelwerk_release_request = (frm.stempelwerk_release_request || 0) + 1);
+		const request = next_request(frm);
 		const section = section_of(frm);
 		section.hide();
 		release.read(frm.doctype, [name]).then(

@@ -45,6 +45,10 @@ TOKEN_FIELD = "api_token"  # noqa: S105 -- the name of a field, not a token
 LOGS = (install.FETCH_LOG, install.SYNC_LOG)
 TITLE = "Stempelwerk migration to 0.4.0"
 COMMAND = "bench --site <site> execute stempelwerk.patches.v0_4.connections.execute"
+NAME_COMPANY = (
+	"bench --site <site> execute frappe.db.set_single_value "
+	f"--args \"['{SETTINGS}', 'company', '<company>']\""
+)
 # How many names of a record that stops the migration its error lists.
 NAMED = 10
 
@@ -60,10 +64,18 @@ def execute():
 	if not _pending(old):
 		return
 	company = _company(old)
+	if not company and old.get("company"):
+		# Only a command names another one: nobody has the form of the old settings any more.
+		_report(
+			f"The Kimai settings of 0.3.0 were not migrated: they name the company {old['company']}, which does not "
+			"exist. Nothing was changed and nothing is fetched. Make no Kimai Connection by hand. Name the company "
+			f"the Timesheets from Kimai belong to: {NAME_COMPANY}\nThen run: {COMMAND}"
+		)
+		return
 	if not company:
 		_report(
-			"The Kimai settings of 0.3.0 were not migrated: they name no company that exists, and the site has no "
-			"default company. Nothing was changed and nothing is fetched. Set the default company in the Global "
+			"The Kimai settings of 0.3.0 were not migrated: they name no company, and the site has no default "
+			"company that exists. Nothing was changed and nothing is fetched. Set the default company in the Global "
 			f"Defaults, make no Kimai Connection by hand, and run: {COMMAND}"
 		)
 		return
