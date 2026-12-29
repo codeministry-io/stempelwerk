@@ -30,7 +30,10 @@ const FIELDS_STYLE = `
 .stempelwerk-fields-row p { margin: 4px 0 0; }
 .stempelwerk-fields.stempelwerk-fields button:focus-visible { outline: 2px solid var(--ink-gray-9, var(--text-color)); outline-offset: 2px; }
 .stempelwerk-fields h5 { margin: 16px 0 8px; }
-.stempelwerk-fields table { width: 100%; margin-bottom: 8px; }
+.stempelwerk-fields table { width: 100%; margin-bottom: 8px; table-layout: fixed; }
+.stempelwerk-fields thead th { width: 23%; }
+.stempelwerk-fields thead th:first-child { width: 28%; }
+.stempelwerk-fields thead th:nth-child(2) { width: 26%; }
 .stempelwerk-fields th, .stempelwerk-fields td { padding: 6px 12px 6px 0; text-align: start; vertical-align: top; }
 .stempelwerk-fields th { font-weight: 600; }
 .stempelwerk-fields tbody { border-top: 1px solid var(--border-color); }
