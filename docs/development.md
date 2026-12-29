@@ -178,6 +178,11 @@ Version 0.1.0 created invoice drafts; the app no longer does. Two tests keep it 
 write no Sales Invoice and that no hook or field of the app concerns one, and `stempelwerk/tests/test_app_files.py`
 checks without a bench that no file of the app names the removed parts.
 
+## The screenshots
+
+The pictures under `docs/screenshots/` show the app in ERPNext on a throwaway site in English, with the entries of the
+in-memory Kimai of the tests. Take them again when a page they show changes, and only ever with invented data.
+
 ## The diagrams
 
 GitHub Pages serves the folder `docs/` as the documentation site, with `docs/index.md` as its start page and

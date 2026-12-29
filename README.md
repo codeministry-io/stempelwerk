@@ -51,6 +51,22 @@ also keeps the released customers, projects and activity types in Kimai, so the 
   only in the Authorization header to Kimai, over https unless Kimai runs on the same machine, and is never logged,
   returned or put into a message.
 
+## What it looks like
+
+Version 0.4.1 in ERPNext 16. Companies, customers, people and entries are invented.
+
+The dashboard shows whether the import runs and what is open:
+
+![The dashboard: the last fetch of two companies, the hours and entries of the month, the unmapped entries and the pending marks](docs/screenshots/dashboard.png)
+
+The import overview lists every imported entry, with its state and what it still lacks:
+
+![The import overview: a month of entries counted by state, a notice about two entries without a mapping, and the list with customer, project, activity, person and duration](docs/screenshots/import-overview.png)
+
+Before the period, the hours or the numbers of the projects go to Kimai, you see what changes there:
+
+![The dialog before the period of the projects goes to Kimai: each date Kimai holds now beside the one from ERPNext](docs/screenshots/project-fields.png)
+
 ## How it works
 
 ```mermaid

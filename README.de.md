@@ -73,6 +73,23 @@ Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankom
 - **Das API-Token bleibt geheim.** Es liegt verschlüsselt in einem Passwortfeld, geht nur im Authorization-Header an
   Kimai und erscheint in keinem Protokoll und keiner Meldung.
 
+## So sieht es aus
+
+Version 0.4.1 in ERPNext 16, mit englischer Oberfläche; die App gibt es auch auf Deutsch. Unternehmen, Kunden, Personen
+und Einträge sind erfunden.
+
+Das Dashboard zeigt, ob der Import läuft und was offen ist:
+
+![Das Dashboard: letzter Abruf zweier Unternehmen, Stunden und Einträge des Monats, nicht zugeordnete Einträge und offene Markierungen](docs/screenshots/dashboard.png)
+
+Die Importübersicht führt jeden importierten Eintrag mit seinem Stand auf und sagt, was ihm noch fehlt:
+
+![Die Importübersicht: die Einträge eines Monats je Stand gezählt, ein Hinweis auf zwei Einträge ohne Zuordnung und die Liste mit Kunde, Projekt, Tätigkeit, Person und Dauer](docs/screenshots/import-overview.png)
+
+Bevor Zeitraum, Stunden oder Nummern der Projekte nach Kimai gehen, sehen Sie, was sich dort ändert:
+
+![Der Dialog, bevor der Zeitraum der Projekte nach Kimai geht: jedes Datum in Kimai neben dem aus ERPNext](docs/screenshots/project-fields.png)
+
 ## Weiterlesen
 
 Die ausführliche Dokumentation ist englisch und steht in der [README.md](README.md): Ablauf, Voraussetzungen in
