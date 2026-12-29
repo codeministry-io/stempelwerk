@@ -344,15 +344,17 @@ def note_fields_sent(company: str, kimai_id: int, fingerprint: str | None) -> No
 
 def forget_fields_sent(company: str) -> None:
 	"""Take the checksum of the sent fields off every project of a connection, so that a run holds each against Kimai
-	again."""
+	again. That the sync created a project and has sent none of its fields yet stays: they still belong to the create."""
 	import frappe
+
+	from stempelwerk.sync.project_fields import CREATED
 
 	frappe.db.set_value(
 		DOCTYPE,
 		{
 			"company": company,
 			"kind": MappingKind.PROJECT.value,
-			"sent_fields_fingerprint": ["is", "set"],
+			"sent_fields_fingerprint": ["not in", ["", CREATED]],
 		},
 		"sent_fields_fingerprint",
 		None,

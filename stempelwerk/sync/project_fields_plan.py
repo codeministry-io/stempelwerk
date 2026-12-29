@@ -122,6 +122,8 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 		elif held is None:
 			reason = run.KIMAI_RECORD_GONE
 		else:
+			reason = run.refused_before_fields(company, record, project.project_name, held)
+		if not reason:
 			try:
 				wanted = project_fields.wanted(sources[record], groups)
 			except rules.SyncRuleError as error:

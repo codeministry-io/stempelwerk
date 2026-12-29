@@ -15,7 +15,7 @@ import hashlib
 import json
 import unicodedata
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -91,6 +91,12 @@ ORDER_NUMBER_TOO_LONG = "order_number_too_long"
 ORDER_OF_OTHER_COMPANY = "order_of_other_company"
 # The reasons that end once something changes in Kimai, and not in ERPNext.
 KIMAI_DECIDES = (TIME_RIGHT_MISSING, NUMBER_TAKEN)
+
+# What a mapping holds of a project the sync created in Kimai and has sent none of these fields yet (`Sent`).
+CREATED = "created"
+# How much of the checksum of a group a mapping keeps: enough to tell a change, and short enough for the three groups
+# and the fields that wait to fit the 140 characters of the field.
+_DIGEST = 16
 
 type Value = date | str | int | None
 
@@ -263,6 +269,51 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 			Blocked(field, values[field], reason) for field, reason in reasons.items() if reason is not None
 		),
 	)
+
+
+@dataclass(frozen=True, slots=True)
+class Sent:
+	"""What the mapping of a project keeps of these fields, as the text `str` writes and `read` reads. `groups` holds the
+	checksum of what was sent of each group (`digests`); each group has its own, so what happens to the fields of a
+	group that is off says nothing about the others. `waiting` are the fields that were left out because Kimai has to
+	change first. `created` says that the sync created the project and owes it the fields since: they belong to the
+	create."""
+
+	groups: Mapping[Group, str] = field(default_factory=dict)
+	waiting: frozenset[Field] = frozenset()
+	created: bool = False
+
+	@classmethod
+	def read(cls, stored: str | None) -> Sent:
+		"""A text the app did not write says that nothing was sent, and the project is held against Kimai anew."""
+		created, waiting, groups = False, frozenset(), {}
+		names = {group.value for group in Group}
+		fields = {one.value for one in Field}
+		for part in (stored or "").split(";"):
+			name, _, value = part.partition("=")
+			if part == CREATED:
+				created = True
+			elif name == "waiting":
+				waiting = frozenset(Field(one) for one in value.split(",") if one in fields)
+			elif name in names and value:
+				groups[Group(name)] = value
+		return cls(groups, waiting, created)
+
+	def __str__(self) -> str:
+		parts = [CREATED] if self.created else []
+		if self.waiting:
+			parts.append("waiting=" + ",".join(sorted(self.waiting)))
+		return ";".join([*parts, *(f"{group.value}={value}" for group, value in self.groups.items())])
+
+	def covers(self, wanted: Mapping[Group, str]) -> bool:
+		"""Whether every group of `wanted` was sent as it is now; a group that was sent and is off since counts for
+		nothing."""
+		return all(self.groups.get(group) == value for group, value in wanted.items())
+
+
+def digests(source: Source, groups: Iterable[Group]) -> dict[Group, str]:
+	"""The checksum of the wanted fields of each group, for `Sent`. Raises like `wanted`."""
+	return {group: wanted(source, {group}).fingerprint[:_DIGEST] for group in groups}
 
 
 def still_due(found: Plan, waited: Collection[Field]) -> Plan:

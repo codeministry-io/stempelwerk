@@ -267,7 +267,8 @@ values nobody has seen. "Switch on …" shows for every released project Kimai h
 which one comes, the ones that are emptied first, and what cannot go with its reason
 (`stempelwerk/sync/project_fields_plan.py`). It writes nothing. Where other groups are on already, their
 differences are shown as well, since the run holds them against Kimai again too. Projects Kimai hides because they are
-out of use are left out: the run sends them no field. "Switch on and send" switches the group on for exactly
+out of use are left out: the run sends them no field. A project the run would refuse before its fields, for its name or
+its customer for instance, is named with the reason instead of a change. "Switch on and send" switches the group on for exactly
 this plan and notes every released project; when anything changed in ERPNext, in Kimai or in the connection since, it
 switches nothing on and asks to look again. No other way switches a group on: a save of the form, REST and an import are
 refused (`stempelwerk/tests/test_project_field_switches.py`). Switching off leaves the values in Kimai as they are.
@@ -276,8 +277,9 @@ A project that is released later, created by the sync or taken over by its name 
 those Kimai holds, without a plan. So look at the dates and numbers in ERPNext before you release a project.
 
 **The run** sends the fields in a request of their own, after the name, the customer and the visibility are settled
-(`_fields` in `run.py`). The row keeps a checksum of what was sent (`sent_fields_fingerprint`), beside that of the
-record: while it is the one of the values in ERPNext, nothing is asked and nothing is sent. Submitting, changing or
+(`_fields` in `run.py`). The row keeps a checksum of what was sent of each group (`sent_fields_fingerprint`),
+beside that of the record: while those of the groups that are on are the ones of the values in ERPNext, nothing is asked
+and nothing is sent. Submitting, changing or
 cancelling a Sales Order notes its projects, and the scheduled run compares the checksum with ERPNext for changes that
 came without an event. With "Change in Kimai" off the fields of a project that is in Kimai already wait; one the sync
 created gets them, also when that takes a later run. After a reconciliation created a project, they follow with the next
