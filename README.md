@@ -99,17 +99,16 @@ flowchart LR
    unmapped entry and "Map" to add the mapping in place.
 5. **Billing, with ERPNext.** A person submits a Timesheet and uses ERPNext's "Create Sales Invoice". The fetch
    leaves the row billable with the hours of the Kimai entry and the rate empty, so ERPNext prices it.
-6. **Master data sync, when switched on.** Releasing a Customer, a Project or an Activity Type for a
-   connection, and saving it later, notes it; a queued run,
-   and a scheduled one every 15 minutes, sends what is noted to Kimai: it takes over a record of the same name
-   that Kimai holds already or creates one, writes the Kimai Mapping row, and later changes the name, moves a
-   project to another customer and hides or shows the record. The period, the hours budget and the numbers of a
-   project go as well once they are switched on, each after a look at what changes in Kimai; a project released later
-   follows without one. The number and the date of the customer's order come from the Sales Order the project is linked
-   to. A released project waits until its customer is released too. "Reconcile master data with Kimai" on the form of a
-   connection compares both systems as a whole, shows what it would map, create and leave open, and writes only on a confirmation.
-   Every run that had something to do is recorded in the Kimai Sync Log, kept for 90 days. What is sent, every
-   reason code and the known limits are in [docs/sync.md](docs/sync.md).
+6. **Master data sync, when switched on.** Releasing a Customer, a Project or an Activity Type for a connection, and
+   saving it later, notes it; a queued run, and a scheduled one every 15 minutes, sends what is noted to Kimai: it takes
+   over a record of the same name that Kimai holds already or creates one, writes the Kimai Mapping row, and later
+   changes the name, moves a project to another customer and hides or shows the record. The period, the hours budget and
+   the numbers of a project go as well once they are switched on, each after a look at what changes in Kimai; a project
+   released later follows without one. The number and the date of the customer's order come from the Sales Order the
+   project is linked to. A released project waits until its customer is released too. "Reconcile master data with Kimai"
+   on the form of a connection compares both systems as a whole, shows what it would map, create and leave open, and
+   writes only on a confirmation. Every run that had something to do is recorded in the Kimai Sync Log, kept for 90
+   days. What is sent, every reason code and the known limits are in [docs/sync.md](docs/sync.md).
 
 ### The parts
 
@@ -260,8 +259,8 @@ Everything below is also served as one site, with the diagrams in their interact
 - [docs/overview.md](docs/overview.md): the import overview, its calls, states and filters, who may read, fetch and
   map, and the way from a Timesheet to an invoice with ERPNext's own means.
 - [docs/kimai.md](docs/kimai.md): every assumption about the Kimai API with its source in Kimai 2.78.0, and the
-  permissions of the token's user for the import and for the master data sync. None is confirmed one by one
-  against a running Kimai yet.
+  permissions of the token's user for the import and for the master data sync. None is confirmed one by one against a
+  running Kimai yet.
 - [docs/development.md](docs/development.md): the layers, the checks and the rebuilt Kimai of the tests.
 - [Architecture](https://codeministry-io.github.io/stempelwerk/architecture.html): an interactive overview of the
   parts, how an hour gets from Kimai into a Timesheet and how master data gets to Kimai. It is served from

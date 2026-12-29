@@ -262,19 +262,19 @@ of a draft or a cancelled one are empty. An order of another company than that o
 changes nothing in Kimai: ERPNext offers only orders of the same company in the form, but takes any. Hours are sent
 to the minute, half a minute and more rounded up.
 
-**Switching on** is a step of its own on the tab "Master data sync", for the System Manager alone, since a tick saved with the form would overwrite
-values nobody has seen. "Switch on …" shows for every released project Kimai holds already which value stands there and
-which one comes, the ones that are emptied first, and what cannot go with its reason
-(`stempelwerk/sync/project_fields_plan.py`). It writes nothing. Where other groups are on already, their
-differences are shown as well, since the run holds them against Kimai again too. Projects Kimai hides because they are
-out of use are left out: the run sends them no field. A project the run would refuse before its fields, for its name or
-for a customer it could not bring to Kimai, is named with the reason instead of a change. A number that
-another project of the plan gives away counts as free. One that is taken otherwise goes by itself once it is free in
-Kimai, so the plan shows what Kimai holds there now. It also counts the projects that hold a date of a group that is
-off, since Kimai may show that one a day off afterwards (docs/kimai.md). "Switch on and send" switches the group on for exactly
-this plan and notes every released project; when anything changed in ERPNext, in Kimai or in the connection since, it
-switches nothing on and asks to look again. No other way switches a group on: a save of the form, REST and an import are
-refused (`stempelwerk/tests/test_project_field_switches.py`). Switching off leaves the values in Kimai as they are.
+**Switching on** is a step of its own on the tab "Master data sync", for the System Manager alone, since a tick saved
+with the form would overwrite values nobody has seen. "Switch on …" shows for every released project Kimai holds already
+which value stands there and which one comes, the ones that are emptied first, and what cannot go with its reason
+(`stempelwerk/sync/project_fields_plan.py`). It writes nothing. Where other groups are on already, their differences are
+shown as well, since the run holds them against Kimai again too. Projects Kimai hides because they are out of use are
+left out: the run sends them no field. A project the run would refuse before its fields, for its name or for a customer
+it could not bring to Kimai, is named with the reason instead of a change. A number that another project of the plan
+gives away counts as free. One that is taken otherwise goes by itself once it is free in Kimai, so the plan shows what
+Kimai holds there now. It also counts the projects that hold a date of a group that is off, since Kimai may show that
+one a day off afterwards (docs/kimai.md). "Switch on and send" switches the group on for exactly this plan and notes
+every released project; when anything changed in ERPNext, in Kimai or in the connection since, it switches nothing on
+and asks to look again. No other way switches a group on: a save of the form, REST and an import are refused
+(`stempelwerk/tests/test_project_field_switches.py`). Switching off leaves the values in Kimai as they are.
 
 A project that is released later, created by the sync or taken over by its name gets the values with the next run, over
 those Kimai holds, without a plan. So look at the dates and numbers in ERPNext before you release a project.
