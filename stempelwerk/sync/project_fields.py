@@ -207,14 +207,16 @@ class Plan:
 
 	@property
 	def _named(self) -> dict[Field, Value]:
-		allowed = dict(self.allowed)
-		return allowed | dict(self.kept) if allowed.keys() & set(_PARTS[0]) else allowed
+		"""What a request may name: every date as soon as one of them changes, and none otherwise."""
+		if any(change.field in _PARTS[0] for change in self.changes):
+			return dict(self.allowed) | dict(self.kept)
+		return {field: value for field, value in self.allowed if field not in _PARTS[0]}
 
 	@property
 	def send(self) -> dict[Field, Value]:
 		"""The fields of the one request, for `KimaiClient.change_project_fields`; empty when Kimai holds everything
-		already and no request is needed. As soon as one field differs, every allowed one is named, the dates that
-		did not change among them (_PARTS)."""
+		already and no request is needed. As soon as one field differs, every allowed one is named, but the dates
+		only when one of them differs, and then all of them (_PARTS)."""
 		return self._named if self.changes else {}
 
 	@property
@@ -288,8 +290,7 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 			if reason is not None
 		),
 		kept=tuple((field, _held(held, field)) for field in _PARTS[0] if reasons.get(field) is not None),
-		beside=bool(changes)
-		and any(field in _PARTS[0] for field, _value in allowed)
+		beside=any(change.field in _PARTS[0] for change in changes)
 		and any(field not in values and _held(held, field) is not None for field in _PARTS[0]),
 	)
 
