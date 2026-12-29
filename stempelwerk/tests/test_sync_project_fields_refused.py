@@ -1,0 +1,293 @@
+"""A field of a project that cannot go to Kimai is named once in the sync log, with its project, the reason and what
+helps, and keeps nothing else away: neither the project nor its other fields. All data is invented."""
+
+import dataclasses
+from datetime import date
+from unittest.mock import patch
+
+import frappe
+
+from stempelwerk.kimai.client import KimaiClient
+from stempelwerk.sync import run
+from stempelwerk.sync.project_fields import Group
+from stempelwerk.tests.project_fields_case import ProjectFieldsCase
+from stempelwerk.tests.release_case import NOTE
+
+END = date(2027, 1, 31)
+HOURS = "stempelwerk_hours_budget"
+
+
+class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
+	def setUp(self):
+		super().setUp()
+		self.save(self.a.project, expected_end_date=END, **{HOURS: 10})
+
+	def order(self, po_no: str) -> str:
+		doc = frappe.get_doc(
+			{
+				"doctype": "Sales Order",
+				"name": f"Invented Order {frappe.generate_hash(length=6)}",
+				"company": self.a.company,
+				"customer": self.a.customer,
+				"docstatus": 1,
+				"po_no": po_no,
+				"po_date": date(2026, 11, 30),
+			}
+		)
+		doc.db_insert()
+		return doc.name
+
+	def numbered(self, number: str) -> str:
+		"""A released project of this very number, with an end."""
+		project = frappe.get_doc(
+			{
+				"doctype": "Project",
+				"project_name": f"Invented Project {frappe.generate_hash(length=6)}",
+				"company": self.a.company,
+				"customer": self.a.customer,
+				"expected_end_date": END,
+			}
+		).insert(set_name=number)
+		self.assertEqual(project.name, number)
+		self.release(self.a, "Project", number)
+		return number
+
+	def told(self, result, *words: str, code: str, project: str | None = None) -> None:
+		"""One failure of this project with this code, whose sentence names the field and what helps."""
+		found = self.failures([result])
+		self.assertEqual([(one.record, one.code) for one in found], [(project or self.a.project, code)])
+		for word in words:
+			self.assertIn(word, found[0].text)
+
+	def quiet(self, *, notes: int = 1) -> None:
+		"""Neither a save without a change nor the runs after it send or report anything."""
+		for _ in range(2):
+			self.forget_requests()
+			self.save(self.a.project)
+			result = self.run_a()
+			self.assertEqual(self.failures([result]), [])
+			self.assertFalse(result.worth_a_record)
+			self.assertEqual(self.bodies, [])
+			# At most the list, and that once.
+			self.assertLessEqual(len(self.a.kimai.requests), 1)
+			self.assertEqual(frappe.db.count(NOTE), notes)
+
+	def test_hours_without_the_right_wait_and_go_once_the_token_has_it(self):
+		self.a.kimai.permissions.discard("time_project")
+		self.on(Group.PERIOD, Group.HOURS)
+		self.save(self.a.project, project_name="Invented Renamed Project")
+
+		result = self.run_a()
+
+		self.assertEqual((self.held().name, self.held().end), ("Invented Renamed Project", END))
+		self.assertEqual((result.updated, result.failed), (1, 1))
+		self.told(result, "hours budget", "time_project", code="time_right_missing")
+		self.quiet()
+
+		self.a.kimai.permissions.add("time_project")
+		result = self.run_a()
+
+		self.assertEqual(self.held().time_budget, 36000)
+		self.assertEqual((result.updated, result.failed), (1, 0))
+		self.assertEqual(frappe.db.count(NOTE), 0)
+
+	def test_a_new_project_goes_without_the_hours_its_token_may_not_set(self):
+		self.a.kimai.permissions.discard("time_project")
+		self.on(Group.PERIOD, Group.HOURS)
+		self.run_a()
+		project = self.new_project("Invented New Project", expected_end_date=END, **{HOURS: 5})
+
+		result = self.run_a()
+
+		self.assertEqual(self.held(project).end, END)
+		self.assertEqual((result.created, result.updated, result.failed), (1, 0, 1))
+		self.told(result, code="time_right_missing", project=project)
+
+	def test_a_number_that_is_taken_waits_and_goes_once_it_is_free(self):
+		other = self.a.kimai.add_project("Invented Other Project", number=self.a.project.lower())
+		self.on(Group.PERIOD, Group.NUMBERS)
+
+		result = self.run_a()
+
+		self.assertEqual((self.held().number, self.held().end), (None, END))
+		self.assertEqual((result.updated, result.failed), (1, 1))
+		self.told(result, "number of the project", code="number_taken")
+		self.quiet()
+
+		self.a.kimai.project(other).number = "K-1"
+		result = self.run_a()
+
+		self.assertEqual(self.held().number, self.a.project)
+		self.assertEqual((result.updated, result.failed), (1, 0))
+		self.assertEqual(frappe.db.count(NOTE), 0)
+
+	def test_a_number_the_run_itself_set_free_is_free(self):
+		self.on(Group.NUMBERS)
+		self.a.kimai.project(self.mapped_id()).number = "ZNV-1"
+		# Worked after the project that gives the number up, as the runs go by the name.
+		project = self.numbered("ZNV-1")
+
+		result = self.run_a()
+
+		self.assertEqual((self.held().number, self.held(project).number), (self.a.project, "ZNV-1"))
+		self.assertEqual(result.failed, 0)
+
+	def test_a_number_that_does_not_fit_keeps_the_rest_moving(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		self.run_a()
+		for number, code, words in (
+			("INV-2026-0001", "number_too_long", ("number of the project", "10 characters")),
+			("INV=1", "number_characters", ("number of the project", "<, >")),
+		):
+			with self.subTest(number):
+				project = self.numbered(number)
+
+				result = self.run_a()
+
+				self.assertEqual((self.held(project).number, self.held(project).end), (None, END))
+				self.assertEqual((result.created, result.failed), (1, 1))
+				self.told(result, *words, code=code, project=project)
+				self.assertEqual(self.failures([self.run_a()]), [])
+
+	def test_an_order_number_that_is_too_long_goes_once_it_is_shorter(self):
+		order = self.order("INV-" + "7" * 47)
+		self.save(self.a.project, sales_order=order)
+		self.on(Group.PERIOD, Group.NUMBERS)
+
+		result = self.run_a()
+
+		held = self.held()
+		self.assertEqual(
+			(held.order_number, held.order_date, held.number, held.end),
+			(None, date(2026, 11, 30), self.a.project, END),
+		)
+		self.told(result, "order number", "50 characters", code="order_number_too_long")
+		self.quiet()
+
+		frappe.db.set_value("Sales Order", order, "po_no", "INV-" + "7" * 46)
+		self.save(self.a.project)
+		self.assertEqual(self.run_a().failed, 0)
+		self.assertEqual(self.held().order_number, "INV-" + "7" * 46)
+		self.assertEqual(frappe.db.count(NOTE), 0)
+
+	def test_a_period_that_ends_before_it_starts_and_hours_beyond_kimai_are_told(self):
+		self.on(Group.PERIOD, Group.HOURS)
+		self.run_a()
+		frappe.db.set_value("Project", self.a.project, {"expected_start_date": date(2027, 5, 1), HOURS: 20})
+		self.sync_note()
+
+		result = self.run_a()
+
+		self.assertEqual((self.held().start, self.held().end), (None, END))
+		self.assertEqual(self.held().time_budget, 72000)
+		self.told(result, "start", "end", code="end_before_start")
+
+		frappe.db.set_value("Project", self.a.project, {"expected_start_date": None, HOURS: 596001})
+		self.sync_note()
+		result = self.run_a()
+
+		self.assertEqual(self.held().time_budget, 72000)
+		self.told(result, "hours budget", "596000", code="hours_out_of_range")
+
+	def sync_note(self) -> None:
+		"""A value written past the save of the project, noted as a comparison would."""
+		run.sync_hooks.note_for(self.a.company, "Project", self.a.project)
+
+	def test_a_refusal_no_rule_foresaw_is_told_with_the_words_of_kimai(self):
+		# A project the user of the token does not see has the number.
+		hidden = self.a.kimai.add_project("Invented Unseen Project", number=self.a.project)
+		self.on(Group.PERIOD, Group.HOURS, Group.NUMBERS)
+		projects = KimaiClient.projects
+
+		def seen(client):
+			return tuple(one for one in projects(client) if one.id != hidden)
+
+		with patch.object(KimaiClient, "projects", seen):
+			result = self.run_a()
+
+			self.assertEqual(
+				(self.held().end, self.held().time_budget, self.held().number), (END, 36000, None)
+			)
+			self.assertEqual((result.updated, result.failed), (1, 1))
+			self.told(result, "number of the project", "already used", code="project_field_refused")
+			self.quiet()
+
+			# Another change goes, and the number is tried with it.
+			self.save(self.a.project, expected_end_date=date(2027, 2, 28))
+			self.run_a()
+			self.assertEqual(self.held().end, date(2027, 2, 28))
+
+	def test_a_value_kimai_answers_otherwise_is_told_and_not_sent_again(self):
+		self.on(Group.PERIOD)
+		change = KimaiClient.change_project_fields
+
+		def shifted(client, project_id, fields):
+			return dataclasses.replace(change(client, project_id, fields), end=date(2027, 1, 30))
+
+		with patch.object(KimaiClient, "change_project_fields", shifted):
+			result = self.run_a()
+
+		self.assertEqual((result.updated, result.failed), (1, 1))
+		self.told(result, "the end", code="project_field_not_stored")
+		self.quiet()
+
+	def test_a_project_with_several_such_fields_fails_once_and_names_each(self):
+		self.a.kimai.permissions.discard("time_project")
+		project = self.numbered("INV-2026-0002")
+		self.save(project, sales_order=self.order("7" * 51), **{HOURS: 3})
+		self.on(*Group)
+
+		result = run.run_locked(self.a.company)
+
+		log = frappe.get_last_doc("Kimai Sync Log")
+		rows = [(row.record, row.error_code) for row in log.details if row.record == project]
+		self.assertEqual(
+			sorted(rows),
+			[
+				(project, "number_too_long"),
+				(project, "order_number_too_long"),
+				(project, "time_right_missing"),
+			],
+		)
+		self.assertTrue(all(row.text for row in log.details))
+		# The other project lacks its hours alone.
+		self.assertEqual((result.created, result.updated, result.failed), (1, 1, 2))
+		self.assertEqual((log.records_failed, log.details_omitted), (2, 0))
+
+	def test_a_change_of_another_field_does_not_tell_the_same_again(self):
+		self.a.kimai.permissions.discard("time_project")
+		self.on(Group.PERIOD, Group.HOURS)
+		self.run_a()
+
+		self.save(self.a.project, expected_end_date=date(2027, 2, 28))
+		result = self.run_a()
+
+		self.assertEqual(self.held().end, date(2027, 2, 28))
+		self.assertEqual((result.updated, result.failed), (1, 0))
+
+		self.save(self.a.project, **{HOURS: 11})
+		self.told(self.run_a(), code="time_right_missing")
+
+	def test_a_waiting_field_outlives_a_refusal_of_the_project_itself(self):
+		self.a.kimai.permissions.discard("time_project")
+		self.on(Group.HOURS)
+		self.run_a()
+		self.save(self.a.project, project_name="Invented = Project")
+		self.told(self.run_a(), code="name_forbidden_character")
+
+		self.save(self.a.project, project_name="Invented Project Again")
+		self.run_a()
+		self.a.kimai.permissions.add("time_project")
+		self.run_a()
+
+		self.assertEqual((self.held().name, self.held().time_budget), ("Invented Project Again", 36000))
+
+	def test_a_field_of_a_group_that_was_switched_off_is_not_waited_for(self):
+		self.a.kimai.permissions.discard("time_project")
+		self.on(Group.PERIOD, Group.HOURS)
+		self.run_a()
+		self.off(Group.HOURS)
+
+		result = self.run_a()
+
+		self.assertEqual((result.updated, result.failed, frappe.db.count(NOTE)), (0, 0, 0))
