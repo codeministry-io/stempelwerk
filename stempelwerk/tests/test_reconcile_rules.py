@@ -370,6 +370,24 @@ def test_two_projects_of_one_name_under_one_customer_are_left_open_and_under_two
 	]
 
 
+def test_a_project_whose_customer_another_connection_names_is_left_open():
+	"""The run sends nothing under it, so the plan offers neither to map the project nor to create it."""
+	customers = dataclasses.replace(CUSTOMERS, mapped={1: "C-1", 2: "C-2"}, elsewhere=frozenset({1}))
+	records = [
+		Record("P-1", "Invented Website", customer="C-1"),
+		Record("P-2", "Invented New Website", customer="C-1"),
+		Record("P-3", "Invented Website", customer="C-2"),
+	]
+
+	found = projects_of(records, [Held(11, "Invented Website", parent=1)], customers=customers)
+
+	assert (found.map, [row.record for row in found.create]) == ((), ["P-3"])
+	assert opened(found)[:2] == [
+		("P-1", None, rules.CUSTOMER_ELSEWHERE),
+		("P-2", None, rules.CUSTOMER_ELSEWHERE),
+	]
+
+
 def test_a_project_without_a_customer_or_with_one_that_stays_out_of_kimai_is_left_open():
 	customers = dataclasses.replace(
 		CUSTOMERS,
@@ -630,6 +648,7 @@ def test_the_reasons_are_stable_codes():
 		rules.CUSTOMER_NOT_SYNCED,
 		rules.CUSTOMER_NOT_RELEASED,
 		rules.CUSTOMER_AMBIGUOUS,
+		rules.CUSTOMER_ELSEWHERE,
 	) == (
 		"create_switched_off",
 		"project_without_customer",
@@ -637,6 +656,7 @@ def test_the_reasons_are_stable_codes():
 		"customer_not_synced",
 		"customer_not_released",
 		"customer_ambiguous",
+		"customer_elsewhere",
 	)
 
 

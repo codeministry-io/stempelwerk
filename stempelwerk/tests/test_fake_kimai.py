@@ -7,7 +7,8 @@ Kimai 2.74.0 the fake claims to give; the Kimai source lines behind each one are
 import dataclasses
 import json
 import urllib.parse
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -1355,3 +1356,307 @@ def test_the_network_refuses_two_instances_at_one_address_and_a_stranger():
 	for change in (network.down, network.up):
 		with pytest.raises(ValueError, match="not in this network"):
 			change(FakeKimai(base_url=NORTH_URL))
+
+
+# --- the period, the hours and the numbers of a project ---------------------------------------------------------------
+
+# The permission that shows and changes the hours of a project (src/Voter/ProjectVoter.php:74 at 2.78.0).
+PROJECT_HOURS_PERMISSION = "time_project"
+UNREADABLE_DAY = "Please enter a valid date."
+EXTRA_FIELDS = ["This form should not contain extra fields."]
+
+
+def planning(**options) -> FakeKimai:
+	"""A fake whose API user may also see and change the hours of a project."""
+	return FakeKimai(
+		permissions=DEFAULT_PERMISSIONS | SYNC_PERMISSIONS | {PROJECT_HOURS_PERMISSION}, **options
+	)
+
+
+def change(fake: FakeKimai, project: int, **fields):
+	return call(fake, "PATCH", f"projects/{project}", payload=fields)
+
+
+def listed_project(fake: FakeKimai, project: int) -> dict:
+	rows = body(call(fake, "GET", "projects", {"visible": 3, "ignoreDates": 1}))
+	return next(row for row in rows if row["id"] == project)
+
+
+def test_a_project_names_its_period_and_its_numbers_and_null_for_the_empty_ones():
+	fake = FakeKimai()
+	full = fake.add_project(
+		"Full Example Project",
+		number="P-1",
+		start=date(2026, 3, 1),
+		end=date(2026, 9, 30),
+		order_number="PO 4711",
+		order_date=date(2026, 2, 14),
+	)
+	bare = fake.add_project("Bare Example Project")
+
+	def named(project: int) -> tuple:
+		row = listed_project(fake, project)
+		return tuple(row[name] for name in ("start", "end", "orderDate", "number", "orderNumber"))
+
+	assert named(full) == ("2026-03-01", "2026-09-30", "2026-02-14", "P-1", "PO 4711")
+	assert named(bare) == (None, None, None, None, None)
+
+
+def test_the_hours_are_answered_only_to_who_may_see_them():
+	"""`timeBudget` needs `time` on the project, `budgetType` needs `time` or `budget`; without it the field is left
+	out (src/API/ProjectController.php:60-78 at 2.78.0)."""
+	fake = syncing()
+	project = fake.add_project("Example Project", time_budget=7200, budget_type="month")
+
+	for row in (listed_project(fake, project), body(change(fake, project, visible=True))):
+		assert not {"timeBudget", "budgetType", "budget"} & set(row)
+
+	fake.grant("budget_project")
+	row = listed_project(fake, project)
+	assert (row["budget"], row["budgetType"]) == (0.0, "month")
+	assert "timeBudget" not in row
+
+	fake.revoke("budget_project")
+	fake.grant(PROJECT_HOURS_PERMISSION)
+	row = listed_project(fake, project)
+	assert (row["timeBudget"], row["budgetType"]) == (7200, "month")
+	assert "budget" not in row
+
+
+def test_the_hours_named_without_the_permission_refuse_the_whole_request():
+	"""The form has no such field then, and one extra field makes it invalid (src/Form/EntityFormTrait.php:28-55)."""
+	fake = syncing()
+	project = fake.add_project("Example Project")
+
+	refused = change(fake, project, name="Renamed Project", timeBudget="1:00")
+
+	assert failed_fields(refused) == {}
+	assert body(refused)["errors"]["errors"] == EXTRA_FIELDS
+	assert "timeBudget" not in body(refused)["errors"]["children"]
+	assert fake.project(project).name == "Example Project"
+	assert change(fake, project, budgetType="month").status == 400
+	fake.grant("budget_project")
+	assert body(change(fake, project, budgetType="month"))["budgetType"] == "month"
+	assert change(fake, project, timeBudget="1:00").status == 400
+
+
+def test_a_customer_and_an_activity_have_no_period_in_the_fake():
+	fake = planning()
+	customer = fake.add_customer("Example Customer")
+	with pytest.raises(NotImplementedError, match="'start' of a customer"):
+		call(fake, "PATCH", f"customers/{customer}", payload={"start": None})
+
+
+@pytest.mark.parametrize("zone", ["Europe/Berlin", "Pacific/Auckland", "America/Los_Angeles"])
+def test_a_day_is_a_day_of_the_zone_of_the_api_user_on_a_create_and_on_a_change(zone):
+	fake = planning(api_user_zone=ZoneInfo(zone))
+	customer = fake.add_customer("Example Customer")
+
+	created = body(
+		call(
+			fake,
+			"POST",
+			"projects",
+			payload={
+				"name": "Example Project",
+				"customer": customer,
+				"start": "2026-03-01",
+				"end": "2026-03-31",
+			},
+		)
+	)
+	assert (created["start"], created["end"]) == ("2026-03-01", "2026-03-31")
+	changed = body(
+		change(fake, created["id"], start="2026-04-01T12:00:00", end="2026-04-30T00:00:00", orderDate=None)
+	)
+	assert (changed["start"], changed["end"], changed["orderDate"]) == ("2026-04-01", "2026-04-30", None)
+	row = listed_project(fake, created["id"])
+	assert (row["start"], row["end"]) == ("2026-04-01", "2026-04-30")
+	# From the first second of the first day to the last of the last one (DatePickerType.php:33-57).
+	stored = fake.project(created["id"])
+	assert (stored.start, stored.end) == (
+		datetime(2026, 4, 1, tzinfo=ZoneInfo(zone)),
+		datetime(2026, 4, 30, 23, 59, 59, tzinfo=ZoneInfo(zone)),
+	)
+
+
+def test_a_create_takes_the_day_alone_and_a_change_the_day_with_a_time():
+	"""src/API/ProjectController.php:209 and 239 at 2.78.0."""
+	fake = planning()
+	customer = fake.add_customer("Example Customer")
+	project = fake.add_project("Example Project", customer=customer)
+
+	created = call(
+		fake,
+		"POST",
+		"projects",
+		payload={"name": "New Project", "customer": customer, "start": "2026-03-01T00:00:00"},
+	)
+
+	assert failed_fields(created) == {"start": [UNREADABLE_DAY]}
+	for value in ("2026-03-01", "2026-02-30T12:00:00", "soon", 20260301):
+		refused = change(fake, project, start=value, end=value, orderDate=value)
+		assert failed_fields(refused) == {name: [UNREADABLE_DAY] for name in ("start", "end", "orderDate")}
+
+
+def test_a_time_the_zone_of_the_api_user_skips_is_refused_on_a_change():
+	"""The clock of Cairo goes from 23:59:59 to 01:00:00 on 2026-04-24, and the form reads strictly."""
+	fake = planning(api_user_zone=ZoneInfo("Africa/Cairo"))
+	project = fake.add_project("Example Project")
+
+	assert failed_fields(change(fake, project, start="2026-04-24T00:00:00")) == {"start": [UNREADABLE_DAY]}
+	assert body(change(fake, project, start="2026-04-24T12:00:00"))["start"] == "2026-04-24"
+	assert listed_project(fake, project)["start"] == "2026-04-24"
+
+
+def test_one_date_set_from_another_zone_moves_the_days_the_others_are_shown_as():
+	"""A project keeps one zone for its three dates, that of the one set last (src/Entity/Project.php:283-365 at
+	2.78.0). The answer to the change still shows the days as they were."""
+	fake = planning()
+	project = fake.add_project(
+		"Example Project", start=date(2026, 3, 1), end=date(2026, 3, 31), zone=ZoneInfo("Asia/Tokyo")
+	)
+
+	answer = body(change(fake, project, orderDate="2026-02-14T12:00:00"))
+
+	assert (answer["start"], answer["end"], answer["orderDate"]) == ("2026-03-01", "2026-03-31", "2026-02-14")
+	row = listed_project(fake, project)
+	assert (row["start"], row["end"], row["orderDate"]) == ("2026-02-28", "2026-03-31", "2026-02-14")
+
+
+def test_an_empty_value_clears_a_field():
+	for empty in (None, ""):
+		fake = planning()
+		project = fake.add_project(
+			"Example Project",
+			number="P-1",
+			start=date(2026, 3, 1),
+			end=date(2026, 9, 30),
+			order_number="PO 4711",
+			order_date=date(2026, 2, 14),
+			time_budget=7200,
+			budget_type="month",
+		)
+		cleared = ("start", "end", "orderDate", "number", "orderNumber", "budgetType")
+
+		answer = body(change(fake, project, timeBudget=empty, **dict.fromkeys(cleared, empty)))
+
+		assert answer["timeBudget"] == 0
+		assert [answer[name] for name in cleared] == [None] * 6
+
+
+def test_a_change_names_only_what_it_changes():
+	fake = planning()
+	project = fake.add_project(
+		"Example Project", number="P-1", start=date(2026, 3, 1), order_number="PO 1", time_budget=3600
+	)
+
+	change(fake, project, name="Renamed Project")
+
+	row = listed_project(fake, project)
+	assert (row["start"], row["number"], row["orderNumber"], row["timeBudget"]) == (
+		"2026-03-01",
+		"P-1",
+		"PO 1",
+		3600,
+	)
+
+
+def test_an_end_before_the_start_is_refused_against_the_stored_value_too():
+	fake = planning()
+	project = fake.add_project("Example Project", start=date(2026, 3, 1), end=date(2026, 3, 31))
+	refusal = {"end": ["End date must not be earlier then start date."]}
+
+	assert failed_fields(change(fake, project, start="2026-04-01T12:00:00")) == refusal
+	assert failed_fields(change(fake, project, end="2026-02-28T12:00:00")) == refusal
+	assert change(fake, project, start="2026-04-01T12:00:00", end="2026-04-01T12:00:00").status == 200
+
+
+@pytest.mark.parametrize(
+	("sent", "seconds"),
+	[("12:30", 45000), ("0:01", 60), ("0:00", 0), ("1:00:30", 3630), ("1.5", 5400), ("0,25", 900), (2, 7200)],
+)
+def test_the_hours_are_read_as_kimai_reads_a_duration(sent, seconds):
+	"""A plain number is hours (src/Utils/Duration.php:66-77 at 2.78.0)."""
+	fake = planning()
+	project = fake.add_project("Example Project")
+
+	assert body(change(fake, project, timeBudget=sent))["timeBudget"] == seconds
+
+
+def test_hours_outside_the_range_or_unreadable_and_an_unknown_type_are_refused():
+	fake = planning()
+	project = fake.add_project("Example Project")
+
+	assert change(fake, project, timeBudget="596000:00").status == 200
+	for value in ("596000:01", "-1:00", "many"):
+		assert set(failed_fields(change(fake, project, timeBudget=value))) == {"timeBudget"}
+	assert failed_fields(change(fake, project, budgetType="week")) == {
+		"budgetType": ["The selected choice is invalid."]
+	}
+
+
+def test_the_formats_of_a_duration_the_fake_does_not_read_fail_loudly():
+	fake = planning()
+	project = fake.add_project("Example Project")
+	with pytest.raises(NotImplementedError, match="duration"):
+		change(fake, project, timeBudget="2h30m")
+
+
+def test_the_numbers_have_a_length_and_the_project_number_has_forbidden_characters():
+	fake = planning()
+	project = fake.add_project("Example Project")
+
+	assert body(change(fake, project, number=" 1234567890 "))["number"] == "1234567890"
+	assert failed_fields(change(fake, project, number="12345678901")) == {
+		"number": ["This value is too long. It should have 10 characters or less."]
+	}
+	assert failed_fields(change(fake, project, number="A=1")) == {
+		"number": ['These characters are not allowed: < > " =']
+	}
+	assert body(change(fake, project, orderNumber='<"=">' * 10))["orderNumber"] == '<"=">' * 10
+	assert failed_fields(change(fake, project, orderNumber="X" * 51)) == {
+		"orderNumber": ["This value is too long. It should have 50 characters or less."]
+	}
+
+
+def test_a_number_another_project_has_is_refused_unless_kimai_allows_it():
+	"""src/Validator/Constraints/ProjectValidator.php:56-68 at 2.78.0; the case does not count."""
+	fake = planning()
+	fake.add_project("First Project", number="PROJ-0001")
+	second = fake.add_project("Second Project")
+
+	assert failed_fields(change(fake, second, number="proj-0001")) == {
+		"number": ["The number proj-0001 is already used."]
+	}
+	assert change(fake, second, number="PROJ-0002").status == 200
+	assert change(fake, second, number="PROJ-0002").status == 200
+	fake.duplicate_numbers = True
+	assert change(fake, second, number="PROJ-0001").status == 200
+
+
+def test_a_new_project_gets_a_number_of_kimai_once_kimai_counts_them():
+	"""src/Project/ProjectService.php:51-54 and 147-193 at 2.78.0. Off in the fake unless a test asks for it."""
+	fake = planning()
+	fake.counts_projects = True
+	customer = fake.add_customer("Example Customer")
+	fake.add_project("First Project", customer=customer, number="0002")
+
+	created = body(call(fake, "POST", "projects", payload={"name": "Second Project", "customer": customer}))
+	named = body(
+		call(fake, "POST", "projects", payload={"name": "Third Project", "customer": customer, "number": "X"})
+	)
+
+	assert (created["number"], named["number"]) == ("0003", "X")
+
+
+def test_the_list_leaves_out_a_project_outside_its_period_unless_the_dates_are_ignored():
+	"""src/API/ProjectController.php:143-166, src/Repository/ProjectRepository.php:294-332 at 2.78.0."""
+	fake = FakeKimai()
+	fake.now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
+	fake.add_project("Ended Project", end=date(2026, 11, 29))
+	fake.add_project("Future Project", start=date(2026, 12, 1))
+	fake.add_project("Running Project", start=date(2026, 11, 30), end=date(2026, 11, 30))
+
+	assert names(call(fake, "GET", "projects")) == ["Running Project"]
+	assert len(names(call(fake, "GET", "projects", {"ignoreDates": 1}))) == 3

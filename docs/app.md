@@ -65,6 +65,7 @@ tabs, "Connection", "Timesheets" and "Master data sync". The fields, in the orde
 | Create in Kimai | `sync_create` | Ticked by default: the master data sync may create a record in Kimai. Without effect while every kind is off. |
 | Change in Kimai | `sync_update` | Ticked by default: the sync may change the name of a record in Kimai, and the customer of a project. |
 | Hide and show in Kimai | `sync_hide` | Ticked by default: the sync may hide a record in Kimai and show it again. |
+| Project fields in Kimai | `sync_project_period`, `sync_project_hours`, `sync_project_numbers` | Off by default: whether the period, the hours budget and the numbers of the released projects go to Kimai. Switched on by a button that first shows what changes there ([sync.md](sync.md#the-period-the-hours-and-the-numbers-of-a-project)), never by a save. |
 
 What the app writes itself (`connection_id`, `instance_id`, `last_fetch`, `last_outcome`) is never taken from a request
 (`OWN_FIELDS` in `kimai_connection.py`), although Frappe would store what a request names for a read-only field.
@@ -160,7 +161,8 @@ another connection exists, never whose it is.
 - **A customer that moves from one list to the other** takes its open entries along. The next fetch of the connection it
   left removes their drafts, and the next fetch of the other one imports them for its company. When the other one
   fetches first, the entry still has its old Timesheet, so it is reported as not saved and imported by a later run; it
-  is never stored twice. Where the connection it left is switched off, the other one removes that draft itself. A mark
+  is never stored twice. Where the connection it left is switched off, the other one removes that draft itself. A draft
+  whose company has no connection was never given away: it stays, and its entry is reported as `held_elsewhere`. A mark
   that was still pending is not set any more. A submitted Timesheet stays with the company it was submitted for and is
   marked stale; the fetch log of that company names it as `stale_moved`, the one of the other company as
   `held_elsewhere`, on every run until the entry is marked as exported in Kimai.
@@ -185,13 +187,16 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   saved only with the address and a token of a Kimai that knows a customer one of them names, by id and name, and goes
   on with their keys; another Kimai would overwrite them, since the ids are the same there
   (`_instance_of_former_installation`, `stempelwerk/tests/test_connection_upkeep.py`). Where that Kimai is shared, make
-  this connection before the others. Until the company has its connection again, a Timesheet that carries a mark or a
+  this connection before the others. When the keys belong to other companies too, by their Timesheets or connections,
+  and no other connection leads to this address, only someone who may see all of these companies can make it
+  (`stempelwerk/tests/test_shared_reinstall.py`). Until the company has its connection again, a Timesheet that carries a mark or a
   pending one cannot be deleted, because there is no Kimai to take the mark back in.
 - Its address **cannot be changed to another Kimai or emptied** by a save. A different Kimai needs a connection, and so
   a company, of its own. A connection that holds data but no address, as after a migration of settings without one,
   takes an address under the checks of the move below.
 - A connection without Timesheets and mappings may go to another Kimai. The customers it named before are taken off its
   list then, because their ids name others there, and the notes that wait to hide a deleted record there go as well.
+  The three switches of the project fields go off, since their plan was one of the former Kimai.
 - **ERPNext's deletion of all transactions of a company** leaves the connection, its mappings, releases and logs alone
   (`company_data_to_be_ignored` in `stempelwerk/hooks.py`).
 - **"Move to a new Kimai address"** in the menu of the form is the way for the same Kimai at a new address
@@ -231,8 +236,8 @@ a first setup in two saves (the token saved first while fetching is off, the add
 emptied in one save and filled in again in the next. That case has a sentence of its own, which asks for the token
 together with the address instead of speaking of another server (`Problem.STORED_TOKEN_NEEDS_ADDRESS`). A typed token
 may hold letters, digits and `-._~+/=` only; any other character is refused on save (`Problem.TOKEN_INVALID`,
-`TOKEN_CHARACTERS`). Kimai 2.77.0 creates every token itself as 25 lowercase hexadecimal digits, and the user cannot
-choose it (see [kimai.md](kimai.md#authentication)), so no real token is refused. The rule exists for safety: Frappe
+`TOKEN_CHARACTERS`). Kimai 2.78.0 creates every token itself as `kimai_` and 25 lowercase hexadecimal digits, older ones
+without the prefix, and the user cannot choose it (see [kimai.md](kimai.md#authentication)), so no real token is refused. The rule exists for safety: Frappe
 strips markup from a text before it stores a password (`Document._sanitize_content`, then `_save_passwords`,
 `frappe/model/document.py:1066-1077` at v16.61.0), so asterisks followed by a tag would arrive as asterisks alone, which
 Frappe reads as the mask and which would keep the stored token for a new address. The rule applies to a save only: when
@@ -250,7 +255,7 @@ appears in the answer of "Check Connection", in a refusal or in the Error Log
 
 The button "Check Connection" on the form of a connection asks Kimai for its version (`GET /api/version`) with its saved
 address and token, and then, with reads only, whether the token may read the time entries of every user
-(`KimaiClient.access`). It answers in a dialog: "Connected to Kimai 2.77.0." or similar, then one sentence each for
+(`KimaiClient.access`). It answers in a dialog: "Connected to Kimai 2.78.0." or similar, then one sentence each for
 
 - **reading all entries** (`view_other_timesheet`): "yes", "no" or "cannot be told". Kimai lists only the token
   user's own entries, without an error, when that permission is missing, so the check compares: an entry of another
@@ -334,8 +339,11 @@ into the other company's books, so it is left off the Timesheet, and the entry s
 of other Company" or "Employee of other Company" (`resolution_for` in `stempelwerk/kimai/fetch_rules.py`,
 `stempelwerk/tests/test_foreign_company.py`). A customer ERPNext restricts to other companies is left off in the same
 way, with the reason "Customer of other Company" ([below](#customers-restricted-to-companies)). A draft whose entry is
-marked in Kimai already is read by no later fetch: it becomes unmapped when its *project* moves, but keeps an *employee*
-that moves to another company afterwards.
+marked in Kimai already is read by no later fetch: it becomes unmapped as soon as its *project* or its
+*employee* moves to another company, and is mapped again when an employee comes back (`employee_moved` in
+`stempelwerk/mapping/site.py`, `stempelwerk/tests/test_moved_employee.py`). A draft ERPNext does not save without its
+employee, because two of them would overlap, keeps the name and gets the state and the reason alone. A submitted
+Timesheet of an employee who moved stays as it is and is not marked stale.
 
 An entry whose parts are not all mapped is stored as well, as Unmapped with the missing part named (see
 [Mappings](#mappings)). An entry that cannot be read with certainty, or whose Timesheet ERPNext refuses, is not stored
@@ -461,9 +469,9 @@ a short text with a stable code, never the entry's content. The row of a custome
 customer: it names the customer and the number of its entries, not one entry. Rows beyond 50 are counted under "Further
 Entries Not Listed" (`MAX_DETAILS` in `stempelwerk/kimai/fetch_result.py`).
 
-The texts are written in the language a background job of Frappe starts with, which is `lang` of the site's
-configuration or English ([`init`](https://github.com/frappe/frappe/blob/v16.68.0/frappe/__init__.py#L200)), not the
-language of the user or of the System Settings. For German texts set it once: `bench --site <site> set-config lang de`.
+The texts are written in the language of the System Settings, whoever started the run: several people read a log. The
+same holds for the sync log (`stempelwerk/jobs.py`, `stempelwerk/tests/test_job_language.py`). The reconciliation runs
+in the request of a person and writes in the language of that person.
 
 Each counter of the export mark has one meaning. Marked as Exported: entries this run stored and Kimai then showed
 as exported. Export Marks Caught Up: marks pending from earlier runs that this run settled, because Kimai shows
@@ -530,7 +538,8 @@ references name that Kimai thing, against the mapping table as it is now, withou
 Unmapped as well when its mapped project belongs to another customer than its mapped customer; the reason then reads
 "Project of other Customer". A project or an employee of another company, or a customer restricted to others, is left
 off and named as the reason ([above](#the-schedule)). A Timesheet ERPNext refuses to save stays as it was and is counted. A submitted Timesheet is
-never edited: when the mapping no longer gives what it holds, it gets the Stale Reason "Changed". A cancelled Timesheet
+never edited: when the mapping no longer gives what it holds, it gets the Stale Reason "Changed"; an employee who only
+moved to another company is no such change. A cancelled Timesheet
 is never touched.
 
 Rows are made in the Kimai Mapping list or with "Map" on an unmapped entry of the
@@ -637,6 +646,13 @@ in Kimai is imported beside it.
 
 The last five may change on a submitted Timesheet too: the fetch still sees its entry, and a mark Kimai did not
 take at once is settled by a later fetch.
+
+## What the app adds to Project
+
+Two fields below the expected end date (`stempelwerk/project_fields.py`), since ERPNext has none for them: "Hours Budget"
+(`stempelwerk_hours_budget`) and "Per Month" (`stempelwerk_hours_monthly`), whether the hours count for each month
+instead of the whole project. A person fills them in; they are always shown and go to Kimai only once a connection sends
+the [hours budget](sync.md#the-period-the-hours-and-the-numbers-of-a-project). ERPNext does not reckon with them.
 
 ## What the app adds to Customer, Project and Activity Type
 
@@ -812,8 +828,8 @@ then changes nothing, says so in the Error Log, and `bench migrate` goes on. Whi
 like that, the app exchanges nothing with Kimai at all: a fetch ends as `migration_pending`, and the sync, "Check
 Connection" and the release of an export mark are refused with the same sentence (`migration_pending` in
 `stempelwerk/kimai/site.py`). Make no Kimai Connection by hand. Where the settings name no company, set the default
-company in the Global Defaults. Where they name one that is gone, the default company is not asked, whatever the Error
-Log says; name the right one:
+company in the Global Defaults. Where they name one that is gone, the default company is not asked; name the right
+one, as the Error Log says:
 
 ```sh
 bench --site <site> execute frappe.db.set_single_value --args "['Stempelwerk Settings', 'company', '<company>']"

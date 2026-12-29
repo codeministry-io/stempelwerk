@@ -210,7 +210,7 @@ def _read(company: str) -> _Read:
 			state.client = site.client(company)
 		sides[kind] = Side(True, _records(company, kind, doctype), _held(state, kind), _mapped(company, kind))
 	found = reconcile_rules.plan(
-		sides[rules.Kind.CUSTOMER],
+		dataclasses.replace(sides[rules.Kind.CUSTOMER], elsewhere=site.customers_named_elsewhere(company)),
 		sides[rules.Kind.PROJECT],
 		sides[rules.Kind.ACTIVITY],
 		create=site.sync_action(company, settings_rules.SYNC_CREATE),
@@ -327,7 +327,8 @@ def _one(state, note, *, row: Row) -> Outcome:
 	"""One record of the plan, by the steps of the run for a record without a mapping. A project goes under the
 	customer of Kimai its customer is mapped to by now, which the plan carried out before it; without that one
 	mapping it is not sent, and neither when the mapping names another customer of Kimai than the plan showed for
-	the project, which only a mapping made by hand at this very moment brings about.
+	the project, which only a mapping made by hand at this very moment brings about, or when that customer stands in
+	the list of another connection.
 
 	The record is sent whatever its note says: a person asked for it, so a refusal the run would not repeat is
 	tried again and reported again (`again` of run._send). The note a save left for the record is the note of
@@ -341,6 +342,8 @@ def _one(state, note, *, row: Row) -> Outcome:
 		mapped = run._kimai_ids_of(state.company, rules.Kind.CUSTOMER, row.customer)
 		if len(mapped) != 1 or row.kimai_customer not in (None, mapped[0]):
 			return run._pending(state.company, kind, record, None, run.CUSTOMER_NOT_SYNCED)
+		if mapped[0] in site.customers_named_elsewhere(state.company):
+			return run._pending(state.company, kind, record, None, run.CUSTOMER_ELSEWHERE)
 		customer = mapped[0]
 	return run._send(
 		state,

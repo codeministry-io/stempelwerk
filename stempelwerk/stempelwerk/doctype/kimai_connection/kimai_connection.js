@@ -4,11 +4,53 @@
 const SYNC_PLAN = "stempelwerk.api.sync_plan";
 const SYNC_CONFIRM = "stempelwerk.api.sync_confirm";
 const SYNC_NOW = "stempelwerk.api.sync_now";
+const FIELDS_PLAN = "stempelwerk.api.project_fields_plan";
+const FIELDS_ON = "stempelwerk.api.project_fields_on";
+const FIELDS_OFF = "stempelwerk.api.project_fields_off";
 const SHARING = "stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection.sharing";
 // The lists of a kind in a plan, in the order the dialog shows them (SYNC_PARTS in stempelwerk/api_contract.py).
 const PARTS = ["map", "create", "open"];
 const FETCH_LOG = "Kimai Fetch Log";
 const FETCH_LOG_ROUTE = "/desk/kimai-fetch-log";
+// The groups of project fields (PROJECT_FIELD_GROUPS in stempelwerk/api_contract.py) with the switch of each.
+const FIELD_GROUPS = { period: "sync_project_period", hours: "sync_project_hours", numbers: "sync_project_numbers" };
+
+// The rows of the project fields and their plan follow the room they have, not the window: beside an open sidebar the
+// form is narrow on a wide screen too. In a narrow place a button takes the whole width, and the table becomes a block
+// per project with "field: old → new" in a line that wraps. Frappe has no hook that adds a stylesheet to the form of a
+// DocType, so the script brings the rules itself. The desk takes the outline of a button away; the doubled class
+// outweighs it, as on the page about the app.
+const FIELDS_STYLE = `
+.stempelwerk-fields { container-type: inline-size; overflow-wrap: anywhere; }
+.stempelwerk-fields-row { display: flex; align-items: center; gap: 8px 24px; padding: 12px 0; }
+.stempelwerk-fields-row + .stempelwerk-fields-row { border-top: 1px solid var(--border-color); }
+.stempelwerk-fields-row > div { flex: 1; min-width: 0; }
+.stempelwerk-fields-row > button { flex: none; }
+.stempelwerk-fields-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.stempelwerk-fields-row p { margin: 4px 0 0; }
+.stempelwerk-fields.stempelwerk-fields button:focus-visible { outline: 2px solid var(--ink-gray-9, var(--text-color)); outline-offset: 2px; }
+.stempelwerk-fields h5 { margin: 16px 0 8px; }
+.stempelwerk-fields table { width: 100%; margin-bottom: 8px; table-layout: fixed; }
+.stempelwerk-fields thead th { width: 23%; }
+.stempelwerk-fields thead th:first-child { width: 28%; }
+.stempelwerk-fields thead th:nth-child(2) { width: 26%; }
+.stempelwerk-fields th, .stempelwerk-fields td { padding: 6px 12px 6px 0; text-align: start; vertical-align: top; }
+.stempelwerk-fields th { font-weight: 600; }
+.stempelwerk-fields tbody { border-top: 1px solid var(--border-color); }
+.stempelwerk-fields-cleared { font-weight: 600; color: var(--ink-red-8, var(--text-color)); }
+@container (max-width: 480px) {
+	.stempelwerk-fields-row { flex-direction: column; align-items: stretch; }
+	.stempelwerk-fields-row > button { min-height: 44px; }
+	.stempelwerk-fields thead { display: none; }
+	.stempelwerk-fields table, .stempelwerk-fields tbody, .stempelwerk-fields tr, .stempelwerk-fields tbody th { display: block; }
+	.stempelwerk-fields tbody { padding: 8px 0; }
+	.stempelwerk-fields tbody th { padding: 0 0 4px; }
+	.stempelwerk-fields td { display: inline; padding: 0; }
+	.stempelwerk-fields td:nth-last-child(3)::after { content: ": "; }
+	.stempelwerk-fields td:last-child::before { content: " → "; }
+}`;
+
+frappe.dom.set_style(FIELDS_STYLE, "stempelwerk-project-fields");
 
 frappe.ui.form.on("Kimai Connection", {
 	refresh(frm) {
@@ -17,6 +59,7 @@ frappe.ui.form.on("Kimai Connection", {
 		show_company(frm);
 		show_failure(frm);
 		show_sharing(frm);
+		show_project_fields(frm);
 		// The server refuses everyone who may not change the connection; the buttons are hidden from them as well.
 		if (!frm.perm[0]?.write) return;
 		frm.add_custom_button(__("Check Connection"), () => check_connection(frm));
@@ -374,6 +417,18 @@ function can_read_again(dialog, enabled) {
 }
 
 function load_plan(company, dialog, notice) {
+	read_plan(dialog, {
+		method: SYNC_PLAN,
+		args: { company },
+		draw: plan_of,
+		// Nothing to map and nothing to create: there is nothing to confirm.
+		confirmable: (plan) => plan.writes > 0,
+		notice,
+	});
+}
+
+// Read a plan and show it below the notice, if there is one: `draw` makes the node of the answer.
+function read_plan(dialog, { method, args, draw, confirmable, notice }) {
 	const body = body_of(dialog);
 	// Each reading has its number, and only the answer of the latest one is taken: a second reading started while
 	// the first is under way would otherwise add its plan below the first, and the plan the confirmation names
@@ -388,16 +443,15 @@ function load_plan(company, dialog, notice) {
 	const waiting = element("p", __("Reading the records of ERPNext and of Kimai …"), "text-muted");
 	body.appendChild(waiting);
 	frappe.call({
-		method: SYNC_PLAN,
-		args: { company },
+		method,
+		args,
 		callback: (r) => {
 			if (request !== dialog.plan_request) return;
 			waiting.remove();
 			if (!r.message) return;
 			dialog.shown_plan = r.message.plan;
-			body.appendChild(plan_of(r.message));
-			// Nothing to map and nothing to create: there is nothing to confirm.
-			can_confirm(dialog, r.message.writes > 0);
+			body.appendChild(draw(r.message));
+			can_confirm(dialog, confirmable(r.message));
 		},
 		error: () => {
 			if (request !== dialog.plan_request) return;
@@ -538,4 +592,288 @@ function outcome_of(done) {
 	}
 	box.appendChild(element("p", __("The Kimai Sync Log holds the record of this reconciliation."), "text-muted"));
 	return box;
+}
+
+// The section "Project fields in Kimai": a row for the period, the hours and the numbers. Their switches are no boxes to
+// tick, because a save would throw one without a look at what it overwrites; the server refuses such a save as well.
+function show_project_fields(frm) {
+	if (!frm.stempelwerk_watched) {
+		frm.stempelwerk_watched = true;
+		// The server works with what is saved, so a change locks the buttons until the save, which refreshes the form.
+		frm.$wrapper.on("dirty", () => draw_project_fields(frm));
+	}
+	draw_project_fields(frm);
+	// The button that had the keyboard is gone once a group went on or off; the one in its place takes over.
+	if (frm.stempelwerk_switched) focus_switch(frm, frm.stempelwerk_switched);
+	frm.stempelwerk_switched = null;
+}
+
+function draw_project_fields(frm) {
+	const box = element("div", null, "stempelwerk-fields");
+	// The server refuses everyone else (SYNC_ROLE in stempelwerk/api_contract.py).
+	const may_switch = Boolean(frm.perm[0]?.write) && Boolean(frappe.user.has_role("System Manager"));
+	frm.stempelwerk_switches = {};
+	for (const [group, fieldname] of Object.entries(FIELD_GROUPS)) {
+		const on = Boolean(frm.doc[fieldname]);
+		const name = group_label(group);
+		const head = element("div", null, "stempelwerk-fields-head");
+		head.append(
+			element("strong", name),
+			frappe.ui.badge({ label: on ? __("On") : __("Off"), theme: on ? "green" : "gray" }).get(0)
+		);
+		const sentence = element("p", group_text(group), "text-muted");
+		const text = element("div");
+		text.append(head, sentence);
+		const row = element("div", null, "stempelwerk-fields-row");
+		row.append(text);
+		if (may_switch) {
+			const reason = locked_text(frm, on);
+			if (reason) text.append(element("p", reason.text));
+			const button = element("button", on ? __("Switch off") : __("Switch on …"), "btn btn-default btn-sm");
+			button.setAttribute("type", "button");
+			button.setAttribute("aria-label", __("{0}: {1}", [button.textContent, name]));
+			button.disabled = Boolean(reason?.locks);
+			button.addEventListener("click", () => (on ? switch_off(frm, group) : switch_on(frm, group)));
+			row.append(button);
+			frm.stempelwerk_switches[group] = button;
+		}
+		box.append(row);
+	}
+	frm.fields_dict.project_fields.wrapper.replaceChildren(box);
+}
+
+// What keeps a group from being switched, or from being sent. Going off is possible without the projects: it only
+// takes something back.
+function locked_text(frm, on) {
+	if (frm.is_new()) return { text: __("Save this connection first."), locks: true };
+	if (frm.is_dirty()) return { text: __("Save your changes first."), locks: true };
+	if (frm.doc.sync_projects) return null;
+	return { text: __('Switch "Sync released projects" on first: without it no project goes to Kimai.'), locks: !on };
+}
+
+function group_label(group) {
+	if (group === "period") return __("Period");
+	if (group === "hours") return __("Hours Budget");
+	return __("Numbers");
+}
+
+function group_text(group) {
+	if (group === "period") return __("The expected start and end date of a project go to Kimai as its start and end.");
+	if (group === "hours") return __("The hours budget of a project goes to Kimai, for the whole project or per month.");
+	return __("The number of a project and the number and date of the customer's order go to Kimai.");
+}
+
+function focus_switch(frm, group) {
+	frm.stempelwerk_switches[group]?.focus();
+}
+
+function switched(frm, group, message) {
+	frappe.show_alert({ message, indicator: "green" });
+	frm.stempelwerk_switched = group;
+	frm.reload_doc();
+}
+
+// The dialog that shows what a group changes in Kimai. Only its confirmation switches the group on, and only while the
+// plan on the screen is still the one of the server.
+function switch_on(frm, group) {
+	const dialog = new frappe.ui.Dialog({
+		title: __("Switch on: {0}", [group_label(group)]),
+		size: "large",
+		fields: [{ fieldtype: "HTML", fieldname: "body" }],
+		primary_action_label: __("Switch on and send"),
+		primary_action: () => confirm_fields(frm, group, dialog),
+		secondary_action_label: __("Read again"),
+		secondary_action: () => load_fields(frm, group, dialog),
+	});
+	dialog.shown_plan = null;
+	dialog.plan_request = 0;
+	dialog.onhide = () => focus_switch(frm, group);
+	dialog.show();
+	load_fields(frm, group, dialog);
+}
+
+function load_fields(frm, group, dialog, notice) {
+	read_plan(dialog, {
+		method: FIELDS_PLAN,
+		args: { company: frm.doc.name, group },
+		draw: fields_plan_of,
+		// Later changes in ERPNext go to Kimai too, so a group goes on also when nothing changes now.
+		confirmable: () => true,
+		notice,
+	});
+}
+
+function confirm_fields(frm, group, dialog) {
+	if (!dialog.shown_plan) return;
+	can_confirm(dialog, false);
+	frappe.call({
+		method: FIELDS_ON,
+		args: { company: frm.doc.name, group, plan: dialog.shown_plan },
+		freeze: true,
+		callback: (r) => {
+			if (!r.message) return;
+			if (r.message.status === "stale") {
+				const notice = element("div", null, "alert alert-warning");
+				notice.appendChild(element("p", r.message.message));
+				// The button that had the keyboard is locked while the plan is read again.
+				notice.setAttribute("tabindex", "-1");
+				load_fields(frm, group, dialog, notice);
+				notice.focus();
+				return;
+			}
+			dialog.hide();
+			switched(frm, group, __("Switched on. Released projects that wait for the next run: {0}", [r.message.noted]));
+		},
+		error: () => load_fields(frm, group, dialog),
+	});
+}
+
+function switch_off(frm, group) {
+	const dialog = frappe.confirm(
+		__("Switch {0} off? Kimai keeps the values it has; later changes in ERPNext no longer go there.", [group_label(group)]),
+		() =>
+			frappe.call({
+				method: FIELDS_OFF,
+				args: { company: frm.doc.name, group },
+				freeze: true,
+				callback: (r) => {
+					if (r.message) switched(frm, group, __("Switched off. Kimai keeps the values it has."));
+				},
+			}),
+		null,
+		__("Switch off")
+	);
+	dialog.onhide = () => focus_switch(frm, group);
+}
+
+function fields_plan_of(plan) {
+	const box = element("div", null, "stempelwerk-fields");
+	const said = (text, class_name) => box.appendChild(element("p", text, class_name));
+	if (plan.values) {
+		said(__("Values that change in Kimai: {0}, in {1} of {2} projects.", [plan.values, plan.changed, plan.projects]));
+	} else {
+		said(__("Nothing changes in Kimai now."));
+	}
+	if (plan.waits) {
+		said(
+			__("Change in Kimai is switched off in the section Master data sync. Kimai gets these values only once it is on."),
+			"alert alert-info"
+		);
+	}
+	if (plan.uncreated) {
+		said(
+			__(
+				"Released projects that are not in Kimai yet: {0}. They get the values as soon as the sync creates them there or takes over a project of the same name.",
+				[plan.uncreated]
+			)
+		);
+	}
+	if (plan.dates_beside) {
+		said(
+			__(
+				"Projects with a date in Kimai that belongs to a group that is off: {0}. Kimai may show that date a day earlier or later afterwards, when the user of the API token has another time zone there than whoever saved the project.",
+				[plan.dates_beside]
+			),
+			"alert alert-warning"
+		);
+	}
+	// A value Kimai loses cannot be brought back, so these stand first.
+	const cleared = plan.changes.filter((row) => row.clears);
+	const changed = plan.changes.filter((row) => !row.clears);
+	if (cleared.length) box.append(element("h5", __("Cleared in Kimai ({0})", [cleared.length])), changes_table(cleared));
+	if (changed.length) box.append(element("h5", __("Changed in Kimai ({0})", [changed.length])), changes_table(changed));
+	if (changed.some((row) => row.field === "budgetType")) {
+		said(__("In Kimai this also counts for a budget of money someone keeps there by hand."), "text-muted");
+	}
+	if (plan.blocked.length) {
+		box.appendChild(element("h5", __("Does not go to Kimai ({0})", [plan.blocked.length])));
+		for (const [reason, rows] of grouped(plan.blocked, (row) => row.text)) {
+			said(reason);
+			const list = element("ul");
+			for (const fields of grouped(rows, (row) => row.record).values()) {
+				list.appendChild(element("li", blocked_text(fields)));
+			}
+			box.appendChild(list);
+		}
+	}
+	if (plan.unchanged) said(__("Projects without a change: {0}", [plan.unchanged]), "text-muted");
+	return box;
+}
+
+function grouped(rows, key) {
+	const groups = new Map();
+	for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
+	return groups;
+}
+
+function changes_table(changes) {
+	const table = element("table");
+	const head = element("thead");
+	const titles = element("tr");
+	for (const title of [__("Project"), __("Field"), __("Value in Kimai"), __("From ERPNext")]) {
+		const cell = element("th", title);
+		cell.setAttribute("scope", "col");
+		titles.appendChild(cell);
+	}
+	head.appendChild(titles);
+	table.appendChild(head);
+	for (const rows of grouped(changes, (row) => row.record).values()) {
+		const body = element("tbody");
+		rows.forEach((row, index) => {
+			const line = element("tr");
+			if (index === 0) {
+				const name = element("th", named(row));
+				name.setAttribute("scope", "rowgroup");
+				name.setAttribute("rowspan", String(rows.length));
+				line.appendChild(name);
+			}
+			line.append(
+				element("td", field_label(row.field)),
+				element("td", value_text(row.field, row.old)),
+				row.clears
+					? element("td", __("will be cleared"), "stempelwerk-fields-cleared")
+					: element("td", value_text(row.field, row.new))
+			);
+			body.appendChild(line);
+		});
+		table.appendChild(body);
+	}
+	return table;
+}
+
+function blocked_text(rows) {
+	const fields = rows
+		.filter((row) => row.field)
+		.map((row) => {
+			const wanted = `${field_label(row.field)} ${value_text(row.field, row.value)}`;
+			return row.held ? __("{0} (in Kimai now: {1})", [wanted, value_text(row.field, row.held)]) : wanted;
+		});
+	return fields.length ? __("{0}: {1}", [named(rows[0]), fields.join(", ")]) : named(rows[0]);
+}
+
+function field_label(field) {
+	// The desk has these two words with another meaning.
+	if (field === "start") return __("Start", null, "Project in Kimai");
+	if (field === "end") return __("End", null, "Project in Kimai");
+	if (field === "timeBudget") return __("Hours budget");
+	if (field === "budgetType") return __("Hours budget counts");
+	if (field === "number") return __("Project number");
+	if (field === "orderNumber") return __("Customer's order number");
+	return __("Customer's order date");
+}
+
+// A value of a plan as a person reads it; the forms are those of ProjectFieldChange in stempelwerk/api_contract.py.
+function value_text(field, value) {
+	if (field === "budgetType") return value ? __("per month") : __("for the whole project");
+	if (!value) return __("(empty)");
+	if (field === "timeBudget") return hours_text(value);
+	if (["start", "end", "orderDate"].includes(field)) return frappe.datetime.str_to_user(value);
+	return value;
+}
+
+function hours_text(seconds) {
+	const two = (number) => String(number).padStart(2, "0");
+	const time = `${Math.floor(seconds / 3600)}:${two(Math.floor(seconds / 60) % 60)}`;
+	// Kimai may hold hours that are no whole minutes, which would read like the value that replaces them.
+	return seconds % 60 ? `${time}:${two(seconds % 60)} h` : `${time} h`;
 }

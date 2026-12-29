@@ -23,6 +23,10 @@ from stempelwerk.kimai.client import (
 from stempelwerk.kimai.records import KimaiActivityRecord, KimaiCustomerRecord, KimaiProjectRecord
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 
+# What every row of a project carries beside its name, its customer and `visible` (src/Entity/Project.php:76-114 and
+# 184-190 at Kimai 2.78.0), so that a row below is refused for what its test is about.
+EMPTY_FIELDS = dict.fromkeys(("start", "end", "orderDate", "number", "orderNumber"))
+
 
 class Recorder:
 	"""A transport that keeps every request as the client built it and hands it on to the fake Kimai."""
@@ -822,20 +826,26 @@ def test_a_refused_list_of_projects_names_the_api_permission():
 @pytest.mark.parametrize(
 	"answer",
 	[
-		{"id": 200, "name": "Invented Alone Project", "visible": True, "customer": 100},
+		{**EMPTY_FIELDS, "id": 200, "name": "Invented Alone Project", "visible": True, "customer": 100},
 		"projects",
 		[["id", 200]],
-		[{"name": "Invented Project Without Id", "visible": True, "customer": 100}],
-		[{"id": 200, "visible": True, "customer": 100}],
-		[{"id": 200, "name": "Invented Project", "visible": "1", "customer": 100}],
-		[{"id": 200, "name": "Invented Project Without Customer", "visible": True}],
-		[{"id": 200, "name": "Invented Project", "visible": True, "customer": None}],
-		[{"id": 200, "name": "Invented Project", "visible": True, "customer": "100"}],
-		[{"id": 200, "name": "Invented Project", "visible": True, "customer": 0}],
-		[{"id": 200, "name": "Invented Project", "visible": True, "customer": {"id": 100}}],
+		[{**EMPTY_FIELDS, "name": "Invented Project Without Id", "visible": True, "customer": 100}],
+		[{**EMPTY_FIELDS, "id": 200, "visible": True, "customer": 100}],
+		[{**EMPTY_FIELDS, "id": 200, "name": "Invented Project", "visible": "1", "customer": 100}],
+		[{**EMPTY_FIELDS, "id": 200, "name": "Invented Project Without Customer", "visible": True}],
+		[{**EMPTY_FIELDS, "id": 200, "name": "Invented Project", "visible": True, "customer": None}],
+		[{**EMPTY_FIELDS, "id": 200, "name": "Invented Project", "visible": True, "customer": "100"}],
+		[{**EMPTY_FIELDS, "id": 200, "name": "Invented Project", "visible": True, "customer": 0}],
+		[{**EMPTY_FIELDS, "id": 200, "name": "Invented Project", "visible": True, "customer": {"id": 100}}],
 		[
-			{"id": 200, "name": "Invented Twin Project", "visible": True, "customer": 100},
-			{"id": 200, "name": "Invented Other Twin Project", "visible": True, "customer": 100},
+			{**EMPTY_FIELDS, "id": 200, "name": "Invented Twin Project", "visible": True, "customer": 100},
+			{
+				**EMPTY_FIELDS,
+				"id": 200,
+				"name": "Invented Other Twin Project",
+				"visible": True,
+				"customer": 100,
+			},
 		],
 	],
 )
@@ -856,7 +866,7 @@ def test_a_list_of_projects_cut_into_pages_is_refused():
 	kimai, client, _ = setup()
 	kimai.answer_next(
 		200,
-		[{"id": 200, "name": "Invented First Project", "visible": True, "customer": 100}],
+		[{**EMPTY_FIELDS, "id": 200, "name": "Invented First Project", "visible": True, "customer": 100}],
 		{"x-page": "1", "x-total-count": "2", "x-total-pages": "2", "x-per-page": "1"},
 	)
 
@@ -925,11 +935,11 @@ def test_a_project_kimai_refuses_raises_and_creates_nothing():
 	"answer",
 	[
 		[],
-		{"name": "Invented New Project", "visible": True, "customer": 100},
-		{"id": 200, "name": "Invented New Project", "visible": True},
-		{"id": 200, "name": "Invented New Project", "visible": True, "customer": -2},
+		{**EMPTY_FIELDS, "name": "Invented New Project", "visible": True, "customer": 100},
+		{**EMPTY_FIELDS, "id": 200, "name": "Invented New Project", "visible": True},
+		{**EMPTY_FIELDS, "id": 200, "name": "Invented New Project", "visible": True, "customer": -2},
 		# A project Kimai put under another customer is not the one that was asked for.
-		{"id": 200, "name": "Invented New Project", "visible": True, "customer": 199},
+		{**EMPTY_FIELDS, "id": 200, "name": "Invented New Project", "visible": True, "customer": 199},
 	],
 )
 def test_an_answer_of_a_foreign_shape_to_the_create_of_a_project_is_refused(answer):
@@ -973,7 +983,9 @@ def test_a_project_is_changed_in_its_name_its_customer_and_visible_and_nothing_e
 
 	changed = client.update_project(project, "Invented New Project", False, new)
 
-	assert changed == KimaiProjectRecord(id=project, name="Invented New Project", visible=False, customer=new)
+	assert changed == KimaiProjectRecord(
+		id=project, name="Invented New Project", visible=False, customer=new, number="P-0042"
+	)
 	stored = kimai.project(project)
 	assert (stored.name, stored.visible, stored.number, stored.customer) == (
 		"Invented New Project",
@@ -1023,8 +1035,20 @@ def test_an_answer_about_another_project_or_another_customer_to_a_change_is_refu
 	other = kimai.add_project("Invented Other Project", customer=customer)
 
 	for answer in (
-		{"id": other, "name": "Invented Other Project", "visible": True, "customer": customer},
-		{"id": project, "name": "Invented Asked Project", "visible": True, "customer": customer + 1},
+		{
+			**EMPTY_FIELDS,
+			"id": other,
+			"name": "Invented Other Project",
+			"visible": True,
+			"customer": customer,
+		},
+		{
+			**EMPTY_FIELDS,
+			"id": project,
+			"name": "Invented Asked Project",
+			"visible": True,
+			"customer": customer + 1,
+		},
 	):
 		kimai.answer_next(200, answer)
 		error = refused(lambda: client.update_project(project, "Invented Renamed Project", True, customer))

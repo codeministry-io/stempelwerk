@@ -34,6 +34,7 @@ from stempelwerk.mapping.rules import TARGET_DOCTYPES, MappingKind
 # The kind a note carries, by the DocType of ERPNext: the kinds of the Kimai Mapping, without the user, which the app
 # never writes to Kimai.
 KINDS = {doctype: kind.value for kind, doctype in TARGET_DOCTYPES.items() if kind is not MappingKind.USER}
+_ORDER_SAVEPOINT = "stempelwerk_order"
 
 
 def on_update(doc, method=None):
@@ -41,6 +42,54 @@ def on_update(doc, method=None):
 	queue the run of each for after the commit of the save (stempelwerk.sync.run.queue)."""
 	for company in _concerned(doc.doctype, doc.name):
 		note_for(company, doc.doctype, doc.name)
+
+
+def order_changed(doc, method=None) -> None:
+	"""Sales Order on_submit, on_update_after_submit and on_cancel: note the released projects linked to the order for
+	every connection that sends the numbers of its projects, among them the number and the date of the order
+	(stempelwerk.sync.project_fields). ERPNext saves no project for it. The run then finds out whether anything
+	differs.
+
+	An order is no business of the sync, so what fails here goes to the Error Log and the order is saved all the
+	same; the comparison of the scheduled run brings its numbers later (stempelwerk.sync.run.note_drift). Only when
+	the database took the whole transaction back, as it does at a deadlock, the error goes on: the order is not
+	stored then."""
+	import frappe
+
+	from stempelwerk.kimai import site
+
+	frappe.db.savepoint(_ORDER_SAVEPOINT)
+	try:
+		_note_projects_of(doc.name)
+	except site.queue_timeout():
+		raise
+	except Exception:
+		frappe.db.rollback(save_point=_ORDER_SAVEPOINT)
+		frappe.log_error(title="Stempelwerk master data sync")
+		return
+	frappe.db.release_savepoint(_ORDER_SAVEPOINT)
+
+
+def _note_projects_of(order: str) -> None:
+	import frappe
+
+	from stempelwerk.kimai import site
+	from stempelwerk.sync.project_fields import Group
+
+	companies = [
+		connection.company
+		for connection in site.connections()
+		if site.sync_on(connection.company, "Project")
+		and Group.NUMBERS in site.project_field_groups(connection.company)
+	]
+	if not companies:
+		return
+	for project in frappe.get_all(
+		"Project", filters={"sales_order": order}, pluck="name", order_by="name asc"
+	):
+		for company in companies:
+			if site.released(company, "Project", project):
+				note_for(company, "Project", project)
 
 
 def note_for(company: str, doctype: str, record: str) -> None:
@@ -51,18 +100,20 @@ def note_for(company: str, doctype: str, record: str) -> None:
 	run.queue(company)
 
 
-def note_released(company: str, doctype: str) -> None:
-	"""Note every record of a kind that is released for the connection of a company. A record Kimai holds as it is
-	sends nothing: the run compares it with what was sent last."""
+def note_released(company: str, doctype: str) -> int:
+	"""Note every record of a kind that is released for the connection of a company, and answer how many there are. A
+	record Kimai holds as it is sends nothing: the run compares it with what was sent last."""
 	import frappe
 
-	for record in frappe.get_all(
+	records = frappe.get_all(
 		"Stempelwerk Release",
 		filters={"company": company, "reference_doctype": doctype},
 		pluck="reference_name",
 		order_by="reference_name asc",
-	):
+	)
+	for record in records:
 		note_for(company, doctype, record)
+	return len(records)
 
 
 def _concerned(doctype: str, record: str) -> list[str]:

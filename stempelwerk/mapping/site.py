@@ -32,6 +32,8 @@ DOCTYPE = "Kimai Mapping"
 # The flag on a Kimai Mapping record that holds what applying it did, set by its controller for save_mapping.
 APPLIED_FLAG = "stempelwerk_applied"
 _SAVEPOINT = "stempelwerk_apply_mapping"
+_MOVED_SAVEPOINT = "stempelwerk_employee_moved"
+_MOVED_TITLE = "Stempelwerk employee moved"
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +134,10 @@ def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) ->
 			result,
 			company=company,
 			project_company=project_company,
-			employee_company=fetch.employee_company(result.employee),
+			# A submitted Timesheet that names the employee stays right, as one that names the customer does.
+			employee_company=None
+			if row.docstatus == 1 and doc.employee == result.employee
+			else fetch.employee_company(result.employee),
 			project_customer=project_customer,
 			customer_elsewhere=fetch.customer_elsewhere(company, result.customer)
 			and not (row.docstatus == 1 and doc.customer == result.customer),
@@ -176,6 +181,78 @@ def apply_mapping(company: str, kind: MappingKind | str, kimai_id: int | str) ->
 			)
 		)
 	return Applied(mapped=mapped, unmapped=unmapped, not_saved=not_saved, affected=tuple(affected))
+
+
+def employee_moved(doc, method=None) -> None:
+	"""Employee on_update: the open drafts of an employee who went to another company are resolved again, as those of a
+	project are (stempelwerk.sync.release.moved), so they say at once that they are unmapped and why. No fetch reads the
+	entry of a draft again once it is marked in Kimai.
+
+	The save of an employee is not the app's, so nothing that goes wrong here refuses it: it goes to the Error Log, and
+	the timeout of the queue passes. A draft that could not be saved without its employee gets its state alone. ERPNext
+	refuses one whose time overlaps another draft without an employee, as when two colleagues move."""
+	import frappe
+
+	from stempelwerk.kimai import site as kimai_site
+	from stempelwerk.mapping.rules import EMPLOYEE_OF_OTHER_COMPANY
+	from stempelwerk.timesheet_fields import COMPANY, KIMAI_ID, MISSING_PART, PROVIDER, STATE, State
+
+	before = doc.get_doc_before_save()
+	if before is None or before.company == doc.company:
+		return
+	try:
+		# Those of the new company too: an employee who comes back maps the drafts there again.
+		connected = [connection.company for connection in kimai_site.connections()]
+		rows = frappe.get_all(
+			DOCTYPE,
+			filters={"company": ["in", connected], "kind": MappingKind.USER.value, "target": doc.name},
+			fields=["company", "kimai_id"],
+			order_by="company asc, kimai_id asc",
+		)
+	except kimai_site.queue_timeout():
+		raise
+	except Exception:
+		frappe.log_error(title=_MOVED_TITLE)
+		return
+	for row in rows:
+		_beside_the_save(lambda row=row: apply_mapping(row.company, MappingKind.USER, row.kimai_id))
+	left = {row.company for row in rows} - {doc.company}
+	if left:
+		_beside_the_save(
+			lambda: frappe.db.set_value(
+				"Timesheet",
+				{
+					"docstatus": 0,
+					PROVIDER: KIMAI,
+					COMPANY: ["in", sorted(left)],
+					KIMAI_ID: ["is", "set"],
+					"employee": doc.name,
+					STATE: State.MAPPED.value,
+				},
+				{STATE: State.UNMAPPED.value, MISSING_PART: EMPLOYEE_OF_OTHER_COMPANY},
+				update_modified=False,
+			)
+		)
+
+
+def _beside_the_save(step) -> None:
+	"""Do one step of `employee_moved`. What goes wrong takes back this step alone and goes to the Error Log. After a
+	deadlock the database has no savepoint left to go back to, as it took back the save as well, and that error passes:
+	the save is lost, and whoever saved has to know."""
+	import frappe
+
+	from stempelwerk.kimai import site as kimai_site
+
+	frappe.db.savepoint(_MOVED_SAVEPOINT)
+	try:
+		step()
+	except kimai_site.queue_timeout():
+		raise
+	except Exception:
+		frappe.db.rollback(save_point=_MOVED_SAVEPOINT)
+		frappe.log_error(title=_MOVED_TITLE)
+		return
+	frappe.db.release_savepoint(_MOVED_SAVEPOINT)
 
 
 def _affected(name: str, state: object, missing_part: object, stale: StaleReason | None) -> Affected | None:
@@ -252,6 +329,63 @@ def note_sent(
 				fingerprint,
 				update_modified=False,
 			)
+
+
+def fields_sent(company: str, kimai_id: int) -> str | None:
+	"""The checksum of the period, the hours and the numbers the sync last sent for a project of Kimai
+	(stempelwerk.sync.project_fields.Wanted.fingerprint), or None when it sent none."""
+	import frappe
+
+	return (
+		frappe.db.get_value(
+			DOCTYPE,
+			{"company": company, "kind": MappingKind.PROJECT.value, "kimai_id": kimai_id},
+			"sent_fields_fingerprint",
+		)
+		or None
+	)
+
+
+def note_fields_sent(company: str, kimai_id: int, fingerprint: str | None) -> None:
+	"""Keep on the mapping of a project the checksum of the period, the hours and the numbers that were sent, apart from
+	that of the record (`note_sent`), and past the controller like that one. A connection that maps the same project
+	of the same Kimai keeps its own: made equal or taken away, each of the two would send its values after every run
+	of the other."""
+	import frappe
+
+	frappe.db.set_value(
+		DOCTYPE,
+		{"company": company, "kind": MappingKind.PROJECT.value, "kimai_id": kimai_id},
+		"sent_fields_fingerprint",
+		fingerprint or None,
+		update_modified=False,
+	)
+
+
+def forget_fields_sent(company: str) -> None:
+	"""Take the checksum of the sent fields off every project of a connection, so that a run holds each against Kimai
+	again. That the sync created a project and still owes it some of its fields stays: they belong to the create. With
+	"Change in Kimai" off the whole text of such a project stays, since then only what is owed may go (run._fields)."""
+	import frappe
+
+	from stempelwerk.kimai import site as kimai_site
+	from stempelwerk.settings_rules import SYNC_UPDATE
+	from stempelwerk.sync.project_fields import CREATED
+
+	projects = {"company": company, "kind": MappingKind.PROJECT.value}
+
+	def reset(rows: list, value: str | None) -> None:
+		frappe.db.set_value(
+			DOCTYPE,
+			{**projects, "sent_fields_fingerprint": rows},
+			"sent_fields_fingerprint",
+			value,
+			update_modified=False,
+		)
+
+	if kimai_site.sync_action(company, SYNC_UPDATE):
+		reset(["like", f"{CREATED};%"], CREATED)
+	reset(["not like", f"{CREATED}%"], None)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:

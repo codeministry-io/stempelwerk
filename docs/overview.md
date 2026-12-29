@@ -27,7 +27,8 @@ Each method is a whitelisted function in `stempelwerk/api.py` that accepts exact
 | `map` | POST | `company`, `kind`, `kimai_id`, `target` | Saves the Kimai Mapping row of the connection and applies it to its open drafts of the same Kimai value. The company is required: the same Kimai id may mean something else in another connection. `mapping`: the name of the row. `mapped`: the drafts it made mapped. `unmapped`: the drafts of the Kimai value that still miss another mapping. `not_saved`: the Timesheets it could not change, a submitted one that is stale now or a draft ERPNext refused to save. `affected`: every Timesheet of the Kimai value the page may show differently now, each with `timesheet`, `state`, `missing` and `stale`, in the order of their names and at most 500 (`MAX_AFFECTED`); `affected_total` counts them all, and `affected_more` says that the list was cut. |
 
 The contract also holds the methods the desk calls elsewhere: `release`, `withdraw` and `releases`
-([sync.md](sync.md#releasing-over-the-api)) and `sync_plan`, `sync_confirm` and `sync_now`
+([sync.md](sync.md#releasing-over-the-api)) and `sync_plan`, `sync_confirm`, `sync_now`,
+`project_fields_plan`, `project_fields_on` and `project_fields_off`
 ([sync.md](sync.md#the-plan-on-the-screen-and-the-confirmation)).
 
 `stempelwerk/operations.py` holds the same functions for callers without the page (a console session, a test,
@@ -160,7 +161,7 @@ overrides it. A call without its right is refused with `not_permitted`
 (`test_a_role_of_the_page_without_the_right_to_read_timesheets_is_refused_with_the_code` in
 `stempelwerk/tests/test_overview_site.py`).
 
-These are rights on a DocType. Beyond them, which Timesheets a user sees is decided by Frappe alone: the overview
+These are rights on a DocType. Beyond them, which Timesheets a user sees is decided by Frappe: the overview
 and the list read only Timesheets Frappe's own list query lets the session user read, so a role restricted to its
 own documents, User Permissions on a link field of the Timesheet (a customer, a company, an employee), permission
 query conditions and shares all apply, and no count and no row comes from a Timesheet the user may not read
@@ -170,7 +171,9 @@ holds.
 
 **A User Permission on Company limits all of it:** the companies the page offers, the connections it reports on, the
 numbers, the list, what "Fetch now" starts, the mapping and the realtime event (`stempelwerk/companies.py`,
-`stempelwerk/tests/test_overview_company.py`, `stempelwerk/tests/test_company_permissions.py`).
+`stempelwerk/tests/test_overview_company.py`, `stempelwerk/tests/test_company_permissions.py`). One that is limited to a
+single DocType counts here as well. A Timesheet names two companies, the one whose connection imported it and the one it
+is booked for; the user has to be allowed both.
 
 The connections are a matter of their own: a Kimai Connection can be read and written by the System Manager and the
 Accounts Manager ([app.md](app.md#roles)).

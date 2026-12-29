@@ -9,7 +9,7 @@ Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankom
 
 > **Status: im Aufbau, noch nicht einsatzfähig.** Abruf, Zuordnung, die Exportmarkierung nach dem Import samt Rücknahme
 > beim Löschen einer Zeiterfassung und die Importübersicht sind gebaut und getestet, gegen ein nachgebautes Kimai,
-> dessen Annahmen am Quellcode von Kimai 2.77.0 geprüft sind, und in der CI auf einer Instanz mit Frappe v16.68.0,
+> dessen Annahmen am Quellcode von Kimai 2.78.0 geprüft sind, und in der CI auf einer Instanz mit Frappe v16.68.0,
 > ERPNext v16.64.1 und erfundenen Daten, einschließlich der Umstellung von Version 0.3.0. Die Seite „Importübersicht“
 > läuft im Browser auf einem nachgebauten Desk mit dem Stylesheet des echten, in drei Breiten, hell und dunkel und
 > allein mit der Tastatur; in einem laufenden Desk hat sie noch niemand benutzt. Der Stammdaten-Sync und sein Abgleich
@@ -42,7 +42,8 @@ Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankom
   Tätigkeitsart wird in Kimai angelegt oder umbenannt und zugeordnet. Ein Projekt gibt seinen Kunden nicht mit frei,
   sondern wartet, bis auch dieser freigegeben ist. Nehmen Sie die Freigabe zurück, wird der Datensatz in Kimai
   ausgeblendet, ebenso, wenn er in ERPNext deaktiviert oder gelöscht oder ein Projekt abgeschlossen oder abgebrochen
-  wird. Gesendet werden nur der Name, die Sichtbarkeit und beim Projekt der Kunde. Drei Schalter legen
+  wird. Gesendet werden der Name, die Sichtbarkeit und beim Projekt der Kunde. Zeitraum, Stundenkontingent
+  und Nummern eines Projekts schalten Sie einzeln dazu; vorher sehen Sie, was sich in Kimai ändert. Drei Schalter legen
   fest, ob der Sync in Kimai anlegen, ändern sowie aus- und einblenden darf. In Kimai wird nie etwas gelöscht, und
   kein Speichern in ERPNext wartet auf Kimai: Gespeichert wird nur eine Vormerkung, gesendet wird danach in einem
   Hintergrundlauf und alle 15 Minuten nach Zeitplan.
@@ -82,7 +83,7 @@ stehen lässt. Die ganze Dokumentation mit den interaktiven Diagrammen steht als
   Sync-Protokoll, jeder Grund mit seiner Bedeutung und die bekannten Grenzen.
 - [docs/overview.md](docs/overview.md): die Importübersicht, ihre Stände und Filter, welche Rolle lesen, abrufen
   und zuordnen darf, und der Weg von der Zeiterfassung zur Rechnung mit den Bordmitteln von ERPNext.
-- [docs/kimai.md](docs/kimai.md): jede Annahme über die Kimai-API mit ihrer Quelle in Kimai 2.77.0 und die Rechte,
+- [docs/kimai.md](docs/kimai.md): jede Annahme über die Kimai-API mit ihrer Quelle in Kimai 2.78.0 und die Rechte,
   die der Kimai-Benutzer des Tokens für den Import und für den Stammdaten-Sync braucht; noch keine ist gegen ein
   laufendes Kimai bestätigt.
 - [docs/development.md](docs/development.md): Schichten, Prüfungen und das nachgebaute Kimai der Tests.

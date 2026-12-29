@@ -60,6 +60,7 @@ CUSTOMER_SWITCHED_OFF = "customer_switched_off"
 CUSTOMER_NOT_SYNCED = "customer_not_synced"
 CUSTOMER_NOT_RELEASED = "customer_not_released"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
+CUSTOMER_ELSEWHERE = "customer_elsewhere"
 
 # What stands for the customer of Kimai of a project whose customer the plan creates: no record of Kimai has it as
 # its customer.
@@ -93,12 +94,14 @@ class Held:
 @dataclass(frozen=True, slots=True)
 class Side:
 	"""One kind as the two systems hold it: whether the connection sends the kind, its records of ERPNext, its records
-	of Kimai, and the Kimai Mappings of the kind, the record of ERPNext by the id of Kimai."""
+	of Kimai, and the Kimai Mappings of the kind, the record of ERPNext by the id of Kimai. `elsewhere` are the
+	customers of a shared Kimai that another connection names: this one sends no project under them, mapped or not."""
 
 	on: bool
 	records: tuple[Record, ...] = ()
 	held: tuple[Held, ...] = ()
 	mapped: Mapping[int, str] = field(default_factory=dict)
+	elsewhere: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,14 +269,14 @@ def _customer_scope(
 ) -> tuple[object, str | None]:
 	"""Under which customer of Kimai a project is compared, or why it is left open: its customer has one mapping,
 	will get one by this plan, or will be created by it; a customer that is left open itself, is not released, takes
-	no part or is mapped to several customers of Kimai leaves the project open."""
+	no part, is mapped to several customers of Kimai or to one of another connection leaves the project open."""
 	if not customer:
 		return None, PROJECT_WITHOUT_CUSTOMER
 	ids = known.get(customer, [])
 	if len(ids) > 1:
 		return None, CUSTOMER_AMBIGUOUS
 	if ids:
-		return ids[0], None
+		return (None, CUSTOMER_ELSEWHERE) if ids[0] in customers.elsewhere else (ids[0], None)
 	if customer in to_map:
 		return to_map[customer], None
 	if customer in to_create:

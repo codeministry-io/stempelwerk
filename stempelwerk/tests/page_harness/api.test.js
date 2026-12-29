@@ -24,16 +24,17 @@ const PERIOD = { month: "2026-12" };
 const UNREACHABLE = "The server could not be reached. Try again.";
 const NO_PERMISSION = "You do not have permission to do this.";
 
-// The methods of the page: every method of the contract but those of the master data sync, which the form of the
-// connection calls for the System Manager, and those of the release, which the forms and lists of the master data call.
+// The methods of the page: every method of the contract but those of the master data sync and of the project fields,
+// which the form of the connection calls for the System Manager, and those of the release, which the forms and lists
+// of the master data call.
 const RELEASE_METHODS = ["release", "withdraw", "releases"];
-const PAGE_METHODS = contract.methods.filter((method) => ![...contract.sync_methods, ...RELEASE_METHODS].includes(method.name));
+const PAGE_METHODS = contract.methods.filter((method) => ![...contract.sync_methods, ...contract.project_fields_methods, ...RELEASE_METHODS].includes(method.name));
 
 describe("the contract", () => {
 	test("the table names exactly the methods of the page, each with its verb and its arguments in order", () => {
 		const expected = {};
 		for (const method of PAGE_METHODS) expected[method.name] = { verb: method.verb, args: method.arguments };
-		expect(PAGE_METHODS.length).toBe(contract.methods.length - 6);
+		expect(PAGE_METHODS.length).toBe(contract.methods.length - 9);
 		expect(METHODS).toEqual(expected);
 		expect(PATH).toBe("stempelwerk.api.");
 	});

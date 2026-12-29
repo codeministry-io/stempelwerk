@@ -11,7 +11,7 @@ also keeps the released customers, projects and activity types in Kimai, so the 
 > **Status: under construction, not ready for use.** The fetch from Kimai, the mapping, the export mark after the
 > import with its release when a Timesheet is deleted, and the import overview are built and tested: without a
 > bench against an in-memory Kimai that follows the source of Kimai, whose assumptions are checked against Kimai
-> 2.77.0, and in CI on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data, the migration from version
+> 2.78.0, and in CI on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data, the migration from version
 > 0.3.0 among it. The page "Import overview" is driven in a browser on a stand-in desk with
 > the desk's stylesheet, at three widths in both themes and with the keyboard alone; nobody has used it inside a
 > running desk yet. The master data sync and its reconciliation are built and tested the same way; their dialogs
@@ -83,7 +83,8 @@ flowchart LR
    connection, and saving it later, notes it; a queued run,
    and a scheduled one every 15 minutes, sends what is noted to Kimai: it takes over a record of the same name
    that Kimai holds already or creates one, writes the Kimai Mapping row, and later changes the name, moves a
-   project to another customer and hides or shows the record. A released project waits until its customer is released
+   project to another customer and hides or shows the record. The period, the hours budget and the numbers of a
+   project go as well once they are switched on, each after a look at what changes in Kimai. A released project waits until its customer is released
    too. "Reconcile master data with Kimai" on the form of a connection compares
    both systems as a whole, shows what it would map, create and leave open, and writes only on a confirmation.
    Every run that had something to do is recorded in the Kimai Sync Log, kept for 90 days. What is sent, every
@@ -105,7 +106,7 @@ name the source of each part, together with every page of the documentation.
   the API token of a Kimai user who may read the time entries of all users and, unless the switches are off, set and
   take back the export mark and, for the master data sync, create and change customers, projects and activities.
 
-The exact Kimai permissions are still to be confirmed against a real Kimai. The source of Kimai 2.77.0, as
+The exact Kimai permissions are still to be confirmed against a real Kimai. The source of Kimai 2.78.0, as
 [docs/kimai.md](docs/kimai.md#permissions-of-the-tokens-user) cites it, shows these on the role of the API user:
 
 | Permission | What it is needed for |
@@ -116,6 +117,7 @@ The exact Kimai permissions are still to be confirmed against a real Kimai. The 
 | `edit_exported_timesheet` | taking the export mark back when a Timesheet is deleted, since an exported entry is locked; not needed while "Release the mark when a Timesheet is deleted" is unticked |
 | `create_customer`, `create_project`, `create_activity` | the master data sync creating a record in Kimai; each only for a kind that is switched on, and none while "Create in Kimai" is unticked |
 | `edit_customer`, `edit_project`, `edit_activity` | the master data sync changing a name or the customer of a project, and hiding or showing a record; each only for a kind that is switched on |
+| `time_project` | the master data sync sending the hours budget of a project; only once that is switched on |
 | `view_all_data` | the master data sync seeing every customer, project and activity in Kimai's lists when some belong to a team the API user is not in; without it a record it cannot see would be created a second time |
 
 The app never deletes in Kimai: the role needs none of `delete_customer`, `delete_project` and `delete_activity`
@@ -222,7 +224,7 @@ Everything below is also served as one site, with the diagrams in their interact
   log, every reason code and the known limits.
 - [docs/overview.md](docs/overview.md): the import overview, its calls, states and filters, who may read, fetch and
   map, and the way from a Timesheet to an invoice with ERPNext's own means.
-- [docs/kimai.md](docs/kimai.md): every assumption about the Kimai API with its source in Kimai 2.77.0, and the
+- [docs/kimai.md](docs/kimai.md): every assumption about the Kimai API with its source in Kimai 2.78.0, and the
   permissions of the token's user for the import and for the master data sync. None is confirmed against a running
   Kimai yet.
 - [docs/development.md](docs/development.md): the layers, the checks and the rebuilt Kimai of the tests.

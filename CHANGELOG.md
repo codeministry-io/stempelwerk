@@ -5,6 +5,44 @@ All notable changes to Stempelwerk are recorded in this file. The format follows
 Each release gets a section headed `## [X.Y.Z] - YYYY-MM-DD`, which the release workflow copies into the release
 notes.
 
+## [Unreleased]
+
+## [0.4.1] - 2026-12-29
+
+Run `bench migrate` and `bench build --app stempelwerk` after the update. Nothing new goes to Kimai until a person
+switches it on.
+
+### Added
+
+- The period, the hours budget and the numbers of a released project can go to Kimai: expected start and end, a budget of
+  hours for the project or per month, the project number, and the number and the date of the customer's order. Each of
+  the three is switched on by itself in the Kimai Connection, off by default, after a look at every value that would
+  change in Kimai. From then on ERPNext is right, and an empty field is emptied in Kimai.
+- Two fields on Project: "Hours Budget" and "Per Month".
+- The user of the API token needs `time_project` in Kimai for the hours budget; without it everything else goes, and the
+  sync log says so.
+
+### Changed
+
+- Every assumption about Kimai is backed by the source of 2.78.0, the new form of its API tokens included.
+
+### Fixed
+
+- The import overview shows no entries and no numbers of another company to a user whose permission on Company is
+  limited to single DocTypes.
+- A new connection takes over the key of a formerly shared Kimai only from someone who may see every company it belongs
+  to, and a fetch removes no draft of a company without a connection.
+- Open drafts of an employee who moves to another company become unmapped at once, with the reason.
+- A customer of a shared Kimai no longer ends up in the lists of two connections when a person and the sync name it at
+  the same moment, and a deadlock ends one record of a run instead of the run.
+- The sync no longer shows a customer that another connection to the same Kimai names, and sends no project under it.
+- The form of a new record no longer shows the releases of the record opened before.
+- Logs of background runs are written in the language of the System Settings, whoever started them.
+- The dialog before withdrawing a release counts only what the next run really hides in Kimai.
+- While the migration from 0.3.0 waits, the sync log names it instead of a missing address or token.
+- When the settings of 0.3.0 name a company that is gone, the Error Log names the commands that help.
+- The link to the customer in the hint of a project shows its keyboard focus.
+
 ## [0.4.0] - 2026-12-28
 
 Several companies of one ERPNext site can import from Kimai, each through a connection of its own, also when they share
@@ -310,7 +348,8 @@ source at 2.74.0; it has never run against a real Kimai or a productive ERPNext,
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.4.0...main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.4.1...main
+[0.4.1]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.1
 [0.4.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.0
 [0.3.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.3.0
 [0.2.1]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.2.1

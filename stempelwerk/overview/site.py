@@ -5,16 +5,19 @@ What a request means and how a stored value reads is decided in stempelwerk.over
 database and nothing else. Frappe is imported inside each function, as in the other site modules, so that importing
 the operations loads no site.
 
-The rights of the user. Which Timesheets a user may read is decided by Frappe alone: `frappe.qb.get_query` with
+The rights of the user. Which Timesheets a user may read is decided by Frappe: `frappe.qb.get_query` with
 `ignore_permissions=False` builds the query of the names with the filters of the rules and adds the conditions of the
 session user to it (frappe/database/query.py at v16.62.0, Engine.get_query, which is what frappe.get_list runs
 through frappe/model/qb_query.py): it refuses a user without the right to read or select Timesheets and without a
 shared one (check_select_permission, get_permission_conditions), and narrows the others to their own documents
 where the role says so, by their user permissions on every link field of the Timesheet (get_user_permission_conditions;
 a link left empty passes unless the site applies user permissions strictly), by the permission query conditions of
-hooks and server scripts, and widens them by the documents shared with them. Every statement below reads only
-Timesheets whose name is in that query, so no count and no row comes from a Timesheet the user may not read. The
-fields read are all of permission level 0 (timesheet.json and timesheet_detail.json of ERPNext v16.61.0).
+hooks and server scripts, and widens them by the documents shared with them. The app then narrows them to the
+companies the user may see, by the company of the connection and the one of the Timesheet: a User Permission on Company
+that is limited to one DocType counts for Frappe there alone, and for the app everywhere
+(stempelwerk.companies.timesheet_condition). Every statement below reads only Timesheets whose name is in that query,
+so no count and no row comes from a Timesheet the user may not read. The fields read are all of permission level 0
+(timesheet.json and timesheet_detail.json of ERPNext v16.61.0).
 
 The size of a period. Nothing is loaded to be counted: the totals, the customers and the days are grouped and summed
 by the database and come back as a handful of rows, and a page reads its hundred Timesheets with their one row in a
@@ -88,19 +91,23 @@ def _permitted(where: rules.Where):
 	"""The query of the names of the Timesheets a request means, as far as the session user may read them."""
 	import frappe
 
+	from stempelwerk import companies
+
 	def plain(conditions):
 		return [
 			[field, operator, list(value) if isinstance(value, tuple) else value]
 			for field, operator, value in conditions
 		]
 
-	return frappe.qb.get_query(
+	query = frappe.qb.get_query(
 		DOCTYPE,
 		fields=["name"],
 		filters=plain(where.filters),
 		or_filters=plain(where.or_filters) or None,
 		ignore_permissions=False,
 	)
+	own = companies.timesheet_condition()
+	return query if own is None else query.where(own)
 
 
 def _counted(sheet):

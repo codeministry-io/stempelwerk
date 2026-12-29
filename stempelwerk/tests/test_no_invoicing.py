@@ -137,8 +137,18 @@ class TestNoInvoicing(FetchCase):
 				doctype
 				for doctype in frappe.get_hooks("doc_events", app_name="stempelwerk")
 				# The Timesheet for the export mark; the three kinds of master data for the sync to Kimai; the company
-				# because its connection is named like it.
-				if doctype not in {"Company", "Timesheet", "Customer", "Project", "Activity Type"}
+				# because its connection is named like it; the employee whose open drafts follow a change of company;
+				# the order whose number and date go to Kimai with its project.
+				if doctype
+				not in {
+					"Company",
+					"Timesheet",
+					"Customer",
+					"Project",
+					"Activity Type",
+					"Employee",
+					"Sales Order",
+				}
 			],
 			[],
 		)

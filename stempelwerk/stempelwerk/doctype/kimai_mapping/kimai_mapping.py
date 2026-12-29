@@ -30,6 +30,7 @@ class KimaiMapping(Document):
 		kind: DF.Literal["Customer", "Project", "Activity", "User"]
 		mapping_key: DF.Data | None
 		provider: DF.Data | None
+		sent_fields_fingerprint: DF.Data | None
 		sent_fingerprint: DF.Data | None
 		target: DF.DynamicLink
 		target_doctype: DF.Link | None
@@ -98,16 +99,16 @@ class KimaiMapping(Document):
 		site.apply_mapping(self.company, self.kind, self.kimai_id)
 
 	def keep_what_the_sync_wrote(self):
-		"""Take "Sent Fingerprint" and "Hidden in Kimai" back to what the row holds in the database, whatever the
-		document names; empty and untick them for a new row, and empty the fingerprint of a row whose target
-		changes.
+		"""Take "Sent Fingerprint", "Sent Fields Fingerprint" and "Hidden in Kimai" back to what the row holds in the
+		database, whatever the document names; empty and untick them for a new row, and empty the fingerprints of a
+		row whose target changes.
 
-		Both are the master data sync's own knowledge of Kimai, and the sync reads the fingerprint as "the sync sent
+		All three are the master data sync's own knowledge of Kimai, and the sync reads the fingerprint as "the sync sent
 		this record" (stempelwerk.sync.hooks.synced). The fields are read only, but that is a property of the form
 		alone: Frappe stores the value of a read only field that an insert or a save over the API names
 		(Document._validate and validate_set_only_once, frappe/model/document.py:1066 and 1141 at v16.61.0, look at
 		no `read_only`). The sync never writes them through this controller: it sets them past it
-		(stempelwerk.mapping.site.note_sent, `frappe.db.set_value`), so no save has a reason to change them, and
+		(stempelwerk.mapping.site.note_sent and note_fields_sent, `frappe.db.set_value`), so no save has a reason to change them, and
 		none is let through.
 
 		The fingerprint was said about the record the row pointed at. A person who points the row at another record
@@ -120,13 +121,18 @@ class KimaiMapping(Document):
 			None
 			if self.is_new()
 			else frappe.db.get_value(
-				self.doctype, self.name, ["target", "sent_fingerprint", "hidden_in_kimai"], as_dict=True
+				self.doctype,
+				self.name,
+				["target", "sent_fingerprint", "sent_fields_fingerprint", "hidden_in_kimai"],
+				as_dict=True,
 			)
 		)
 		if not kept:
-			self.sent_fingerprint, self.hidden_in_kimai = None, 0
+			self.sent_fingerprint, self.sent_fields_fingerprint, self.hidden_in_kimai = None, None, 0
 			return
-		self.sent_fingerprint = kept.sent_fingerprint if kept.target == self.target else None
+		same = kept.target == self.target
+		self.sent_fingerprint = kept.sent_fingerprint if same else None
+		self.sent_fields_fingerprint = kept.sent_fields_fingerprint if same else None
 		self.hidden_in_kimai = kept.hidden_in_kimai
 
 	def set_target_doctype(self):

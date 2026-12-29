@@ -59,6 +59,11 @@ class Node {
 		this.listeners[name] = listener;
 	}
 
+	/** Take the keyboard; `focused` of the stand-in desk says which node has it. */
+	focus() {
+		Node.focused = this;
+	}
+
 	/** Let an event happen at the node, as a person causes it. */
 	fire(name) {
 		return this.listeners[name]({ target: this, preventDefault() {} });
@@ -116,6 +121,8 @@ export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager
 	const routes = [];
 	const lists = [];
 	const handlers = {};
+	const styles = {};
+	Node.focused = null;
 
 	class Dialog {
 		constructor(options) {
@@ -134,8 +141,10 @@ export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager
 			this.open = true;
 		}
 
+		// The desk calls the hook however a dialog closes: by a button, the cross or Escape.
 		hide() {
 			this.open = false;
+			this.onhide?.();
 		}
 
 		get_primary_btn() {
@@ -247,9 +256,26 @@ export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager
 				return promise;
 			},
 		},
+		// A style of the same id takes the place of the one before (frappe/public/js/frappe/dom.js at v16.68.0).
+		dom: {
+			set_style: (css, id) => {
+				styles[id] = css;
+			},
+		},
 		is_mobile: () => false,
+		// The date in the format of the user, here that of Germany.
+		datetime: { str_to_user: (day) => day.split("-").reverse().join(".") },
 		call,
-		confirm: (message, confirmed) => confirms.push({ message, confirmed }),
+		confirm: (message, confirmed, _rejected, primary_label) => {
+			// `confirmed` answers yes as the desk does: the action first, then the dialog closes.
+			const asked = { message, primary_label, onhide: null, close: () => asked.onhide?.() };
+			asked.confirmed = () => {
+				confirmed();
+				asked.close();
+			};
+			confirms.push(asked);
+			return asked;
+		},
 		msgprint: (message) => messages.push(message),
 		show_alert: (alert) => alerts.push(alert),
 		set_route: (...route) => routes.push({ route, options: frappe.route_options }),
@@ -273,6 +299,9 @@ export function stand_in(scripts, { roles = ["System Manager", "Accounts Manager
 		/** Run a script once more, as the desk does for the next DocType it is attached to. */
 		load,
 		handlers,
+		styles,
+		/** The node that has the keyboard, if a script gave it to one. */
+		focused: () => Node.focused,
 		calls,
 		dialogs,
 		alerts,
@@ -304,6 +333,7 @@ export function form(desk, { doctype, doc, write = 1, is_new = false, dirty = fa
 	const menu = {};
 	const headlines = [];
 	const hidden = {};
+	const listeners = {};
 	const page = new Node("div");
 	const anchored = new Node("section");
 	page.append(anchored, new Node("footer"));
@@ -311,7 +341,8 @@ export function form(desk, { doctype, doc, write = 1, is_new = false, dirty = fa
 		doctype,
 		doc: { doctype, ...doc },
 		perm: [{ write }],
-		fields_dict: { kimai_customers: { wrapper: new Node("div") } },
+		fields_dict: { kimai_customers: { wrapper: new Node("div") }, project_fields: { wrapper: new Node("div") } },
+		$wrapper: { on: (name, listener) => (listeners[name] ??= []).push(listener) },
 		layout: { wrapper: wrapped(page) },
 		dashboard: { set_headline: (html, color, permanent) => headlines.push({ html, color, permanent }) },
 		page: {
@@ -324,8 +355,10 @@ export function form(desk, { doctype, doc, write = 1, is_new = false, dirty = fa
 		reloads: 0,
 		is_dirty: () => frm.dirtied,
 		is_new: () => is_new,
+		// The desk tells whoever listens about every change (frappe/public/js/frappe/form/form.js:1775 at v16.68.0).
 		dirty() {
 			frm.dirtied = true;
+			for (const listener of listeners.dirty ?? []) listener();
 		},
 		save() {
 			frm.saves += 1;

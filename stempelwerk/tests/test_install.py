@@ -19,7 +19,7 @@ from frappe.tests import IntegrationTestCase
 from frappe.utils.password import get_decrypted_password, set_encrypted_password
 
 from stempelwerk import install
-from stempelwerk.tests import ci
+from stempelwerk.tests import ci, site_data
 
 HOOKS = ("after_install", "after_migrate", "after_uninstall")
 
@@ -35,6 +35,9 @@ PROBE = {
 	"read_only": 1,
 }
 PROBE_NAME = f"{PROBE_DOCTYPE}-{PROBE['fieldname']}"
+
+# The fields of the app on Project.
+HOURS = ("stempelwerk_hours_budget", "stempelwerk_hours_monthly")
 
 # A stock DocType whose records of the kinds in install.TRACES the removal must leave alone.
 CONTROL = "Note"
@@ -231,6 +234,43 @@ class InstallTest(IntegrationTestCase):
 		install.after_migrate()
 		install.after_migrate()
 		self.assertEqual(additions(), before)
+
+	def test_a_project_holds_a_budget_of_hours_after_its_expected_end(self):
+		meta = frappe.get_meta("Project")
+		names = [field.fieldname for field in meta.fields]
+		at = names.index("expected_end_date") + 1
+		self.assertEqual(names[at : at + 2], list(HOURS))
+		self.assertEqual([meta.get_field(name).fieldtype for name in HOURS], ["Float", "Check"])
+
+		project = frappe.get_doc("Project", site_data.project("Install Hours Project"))
+		self.assertEqual([project.get(name) for name in HOURS], [0, 0])
+		project.update({HOURS[0]: 12.75, HOURS[1]: 1}).save()
+		self.assertEqual(frappe.db.get_value("Project", project.name, HOURS), (12.75, 1))
+		project.set(HOURS[0], -1)
+		self.assertRaises(frappe.NonNegativeError, project.save)
+
+	def hours_on_the_project(self) -> list[str]:
+		self.addCleanup(frappe.clear_cache, doctype="Project")
+		frappe.clear_cache(doctype="Project")
+		return [name for name in HOURS if frappe.get_meta("Project").get_field(name)]
+
+	def test_a_migrate_adds_the_hours_to_a_project_of_an_older_version(self):
+		"""Only the two fields are taken away here: making them again commits, and leaves the site as it was."""
+		for name in HOURS:
+			frappe.delete_doc("Custom Field", f"Project-{name}", force=True, ignore_missing=True)
+		self.assertEqual(self.hours_on_the_project(), [])
+
+		# As the migrate calls the hook (frappe/migrate.py at v16.68.0): without the flag Frappe also checks the
+		# components on the form of a project against the built assets, which a test site need not have.
+		with mock.patch.dict(frappe.flags, in_migrate=True):
+			install.after_migrate()
+
+		self.assertEqual(self.hours_on_the_project(), list(HOURS))
+
+	def test_the_removal_takes_the_hours_off_the_project(self):
+		self.assertEqual(self.hours_on_the_project(), list(HOURS))
+		self.uninstall()
+		self.assertEqual(self.hours_on_the_project(), [])
 
 	def test_a_registered_field_is_created_once_in_the_module_of_the_app_and_gone_after_removal(self):
 		with self.registered():

@@ -8,13 +8,15 @@ One `FakeKimai` is one instance at one address. `FakeKimaiNetwork` puts several 
 with more than one connection, and records which address was asked with which token.
 
 Each behaviour names the Kimai source it follows, at tag 2.74.0 of kimai/kimai. Paths are relative to that tree; line
-numbers are those of the tag. Where the source could not be checked, the comment says "not verified" instead of
+numbers are those of the tag, and where a comment names 2.78.0, those of that one: the period, the hours and the
+numbers of a project were read there, and Kimai 2.74.0 treats them alike (docs/kimai.md). Where the source could not be checked, the comment says "not verified" instead of
 pretending.
 
 All data is invented: names, descriptions and addresses under example.com.
 """
 
 import http
+import itertools
 import json
 import math
 import re
@@ -22,7 +24,7 @@ import urllib.parse
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
 
 from stempelwerk.kimai.client import (
 	ErrorCode,
@@ -60,7 +62,8 @@ DEFAULT_PERMISSIONS = frozenset(
 # ProjectController.php:201, ActivityController.php:154); changing is the voter attribute `edit` on the record
 # (CustomerController.php:164, ProjectController.php:228, ActivityController.php:179), which the voters grant with
 # `edit_customer`, `edit_project` or `edit_activity` (src/Voter/CustomerVoter.php:75, ProjectVoter.php:74,
-# ActivityVoter.php:72). The permissions to delete are in neither set: the app never deletes.
+# ActivityVoter.php:72). The permissions to delete are in neither set: the app never deletes. `time_project`, which
+# shows and changes the hours of a project (ProjectVoter.php:74), is in neither set as well: a test grants it.
 SYNC_PERMISSIONS = frozenset(
 	{
 		"create_customer",
@@ -133,6 +136,15 @@ _FALSE_VALUES = (None, 0, False, "false", "", "0")
 _COMMON_FIELDS = frozenset({"name", "number", "comment", "color", "visible", "billable"})
 _PARENT_FIELDS = {"customer": None, "project": "customer", "activity": "project"}
 
+# The fields of a project the app sends beside those, a day, a number, the hours and the type of the budget
+# (src/Form/ProjectEditForm.php:73-105 and src/Form/EntityFormTrait.php:44-55 at 2.78.0). The last two are part of the
+# form only for a user who may see them (`_project_fields`).
+_DAY_FIELDS = {"start": "start", "end": "end", "orderDate": "order_date"}
+_NUMBER_FIELDS = {"number": ("number", 10), "orderNumber": ("order_number", 50)}
+_BUDGET_FIELDS = ("timeBudget", "budgetType")
+# src/Entity/BudgetTrait.php:38 at 2.78.0, in seconds.
+TIME_BUDGET_MAX = 2145600000
+
 # The requirements of the three lists (CustomerController.php:83-89, ProjectController.php:101-112,
 # ActivityController.php:81-89), all strict. Only the parameters named here are modelled; another one makes the fake
 # fail loudly instead of answering with a list Kimai would not give.
@@ -173,6 +185,18 @@ class Project:
 	number: str | None
 	customer: int
 	visible: bool = True
+	# The first second of the first day, the last second of the last one and the first second of the day of the order
+	# (src/Form/Type/DatePickerType.php:33-57 at 2.78.0), each as an instant. Kimai shows all three as days of `zone`,
+	# the zone of the date that was set last (src/Entity/Project.php:283-365).
+	start: datetime | None = None
+	end: datetime | None = None
+	order_date: datetime | None = None
+	zone: tzinfo = UTC
+	order_number: str | None = None
+	# In seconds, and None or "month" (src/Entity/BudgetTrait.php:37-55).
+	time_budget: int = 0
+	budget_type: str | None = None
+	budget: float = 0.0
 
 
 @dataclass
@@ -245,14 +269,20 @@ class FakeKimai:
 		*,
 		token: str = TOKEN,
 		base_url: str = BASE_URL,
-		api_user_zone: timezone = PLUS_ONE,
+		api_user_zone: tzinfo = PLUS_ONE,
 		permissions: frozenset[str] = DEFAULT_PERMISSIONS,
 	):
 		self.token = token
 		self.base_url = base_url
 		# begin and end of a list request are wall-clock times in this zone (TimesheetController.php:224-232, the
-		# DateTimeFactory of the API user). A fixed offset: a zone with daylight saving time is not modelled.
+		# DateTimeFactory of the API user), and so are the dates of a project a request names. A test of the dates of
+		# a project may hand in a zone with daylight saving time.
 		self.api_user_zone = api_user_zone
+		# The setting project.allow_duplicate_number, off as shipped (src/DependencyInjection/Configuration.php:128).
+		self.duplicate_numbers = False
+		# Kimai gives a new project a number of its own (src/Project/ProjectService.php:51-54). Off in the fake, so
+		# that a project a test creates has no number the test did not name.
+		self.counts_projects = False
 		self.permissions: set[str] = set(permissions)
 		# The clock that stamps modifiedAt; tests set it to place a change in time.
 		self.now = datetime(2026, 11, 30, 12, 0, tzinfo=UTC)
@@ -323,9 +353,34 @@ class FakeKimai:
 		number: str | None = None,
 		visible: bool = True,
 		id: int | None = None,
+		start: date | None = None,
+		end: date | None = None,
+		order_number: str | None = None,
+		order_date: date | None = None,
+		time_budget: int = 0,
+		budget_type: str | None = None,
+		budget: float = 0.0,
+		zone: tzinfo | None = None,
 	) -> int:
+		"""A project; its days are those of `zone`, the zone of the user who saved it in Kimai, by default that of the
+		API user. `time_budget` is in seconds."""
 		customer = self._default_customer() if customer is None else self.customers[customer].id
-		project = Project(self._new_id("project", id), name, number, customer, visible)
+		zone = self.api_user_zone if zone is None else zone
+		project = Project(
+			self._new_id("project", id),
+			name,
+			number,
+			customer,
+			visible,
+			start=_first_second(start, zone),
+			end=_last_second(end, zone),
+			order_date=_first_second(order_date, zone),
+			zone=zone,
+			order_number=order_number,
+			time_budget=time_budget,
+			budget_type=budget_type,
+			budget=budget,
+		)
 		self.projects[project.id] = project
 		return project.id
 
@@ -813,6 +868,16 @@ class FakeKimai:
 			# filter after the one of `visible`, which gives the same list: a global activity has no project whose
 			# visibility could count (ActivityRepository.php:284-305).
 			matching = [record for record in matching if record.project is None]
+		if kind == "project" and "ignoreDates" not in params:
+			# src/API/ProjectController.php:143-166, src/Repository/ProjectRepository.php:294-332 at 2.78.0: a project
+			# that has not started or has ended by the day of the API user is left out.
+			today = self.now.astimezone(self.api_user_zone).date()
+			matching = [
+				record
+				for record in matching
+				if (record.start is None or _day(record.start, record.zone) <= today)
+				and (record.end is None or _day(record.end, record.zone) >= today)
+			]
 		# Ordered by name, ascending, unless asked otherwise (CustomerController.php:84-85 and the defaults of
 		# src/Repository/Query/CustomerQuery.php:48-49). That the database compares names without regard to case, and
 		# the id as the second key, are assumed, not verified.
@@ -861,8 +926,8 @@ class FakeKimai:
 		"""POST and PATCH: the body is submitted to the edit form without clearing what it does not name
 		(`$form->submit($request->request->all(), false)`, CustomerController.php:150 and 179), so a PATCH changes
 		only the fields it sends, and an invalid form is answered with 400 and its errors (lines 152-154 and
-		181-183). The fake checks the fields the sync sends, name, customer, project and visible; the other fields
-		of a form are accepted and ignored."""
+		181-183). The fake checks the fields the sync sends, name, customer, project, visible and those of
+		`_project_fields`; the other fields of a form are accepted and ignored."""
 		try:
 			payload = {} if request.body is None else json.loads(request.body)
 		except ValueError:
@@ -878,8 +943,18 @@ class FakeKimai:
 			parent_field = None
 		fields = set(_COMMON_FIELDS) | ({parent_field} if parent_field else set())
 		errors: dict[str, list[str]] = {}
+		known = set(_MASTER_DATA.values())
+		if kind == "project":
+			fields |= {*_DAY_FIELDS, *_NUMBER_FIELDS}
+			# src/Form/EntityFormTrait.php:28-55 at 2.78.0: what the user may not see is no field of the form, and a
+			# request that names it all the same names an extra field.
+			known |= set(_BUDGET_FIELDS)
+			if self._may("time_project"):
+				fields |= set(_BUDGET_FIELDS)
+			elif self._may("budget_project"):
+				fields.add("budgetType")
 		extra = sorted(set(payload) - fields)
-		unknown = [name for name in extra if name not in _MASTER_DATA.values()]
+		unknown = [name for name in extra if name not in known]
 		if unknown:
 			raise NotImplementedError(f"the fake Kimai does not model the field {unknown[0]!r} of a {kind}")
 
@@ -917,6 +992,10 @@ class FakeKimai:
 				# src/Repository/CustomerRepository.php:147-156).
 				errors[parent_field] = ["The selected choice is invalid."]
 
+		values: dict = {}
+		if kind == "project":
+			values = self._project_fields(record, payload, errors)
+
 		if extra or errors:
 			return _invalid_form(sorted(fields), errors, extra)
 
@@ -935,16 +1014,90 @@ class FakeKimai:
 			record.name, record.visible = name, visible
 			if parent_field:
 				setattr(record, parent_field, parent)
+		for attribute, value in values.items():
+			setattr(record, attribute, value)
 		# Both answer 200 with the record (CustomerController.php:158 and 187, renderEntity with HTTP_OK).
-		return _json(200, self._master_object(kind, record))
+		return _json(200, self._master_object(kind, record, saved=True))
 
-	def _master_object(self, kind: str, record) -> dict:
+	def _project_fields(self, record: Project | None, payload: dict, errors: dict[str, list[str]]) -> dict:
+		"""The attributes of a project that a request changes in its period, its hours and its numbers; what does not
+		fit goes to `errors`. All of it was read at Kimai 2.78.0, the wording of the messages of Symfony was not."""
+		new = record is None
+		values: dict = {}
+		if new:
+			values["zone"] = self.api_user_zone
+			if self.counts_projects:
+				# The count of the projects and one, or the next number no project has (ProjectService.php:147-193).
+				taken = {project.number for project in self.projects.values()}
+				values["number"] = next(
+					number
+					for number in (f"{count:04}" for count in itertools.count(len(self.projects) + 1))
+					if number not in taken
+				)
+		else:
+			# Kimai reads the three dates in the zone of the project before the form changes one of them, and gives
+			# them in that zone in the answer (src/Entity/Project.php:283-308).
+			for attribute in _DAY_FIELDS.values():
+				moment = getattr(record, attribute)
+				values[attribute] = None if moment is None else moment.astimezone(record.zone)
+		for name, attribute in _DAY_FIELDS.items():
+			if name not in payload:
+				continue
+			day, readable = _submitted_day(payload[name], self.api_user_zone, with_time=not new)
+			if not readable:
+				errors[name] = ["Please enter a valid date."]
+				continue
+			moment = (_last_second if name == "end" else _first_second)(day, self.api_user_zone)
+			# A date that is the same instant is left alone, the zone with it (PropertyPathAccessor.php:66-70 of
+			# Symfony form 6.4.53).
+			if moment is not None and moment != values.get(attribute):
+				values["zone"] = self.api_user_zone
+			if moment is None or moment != values.get(attribute):
+				values[attribute] = moment
+		start, end = values.get("start"), values.get("end")
+		if start is not None and end is not None and start > end:
+			# src/Validator/Constraints/ProjectValidator.php:48-54, the message of Constraints/Project.php:21.
+			errors.setdefault("end", []).append("End date must not be earlier then start date.")
+
+		for name, (attribute, longest) in _NUMBER_FIELDS.items():
+			if name in payload:
+				value = "" if payload[name] is None else str(payload[name]).strip()
+				values[attribute] = value or None
+				if len(value) > longest:
+					errors[name] = [f"This value is too long. It should have {longest} characters or less."]
+				elif name == "number" and any(character in value for character in FORBIDDEN_IN_A_NAME):
+					errors[name] = [f"These characters are not allowed: {' '.join(FORBIDDEN_IN_A_NAME)}"]
+		number = values.get("number", None if new else record.number)
+		if number is not None and not self.duplicate_numbers:
+			# ProjectValidator.php:56-68, asked whether the request names the number or not. The tables compare without
+			# regard to case (config/packages/doctrine.yaml:20, utf8mb4_unicode_ci).
+			others = (
+				other.number for other in self.projects.values() if other is not record and other.number
+			)
+			if number.casefold() in {other.casefold() for other in others}:
+				errors.setdefault("number", []).append(f"The number {number} is already used.")
+
+		if "timeBudget" in payload:
+			seconds = _submitted_seconds(payload["timeBudget"])
+			if seconds is None or seconds > TIME_BUDGET_MAX:
+				errors["timeBudget"] = ["This value is not valid."]
+			else:
+				values["time_budget"] = seconds
+		if "budgetType" in payload:
+			if payload["budgetType"] not in (None, "", "month"):
+				# src/Form/Type/BudgetType.php:31-33.
+				errors["budgetType"] = ["The selected choice is invalid."]
+			else:
+				values["budget_type"] = payload["budgetType"] or None
+		return values
+
+	def _master_object(self, kind: str, record, *, saved: bool = False) -> dict:
 		"""A record as the lists and the single routes write it: the Default fields that matter to Stempelwerk, and
 		the parent as its id with its name beside it (the virtual properties `customer` and `parentTitle` of
 		src/Entity/Project.php:31-32, `project` and `parentTitle` of Activity.php:32-33, in the groups Project and
 		Activity that both the collection and the entity carry). What Kimai fills in itself for a new customer,
 		number, country, currency and time zone (src/Customer/CustomerService.php:55-63), is left out but for the
-		currency of the nested customer below."""
+		currency of the nested customer below. With `saved` it is the answer to the request that saved the record."""
 		data = {
 			"id": record.id,
 			"name": record.name,
@@ -960,6 +1113,22 @@ class FakeKimai:
 			data["customer"] = record.customer
 			data["parentTitle"] = self.customers[record.customer].name
 			data["globalActivities"] = True
+			# Days as Y-m-d (src/Entity/Project.php:76-114 at 2.78.0). The answer to a change still holds the dates the
+			# request did not name in the zone they were read in; whoever reads the project next gets them in its new one.
+			for name, attribute in _DAY_FIELDS.items():
+				moment = getattr(record, attribute)
+				zone = moment.tzinfo if saved and moment is not None else record.zone
+				data[name] = None if moment is None else _day(moment, zone).isoformat()
+			data["orderNumber"] = record.order_number
+			# src/API/ProjectController.php:60-78 at 2.78.0: left out, not null, for a user who may not
+			# see them.
+			money, hours = self._may("budget_project"), self._may("time_project")
+			if money:
+				data["budget"] = record.budget
+			if hours:
+				data["timeBudget"] = record.time_budget
+			if money or hours:
+				data["budgetType"] = record.budget_type
 		elif kind == "activity":
 			data["project"] = record.project
 			data["parentTitle"] = None if record.project is None else self.projects[record.project].name
@@ -1017,7 +1186,7 @@ class FakeKimai:
 			"id": project.id,
 			"name": project.name,
 			"number": project.number,
-			"orderNumber": None,
+			"orderNumber": project.order_number,
 			"comment": None,
 			"visible": project.visible,
 			"billable": True,
@@ -1146,6 +1315,59 @@ def _sort_key(order_by: str) -> Callable[[Entry], tuple]:
 				return (entry.id,)
 
 	return key
+
+
+def _first_second(day: date | None, zone: tzinfo) -> datetime | None:
+	return None if day is None else datetime.combine(day, time(), zone)
+
+
+def _last_second(day: date | None, zone: tzinfo) -> datetime | None:
+	return None if day is None else datetime.combine(day, time(23, 59, 59), zone)
+
+
+def _day(moment: datetime, zone: tzinfo) -> date:
+	return moment.astimezone(zone).date()
+
+
+def _submitted_day(value: object, zone: tzinfo, *, with_time: bool) -> tuple[date | None, bool]:
+	"""The day a request names and whether the form can read it: the day alone on a create, the day with a time on a
+	change (src/API/ProjectController.php:209 and 239 at 2.78.0). An empty value is no day. The fake reads a value only
+	as a whole; that Kimai refuses one with something behind it is not verified.
+
+	A time the zone skips is refused, as the form reads strictly
+	(DateTimeToLocalizedStringTransformer.php:119-127 and 188 of Symfony form 6.4.53, calendar.cpp:3193-3208 of ICU)."""
+	if value in (None, ""):
+		return None, True
+	form = r"\d{4}-\d{2}-\d{2}" + (r"T\d{2}:\d{2}:\d{2}" if with_time else "")
+	if not isinstance(value, str) or re.fullmatch(form, value, re.ASCII) is None:
+		return None, False
+	try:
+		moment = datetime.fromisoformat(value)
+	except ValueError:
+		return None, False
+	if (
+		with_time
+		and moment.replace(tzinfo=zone).astimezone(UTC).astimezone(zone).replace(tzinfo=None) != moment
+	):
+		return None, False
+	return moment.date(), True
+
+
+def _submitted_seconds(value: object) -> int | None:
+	"""The seconds of a duration a request names, None when the form cannot read it (src/Utils/Duration.php:66-164 and
+	src/Validator/Constraints/Duration.php:32-46 at 2.78.0): hours and minutes with a colon, or a number, which is
+	hours. An empty value is 0 (src/Form/EntityFormTrait.php:46)."""
+	text = "" if value is None else str(value).strip()
+	if not text:
+		return 0
+	if re.fullmatch(r"\d+(?::\d+){1,2}", text, re.ASCII):
+		hours, minutes, *seconds = (int(part) for part in text.split(":"))
+		return hours * 3600 + minutes * 60 + sum(seconds)
+	if re.fullmatch(r"\d+(?:[.,]\d+)?", text, re.ASCII):
+		return round(float(text.replace(",", ".")) * 3600)
+	if re.fullmatch(r"(?:\d+[hms])+", text, re.ASCII | re.IGNORECASE):
+		raise NotImplementedError("the fake Kimai does not read a duration written with letters")
+	return None
 
 
 # The actions of the routes of a kind of master data, by the method on the list and on one record.

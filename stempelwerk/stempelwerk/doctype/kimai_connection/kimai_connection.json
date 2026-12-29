@@ -45,7 +45,12 @@
   "sync_update",
   "column_break_sync_activity_types",
   "sync_activity_types",
-  "sync_hide"
+  "sync_hide",
+  "section_project_fields",
+  "project_fields",
+  "sync_project_period",
+  "sync_project_hours",
+  "sync_project_numbers"
  ],
  "fields": [
   {
@@ -295,6 +300,45 @@
    "label": "Hide and show in Kimai",
    "default": "1",
    "description": "Hides a record in Kimai that is out of use, deleted or no longer released in ERPNext, and shows it again once it is back. Switched off, nothing is hidden or shown in Kimai."
+  },
+  {
+   "fieldname": "section_project_fields",
+   "fieldtype": "Section Break",
+   "label": "Project fields in Kimai"
+  },
+  {
+   "fieldname": "project_fields",
+   "fieldtype": "HTML"
+  },
+  {
+   "fieldname": "sync_project_period",
+   "fieldtype": "Check",
+   "label": "Send the period of a project",
+   "default": "0",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "description": "The expected start and end date of a project go to Kimai as its start and end."
+  },
+  {
+   "fieldname": "sync_project_hours",
+   "fieldtype": "Check",
+   "label": "Send the hours budget of a project",
+   "default": "0",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "description": "The hours budget of a project goes to Kimai, for the whole project or per month."
+  },
+  {
+   "fieldname": "sync_project_numbers",
+   "fieldtype": "Check",
+   "label": "Send the numbers of a project",
+   "default": "0",
+   "read_only": 1,
+   "hidden": 1,
+   "no_copy": 1,
+   "description": "The number of a project and the number and date of the customer's order go to Kimai."
   }
  ],
  "index_web_pages_for_search": 0,

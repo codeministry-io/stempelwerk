@@ -17,6 +17,7 @@ from stempelwerk import api_contract as contract
 from stempelwerk.api_contract import Code, ContractError, Field
 from stempelwerk.kimai.fetch_result import Counters, Outcome
 from stempelwerk.mapping.rules import MappingKind
+from stempelwerk.sync import project_fields
 
 API = Path(__file__).resolve().parents[1] / "api.py"
 
@@ -475,6 +476,7 @@ def test_a_refused_field_delivers_the_refusal_named_after_it():
 		"bad_plan",
 		"bad_record_type",
 		"bad_records",
+		"bad_group",
 		"not_permitted",
 	]
 	for field in Field:
@@ -499,15 +501,20 @@ def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the
 		assert "refusal_codes()" not in ast.unparse(functions[name]), name
 
 
-# The six methods of the page, the three of the master data sync, the three of the release, and nothing else
+# The six methods of the page, the three of the master data sync, the three of the release, the three of the project
+# fields, and nothing else
 
 PAGE_METHODS = ("fetch_now", "fetch_status", "overview", "entries", "map", "setup_status")
 SYNC_METHODS = ("sync_plan", "sync_confirm", "sync_now")
 RELEASE_METHODS = ("release", "withdraw", "releases")
+PROJECT_FIELDS_METHODS = ("project_fields_plan", "project_fields_on", "project_fields_off")
 
 
 def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and_nothing_else():
-	assert tuple(method.name for method in contract.METHODS) == PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS
+	assert (
+		tuple(method.name for method in contract.METHODS)
+		== PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS + PROJECT_FIELDS_METHODS
+	)
 	assert contract.SYNC_METHODS == SYNC_METHODS
 	assert {method.name: method.verb for method in contract.METHODS} == {
 		"fetch_now": "POST",
@@ -522,6 +529,9 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"release": "POST",
 		"withdraw": "POST",
 		"releases": "POST",
+		"project_fields_plan": "POST",
+		"project_fields_on": "POST",
+		"project_fields_off": "POST",
 	}
 	assert {method.name: method.arguments for method in contract.METHODS} == {
 		"fetch_now": ("company",),
@@ -536,6 +546,9 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"release": ("record_type", "records", "company"),
 		"withdraw": ("record_type", "records", "company"),
 		"releases": ("record_type", "records"),
+		"project_fields_plan": ("company", "group"),
+		"project_fields_on": ("company", "group", "plan"),
+		"project_fields_off": ("company", "group"),
 	}
 	assert {method.realtime for method in contract.METHODS} - {None} == {contract.FETCH_EVENT}
 	assert all(set(method.arguments) <= {field.value for field in Field} for method in contract.METHODS)
@@ -552,6 +565,7 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"plan",
 		"record_type",
 		"records",
+		"group",
 	]
 	assert {code.value for code in Code} == {
 		"missing",
@@ -685,6 +699,12 @@ def test_the_contract_defines_no_value_and_no_reader_beyond_its_methods():
 		"ReleaseConnection",
 		"ReleaseRecord",
 		"Releases",
+		"read_group",
+		"ProjectFieldChange",
+		"ProjectFieldBlocked",
+		"ProjectFieldsPlan",
+		"ProjectFieldsOn",
+		"ProjectFieldsOff",
 		"describe",
 	}
 
@@ -1100,7 +1120,12 @@ def test_the_contract_describes_itself_in_plain_values():
 		"sync_kind": list(contract.SYNC_KIND_KEYS),
 		"sync_row": list(contract.SYNC_ROW_KEYS),
 		"sync_failure": list(contract.SYNC_FAILURE_KEYS),
+		"project_fields_change": list(contract.PROJECT_FIELD_CHANGE_KEYS),
+		"project_fields_blocked": list(contract.PROJECT_FIELD_BLOCKED_KEYS),
 	}
+	assert described["project_field_groups"] == ["period", "hours", "numbers"]
+	assert described["project_field_names"] == list(contract.PROJECT_FIELD_NAMES)
+	assert described["project_fields_states"] == ["done", "stale"]
 	assert (described["sync_role"], described["sync_methods"]) == ("System Manager", list(SYNC_METHODS))
 	assert (described["max_sync_rows"], described["sync_states"]) == (100, ["done", "stale", "busy"])
 	assert described["run_states"] == ["success", "partial", "failed"]
@@ -1127,7 +1152,7 @@ def test_the_contract_describes_itself_in_plain_values():
 		"affected_more",
 	]
 	assert [method["name"] for method in described["methods"]] == list(
-		PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS
+		PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS + PROJECT_FIELDS_METHODS
 	)
 	assert described["methods"][3] == {
 		"name": "entries",
@@ -1286,3 +1311,173 @@ def test_a_confirmation_answers_how_it_ended_what_it_counted_and_what_failed_cut
 	assert contract.SyncQueued(False, "job").as_json() == {"queued": False, "job": "job", "noted": 0}
 	# How many records are noted for Kimai: a run with none of them has nothing to do and leaves no record.
 	assert contract.SyncQueued(True, "job", 3).as_json() == {"queued": True, "job": "job", "noted": 3}
+
+
+# The project fields: what switching a group on changes in Kimai, switching it on and switching it off
+
+
+def test_a_group_of_project_fields_is_one_of_three():
+	assert tuple(group.value for group in project_fields.Group) == contract.PROJECT_FIELD_GROUPS
+	assert tuple(field.value for field in project_fields.Field) == contract.PROJECT_FIELD_NAMES
+	for group in contract.PROJECT_FIELD_GROUPS:
+		assert contract.read_group(f" {group} ") == group
+	for value in ("Period", "all", "sync_project_period"):
+		assert refused(contract.read_group, value) == (Code.UNKNOWN_CHOICE, Field.GROUP)
+	assert refused(contract.read_group, None) == (Code.MISSING, Field.GROUP)
+	assert refused(contract.read_group, "  ") == (Code.BLANK, Field.GROUP)
+	assert refused(contract.read_group, 1) == (Code.NOT_TEXT, Field.GROUP)
+
+
+def test_the_three_methods_of_the_project_fields():
+	methods = {method.name: method for method in contract.PROJECT_FIELDS_METHODS}
+	# The plan reads only, yet it sends the stored token to Kimai, so no link may start it.
+	assert {name: (method.verb, method.arguments) for name, method in methods.items()} == {
+		"project_fields_plan": ("POST", ("company", "group")),
+		"project_fields_on": ("POST", ("company", "group", "plan")),
+		"project_fields_off": ("POST", ("company", "group")),
+	}
+	assert methods["project_fields_plan"].answer == tuple(
+		contract.ProjectFieldsPlan("p", "hours", 0).as_json()
+	)
+	assert methods["project_fields_on"].answer == tuple(contract.ProjectFieldsOn("done", "hours").as_json())
+	assert methods["project_fields_off"].answer == tuple(contract.ProjectFieldsOff("hours", True).as_json())
+	assert all(inspect.cleandoc(method.doc) for method in methods.values())
+
+
+def test_a_plan_of_the_project_fields_names_every_value_that_changes_the_cleared_ones_first():
+	first = contract.ProjectFieldChange(
+		"PROJ-0001", "Invented Bridge", 7, "start", datetime.date(2026, 11, 1), datetime.date(2026, 12, 1)
+	)
+	cleared = contract.ProjectFieldChange(
+		"PROJ-0002", "Invented Tower", 8, "end", datetime.date(2027, 1, 31), None, clears=True
+	)
+	second = contract.ProjectFieldChange(
+		"PROJ-0001", "Invented Bridge", 7, "end", None, datetime.date(2027, 3, 1)
+	)
+	blocked = contract.ProjectFieldBlocked(
+		"PROJ-0003",
+		"Invented Tunnel",
+		9,
+		"start",
+		datetime.date(2027, 5, 1),
+		"end_before_start",
+		"Why.",
+		datetime.date(2027, 4, 1),
+	)
+
+	answer = contract.ProjectFieldsPlan("abc", "period", 5, (first, second, cleared), (blocked,)).as_json()
+
+	assert answer == {
+		"plan": "abc",
+		"group": "period",
+		"projects": 5,
+		"changed": 2,
+		"unchanged": 2,
+		"values": 3,
+		"cleared": 1,
+		"waits": False,
+		"uncreated": 0,
+		"dates_beside": 0,
+		"changes": [
+			{
+				"record": "PROJ-0002",
+				"name": "Invented Tower",
+				"kimai_id": 8,
+				"field": "end",
+				"old": "2027-01-31",
+				"new": None,
+				"clears": True,
+			},
+			{
+				"record": "PROJ-0001",
+				"name": "Invented Bridge",
+				"kimai_id": 7,
+				"field": "start",
+				"old": "2026-11-01",
+				"new": "2026-12-01",
+				"clears": False,
+			},
+			{
+				"record": "PROJ-0001",
+				"name": "Invented Bridge",
+				"kimai_id": 7,
+				"field": "end",
+				"old": None,
+				"new": "2027-03-01",
+				"clears": False,
+			},
+		],
+		"blocked": [
+			{
+				"record": "PROJ-0003",
+				"name": "Invented Tunnel",
+				"kimai_id": 9,
+				"field": "start",
+				"value": "2027-05-01",
+				"reason": "end_before_start",
+				"text": "Why.",
+				"held": "2027-04-01",
+			}
+		],
+	}
+	assert tuple(answer["changes"][0]) == contract.PROJECT_FIELD_CHANGE_KEYS
+	assert tuple(answer["blocked"][0]) == contract.PROJECT_FIELD_BLOCKED_KEYS
+	assert json.loads(json.dumps(answer)) == answer
+
+
+def test_a_plan_of_the_project_fields_leaves_no_row_out():
+	"""Unlike the reconciliation, the confirmation reaches every project, so a person has to be able to see all."""
+	rows = tuple(
+		contract.ProjectFieldChange(f"P-{number}", "Invented", number, "timeBudget", 0, 3600)
+		for number in range(1, 251)
+	)
+	answer = contract.ProjectFieldsPlan("abc", "hours", 250, rows, waits=True).as_json()
+	assert (len(answer["changes"]), answer["values"], answer["unchanged"], answer["waits"]) == (
+		250,
+		250,
+		0,
+		True,
+	)
+
+
+def test_a_plan_of_the_project_fields_counts_the_projects_kimai_does_not_hold_yet_apart():
+	"""They have no value there that could be compared, so they are neither changed nor unchanged."""
+	answer = contract.ProjectFieldsPlan("abc", "hours", 2, uncreated=3).as_json()
+	assert (answer["projects"], answer["unchanged"], answer["uncreated"]) == (2, 2, 3)
+
+
+def test_a_project_that_cannot_be_judged_as_a_whole_is_blocked_without_a_field():
+	row = contract.ProjectFieldBlocked(
+		"P-1", "Invented", 7, None, None, "kimai_record_gone", "Why."
+	).as_json()
+	assert (row["field"], row["value"], row["reason"]) == (None, None, "kimai_record_gone")
+
+
+def test_the_answers_to_switching_a_group_on_and_off():
+	assert contract.PROJECT_FIELDS_STATES == ("done", "stale")
+	assert contract.ProjectFieldsOn("done", "numbers", noted=3).as_json() == {
+		"status": "done",
+		"group": "numbers",
+		"noted": 3,
+		"message": None,
+	}
+	assert contract.ProjectFieldsOn("stale", "numbers", message="Why.").as_json() == {
+		"status": "stale",
+		"group": "numbers",
+		"noted": 0,
+		"message": "Why.",
+	}
+	assert contract.ProjectFieldsOff("numbers", True).as_json() == {"group": "numbers", "was_on": True}
+
+
+def test_an_answer_about_the_project_fields_names_no_group_field_or_state_the_form_does_not_know():
+	for value in (
+		contract.ProjectFieldsPlan("abc", "money", 0),
+		contract.ProjectFieldsOn("busy", "hours"),
+		contract.ProjectFieldsOn("done", "money"),
+		contract.ProjectFieldsOff("money", True),
+		contract.ProjectFieldChange("P", "Invented", 7, "budget", 1, 2),
+		contract.ProjectFieldBlocked("P", "Invented", 7, "budget", 1, "invented", "Why."),
+	):
+		with pytest.raises(ValueError):
+			value.as_json()

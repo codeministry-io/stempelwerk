@@ -100,6 +100,7 @@ class Field(StrEnum):
 	PLAN = "plan"
 	RECORD_TYPE = "record_type"
 	RECORDS = "records"
+	GROUP = "group"
 
 
 class Code(StrEnum):
@@ -135,6 +136,7 @@ class Refusal(StrEnum):
 	BAD_PLAN = "bad_plan"
 	BAD_RECORD_TYPE = "bad_record_type"
 	BAD_RECORDS = "bad_records"
+	BAD_GROUP = "bad_group"
 	NOT_PERMITTED = "not_permitted"
 
 
@@ -320,11 +322,26 @@ def read_entries(
 
 
 def read_plan(value: object) -> str:
-	"""The plan a confirmation names: the checksum sync_plan answered as `plan`, 64 characters of lower-case hex.
+	"""The plan a confirmation names: the checksum sync_plan or project_fields_plan answered as `plan`, 64 characters of lower-case hex.
 	It is compared with the checksum of the plan as it is at the confirmation and says nothing else."""
 	text = _text(Field.PLAN, value)
 	if not _PLAN.fullmatch(text):
 		raise ContractError(Code.NOT_A_PLAN, Field.PLAN)
+	return text
+
+
+# The groups of project fields that are switched on together, and the fields of Kimai they hold, in its spelling. The
+# values are those of stempelwerk.sync.project_fields.Group and Field, written out because the contract imports nothing
+# of the sync; a test holds them together.
+PROJECT_FIELD_GROUPS = ("period", "hours", "numbers")
+PROJECT_FIELD_NAMES = ("start", "end", "timeBudget", "budgetType", "number", "orderNumber", "orderDate")
+
+
+def read_group(value: object) -> str:
+	"""The group of project fields a call means: one of PROJECT_FIELD_GROUPS."""
+	text = _text(Field.GROUP, value)
+	if text not in PROJECT_FIELD_GROUPS:
+		raise ContractError(Code.UNKNOWN_CHOICE, Field.GROUP)
 	return text
 
 
@@ -434,6 +451,50 @@ class Method:
 	doc: str
 	realtime: str | None = None
 
+
+# The methods of the project fields, which the form of a Kimai Connection calls for SYNC_ROLE alone. A part of
+# METHODS.
+PROJECT_FIELDS_METHODS: tuple[Method, ...] = (
+	Method(
+		"project_fields_plan",
+		# Like sync_plan it changes nothing, but asks Kimai with the stored token, so it is no GET.
+		"POST",
+		(Field.COMPANY.value, Field.GROUP.value),
+		(
+			"plan",
+			"group",
+			"projects",
+			"changed",
+			"unchanged",
+			"values",
+			"cleared",
+			"waits",
+			"uncreated",
+			"dates_beside",
+			"changes",
+			"blocked",
+		),
+		"What switching a group of project fields on would change in Kimai now, as ProjectFieldsPlan: the checksum "
+		"that names the plan, the numbers, every value that changes with PROJECT_FIELD_CHANGE_KEYS and every field "
+		"that cannot go with PROJECT_FIELD_BLOCKED_KEYS. It writes nothing.",
+	),
+	Method(
+		"project_fields_on",
+		"POST",
+		(Field.COMPANY.value, Field.GROUP.value, Field.PLAN.value),
+		("status", "group", "noted", "message"),
+		"Switches the group on whose plan the argument names, as ProjectFieldsOn, and notes the released projects for "
+		"the next run, which sends them: `status` is one of PROJECT_FIELDS_STATES, `stale` when the plan is no longer "
+		"what would change, and then nothing was written.",
+	),
+	Method(
+		"project_fields_off",
+		"POST",
+		(Field.COMPANY.value, Field.GROUP.value),
+		("group", "was_on"),
+		"Switches the group off, as ProjectFieldsOff. Kimai keeps the values it has.",
+	),
+)
 
 METHODS: tuple[Method, ...] = (
 	Method(
@@ -575,6 +636,7 @@ METHODS: tuple[Method, ...] = (
 		"What records are released for, as Releases: the connections the user may see, whether each sends this type "
 		"and how many of the records taking the release back would hide in Kimai, and per record its releases.",
 	),
+	*PROJECT_FIELDS_METHODS,
 )
 
 # The most Timesheets the answer of map names; a mapping that reaches more says so and the page reads the list anew.
@@ -875,6 +937,153 @@ class SyncQueued:
 
 	def as_json(self) -> dict:
 		return {"queued": bool(self.queued), "job": self.job, "noted": int(self.noted)}
+
+
+# --- the answers of the project fields ----------------------------------------------------------------------------
+
+# How a confirmation ended: `done` when the group is on, `stale` when the plan it named is not the one of this moment.
+PROJECT_FIELDS_STATES = ("done", "stale")
+PROJECT_FIELD_CHANGE_KEYS = ("record", "name", "kimai_id", "field", "old", "new", "clears")
+PROJECT_FIELD_BLOCKED_KEYS = ("record", "name", "kimai_id", "field", "value", "reason", "text", "held")
+
+
+def _known(value: str, known: tuple[str, ...]) -> str:
+	if value not in known:
+		raise ValueError(f"not one of {known}: {value!r}")
+	return value
+
+
+def _value(value: datetime.date | str | int | None) -> str | int | None:
+	return value.isoformat() if isinstance(value, datetime.date) else value
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectFieldChange:
+	"""A value of Kimai that becomes another one. `record` is the name of the project in ERPNext, `name` the name a
+	person reads and `kimai_id` the project of Kimai; `field` is one of PROJECT_FIELD_NAMES. `old` is what Kimai holds
+	and `new` what ERPNext wants: a date as "YYYY-MM-DD", the hours as seconds with 0 for none, the type of the budget
+	as "month" or None for the whole project, a number as text, and None for an empty one. `clears` says that Kimai
+	loses a value and gets none in its place. Names and numbers are data: whoever shows a row writes them as text."""
+
+	record: str
+	name: str
+	kimai_id: int
+	field: str
+	old: datetime.date | str | int | None
+	new: datetime.date | str | int | None
+	clears: bool = False
+
+	def as_json(self) -> dict:
+		return {
+			"record": self.record,
+			"name": self.name,
+			"kimai_id": self.kimai_id,
+			"field": _known(self.field, PROJECT_FIELD_NAMES),
+			"old": _value(self.old),
+			"new": _value(self.new),
+			"clears": bool(self.clears),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectFieldBlocked:
+	"""A field that cannot go to Kimai, named like that of a ProjectFieldChange, with the value ERPNext wants, the
+	stable code of the `reason` and its sentence with the step that helps as `text`, and `held`, what Kimai holds where
+	that is replaced without another question once something changes there, otherwise None.
+	`field` and `value` are None where the project as a whole cannot be judged, because Kimai no longer has it
+	for instance."""
+
+	record: str
+	name: str
+	kimai_id: int
+	field: str | None
+	value: datetime.date | str | int | None
+	reason: str
+	text: str
+	held: datetime.date | str | int | None = None
+
+	def as_json(self) -> dict:
+		return {
+			"record": self.record,
+			"name": self.name,
+			"kimai_id": self.kimai_id,
+			"field": None if self.field is None else _known(self.field, PROJECT_FIELD_NAMES),
+			"value": _value(self.value),
+			"reason": self.reason,
+			"text": self.text,
+			"held": _value(self.held),
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectFieldsPlan:
+	"""The answer of project_fields_plan: `plan`, the checksum a confirmation names; the group; `projects`, how many
+	projects were compared, `changed`, how many of them have a value that changes, and `unchanged`, how many have
+	neither that nor a field that cannot go; `values`, how many values change, and `cleared`, how many of those Kimai
+	loses. `waits` says that "Change in Kimai" is off in the connection, so that the values go once it is on. `uncreated`
+	counts the released projects Kimai does not hold yet, which `projects` leaves out: they have no value there to
+	compare and get theirs once Kimai has them. `dates_beside` counts the projects that hold a date of a group that is
+	off, which Kimai may show a day off once another date of the project is sent. The rows of `changes` that clear a value come first, the others in the
+	order given.
+
+	No row is left out, unlike in a SyncPlan: a confirmation of that one writes the listed rows alone, this one reaches
+	every project, and what it overwrites in Kimai no way back restores."""
+
+	plan: str
+	group: str
+	projects: int
+	changes: tuple[ProjectFieldChange, ...] = ()
+	blocked: tuple[ProjectFieldBlocked, ...] = ()
+	waits: bool = False
+	uncreated: int = 0
+	dates_beside: int = 0
+
+	def as_json(self) -> dict:
+		changed = {row.record for row in self.changes}
+		return {
+			"plan": self.plan,
+			"group": _known(self.group, PROJECT_FIELD_GROUPS),
+			"projects": int(self.projects),
+			"changed": len(changed),
+			"unchanged": int(self.projects) - len(changed | {row.record for row in self.blocked}),
+			"values": len(self.changes),
+			"cleared": sum(1 for row in self.changes if row.clears),
+			"waits": bool(self.waits),
+			"uncreated": int(self.uncreated),
+			"dates_beside": int(self.dates_beside),
+			"changes": [row.as_json() for row in sorted(self.changes, key=lambda row: not row.clears)],
+			"blocked": [row.as_json() for row in self.blocked],
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectFieldsOn:
+	"""The answer of project_fields_on: `status`, one of PROJECT_FIELDS_STATES; the group; `noted`, how many released
+	projects were noted for the next run; and `message`, the sentence of why nothing was written, or None."""
+
+	status: str
+	group: str
+	noted: int = 0
+	message: str | None = None
+
+	def as_json(self) -> dict:
+		return {
+			"status": _known(self.status, PROJECT_FIELDS_STATES),
+			"group": _known(self.group, PROJECT_FIELD_GROUPS),
+			"noted": int(self.noted),
+			"message": self.message,
+		}
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectFieldsOff:
+	"""The answer of project_fields_off: the group, which is off now, and whether it was on before."""
+
+	group: str
+	was_on: bool
+
+	def as_json(self) -> dict:
+		return {"group": _known(self.group, PROJECT_FIELD_GROUPS), "was_on": bool(self.was_on)}
 
 
 class SetupProblem(StrEnum):
@@ -1263,6 +1472,10 @@ def describe() -> dict:
 		"sync_methods": list(SYNC_METHODS),
 		"max_sync_rows": MAX_SYNC_ROWS,
 		"sync_states": list(SYNC_STATES),
+		"project_fields_methods": [method.name for method in PROJECT_FIELDS_METHODS],
+		"project_field_groups": list(PROJECT_FIELD_GROUPS),
+		"project_field_names": list(PROJECT_FIELD_NAMES),
+		"project_fields_states": list(PROJECT_FIELDS_STATES),
 		"refusal_keys": list(REFUSAL_KEYS),
 		"state_filters": [state.value for state in StateFilter],
 		"entry_states": [state.value for state in EntryState],
@@ -1299,6 +1512,8 @@ def describe() -> dict:
 			"sync_kind": list(SYNC_KIND_KEYS),
 			"sync_row": list(SYNC_ROW_KEYS),
 			"sync_failure": list(SYNC_FAILURE_KEYS),
+			"project_fields_change": list(PROJECT_FIELD_CHANGE_KEYS),
+			"project_fields_blocked": list(PROJECT_FIELD_BLOCKED_KEYS),
 		},
 		"methods": [
 			{

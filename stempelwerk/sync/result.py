@@ -11,10 +11,14 @@ The sentences are written out here, each in its own `_()` call, so the translati
 own extraction both see them. The translation function is handed in, as in stempelwerk.kimai.messages."""
 
 import dataclasses
-from collections.abc import Callable
+import html
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+
+from stempelwerk.kimai import messages
+from stempelwerk.sync.project_fields import Field
 
 type Translate = Callable[[str], str]
 
@@ -31,6 +35,8 @@ FAILED = "failed"
 
 # Why a run ended early, beyond the codes of the client.
 NOT_CONFIGURED = "not_configured"
+# The code the fetch gives the same reason (stempelwerk.kimai.fetch).
+MIGRATION_PENDING = "migration_pending"
 TIME_BUDGET = "time_budget"
 JOB_TIMEOUT = "job_timeout"
 UNEXPECTED = "unexpected_error"
@@ -112,7 +118,9 @@ class Result:
 
 	@property
 	def failed(self) -> int:
-		return self._count(FAILED)
+		"""How many records failed. A project several of whose fields could not go has an outcome for each reason, and
+		counts once."""
+		return len({(one.kind, one.record) for one in self.outcomes if one.result == FAILED})
 
 	@property
 	def status(self) -> Status:
@@ -146,8 +154,8 @@ class Result:
 
 	@property
 	def details_omitted(self) -> int:
-		"""How many failed records the details leave out."""
-		return max(0, self.failed - MAX_DETAILS)
+		"""How many reasons of failed records the details leave out."""
+		return max(0, self._count(FAILED) - MAX_DETAILS)
 
 	@property
 	def error_message(self) -> str | None:
@@ -235,6 +243,17 @@ def record_text(code: object, _: Translate) -> str:
 				"Several customers of Kimai are mapped to the customer of the project, so it is open under which "
 				"of them the project belongs. Create the project in Kimai and map it by hand."
 			)
+		case "customer_contested":
+			return _(
+				"The customer lists of the connections to this Kimai were changed at the same moment, so the "
+				"customer was not added to the list of this one. The next run tries again."
+			)
+		case "customer_elsewhere":
+			return _(
+				"The customer of the project belongs to another connection to this Kimai, so the project is not "
+				"sent under it. Give the project another customer, or move the customer to the list of this "
+				"connection."
+			)
 		case "create_switched_off":
 			return _(
 				"Kimai does not hold this record yet, and Create in Kimai is switched off in the Kimai "
@@ -260,7 +279,93 @@ def record_text(code: object, _: Translate) -> str:
 				"Several records of Kimai are mapped to this record, so it is open which of them a change belongs "
 				"to. None of them was changed."
 			)
+		case "project_fields_switched_off":
+			return _(
+				"The period, the hours budget or the numbers of the project are not what Kimai holds, and Change in "
+				"Kimai is switched off in the Kimai connection. They are sent once the switch is on."
+			)
+		case "project_value_unreadable":
+			return _(
+				"The period, the hours budget and the numbers of the project were not sent, because a value of the "
+				"project or of its sales order cannot be read. Enter the value again and save."
+			)
+		case "end_before_start":
+			return _(
+				"The start and the end of the project were not sent, because the end is before the start, which Kimai "
+				"refuses. Correct the expected dates of the project."
+			)
+		case "hours_out_of_range":
+			return _(
+				"The hours budget of the project was not sent, because Kimai takes 0 to 596000 hours. Enter fewer "
+				"hours in the project."
+			)
+		case "time_right_missing":
+			return _(
+				"The hours budget of the project was not sent, because the user of the API token may not see or "
+				"change it. Give the role of the user the permission time_project in Kimai; the next run sends it."
+			)
+		case "number_too_long":
+			return _(
+				"The number of the project was not sent, because it is longer than the 10 characters Kimai allows. "
+				"Rename the project to a shorter number, or switch the numbers off in the Kimai connection."
+			)
+		case "number_characters":
+			return _(
+				'The number of the project was not sent, because it holds one of the characters <, >, " or =, which '
+				"Kimai refuses. Rename the project."
+			)
+		case "number_taken":
+			return _(
+				"The number of the project was not sent, because another project in Kimai has it already. Give that "
+				"one another number in Kimai; the next run sends it."
+			)
+		case "order_number_too_long":
+			return _(
+				"The order number of the customer was not sent, because it is longer than the 50 characters Kimai "
+				"allows. Shorten it in the sales order."
+			)
+		case "order_of_other_company":
+			return _(
+				"The number and the date of the customer's order were not sent, because the sales order of the project "
+				"belongs to another company. Choose a sales order of the project's company, or none."
+			)
 	return _("This record could not be sent to Kimai.")
+
+
+def field_name(field: Field, _: Translate) -> str:
+	"""A field of a project of Kimai as a sentence names it."""
+	match field:
+		case Field.START:
+			return _("the start")
+		case Field.END:
+			return _("the end")
+		case Field.TIME_BUDGET:
+			return _("the hours budget")
+		case Field.BUDGET_TYPE:
+			return _("the kind of the hours budget")
+		case Field.NUMBER:
+			return _("the number of the project")
+		case Field.ORDER_NUMBER:
+			return _("the number of the customer's order")
+	return _("the date of the customer's order")
+
+
+def fields_refused_text(fields: Iterable[Field], reason: str, _: Translate) -> str:
+	"""Why Kimai answered these fields of a project with 400, for a person: `reason` is what Kimai gave, a text of
+	Kimai and escaped like every other one (stempelwerk.kimai.messages.describe)."""
+	text = _(
+		"Kimai refused these fields of the project: {0}. Change them in ERPNext; they are sent again once they have "
+		"changed."
+	).format(", ".join(field_name(field, _) for field in fields))
+	return f"{text} {_('Kimai gave this reason: {0}').format(html.escape(reason))}" if reason else text
+
+
+def fields_not_stored_text(fields: Iterable[Field], _: Translate) -> str:
+	"""What to do about fields of a project that Kimai took and answered with another value."""
+	return _(
+		"Kimai took the change, but holds another value for these fields of the project: {0}. Compare the project in "
+		"Kimai with ERPNext; they are sent again once they have changed in ERPNext."
+	).format(", ".join(field_name(field, _) for field in fields))
 
 
 def run_text(code: object, _: Translate) -> str:
@@ -269,6 +374,8 @@ def run_text(code: object, _: Translate) -> str:
 	match code:
 		case "not_configured":
 			return _("The Kimai address or the API token is missing in the Kimai connection.")
+		case "migration_pending":
+			return messages.migration_pending_text(_)
 		case "time_budget":
 			return _(
 				"The run used up the time of its job and stopped. The records it did not get to stay noted for "

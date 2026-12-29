@@ -6,7 +6,9 @@ from datetime import UTC, datetime
 
 import pytest
 
+from stempelwerk.sync import project_fields
 from stempelwerk.sync import result as sync_result
+from stempelwerk.sync.project_fields import Field
 from stempelwerk.sync.result import (
 	ADOPTED,
 	CREATED,
@@ -245,13 +247,15 @@ RECORD_CODES = (
 	"customer_hidden",
 	"customer_not_synced",
 	"customer_ambiguous",
+	"customer_contested",
+	"customer_elsewhere",
 	"kimai_record_gone",
 	"create_switched_off",
 	"update_switched_off",
 	"hide_switched_off",
 	"mapped_ambiguous",
 )
-RUN_CODES = ("not_configured", "time_budget", "job_timeout", "unexpected_error")
+RUN_CODES = ("not_configured", "migration_pending", "time_budget", "job_timeout", "unexpected_error")
 
 
 def test_every_reason_of_a_record_has_a_sentence_of_its_own_that_is_translated():
@@ -280,7 +284,79 @@ def test_every_end_of_a_run_has_a_sentence_of_its_own_that_is_translated():
 def test_the_codes_of_the_ends_of_a_run_are_stable():
 	assert (
 		sync_result.NOT_CONFIGURED,
+		sync_result.MIGRATION_PENDING,
 		sync_result.TIME_BUDGET,
 		sync_result.JOB_TIMEOUT,
 		sync_result.UNEXPECTED,
 	) == RUN_CODES
+
+
+FIELD_CODES = (
+	project_fields.VALUE_UNREADABLE,
+	project_fields.END_BEFORE_START,
+	project_fields.HOURS_OUT_OF_RANGE,
+	project_fields.TIME_RIGHT_MISSING,
+	project_fields.NUMBER_TOO_LONG,
+	project_fields.NUMBER_CHARACTERS,
+	project_fields.NUMBER_TAKEN,
+	project_fields.ORDER_NUMBER_TOO_LONG,
+	project_fields.ORDER_OF_OTHER_COMPANY,
+	"project_fields_switched_off",
+)
+
+
+def test_every_reason_of_a_field_of_a_project_has_a_sentence_of_its_own_that_is_translated():
+	general = sync_result.record_text("a_code_without_a_sentence", identity)
+	sentences = {code: sync_result.record_text(code, identity) for code in FIELD_CODES}
+
+	assert general not in sentences.values()
+	assert len(set(sentences.values())) == len(FIELD_CODES)
+	for code, sentence in sentences.items():
+		assert sync_result.record_text(code, marked) == f"[{sentence}]"
+		assert len(sentence) < sync_result.MAX_DETAIL_TEXT
+
+
+def test_the_bounds_in_the_sentences_are_those_of_the_rules():
+	texts = {code: sync_result.record_text(code, identity) for code in FIELD_CODES}
+
+	assert f" {project_fields.NUMBER_MAX} " in texts[project_fields.NUMBER_TOO_LONG]
+	assert f" {project_fields.ORDER_NUMBER_MAX} " in texts[project_fields.ORDER_NUMBER_TOO_LONG]
+	assert f" {project_fields.TIME_BUDGET_MAX // 3600} " in texts[project_fields.HOURS_OUT_OF_RANGE]
+
+
+def test_a_refusal_of_kimai_names_the_fields_and_its_reason_as_text():
+	fields = (Field.NUMBER, Field.ORDER_NUMBER)
+
+	text = sync_result.fields_refused_text(fields, "number: <b>taken</b>", identity)
+
+	assert "the number of the project, the number of the customer's order" in text
+	assert text.endswith("number: &lt;b&gt;taken&lt;/b&gt;")
+	assert sync_result.fields_refused_text(fields, "", identity) in text
+	assert "[the number of the project], [" in sync_result.fields_refused_text(fields, "", marked)
+
+
+def test_what_kimai_did_not_store_is_named():
+	text = sync_result.fields_not_stored_text((Field.START, Field.END), identity)
+
+	assert "the start, the end" in text
+
+
+def test_every_field_has_a_name_of_its_own():
+	names = [sync_result.field_name(field, identity) for field in Field]
+
+	assert len(set(names)) == len(Field)
+
+
+def test_a_project_that_failed_for_several_fields_counts_once_and_keeps_each_detail():
+	several = tuple(outcome(FAILED, "Invented Project", code=f"reason_{number}") for number in range(3))
+	result = Result(outcomes=(outcome(UPDATED, "Invented Project"), *several, outcome(FAILED, "Other")))
+
+	assert (result.updated, result.failed) == (1, 2)
+	assert len(result.details) == 4
+
+	many = Result(
+		outcomes=tuple(
+			outcome(FAILED, "Invented Project", code=str(number)) for number in range(MAX_DETAILS + 3)
+		)
+	)
+	assert (many.failed, many.details_omitted) == (1, 3)

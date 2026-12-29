@@ -202,6 +202,7 @@ class ClientNeverDeletesTest(SyncSwitchCase):
 			"customer": customer,
 			"name": "Invented Name Of Every Call",
 			"visible": True,
+			"fields": {"orderNumber": "Invented Order Of Every Call"},
 		}
 		client = kimai.client()
 		called = []
