@@ -245,6 +245,8 @@ CUSTOMER_NOT_RELEASED = "customer_not_released"
 # Why the note of a record is taken away that is not released any more and was never sent.
 NOT_RELEASED = "not_released"
 CUSTOMER_AMBIGUOUS = "customer_ambiguous"
+# A customer that another connection named, or may be naming, while this one took it over (`_claim_customer`).
+CUSTOMER_CONTESTED = "customer_contested"
 # A record with a mapping whose values are what Kimai holds already: nothing is sent and nothing is reported.
 UNCHANGED = "unchanged"
 # The record of Kimai a mapping names is gone there, and several records of Kimai are mapped to one of ERPNext.
@@ -296,6 +298,11 @@ class Withheld(RuntimeError):
 
 class _NotConfigured(Exception):
 	"""The connection holds no address or no token to build a client from."""
+
+
+class _Contested(Exception):
+	"""Another connection to the same Kimai names a customer by now that this one was about to name, or its list is being
+	saved at this moment."""
 
 
 def clock() -> float:
@@ -535,7 +542,12 @@ def _customers_elsewhere(company: str) -> set[int]:
 def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	"""Name a customer this connection created or took over in a shared Kimai, or while it has a list, as one of its own, so that its time
 	entries are imported here and by no other company. The connection counts as changed, so a form a person has open
-	cannot save the customer away unseen."""
+	cannot save the customer away unseen.
+
+	The connections to this Kimai and their lists are read under a lock, as a save of the form reads them
+	(KimaiConnection._check_taken), so that a person who names the customer elsewhere at this moment either comes
+	first or finds it taken. The lock is not waited for: the save that holds it wants the row of this connection
+	next, and two that wait for each other end in a deadlock. Whoever comes second here gives way (`_Contested`)."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_connection_customer.kimai_connection_customer import (
@@ -546,6 +558,21 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	if kimai_id in own or not (own or site.siblings(company)):
 		# Alone with its Kimai a connection needs no list; one it has must be whole when a second one joins.
 		return
+	instance = frappe.db.get_value(site.CONNECTION, company, "instance_id")
+	try:
+		connections = frappe.db.get_values(
+			site.CONNECTION, {"instance_id": instance}, "name", for_update=True, wait=False, pluck=True
+		)
+		own = site.customers_of([company], for_update=True)
+		others = site.customers_of([name for name in connections if name != company], for_update=True)
+	except frappe.QueryTimeoutError, frappe.QueryDeadlockError:
+		# A save is under way, or one was committed since this transaction began, which MariaDB reports like a deadlock
+		# where innodb_snapshot_isolation is on (error 1020).
+		raise _Contested from None
+	if kimai_id in own:
+		return
+	if kimai_id in others:
+		raise _Contested
 	row = frappe.get_doc(
 		{
 			"doctype": site.CONNECTION_CUSTOMER,
@@ -873,10 +900,17 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	except site.queue_timeout():
 		# The job's time is up: what this note wrote is taken back, the run ends here, and `run_locked` writes
 		# the record of the run and frees the lock.
-		frappe.db.rollback(save_point=_SAVEPOINT)
+		_take_back()
 		raise
+	except _Contested:
+		# Nothing is mapped, and the note stays: the next run sees whose the customer is.
+		_take_back()
+		state.along.clear()
+		return Outcome(
+			note.kind, note.record, FAILED, CUSTOMER_CONTESTED, sync_result.record_text(CUSTOMER_CONTESTED, _)
+		)
 	except Exception:
-		frappe.db.rollback(save_point=_SAVEPOINT)
+		_take_back()
 		# The mapping of a customer sent ahead went with the savepoint; Kimai holds the customer, and the next
 		# run takes it over by its name.
 		state.along.clear()
@@ -887,6 +921,17 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	frappe.db.release_savepoint(_SAVEPOINT)
 	_commit()
 	return outcome
+
+
+def _take_back() -> None:
+	"""Undo what the note at hand wrote. A deadlock this run lost took the whole transaction back already, and the
+	savepoint with it; the notes before were committed."""
+	import frappe
+
+	try:
+		frappe.db.rollback(save_point=_SAVEPOINT)
+	except frappe.db.OperationalError:
+		frappe.db.rollback()
 
 
 def _commit() -> None:

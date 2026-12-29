@@ -235,6 +235,11 @@ def record_text(code: object, _: Translate) -> str:
 				"Several customers of Kimai are mapped to the customer of the project, so it is open under which "
 				"of them the project belongs. Create the project in Kimai and map it by hand."
 			)
+		case "customer_contested":
+			return _(
+				"The customer lists of the connections to this Kimai were changed at the same moment, so the "
+				"customer was not added to the list of this one. The next run tries again."
+			)
 		case "create_switched_off":
 			return _(
 				"Kimai does not hold this record yet, and Create in Kimai is switched off in the Kimai "
