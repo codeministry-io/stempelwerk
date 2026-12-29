@@ -14,9 +14,10 @@ import frappe
 from frappe.utils import add_to_date, now_datetime
 
 from stempelwerk import keys
-from stempelwerk.kimai import fetch, site
+from stempelwerk.kimai import fetch, messages, site
 from stempelwerk.patches.v0_4 import connections
 from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import hide_name_of, name_of
+from stempelwerk.sync import hooks, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.migration_case import (
 	CONNECTION,
@@ -221,6 +222,61 @@ class MigrationTest(MigrationCase):
 		self.assertEqual(frappe.db.count("Timesheet"), before)
 		with self.assertRaises(frappe.ValidationError):
 			site.client(self.company)
+
+	def test_until_then_the_sync_log_names_the_migration_and_not_the_connection(self):
+		"""The address and the token are there, so a sentence about them would send the person the wrong way."""
+		self.used_site()
+		self.settings(company=None)
+		self.migrate()
+		site_data.connection(self.company, kimai_url=URL, api_token=TOKEN, sync_customers=1, sync_projects=1)
+		new = site_data.customer(name="Migration Test Customer Of Today")
+		mapped = site_data.customer(name="Migration Test Customer Mapped Today")
+		frappe.get_doc(
+			{
+				"doctype": MAPPING,
+				"company": self.company,
+				"kind": "Customer",
+				"kimai_id": 101,
+				"target": mapped,
+			}
+		).insert()
+		for record in (new, mapped):
+			frappe.get_doc(
+				{
+					"doctype": "Stempelwerk Release",
+					"company": self.company,
+					"reference_doctype": "Customer",
+					"reference_name": record,
+				}
+			).insert()
+		notes = {
+			"a new record": lambda: hooks.note(self.company, "Customer", new),
+			"a mapped record": lambda: hooks.note(self.company, "Customer", mapped),
+			"a deleted record": lambda: self.row(
+				NOTE,
+				"invented-hide",
+				company=self.company,
+				kind="Customer",
+				record="Invented Gone",
+				kimai_id=102,
+				action="Hide",
+				state="Pending",
+			),
+		}
+		for what, note in notes.items():
+			with self.subTest(what=what):
+				frappe.db.delete(NOTE)
+				frappe.db.delete(SYNC_LOG)
+				note()
+				run.run_locked(self.company)
+
+				(name,) = frappe.get_all(SYNC_LOG, pluck="name")
+				log = frappe.get_doc(SYNC_LOG, name)
+				self.assertEqual((log.status, log.error_code), ("Failed", "migration_pending"))
+				self.assertEqual(log.error_message, messages.migration_pending_text(frappe._))
+				self.assertEqual([row.error_code for row in log.details], ["migration_pending"])
+				self.assertEqual(self.kimai.requests, [])
+				self.assertEqual(frappe.db.count(NOTE), 1)
 
 	def test_a_company_that_is_gone_is_not_replaced_by_the_default_one(self):
 		self.used_site()

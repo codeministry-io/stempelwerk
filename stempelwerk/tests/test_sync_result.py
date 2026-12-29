@@ -253,7 +253,7 @@ RECORD_CODES = (
 	"hide_switched_off",
 	"mapped_ambiguous",
 )
-RUN_CODES = ("not_configured", "time_budget", "job_timeout", "unexpected_error")
+RUN_CODES = ("not_configured", "migration_pending", "time_budget", "job_timeout", "unexpected_error")
 
 
 def test_every_reason_of_a_record_has_a_sentence_of_its_own_that_is_translated():
@@ -282,6 +282,7 @@ def test_every_end_of_a_run_has_a_sentence_of_its_own_that_is_translated():
 def test_the_codes_of_the_ends_of_a_run_are_stable():
 	assert (
 		sync_result.NOT_CONFIGURED,
+		sync_result.MIGRATION_PENDING,
 		sync_result.TIME_BUDGET,
 		sync_result.JOB_TIMEOUT,
 		sync_result.UNEXPECTED,
