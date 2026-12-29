@@ -31,6 +31,9 @@ scheduler_events = {
 	"cron": {"*/15 * * * *": ["stempelwerk.kimai.fetch.scheduled", "stempelwerk.sync.run.scheduled"]}
 }
 
+# What a job of the app writes down is in the language of the site, whoever started it.
+before_job = ["stempelwerk.jobs.before_job"]
+
 # The export mark in Kimai follows the Timesheet: the fetch sets it once the Timesheet is stored
 # (stempelwerk.kimai.export), and deleting the Timesheet takes it back or is refused (stempelwerk.timesheet_events).
 #
