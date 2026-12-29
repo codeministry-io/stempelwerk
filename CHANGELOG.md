@@ -7,7 +7,7 @@ notes.
 
 ## [Unreleased]
 
-## [0.4.1] - 2026-12-30
+## [0.4.1] - 2026-12-29
 
 Run `bench migrate` and `bench build --app stempelwerk` after the update. Nothing new goes to Kimai until a person
 switches it on.
