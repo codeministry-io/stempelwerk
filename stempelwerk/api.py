@@ -89,6 +89,8 @@ def _label(field: Field) -> str:
 			return _("Record type")
 		case Field.RECORDS:
 			return _("Records")
+		case Field.GROUP:
+			return _("Field group")
 	raise LookupError(f"no label for the field {field!r}")
 
 
@@ -115,7 +117,7 @@ def _template(code: Code) -> str:
 		case Code.PERIOD_TOO_LONG:
 			return _("{0} must not cover more than 366 days.")
 		case Code.NOT_A_PLAN:
-			return _("{0} must be the checksum the reconciliation answered. Open the reconciliation again.")
+			return _("{0} must be the checksum the server answered. Open the dialog again.")
 		case Code.NOT_A_LIST:
 			return _("{0} must be a list of names.")
 		case Code.TOO_MANY:

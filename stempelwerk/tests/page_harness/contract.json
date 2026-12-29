@@ -28,6 +28,29 @@
 		"stale",
 		"busy"
 	],
+	"project_fields_methods": [
+		"project_fields_plan",
+		"project_fields_on",
+		"project_fields_off"
+	],
+	"project_field_groups": [
+		"period",
+		"hours",
+		"numbers"
+	],
+	"project_field_names": [
+		"start",
+		"end",
+		"timeBudget",
+		"budgetType",
+		"number",
+		"orderNumber",
+		"orderDate"
+	],
+	"project_fields_states": [
+		"done",
+		"stale"
+	],
 	"refusal_keys": [
 		"refusal",
 		"refused"
@@ -112,6 +135,7 @@
 		"bad_plan",
 		"bad_record_type",
 		"bad_records",
+		"bad_group",
 		"not_permitted"
 	],
 	"keys": {
@@ -279,6 +303,24 @@
 			"kind",
 			"record",
 			"code",
+			"text"
+		],
+		"project_fields_change": [
+			"record",
+			"name",
+			"kimai_id",
+			"field",
+			"old",
+			"new",
+			"clears"
+		],
+		"project_fields_blocked": [
+			"record",
+			"name",
+			"kimai_id",
+			"field",
+			"value",
+			"reason",
 			"text"
 		]
 	},

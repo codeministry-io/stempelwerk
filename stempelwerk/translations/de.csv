@@ -462,7 +462,7 @@ Writing to Kimai and to the mappings …,Kimai und die Zuordnungen werden geschr
 "{0} (Kimai ID {1}, hidden in Kimai)","{0} (Kimai-ID {1}, in Kimai ausgeblendet)"
 "{0}, under the customer this plan creates","{0}, unter dem Kunden, den dieser Plan anlegt"
 "{0}, under the customer with Kimai ID {1}","{0}, unter dem Kunden mit der Kimai-ID {1}"
-{0} must be the checksum the reconciliation answered. Open the reconciliation again.,"{0} muss die Prüfsumme sein, die der Abgleich geantwortet hat. Öffnen Sie den Abgleich erneut."
+{0} must be the checksum the server answered. Open the dialog again.,"{0} muss die Prüfsumme sein, die der Server geantwortet hat. Öffnen Sie den Dialog erneut."
 … and {0} more,… und {0} weitere
 … and {0} more with a later plan,… und {0} weitere mit einem späteren Plan
 "This plan holds a part of the records. {0} more records to map or to create are not in it, and confirming it does not write them: the plan read after it holds them.","Dieser Plan enthält einen Teil der Datensätze. {0} weitere zuzuordnende oder anzulegende Datensätze sind nicht darin, und seine Bestätigung schreibt sie nicht: Der danach gelesene Plan enthält sie."
@@ -705,3 +705,4 @@ Hours Budget,Stundenkontingent
 The hours planned for this project. They go to Kimai when its Kimai connection sends the hours budget.,"Die für dieses Projekt geplanten Stunden. Sie gehen nach Kimai, wenn seine Kimai-Verbindung das Stundenkontingent überträgt."
 Per Month,Je Monat
 The hours budget counts for each month instead of the whole project.,Das Stundenkontingent gilt für jeden Monat statt für das ganze Projekt.
+Field group,Feldgruppe
