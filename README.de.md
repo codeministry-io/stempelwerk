@@ -14,8 +14,10 @@ Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankom
 > läuft im Browser auf einem nachgebauten Desk mit dem Stylesheet des echten, in drei Breiten, hell und dunkel und
 > allein mit der Tastatur. Der Stammdaten-Sync und sein Abgleich sind auf dieselbe Weise gebaut und getestet; ihre
 > Dialoge prüfen die Tests nicht im Browser. **Mit Version 0.4.0 lief Stempelwerk zum ersten Mal gegen ein echtes
-> Kimai, 2.78.0, auf einer einzigen produktiven Instanz.** Dort kam noch nicht jeder Fall vor; Zeitraum,
-> Stundenkontingent und Nummern eines Projekts, neu in 0.4.1, noch gar nicht. Probieren Sie die App auf einer
+> Kimai, 2.78.0, auf einer einzigen produktiven Instanz.** Version 0.4.1 wurde an
+> der Kopie einer Instanz mit einem Kimai 2.78.0 und erfundenen Einträgen erprobt: Umstellung, Abruf, Exportmarkierung
+> sowie Zeitraum und Stundenkontingent eines Projekts. Die Nummern eines Projekts und zwei Verbindungen waren nicht
+> dabei. Probieren Sie die App auf einer
 > Testinstanz aus, bevor Sie sie an echte Daten lassen.
 
 ## Das Wichtigste

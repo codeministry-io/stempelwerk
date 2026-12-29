@@ -8,16 +8,17 @@ also keeps the released customers, projects and activity types in Kimai, so the 
 
 [Deutsch: README.de.md](README.de.md)
 
-> **Status: young, with little use behind it.** The fetch from Kimai, the mapping, the export mark after the
-> import with its release when a Timesheet is deleted, and the import overview are built and tested: without a
-> bench against an in-memory Kimai that follows the source of Kimai, whose assumptions are checked against Kimai
-> 2.78.0, and in CI on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data, the migration from version
-> 0.3.0 among it. The page "Import overview" is driven in a browser on a stand-in desk with
-> the desk's stylesheet, at three widths in both themes and with the keyboard alone. The master data sync and its
-> reconciliation are built and tested the same way; their dialogs were not driven in a browser by the tests.
-> **Version 0.4.0 was the first to run against a real Kimai, 2.78.0, on a single productive site.** Not every case was
-> seen there, and the period, the hours and the numbers of a project, new in 0.4.1, were not. Try it on a site made
-> for testing before you let it near real data.
+> **Status: young, with little use behind it.** The fetch from Kimai, the mapping, the export mark after the import
+> with its release when a Timesheet is deleted, and the import overview are built and tested: without a bench against
+> an in-memory Kimai that follows the source of Kimai, whose assumptions are checked against Kimai 2.78.0, and in CI
+> on a site with Frappe v16.68.0, ERPNext v16.64.1 and invented data, the migration from version 0.3.0 among it. The
+> page "Import overview" is driven in a browser on a stand-in desk with the desk's stylesheet, at three widths in both
+> themes and with the keyboard alone. The master data sync and its reconciliation are built and tested the same way;
+> their dialogs were not driven in a browser by the tests. **Version 0.4.0 was the first to run against a real Kimai,
+> 2.78.0, on a single productive site.** Version 0.4.1 was tried on a copy of a site against a Kimai 2.78.0 with
+> invented entries: the migration, the fetch, the export mark, and the period and the hours of a project. The numbers
+> of a project and two connections were not part of that. Try it on a site made for testing before you let it near
+> real data.
 
 ## Essentials
 
@@ -99,7 +100,10 @@ The parts of the app, the way of an hour through them and the way of master data
 [documentation site](https://codeministry-io.github.io/stempelwerk/) shows this and the other diagrams in their interactive versions, which
 name the source of each part, together with every page of the documentation.
 
-[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/)
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes
+back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master
+data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation and the plan of
+the project fields](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/)
 
 ## Requirements
 

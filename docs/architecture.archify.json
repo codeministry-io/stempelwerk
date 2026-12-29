@@ -9,7 +9,7 @@
     "repository": {
       "url": "https://github.com/codeministry-io/stempelwerk.git",
       "provider": "github",
-      "revision": "8395b2bc37fed0792894fce77a6774cacf83bc9a"
+      "revision": "18f2cf424959524b74a00276e599165792f610ad"
     }
   },
   "components": [
@@ -17,7 +17,7 @@
       "id": "kimai",
       "type": "external",
       "label": "Kimai",
-      "sublabel": "REST API 2.77",
+      "sublabel": "REST API 2.78",
       "sources": [
         {
           "path": "docs/kimai.md",
@@ -42,20 +42,20 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 715,
-          "end_line": 791,
+          "line": 770,
+          "end_line": 846,
           "label": "timesheet_pages"
         },
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 793,
-          "end_line": 877,
+          "line": 848,
+          "end_line": 932,
           "label": "set_exported"
         },
         {
           "path": "stempelwerk/kimai/client.py",
-          "line": 879,
-          "end_line": 1245,
+          "line": 934,
+          "end_line": 1323,
           "label": "customers, projects, activities"
         }
       ],
@@ -105,7 +105,7 @@
         {
           "path": "stempelwerk/install.py",
           "line": 84,
-          "end_line": 86,
+          "end_line": 87,
           "label": "CUSTOM_FIELDS"
         },
         {
@@ -132,14 +132,14 @@
       "sources": [
         {
           "path": "stempelwerk/overview/site.py",
-          "line": 52,
-          "end_line": 84,
+          "line": 55,
+          "end_line": 87,
           "label": "overview and entries"
         },
         {
           "path": "stempelwerk/overview/site.py",
-          "line": 87,
-          "end_line": 103,
+          "line": 90,
+          "end_line": 110,
           "label": "_permitted"
         },
         {
@@ -166,14 +166,14 @@
       "sources": [
         {
           "path": "stempelwerk/api.py",
-          "line": 126,
-          "end_line": 153,
+          "line": 128,
+          "end_line": 155,
           "label": "check_access"
         },
         {
           "path": "stempelwerk/api_contract.py",
-          "line": 438,
-          "end_line": 578,
+          "line": 499,
+          "end_line": 640,
           "label": "METHODS"
         }
       ],
@@ -224,13 +224,13 @@
         {
           "path": "stempelwerk/kimai/site.py",
           "line": 35,
-          "end_line": 191,
+          "end_line": 218,
           "label": "client, switches and releases"
         },
         {
           "path": "stempelwerk/settings_rules.py",
-          "line": 283,
-          "end_line": 318,
+          "line": 284,
+          "end_line": 333,
           "label": "kinds, actions and release"
         }
       ],
@@ -263,8 +263,8 @@
         },
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 394,
-          "end_line": 408,
+          "line": 438,
+          "end_line": 454,
           "label": "sync: scheduled"
         }
       ],
@@ -285,8 +285,8 @@
       "sources": [
         {
           "path": "stempelwerk/mapping/site.py",
-          "line": 73,
-          "end_line": 174,
+          "line": 75,
+          "end_line": 183,
           "label": "apply_mapping"
         },
         {
@@ -297,9 +297,9 @@
         },
         {
           "path": "stempelwerk/mapping/site.py",
-          "line": 188,
-          "end_line": 250,
-          "label": "rows the sync writes"
+          "line": 186,
+          "end_line": 331,
+          "label": "an employee who moved, rows the sync writes"
         }
       ],
       "pos": [
@@ -319,20 +319,20 @@
       "sources": [
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 95,
-          "end_line": 141,
+          "line": 111,
+          "end_line": 157,
           "label": "settle"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 201,
-          "end_line": 255,
+          "line": 217,
+          "end_line": 271,
           "label": "release_for_delete"
         },
         {
           "path": "stempelwerk/kimai/export.py",
-          "line": 360,
-          "end_line": 405,
+          "line": 376,
+          "end_line": 421,
           "label": "_settle_one"
         }
       ],
@@ -353,14 +353,14 @@
       "sources": [
         {
           "path": "stempelwerk/hooks.py",
-          "line": 62,
-          "end_line": 75,
+          "line": 65,
+          "end_line": 97,
           "label": "doc_events"
         },
         {
           "path": "stempelwerk/timesheet_events.py",
-          "line": 24,
-          "end_line": 30,
+          "line": 52,
+          "end_line": 58,
           "label": "on_trash"
         }
       ],
@@ -405,13 +405,13 @@
         {
           "path": "stempelwerk/sync/release.py",
           "line": 23,
-          "end_line": 76,
+          "end_line": 75,
           "label": "release and withdraw"
         },
         {
           "path": "stempelwerk/hooks.py",
-          "line": 45,
-          "end_line": 75,
+          "line": 48,
+          "end_line": 97,
           "label": "doc_events"
         }
       ],
@@ -432,20 +432,20 @@
       "sources": [
         {
           "path": "stempelwerk/sync/hooks.py",
-          "line": 39,
-          "end_line": 83,
-          "label": "on_update"
+          "line": 40,
+          "end_line": 92,
+          "label": "on_update and order_changed"
         },
         {
           "path": "stempelwerk/sync/hooks.py",
-          "line": 118,
-          "end_line": 177,
+          "line": 169,
+          "end_line": 228,
           "label": "on_trash"
         },
         {
           "path": "stempelwerk/sync/hooks.py",
-          "line": 180,
-          "end_line": 239,
+          "line": 231,
+          "end_line": 290,
           "label": "note"
         }
       ],
@@ -469,8 +469,8 @@
         },
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 825,
-          "end_line": 836,
+          "line": 945,
+          "end_line": 956,
           "label": "_notes"
         }
       ],
@@ -491,21 +491,21 @@
       "sources": [
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 591,
-          "end_line": 636,
-          "label": "run_locked"
+          "line": 701,
+          "end_line": 925,
+          "label": "run_locked and run"
         },
         {
           "path": "stempelwerk/sync/run.py",
-          "line": 753,
-          "end_line": 805,
-          "label": "run"
-        },
-        {
-          "path": "stempelwerk/sync/run.py",
-          "line": 1340,
-          "end_line": 1446,
+          "line": 1594,
+          "end_line": 1704,
           "label": "_send"
+        },
+        {
+          "path": "stempelwerk/sync/run.py",
+          "line": 1717,
+          "end_line": 1850,
+          "label": "_fields: period, hours, numbers"
         }
       ],
       "pos": [
@@ -539,13 +539,48 @@
         },
         {
           "path": "stempelwerk/api.py",
-          "line": 300,
-          "end_line": 324,
+          "line": 302,
+          "end_line": 326,
           "label": "sync_plan, sync_confirm, sync_now"
         }
       ],
       "pos": [
         310,
+        740
+      ],
+      "size": [
+        140,
+        64
+      ]
+    },
+    {
+      "id": "fieldsplan",
+      "type": "backend",
+      "label": "Project fields",
+      "sublabel": "plan, then switch on",
+      "tag": "System Manager",
+      "sources": [
+        {
+          "path": "stempelwerk/sync/project_fields_plan.py",
+          "line": 41,
+          "end_line": 81,
+          "label": "shown and confirm"
+        },
+        {
+          "path": "stempelwerk/sync/project_fields.py",
+          "line": 235,
+          "end_line": 295,
+          "label": "what goes and what cannot"
+        },
+        {
+          "path": "stempelwerk/project_fields.py",
+          "line": 19,
+          "end_line": 42,
+          "label": "Hours Budget and Per Month"
+        }
+      ],
+      "pos": [
+        580,
         740
       ],
       "size": [
@@ -573,7 +608,8 @@
         "synchooks",
         "notes",
         "syncrun",
-        "reconcile"
+        "reconcile",
+        "fieldsplan"
       ]
     }
   ],
@@ -740,6 +776,14 @@
       "label": "confirmed plan",
       "fromSide": "top",
       "toSide": "bottom"
+    },
+    {
+      "id": "fieldsplan-to-notes",
+      "from": "fieldsplan",
+      "to": "notes",
+      "label": "notes the projects",
+      "fromSide": "top",
+      "toSide": "bottom"
     }
   ],
   "cards": [
@@ -778,6 +822,8 @@
         "Off as shipped: a switch per kind, which sends only records released for the connection, and switches for creating, changing and hiding",
         "A save only notes the record; a queued run and the scheduler, every 15 minutes, send it; a released project waits for its customer",
         "A free Kimai record of the same name is taken over instead of created twice, and the run writes its Mapping row",
+        "The period, the hours budget and the numbers of a project go in a request of their own, each switched on by itself after a look at what changes in Kimai; from then on ERPNext is right",
+        "A submitted, changed or cancelled Sales Order notes its projects, since the number and the date of the order go with them",
         "The reconciliation, a dialog of the connection, writes exactly the rows of the plan a System Manager confirmed",
         "Every run that did something leaves a record in the sync log, with the reason of each failed record"
       ]

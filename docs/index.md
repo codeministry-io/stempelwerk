@@ -34,7 +34,10 @@ Each drawing opens its interactive version, which names the source of every part
 
 The parts of the app, the way of an hour through them and the way of master data to Kimai.
 
-[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation](architecture.svg)](architecture.html)
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes
+back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master
+data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation and the plan of
+the project fields](architecture.svg)](architecture.html)
 
 [Open the interactive architecture](architecture.html)
 
