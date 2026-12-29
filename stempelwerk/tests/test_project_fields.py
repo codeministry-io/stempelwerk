@@ -22,6 +22,7 @@ from stempelwerk.sync.project_fields import (
 	digests,
 	numbers_held,
 	plan,
+	plans,
 	still_due,
 	wanted,
 )
@@ -347,6 +348,59 @@ def test_a_date_that_is_held_back_goes_along_as_kimai_holds_it_so_that_it_does_n
 	assert [change.field for change in first.changes] == [Field.START, Field.END]
 	assert (second.send[Field.START], second.send[Field.END]) == (FIRST, None)
 	assert [change.field for change in second.changes] == [Field.ORDER_NUMBER, Field.ORDER_DATE]
+
+
+def test_the_plans_of_a_run_know_a_number_that_another_project_of_it_gives_away():
+	"""Whichever project the run takes first: the later one, or the next run, finds the number free."""
+	names = {1: ("PROJ-0001", "proj-0002"), 2: ("PROJ-0002", "PROJ-0003"), 3: ("PROJ-0003", "0815")}
+	targets = {
+		number: (wanted(Source(name), [Group.NUMBERS]), held(id=number, number=number_held))
+		for number, (name, number_held) in names.items()
+	}
+	records = [record for _target, record in targets.values()]
+	swapped = {
+		1: (wanted(Source("PROJ-0001"), [Group.NUMBERS]), held(id=1, number="PROJ-0002")),
+		2: (wanted(Source("PROJ-0002"), [Group.NUMBERS]), held(id=2, number="PROJ-0001")),
+	}
+
+	free = plans(targets, records)
+	kept = plans(targets, [*records, held(id=4, number="PROJ-0003")])
+	both = plans(swapped, [record for _target, record in swapped.values()])
+
+	assert [[(one.old, one.new) for one in free[number].changes] for number in free] == [
+		[("proj-0002", "PROJ-0001")],
+		[("PROJ-0003", "PROJ-0002")],
+		[("0815", "PROJ-0003")],
+	]
+	assert [bool(kept[number].blocked) for number in kept] == [False, False, True]
+	assert [one.reason for number in both for one in both[number].blocked] == [
+		project_fields.NUMBER_TAKEN
+	] * 2
+
+
+def test_a_plan_says_when_a_date_beside_it_may_move():
+	"""The dates share one zone, and a field of a group that is off is not named."""
+	numbers = wanted(replace(SOURCE, order=ORDER), [Group.NUMBERS])
+	period = wanted(SOURCE, [Group.PERIOD])
+
+	assert plan(numbers, held(end=LAST), {}).beside
+	assert plan(period, held(order_date=ORDERED), {}).beside
+	assert not plan(numbers, held(), {}).beside
+	assert not plan(period, held(start=FIRST, end=LAST, order_date=ORDERED), {}).beside
+	assert not plan(wanted(replace(SOURCE, hours=2), [Group.HOURS]), held(end=LAST), {}).beside
+	assert not plan(
+		wanted(replace(SOURCE, order=ORDER), Group), held(end=LAST, order_date=ORDERED), {}
+	).beside
+
+
+def test_what_is_still_due_names_the_dates_that_were_sent_before_as_kimai_holds_them():
+	found = plan(wanted(FULL, Group), held(end=FIRST, order_date=ORDERED), {})
+
+	due = still_due(found, {Field.START})
+
+	assert due.parts == ({Field.START: FIRST, Field.END: FIRST, Field.ORDER_DATE: ORDERED},)
+	assert [change.field for change in due.changes] == [Field.START]
+	assert still_due(found, {Field.NUMBER}).send == {Field.NUMBER: "PROJ-0001"}
 
 
 def test_the_order_of_another_company_is_nothing_to_the_other_groups():

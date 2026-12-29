@@ -28,7 +28,7 @@ function change(values = {}) {
 }
 
 function blocked(values = {}) {
-	return { record: "PROJ-0001", name: "Invented Bridge", kimai_id: 7, field: "number", value: "PROJ-0001", reason: "number_taken", text: "Why.", ...values };
+	return { record: "PROJ-0001", name: "Invented Bridge", kimai_id: 7, field: "number", value: "PROJ-0001", reason: "number_taken", text: "Why.", held: null, ...values };
 }
 
 /** A plan in the shape of the contract. */
@@ -44,6 +44,7 @@ function plan(values = {}) {
 		cleared: changes.filter((row) => row.clears).length,
 		waits: false,
 		uncreated: 0,
+		dates_beside: 0,
 		changes,
 		blocked,
 		...values,
@@ -272,6 +273,16 @@ test("the plan says when the values wait and how many projects Kimai does not ho
 		"Change in Kimai is switched off in the section Master data sync. Kimai gets these values only once it is on.",
 		"Released projects that are not in Kimai yet: 2. They get the values as soon as the sync creates them there or takes over a project of the same name.",
 	]);
+});
+
+test("a field that waits for Kimai is shown with what Kimai holds, and dates that may move are announced", async () => {
+	const { dialog } = await open(plan({ dates_beside: 3, blocked: [blocked({ held: "0815" }), blocked({ record: "P-2", name: "Invented Tunnel", field: "timeBudget", value: 3600, held: 0 })] }), "numbers");
+
+	expect(dialog.lines).toContain("Invented Bridge (PROJ-0001): Project number PROJ-0001 (in Kimai now: 0815)");
+	expect(dialog.lines).toContain("Invented Tunnel (P-2): Hours budget 1:00 h");
+	expect(dialog.lines).toContain(
+		"Projects with a date in Kimai that belongs to a group that is off: 3. Kimai may show that date a day earlier or later afterwards, when the user of the API token has another time zone there than whoever saved the project."
+	);
 });
 
 test("the confirmation names the plan on the screen, says what follows and gives the keyboard to the new button", async () => {

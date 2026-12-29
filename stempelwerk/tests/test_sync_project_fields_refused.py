@@ -480,3 +480,30 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 
 		self.assertEqual(result.failed, 5)
 		self.assertEqual(len(self.a.kimai.requests), 2)
+
+	def test_a_created_project_that_waits_for_kimai_keeps_its_claim_when_another_group_goes_on(self):
+		"""What the create still owes goes, and what was sent before stays as a person changed it in Kimai since."""
+		for update in (0, 1):
+			with self.subTest(sync_update=update):
+				self.change(self.a, sync_update=update)
+				self.on(Group.PERIOD, Group.NUMBERS)
+				project = self.new_project(
+					f"Invented New Project {update}", expected_end_date=END, **{HOURS: 3}
+				)
+				self.a.kimai.add_project(f"Invented Other Project {update}", number=project)
+				self.run_a()
+				before = self.held(project)
+				self.assertEqual((before.end, before.number), (END, None))
+				self.a.kimai.client().change_project_fields(before.id, {"end": date(2027, 6, 30)})
+
+				self.on(Group.HOURS)
+				self.run_a()
+				self.assertEqual(self.held(project).time_budget, 10800)
+				self.change(self.a, sync_update=0)
+				other = next(one for one in self.a.kimai.projects.values() if one.number == project)
+				other.number = None
+				self.run_a()
+
+				held = self.held(project)
+				self.assertEqual((held.number, held.end), (project, END if update else date(2027, 6, 30)))
+				self.off(*Group)

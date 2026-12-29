@@ -1355,7 +1355,14 @@ def test_a_plan_of_the_project_fields_names_every_value_that_changes_the_cleared
 		"PROJ-0001", "Invented Bridge", 7, "end", None, datetime.date(2027, 3, 1)
 	)
 	blocked = contract.ProjectFieldBlocked(
-		"PROJ-0003", "Invented Tunnel", 9, "start", datetime.date(2027, 5, 1), "end_before_start", "Why."
+		"PROJ-0003",
+		"Invented Tunnel",
+		9,
+		"start",
+		datetime.date(2027, 5, 1),
+		"end_before_start",
+		"Why.",
+		datetime.date(2027, 4, 1),
 	)
 
 	answer = contract.ProjectFieldsPlan("abc", "period", 5, (first, second, cleared), (blocked,)).as_json()
@@ -1370,6 +1377,7 @@ def test_a_plan_of_the_project_fields_names_every_value_that_changes_the_cleared
 		"cleared": 1,
 		"waits": False,
 		"uncreated": 0,
+		"dates_beside": 0,
 		"changes": [
 			{
 				"record": "PROJ-0002",
@@ -1408,6 +1416,7 @@ def test_a_plan_of_the_project_fields_names_every_value_that_changes_the_cleared
 				"value": "2027-05-01",
 				"reason": "end_before_start",
 				"text": "Why.",
+				"held": "2027-04-01",
 			}
 		],
 	}

@@ -263,6 +263,40 @@ class PlanTest(ProjectFieldsCase):
 		run.run_locked(self.company)
 		self.assertEqual(len([one for one in self.kimai.client().projects() if one.end]), 1)
 
+	def test_a_number_another_project_of_the_plan_gives_away_is_shown_as_the_change_it_becomes(self):
+		first, first_id = self.project("Invented First Website")
+		second, second_id = self.project("Invented Second Website", held={"number": "0815"})
+		self.kimai.projects[first_id].number = second
+		third, third_id = self.project("Invented Third Website", held={"number": "0816"})
+		self.kimai.add_project("Invented Other Website", number=third)
+
+		answer = self.plan("numbers")
+
+		self.assertEqual(
+			self.changes(answer),
+			[
+				(first, first_id, "number", second, first, False),
+				(second, second_id, "number", "0815", second, False),
+			],
+		)
+		self.assertEqual(
+			[(row["record"], row["reason"], row["held"]) for row in answer["blocked"]],
+			[(third, "number_taken", "0816")],
+		)
+		self.on("numbers", answer["plan"])
+		run.run_locked(self.company)
+		run.run_locked(self.company)
+		held = {one.id: one.number for one in self.kimai.client().projects()}
+		self.assertEqual([held[one] for one in (first_id, second_id, third_id)], [first, second, "0816"])
+
+	def test_the_plan_counts_the_projects_whose_other_dates_may_move(self):
+		order = self.order("INV-1", "2026-02-14")
+		self.project("Invented Dated Website", sales_order=order, held={"end": date(2027, 1, 31)})
+		self.project("Invented Open Website", sales_order=order)
+
+		self.assertEqual(self.plan("numbers")["dates_beside"], 1)
+		self.assertEqual(self.plan("period")["dates_beside"], 0)
+
 	def test_a_project_kimai_refused_as_it_is_has_no_change_in_the_plan(self):
 		record, _ = self.project("Invented Refused Website", expected_end_date="2027-03-31")
 		refused = KimaiError(ErrorCode.RECORD_REFUSED, status=400, detail="name: an invented reason")
