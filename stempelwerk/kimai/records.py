@@ -14,7 +14,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 # Kimai serialises every datetime as 'Y-m-d\TH:i:sO' (config/packages/jms_serializer.yaml), in whole seconds with
 # an offset such as +0100. The colon form and Z mean the same instant and are accepted too. Everything else is
@@ -23,6 +23,9 @@ from datetime import datetime, timedelta
 _DATETIME = re.compile(
 	r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])"
 )
+
+# Kimai serialises the three dates of a project as 'Y-m-d' (src/Entity/Project.php:90, 101 and 112 at Kimai 2.78.0).
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 _SECOND = timedelta(seconds=1)
 
@@ -86,12 +89,32 @@ class KimaiProjectRecord:
 	change: the id, the name, whether Kimai shows it, and the id of its customer. The first three are in the group
 	Default of the entity (src/Entity/Project.php:45-51, 65-72 and 137-142 at Kimai 2.74.0); the customer comes as
 	its id in the group Project, which the list and the single answer both carry (Project.php:32,
-	src/API/ProjectController.php:47-48). Every project of Kimai has a customer (Project.php:55-61)."""
+	src/API/ProjectController.php:47-48). Every project of Kimai has a customer (Project.php:55-61).
+
+	The three dates and the two numbers are in the group Default as well, null when empty (Project.php:76-114 and
+	184-190, the same in 2.74.0 to 2.78.0). The dates are days of the time zone the project was saved in.
+
+	Kimai sends the hours only to a user who holds `time` on the project (src/API/ProjectController.php:60-78 at
+	2.78.0), so `time_budget` is None when Kimai did not name them, which is not the same as 0, no hours. The type of
+	the budget, None or "month", counts for a budget of money as well; it is read only together with the hours."""
 
 	id: int
 	name: str
 	visible: bool
 	customer: int
+	start: date | None = None
+	end: date | None = None
+	order_date: date | None = None
+	number: str | None = None
+	order_number: str | None = None
+	# In seconds.
+	time_budget: int | None = None
+	budget_type: str | None = None
+
+	@property
+	def budget_named(self) -> bool:
+		"""Whether Kimai named the hours: without it the token's user may neither see nor change them."""
+		return self.time_budget is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -322,13 +345,26 @@ def parse_customer_records(data: object) -> tuple[KimaiCustomerRecord, ...]:
 def parse_project_record(data: object) -> KimaiProjectRecord:
 	"""One project of Kimai, or `KimaiMasterDataError`. Beyond the id, the name and `visible` it must name its
 	customer by a positive id: the sync takes a project over only under the customer it belongs to, and a project
-	whose customer cannot be read could be tied to the wrong one."""
+	whose customer cannot be read could be tied to the wrong one. The dates and the numbers must be there, null when
+	empty; the hours may be left out, and where they are not, the type of the budget must be there too."""
 	record_id, name, visible = _master_values(data, "project")
 	try:
-		customer = _identifier(data, "customer")
+		hours_named = "timeBudget" in data
+		return KimaiProjectRecord(
+			id=record_id,
+			name=name,
+			visible=visible,
+			customer=_identifier(data, "customer"),
+			start=_day(data, "start"),
+			end=_day(data, "end"),
+			order_date=_day(data, "orderDate"),
+			number=_optional_text(data, "number"),
+			order_number=_optional_text(data, "orderNumber"),
+			time_budget=_time_budget(data) if hours_named else None,
+			budget_type=_optional_text(data, "budgetType") if hours_named else None,
+		)
 	except KimaiRecordError as error:
 		raise KimaiMasterDataError(record_id, error.field, error.reason, "project") from None
-	return KimaiProjectRecord(id=record_id, name=name, visible=visible, customer=customer)
 
 
 def parse_project_records(data: object) -> tuple[KimaiProjectRecord, ...]:
@@ -489,6 +525,28 @@ def _seconds(data: dict, key: str) -> int | None:
 	if value is not None and value < 0:
 		raise KimaiRecordError(None, path, f"must not be negative, got {value}")
 	return value
+
+
+def _time_budget(data: dict) -> int:
+	value = _seconds(data, "timeBudget")
+	if value is None:
+		# The column takes no null (src/Entity/BudgetTrait.php:37 at Kimai 2.78.0): no hours are 0.
+		raise KimaiRecordError(None, "timeBudget", "must be a whole number, got null")
+	return value
+
+
+def _day(data: dict, key: str) -> date | None:
+	value, path = _field(data, key, "")
+	if value is None:
+		return None
+	# The value stays out of the reason: the message of a master data error holds none but the id.
+	refusal = KimaiRecordError(None, path, "must be a day like 2026-03-01 or null")
+	if not isinstance(value, str) or _DAY.fullmatch(value) is None:
+		raise refusal
+	try:
+		return date.fromisoformat(value)
+	except ValueError:
+		raise refusal from None
 
 
 def _optional_text(data: dict, key: str, prefix: str = "") -> str | None:

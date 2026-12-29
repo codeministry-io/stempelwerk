@@ -18,7 +18,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from enum import StrEnum
 from typing import Literal
 
@@ -57,6 +57,14 @@ MAX_PAGES = 200
 # The format of every date-time query parameter of GET /api/timesheets (src/API/BaseApiController.php,
 # DATE_FORMAT_PHP 'Y-m-d\TH:i:s'): whole seconds and no offset.
 KIMAI_DATETIME = "%Y-%m-%dT%H:%M:%S"
+
+
+# The time a day of a project is sent with. A change takes a date only with a time, which Kimai then drops
+# (src/API/ProjectController.php:239, src/Form/Type/DatePickerType.php:42-53 at Kimai 2.78.0). Noon exists on every
+# day in every time zone; midnight does not where the clock goes forward at midnight, and Kimai would refuse it there.
+PROJECT_DAY = "%Y-%m-%dT12:00:00"
+# The type of a budget that counts per month (src/Form/Type/BudgetType.php:21); none means the whole project.
+MONTHLY = "month"
 
 
 class ErrorCode(StrEnum):
@@ -263,14 +271,22 @@ class KimaiError(Exception):
 	`code` is for programs, `message` for people, `status` is the HTTP status when Kimai answered at all, and
 	`detail` is a secret-free reason for the log. `call` names the refused call of a PERMISSION_MISSING, whose
 	message then names the permission that call needs; without it the message names api_access. A RECORD_REFUSED
-	names its call as well, and its `detail` holds the reasons Kimai gave, as Kimai worded them.
+	names its call as well, and its `detail` holds the reasons Kimai gave, as Kimai worded them; `fields` are the
+	fields of the form those reasons stand at, in Kimai's spelling, and empty when Kimai's answer names none.
 	"""
 
 	def __init__(
-		self, code: ErrorCode, *, status: int | None = None, detail: str = "", call: Call | None = None
+		self,
+		code: ErrorCode,
+		*,
+		status: int | None = None,
+		detail: str = "",
+		call: Call | None = None,
+		fields: tuple[str, ...] = (),
 	):
 		self.code = code
 		self.call = call
+		self.fields = fields
 		if code is ErrorCode.PERMISSION_MISSING and call is not None:
 			self.message = PERMISSION_MESSAGES[call]
 		else:
@@ -584,6 +600,45 @@ def _master_body(name: object, visible: object, customer: int | None = None) -> 
 	if customer is not None:
 		sent["customer"] = customer
 	return json.dumps(sent).encode()
+
+
+def _text_or_none(value: object) -> str | None:
+	if value is not None and not isinstance(value, str):
+		raise ValueError("a number of a project must be a text or None")
+	return value
+
+
+def _day_or_none(value: object) -> str | None:
+	# type() and not isinstance(): a datetime is a date to Python, and its time would be lost without a word.
+	if value is not None and type(value) is not date:
+		raise ValueError("a date of a project must be a date or None")
+	return None if value is None else value.strftime(PROJECT_DAY)
+
+
+def _hours(value: object) -> str:
+	"""Seconds as hours and minutes with a colon. Kimai reads a plain number as hours (src/Utils/Duration.php:66-77 at
+	2.78.0), so seconds are never sent as they are."""
+	if type(value) is not int or value < 0 or value % 60:
+		raise ValueError("timeBudget must be whole minutes in seconds, 0 for none")
+	return f"{value // 3600}:{value % 3600 // 60:02}"
+
+
+def _budget_type(value: object) -> str | None:
+	if value not in (None, MONTHLY):
+		raise ValueError(f"budgetType must be {MONTHLY!r} or None")
+	return value
+
+
+# The fields of a project `change_project_fields` may name, in Kimai's spelling, each with what writes its value.
+_PROJECT_FIELDS: Mapping[str, Callable[[object], str | None]] = {
+	"start": _day_or_none,
+	"end": _day_or_none,
+	"orderDate": _day_or_none,
+	"number": _text_or_none,
+	"orderNumber": _text_or_none,
+	"timeBudget": _hours,
+	"budgetType": _budget_type,
+}
 
 
 def _is_kimai_not_found(response: Response) -> bool:
@@ -1080,6 +1135,28 @@ class KimaiClient:
 		)
 		return self._project(response, customer, project_id)
 
+	def change_project_fields(self, project_id: int, fields: Mapping[str, object]) -> KimaiProjectRecord:
+		"""Gives the project `project_id` of Kimai the values of `fields`, changes nothing else of it and answers it as
+		Kimai stored it: the `PATCH /api/projects/{id}` of `update_project` without the name, the customer and `visible`
+		(src/API/ProjectController.php:228-256 at 2.78.0).
+
+		The names are those of Kimai: `start`, `end` and `orderDate` take a date, `number` and `orderNumber` a text,
+		and None clears each of them; `timeBudget` takes seconds in whole minutes, 0 for none; `budgetType` takes
+		"month", or None for the whole project. No field at all, another name or another value raises ValueError before
+		any request.
+
+		Kimai takes all of the fields or none. A refusal raises RECORD_REFUSED, whose `fields` are those Kimai's answer
+		names. A token whose user lacks `time` on the project is refused every request that names `timeBudget`, and
+		Kimai does not say which field it was; a record says so before (KimaiProjectRecord.budget_named)."""
+		_check_record_id(project_id, "project")
+		if not fields or not set(fields) <= set(_PROJECT_FIELDS):
+			raise ValueError(f"fields must name one or more of {', '.join(_PROJECT_FIELDS)}")
+		sent = {name: _PROJECT_FIELDS[name](value) for name, value in fields.items()}
+		response = self._send(
+			"PATCH", f"projects/{project_id}", json.dumps(sent).encode(), call=Call.UPDATE_PROJECT
+		)
+		return self._record(response, parse_project_record, project_id)
+
 	def _project(
 		self, response: Response, customer: int, project_id: int | None = None
 	) -> KimaiProjectRecord:
@@ -1227,6 +1304,7 @@ class KimaiClient:
 				# Masked before it is cut, so no cut can leave a part of the token behind.
 				detail=self._mask(_form_errors(response))[:MAX_REFUSAL_DETAIL],
 				call=call,
+				fields=tuple(self._mask(name) for name, _ in _field_errors(_errors(response))),
 			)
 		raise KimaiError(
 			_status_code(status), status=status, detail=self._mask(_location(url, response)), call=call
@@ -1253,20 +1331,32 @@ def _form_errors(response: Response) -> str:
 	assertApiCallValidationError). Each reason is a text of Kimai, in the language of the API user; it is passed on
 	with the name of its field before it; the caller cuts it to MAX_REFUSAL_DETAIL. Whatever is not of that shape
 	is left out: the code of the error says that Kimai refused the record either way."""
+	errors = _errors(response)
+	reasons = _texts(errors.get("errors"))
+	for name, texts in _field_errors(errors):
+		reasons.extend(f"{name}: {reason}" for reason in texts)
+	return " ".join(reasons)
+
+
+def _errors(response: Response) -> dict:
+	"""The object `errors` of the answer to a refused form, empty when the answer has none."""
 	try:
 		answer = json.loads(response.body)
 	except ValueError:
-		return ""
+		return {}
 	errors = answer.get("errors") if isinstance(answer, dict) else None
-	if not isinstance(errors, dict):
-		return ""
-	reasons = _texts(errors.get("errors"))
+	return errors if isinstance(errors, dict) else {}
+
+
+def _field_errors(errors: dict) -> list[tuple[str, list[str]]]:
+	"""Each field that failed, with its reasons, in the order of the answer."""
 	children = errors.get("children")
-	if isinstance(children, dict):
-		for field, child in children.items():
-			if isinstance(child, dict):
-				reasons.extend(f"{field}: {reason}" for reason in _texts(child.get("errors")))
-	return " ".join(reasons)
+	if not isinstance(children, dict):
+		return []
+	found = [
+		(name, _texts(child.get("errors"))) for name, child in children.items() if isinstance(child, dict)
+	]
+	return [(name, texts) for name, texts in found if texts]
 
 
 def _texts(value: object) -> list[str]:
