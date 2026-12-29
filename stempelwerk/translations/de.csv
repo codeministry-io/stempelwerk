@@ -706,3 +706,21 @@ The hours planned for this project. They go to Kimai when its Kimai connection s
 Per Month,Je Monat
 The hours budget counts for each month instead of the whole project.,Das Stundenkontingent gilt für jeden Monat statt für das ganze Projekt.
 Field group,Feldgruppe
+"The period, the hours budget or the numbers of the project are not what Kimai holds, and Change in Kimai is switched off in the Kimai connection. They are sent once the switch is on.","Zeitraum, Stundenkontingent oder Nummern des Projekts weichen von Kimai ab, und „In Kimai ändern“ ist in der Kimai-Verbindung ausgeschaltet. Sie werden gesendet, sobald der Schalter an ist."
+"The period, the hours budget and the numbers of the project were not sent, because a value of the project or of its sales order cannot be read. Enter the value again and save.","Zeitraum, Stundenkontingent und Nummern des Projekts wurden nicht gesendet, weil ein Wert des Projekts oder seines Auftrags nicht lesbar ist. Geben Sie den Wert neu ein und speichern Sie."
+"The start and the end of the project were not sent, because the end is before the start, which Kimai refuses. Correct the expected dates of the project.","Beginn und Ende des Projekts wurden nicht gesendet, weil das Ende vor dem Beginn liegt und Kimai das ablehnt. Korrigieren Sie die erwarteten Daten des Projekts."
+"The hours budget of the project was not sent, because Kimai takes 0 to 596000 hours. Enter fewer hours in the project.","Das Stundenkontingent des Projekts wurde nicht gesendet, weil Kimai 0 bis 596000 Stunden annimmt. Tragen Sie im Projekt weniger Stunden ein."
+"The hours budget of the project was not sent, because the user of the API token may not see or change it. Give the role of the user the permission time_project in Kimai; the next run sends it.","Das Stundenkontingent des Projekts wurde nicht gesendet, weil der Benutzer des API-Tokens es nicht sehen oder ändern darf. Geben Sie der Rolle des Benutzers in Kimai die Berechtigung time_project; der nächste Lauf sendet es."
+"The number of the project was not sent, because it is longer than the 10 characters Kimai allows. Rename the project to a shorter number, or switch the numbers off in the Kimai connection.","Die Nummer des Projekts wurde nicht gesendet, weil sie länger ist als die 10 Zeichen, die Kimai erlaubt. Benennen Sie das Projekt in eine kürzere Nummer um, oder schalten Sie die Nummern in der Kimai-Verbindung aus."
+"The number of the project was not sent, because it holds one of the characters <, >, "" or =, which Kimai refuses. Rename the project.","Die Nummer des Projekts wurde nicht gesendet, weil sie eines der Zeichen <, >, "" oder = enthält, die Kimai ablehnt. Benennen Sie das Projekt um."
+"The number of the project was not sent, because another project in Kimai has it already. Give that one another number in Kimai; the next run sends it.","Die Nummer des Projekts wurde nicht gesendet, weil ein anderes Projekt in Kimai sie schon hat. Geben Sie jenem in Kimai eine andere Nummer; der nächste Lauf sendet sie."
+"The order number of the customer was not sent, because it is longer than the 50 characters Kimai allows. Shorten it in the sales order.","Die Bestellnummer des Kunden wurde nicht gesendet, weil sie länger ist als die 50 Zeichen, die Kimai erlaubt. Kürzen Sie sie im Auftrag."
+the start,der Beginn
+the end,das Ende
+the hours budget,das Stundenkontingent
+the kind of the hours budget,die Art des Stundenkontingents
+the number of the project,die Nummer des Projekts
+the number of the customer's order,die Bestellnummer des Kunden
+the date of the customer's order,das Bestelldatum des Kunden
+Kimai refused these fields of the project: {0}. Change them in ERPNext; they are sent again once they have changed.,"Kimai hat diese Felder des Projekts abgelehnt: {0}. Ändern Sie sie in ERPNext; sie werden wieder gesendet, sobald sie sich geändert haben."
+"Kimai took the change, but holds another value for these fields of the project: {0}. Compare the project in Kimai with ERPNext; they are sent again once they have changed in ERPNext.","Kimai hat die Änderung angenommen, hält für diese Felder des Projekts aber einen anderen Wert: {0}. Vergleichen Sie das Projekt in Kimai mit ERPNext; sie werden wieder gesendet, sobald sie sich in ERPNext geändert haben."
