@@ -177,6 +177,7 @@ class KimaiConnection(Document):
 		if before:
 			# The same holds for the ids in the notes that wait to hide a deleted record there.
 			frappe.db.delete("Kimai Sync Item", {"company": self.name, "action": HIDE})
+			self._switch_project_fields_off()
 		if before and self.kimai_customers:
 			# Every Kimai counts its customers from 1, so the ids of the former one name others here.
 			former = {row.kimai_customer_id for row in before.kimai_customers}
@@ -191,6 +192,20 @@ class KimaiConnection(Document):
 					alert=True,
 				)
 		return True
+
+	def _switch_project_fields_off(self):
+		"""What a person confirmed was a plan of the former Kimai; the new one may hold other values to overwrite."""
+		on = [fieldname for fieldname in PROJECT_FIELD_SWITCHES.values() if cint(self.get(fieldname))]
+		for fieldname in on:
+			self.set(fieldname, 0)
+		if on:
+			frappe.msgprint(
+				_(
+					"The project fields in Kimai were switched off, because what they change was shown for the former Kimai. Switch them on again to see what changes in this one."
+				),
+				indicator="orange",
+				alert=True,
+			)
 
 	def _token(self) -> str | None:
 		"""The token of this save: the one typed, or the stored one where the form sends its asterisks. An emptied

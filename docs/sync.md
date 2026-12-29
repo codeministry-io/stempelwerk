@@ -535,6 +535,7 @@ A record that takes no part is not listed, and a Kimai record only such a record
 | A project whose customer is left open itself or takes no part for another reason | Left open | `customer_not_synced` |
 | A project whose customer cannot go because customers are switched off | Left open | `customer_switched_off` |
 | A project whose customer several rows name | Left open | `customer_ambiguous` |
+| A project whose customer stands in the list of another connection to the same Kimai | Left open | `customer_elsewhere` |
 
 The reconciliation sends no change of a record Kimai holds, so the switches "Change in Kimai" and "Hide and show in
 Kimai" say nothing here (`stempelwerk/tests/test_reconcile_rules.py`, `stempelwerk/tests/test_reconcile.py`).

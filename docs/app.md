@@ -196,6 +196,7 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   takes an address under the checks of the move below.
 - A connection without Timesheets and mappings may go to another Kimai. The customers it named before are taken off its
   list then, because their ids name others there, and the notes that wait to hide a deleted record there go as well.
+  The three switches of the project fields go off, since their plan was one of the former Kimai.
 - **ERPNext's deletion of all transactions of a company** leaves the connection, its mappings, releases and logs alone
   (`company_data_to_be_ignored` in `stempelwerk/hooks.py`).
 - **"Move to a new Kimai address"** in the menu of the form is the way for the same Kimai at a new address

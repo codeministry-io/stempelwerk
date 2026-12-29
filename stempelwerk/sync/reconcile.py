@@ -210,7 +210,7 @@ def _read(company: str) -> _Read:
 			state.client = site.client(company)
 		sides[kind] = Side(True, _records(company, kind, doctype), _held(state, kind), _mapped(company, kind))
 	found = reconcile_rules.plan(
-		sides[rules.Kind.CUSTOMER],
+		dataclasses.replace(sides[rules.Kind.CUSTOMER], elsewhere=site.customers_named_elsewhere(company)),
 		sides[rules.Kind.PROJECT],
 		sides[rules.Kind.ACTIVITY],
 		create=site.sync_action(company, settings_rules.SYNC_CREATE),
