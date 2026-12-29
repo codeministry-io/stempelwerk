@@ -86,7 +86,8 @@ Die Importübersicht führt jeden importierten Eintrag mit seinem Stand auf und 
 
 ![Die Importübersicht: die Einträge eines Monats je Stand gezählt, ein Hinweis auf zwei Einträge ohne Zuordnung und die Liste mit Kunde, Projekt, Tätigkeit, Person und Dauer](docs/screenshots/import-overview.png)
 
-Bevor Zeitraum, Stunden oder Nummern der Projekte nach Kimai gehen, sehen Sie, was sich dort ändert:
+Bevor Sie Zeitraum, Stunden oder Nummern der Projekte einschalten, sehen Sie, was sich in Kimai ändert. Ein später
+freigegebenes Projekt bekommt seine Werte ohne diese Vorschau:
 
 ![Der Dialog, bevor der Zeitraum der Projekte nach Kimai geht: jedes Datum in Kimai neben dem aus ERPNext](docs/screenshots/project-fields.png)
 

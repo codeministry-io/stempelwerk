@@ -63,7 +63,8 @@ The import overview lists every imported entry, with its state and what it still
 
 ![The import overview: a month of entries counted by state, a notice about two entries without a mapping, and the list with customer, project, activity, person and duration](docs/screenshots/import-overview.png)
 
-Before the period, the hours or the numbers of the projects go to Kimai, you see what changes there:
+Before you switch on the period, the hours or the numbers of the projects, you see what changes in Kimai. A project
+released later gets its values without this look:
 
 ![The dialog before the period of the projects goes to Kimai: each date Kimai holds now beside the one from ERPNext](docs/screenshots/project-fields.png)
 
@@ -98,17 +99,16 @@ flowchart LR
    unmapped entry and "Map" to add the mapping in place.
 5. **Billing, with ERPNext.** A person submits a Timesheet and uses ERPNext's "Create Sales Invoice". The fetch
    leaves the row billable with the hours of the Kimai entry and the rate empty, so ERPNext prices it.
-6. **Master data sync, when switched on.** Releasing a Customer, a Project or an Activity Type for a
-   connection, and saving it later, notes it; a queued run,
-   and a scheduled one every 15 minutes, sends what is noted to Kimai: it takes over a record of the same name
-   that Kimai holds already or creates one, writes the Kimai Mapping row, and later changes the name, moves a
-   project to another customer and hides or shows the record. The period, the hours budget and the numbers of a
-   project go as well once they are switched on, each after a look at what changes in Kimai; the number and the date of
-   the order come from the Sales Order the project is linked to. A released project waits until its customer is
-   released too. "Reconcile master data with Kimai" on the form of a connection compares
-   both systems as a whole, shows what it would map, create and leave open, and writes only on a confirmation.
-   Every run that had something to do is recorded in the Kimai Sync Log, kept for 90 days. What is sent, every
-   reason code and the known limits are in [docs/sync.md](docs/sync.md).
+6. **Master data sync, when switched on.** Releasing a Customer, a Project or an Activity Type for a connection, and
+   saving it later, notes it; a queued run, and a scheduled one every 15 minutes, sends what is noted to Kimai: it takes
+   over a record of the same name that Kimai holds already or creates one, writes the Kimai Mapping row, and later
+   changes the name, moves a project to another customer and hides or shows the record. The period, the hours budget and
+   the numbers of a project go as well once they are switched on, each after a look at what changes in Kimai; a project
+   released later follows without one. The number and the date of the customer's order come from the Sales Order the
+   project is linked to. A released project waits until its customer is released too. "Reconcile master data with Kimai"
+   on the form of a connection compares both systems as a whole, shows what it would map, create and leave open, and
+   writes only on a confirmation. Every run that had something to do is recorded in the Kimai Sync Log, kept for 90
+   days. What is sent, every reason code and the known limits are in [docs/sync.md](docs/sync.md).
 
 ### The parts
 
@@ -215,9 +215,10 @@ company is in [docs/app.md](docs/app.md#coming-from-version-030).
    Actions ([docs/sync.md](docs/sync.md#releasing-records)). For a Kimai that holds records already,
    untick "Create in Kimai" and "Change in Kimai" before you switch a kind on: records of the same name are then
    mapped and nothing is written. "Reconcile master data with Kimai" shows what is left; tick both again to send it.
-9. **Period, hours and numbers of the projects, if wanted.** On the same tab, "Switch on …" shows for each of the three
-   what would change in Kimai, and switches it on only when you confirm. From then on ERPNext is right: an empty field
-   is emptied in Kimai. The hours are planned on the Project, in "Hours Budget" and "Per Month"
+9. **Period, hours and numbers of the projects, if wanted.** On the same tab, "Switch on …" shows a System Manager for
+   each of the three what would change in Kimai, and switches it on only on a confirmation. From then on ERPNext is
+   right: an empty field is emptied in Kimai, also for a project you release later, which gets its values without
+   another look. The hours are planned on the Project, in "Hours Budget" and "Per Month"
    ([docs/sync.md](docs/sync.md#the-period-the-hours-and-the-numbers-of-a-project)).
 
 ## Removing the app
@@ -251,15 +252,15 @@ Everything below is also served as one site, with the diagrams in their interact
 
 - [docs/app.md](docs/app.md): installing, the Kimai Connection of each company with every setting, several companies in
   one Kimai, the token, the schedule, the export mark, deleting a Timesheet, the fetch log, mappings, roles, the fields
-  on Timesheet, removing the app and the migration from version 0.3.0.
+  on Timesheet and Project, removing the app and the migration from version 0.3.0.
 - [docs/sync.md](docs/sync.md): the master data sync from ERPNext to Kimai: what it does and never does, releasing
   records, the switches, the way from a save to Kimai, what is sent, hiding and showing, the reconciliation, the sync
   log, every reason code and the known limits.
 - [docs/overview.md](docs/overview.md): the import overview, its calls, states and filters, who may read, fetch and
   map, and the way from a Timesheet to an invoice with ERPNext's own means.
 - [docs/kimai.md](docs/kimai.md): every assumption about the Kimai API with its source in Kimai 2.78.0, and the
-  permissions of the token's user for the import and for the master data sync. None is confirmed against a running
-  Kimai yet.
+  permissions of the token's user for the import and for the master data sync. None is confirmed one by one against a
+  running Kimai yet.
 - [docs/development.md](docs/development.md): the layers, the checks and the rebuilt Kimai of the tests.
 - [Architecture](https://codeministry-io.github.io/stempelwerk/architecture.html): an interactive overview of the
   parts, how an hour gets from Kimai into a Timesheet and how master data gets to Kimai. It is served from
