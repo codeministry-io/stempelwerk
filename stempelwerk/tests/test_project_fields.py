@@ -392,6 +392,17 @@ def test_each_field_names_the_group_it_is_switched_on_with(group):
 	assert {one.group for one in fields} == {group}
 
 
+def test_no_date_is_named_while_none_of_them_changes():
+	"""Naming one gives all of them the zone of the request, also one of a group that is off."""
+	target = wanted(replace(SOURCE, order=ORDER), [Group.NUMBERS])
+
+	outcome = plan(target, held(end=LAST, order_date=ORDERED), {})
+
+	assert outcome.send == {Field.NUMBER: "PROJ-0001", Field.ORDER_NUMBER: "PO 4711"}
+	assert outcome.parts == ({Field.NUMBER: "PROJ-0001"}, {Field.ORDER_NUMBER: "PO 4711"})
+	assert not outcome.beside
+
+
 def test_a_plan_says_when_a_date_beside_it_may_move():
 	"""The dates share one zone, and a field of a group that is off is not named."""
 	numbers = wanted(replace(SOURCE, order=ORDER), [Group.NUMBERS])

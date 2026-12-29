@@ -507,3 +507,23 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 				held = self.held(project)
 				self.assertEqual((held.number, held.end), (project, END if update else date(2027, 6, 30)))
 				self.off(*Group)
+
+	def test_a_change_of_the_numbers_alone_moves_no_date_of_a_group_that_is_off(self):
+		self.a.kimai.add_project(
+			"Invented Kept Project",
+			customer=self.a.kimai.project(self.mapped_id()).customer,
+			start=date(2026, 12, 1),
+			end=END,
+			order_date=date(2026, 3, 1),
+			zone=ZoneInfo("Pacific/Auckland"),
+		)
+		order = self.order("INV-KEPT")
+		frappe.db.set_value("Sales Order", order, "po_date", date(2026, 3, 1))
+		self.on(Group.NUMBERS)
+		project = self.new_project("Invented Kept Project", sales_order=order)
+
+		self.run_a()
+
+		held = self.held(project)
+		self.assertEqual((held.number, held.order_number), (project, "INV-KEPT"))
+		self.assertEqual((held.start, held.end, held.order_date), (date(2026, 12, 1), END, date(2026, 3, 1)))
