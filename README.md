@@ -100,10 +100,7 @@ The parts of the app, the way of an hour through them and the way of master data
 [documentation site](https://codeministry-io.github.io/stempelwerk/) shows this and the other diagrams in their interactive versions, which
 name the source of each part, together with every page of the documentation.
 
-[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes
-back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master
-data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation and the plan of
-the project fields](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/)
+[![The parts of Stempelwerk inside ERPNext: the Kimai client, the fetch, the Timesheets and the export mark that goes back to Kimai, beside them the settings, the scheduler, the mapping and the import overview, and below them the master data sync from the save hooks over the sync notes and the sync run to Kimai, with the reconciliation and the plan of the project fields](docs/architecture.svg)](https://codeministry-io.github.io/stempelwerk/)
 
 ## Requirements
 
