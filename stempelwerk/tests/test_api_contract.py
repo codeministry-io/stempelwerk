@@ -501,15 +501,20 @@ def test_every_method_that_may_refuse_with_a_code_calls_its_operation_inside_the
 		assert "refusal_codes()" not in ast.unparse(functions[name]), name
 
 
-# The six methods of the page, the three of the master data sync, the three of the release, and nothing else
+# The six methods of the page, the three of the master data sync, the three of the release, the three of the project
+# fields, and nothing else
 
 PAGE_METHODS = ("fetch_now", "fetch_status", "overview", "entries", "map", "setup_status")
 SYNC_METHODS = ("sync_plan", "sync_confirm", "sync_now")
 RELEASE_METHODS = ("release", "withdraw", "releases")
+PROJECT_FIELDS_METHODS = ("project_fields_plan", "project_fields_on", "project_fields_off")
 
 
 def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and_nothing_else():
-	assert tuple(method.name for method in contract.METHODS) == PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS
+	assert (
+		tuple(method.name for method in contract.METHODS)
+		== PAGE_METHODS + SYNC_METHODS + RELEASE_METHODS + PROJECT_FIELDS_METHODS
+	)
 	assert contract.SYNC_METHODS == SYNC_METHODS
 	assert {method.name: method.verb for method in contract.METHODS} == {
 		"fetch_now": "POST",
@@ -524,6 +529,9 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"release": "POST",
 		"withdraw": "POST",
 		"releases": "POST",
+		"project_fields_plan": "POST",
+		"project_fields_on": "POST",
+		"project_fields_off": "POST",
 	}
 	assert {method.name: method.arguments for method in contract.METHODS} == {
 		"fetch_now": ("company",),
@@ -538,6 +546,9 @@ def test_the_contract_holds_the_fetch_the_overview_the_mapping_and_the_setup_and
 		"release": ("record_type", "records", "company"),
 		"withdraw": ("record_type", "records", "company"),
 		"releases": ("record_type", "records"),
+		"project_fields_plan": ("company", "group"),
+		"project_fields_on": ("company", "group", "plan"),
+		"project_fields_off": ("company", "group"),
 	}
 	assert {method.realtime for method in contract.METHODS} - {None} == {contract.FETCH_EVENT}
 	assert all(set(method.arguments) <= {field.value for field in Field} for method in contract.METHODS)
@@ -1358,6 +1369,7 @@ def test_a_plan_of_the_project_fields_names_every_value_that_changes_the_cleared
 		"values": 3,
 		"cleared": 1,
 		"waits": False,
+		"uncreated": 0,
 		"changes": [
 			{
 				"record": "PROJ-0002",
@@ -1417,6 +1429,12 @@ def test_a_plan_of_the_project_fields_leaves_no_row_out():
 		0,
 		True,
 	)
+
+
+def test_a_plan_of_the_project_fields_counts_the_projects_kimai_does_not_hold_yet_apart():
+	"""They have no value there that could be compared, so they are neither changed nor unchanged."""
+	answer = contract.ProjectFieldsPlan("abc", "hours", 2, uncreated=3).as_json()
+	assert (answer["projects"], answer["unchanged"], answer["uncreated"]) == (2, 2, 3)
 
 
 def test_a_project_that_cannot_be_judged_as_a_whole_is_blocked_without_a_field():

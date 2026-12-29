@@ -53,6 +53,9 @@ OPERATIONS = {
 	"release": ("request",),
 	"withdraw": ("request",),
 	"releases": ("record_type", "records"),
+	"project_fields_plan": ("company", "group"),
+	"project_fields_on": ("company", "group", "plan"),
+	"project_fields_off": ("company", "group"),
 }
 
 # A module as the rules see it: its dotted name, whether it is a package file, and its source.
