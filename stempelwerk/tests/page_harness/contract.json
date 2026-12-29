@@ -530,6 +530,60 @@
 			],
 			"realtime": null,
 			"doc": "What records are released for, as Releases: the connections the user may see, whether each sends this type and how many of the records taking the release back would hide in Kimai, and per record its releases."
+		},
+		{
+			"name": "project_fields_plan",
+			"verb": "POST",
+			"arguments": [
+				"company",
+				"group"
+			],
+			"answer": [
+				"plan",
+				"group",
+				"projects",
+				"changed",
+				"unchanged",
+				"values",
+				"cleared",
+				"waits",
+				"uncreated",
+				"changes",
+				"blocked"
+			],
+			"realtime": null,
+			"doc": "What switching a group of project fields on would change in Kimai now, as ProjectFieldsPlan: the checksum that names the plan, the numbers, every value that changes with PROJECT_FIELD_CHANGE_KEYS and every field that cannot go with PROJECT_FIELD_BLOCKED_KEYS. It writes nothing."
+		},
+		{
+			"name": "project_fields_on",
+			"verb": "POST",
+			"arguments": [
+				"company",
+				"group",
+				"plan"
+			],
+			"answer": [
+				"status",
+				"group",
+				"noted",
+				"message"
+			],
+			"realtime": null,
+			"doc": "Switches the group on whose plan the argument names, as ProjectFieldsOn, and notes the released projects for the next run, which sends them: `status` is one of PROJECT_FIELDS_STATES, `stale` when the plan is no longer what would change, and then nothing was written."
+		},
+		{
+			"name": "project_fields_off",
+			"verb": "POST",
+			"arguments": [
+				"company",
+				"group"
+			],
+			"answer": [
+				"group",
+				"was_on"
+			],
+			"realtime": null,
+			"doc": "Switches the group off, as ProjectFieldsOff. Kimai keeps the values it has."
 		}
 	]
 }

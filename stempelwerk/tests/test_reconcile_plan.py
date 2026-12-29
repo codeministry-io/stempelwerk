@@ -714,7 +714,7 @@ class FormScriptTest(PlanCase):
 	def script(self) -> str:
 		return FORM_SCRIPT.read_text(encoding="utf-8")
 
-	def test_the_script_calls_the_three_methods_and_no_other_of_the_api(self):
+	def test_the_script_calls_its_six_methods_and_no_other_of_the_api(self):
 		named = set(re.findall(r"[\"'](stempelwerk\.[A-Za-z0-9_.]+)[\"']", self.script()))
 
 		self.assertEqual(
@@ -723,11 +723,14 @@ class FormScriptTest(PlanCase):
 				"stempelwerk.api.sync_plan",
 				"stempelwerk.api.sync_confirm",
 				"stempelwerk.api.sync_now",
+				"stempelwerk.api.project_fields_plan",
+				"stempelwerk.api.project_fields_on",
+				"stempelwerk.api.project_fields_off",
 				# Asked of the connection itself, and none of the methods of the page.
 				"stempelwerk.stempelwerk.doctype.kimai_connection.kimai_connection.sharing",
 			},
 		)
-		for name in SYNC_METHODS:
+		for name in (*SYNC_METHODS, *(method.name for method in api_contract.PROJECT_FIELDS_METHODS)):
 			self.assertTrue(callable(getattr(api, name)))
 
 	def test_the_script_builds_its_lists_from_text_and_never_from_markup(self):

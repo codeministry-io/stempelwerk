@@ -24,6 +24,7 @@ from stempelwerk.kimai import fetch
 from stempelwerk.kimai import site as kimai_site
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.overview import site as overview_site
+from stempelwerk.sync import project_fields_plan as fields_plan
 from stempelwerk.sync import reconcile
 from stempelwerk.sync import release as sync_release
 from stempelwerk.sync import run as sync_run
@@ -94,3 +95,20 @@ def withdraw(request: ReleaseRequest) -> dict:
 def releases(record_type: str, records: tuple[str, ...]) -> dict:
 	"""What the records are released for, as far as the session user may see it."""
 	return sync_release.releases(record_type, records).as_json()
+
+
+def project_fields_plan(company: str, group: str) -> dict:
+	"""What switching a group of project fields on would change in the Kimai of a company now. It asks Kimai for its
+	projects and writes nothing."""
+	return fields_plan.shown(company, group).as_json()
+
+
+def project_fields_on(company: str, group: str, plan: str) -> dict:
+	"""Switch a group of project fields on for the plan the checksum names; nothing is written when the plan of this
+	moment is another one."""
+	return fields_plan.confirm(company, group, plan).as_json()
+
+
+def project_fields_off(company: str, group: str) -> dict:
+	"""Switch a group of project fields off. Kimai keeps the values it has."""
+	return fields_plan.switch_off(company, group).as_json()

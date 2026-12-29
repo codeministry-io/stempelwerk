@@ -1,5 +1,5 @@
-"""The methods the page calls, and the three the form of a Kimai Connection calls for the master data sync,
-one per method of stempelwerk.api_contract.METHODS.
+"""The methods the page calls, and the six the form of a Kimai Connection calls for the master data sync and for the
+project fields, one per method of stempelwerk.api_contract.METHODS.
 
 Each one names the single HTTP verb it accepts (a read GET, anything that changes something POST, so a link or an
 image tag can never change data), starts with check_access, reads its arguments only through the contract, and then
@@ -358,3 +358,37 @@ def _release_request(record_type: object, records: object, company: object) -> a
 		request = api_contract.read_release(record_type, records, company)
 	check_company(request.company)
 	return request
+
+
+@frappe.whitelist(methods=["POST"])
+def project_fields_plan(company: str | None = None, group: str | None = None) -> dict:
+	"""What switching a group of project fields on would change in Kimai now; it writes nothing. A POST although it
+	only reads: it asks Kimai with the stored token, which no link may start."""
+	check_access(SYNC)
+	of = _named_company(company)
+	with contract():
+		named = api_contract.read_group(group)
+	with kimai_errors():
+		return operations.project_fields_plan(of, named)
+
+
+@frappe.whitelist(methods=["POST"])
+def project_fields_on(company: str | None = None, group: str | None = None, plan: str | None = None) -> dict:
+	"""Switch a group of project fields on for the plan that `plan` names, unless it is no longer the plan of this
+	moment."""
+	check_access(SYNC)
+	of = _named_company(company)
+	with contract():
+		named, seen = api_contract.read_group(group), api_contract.read_plan(plan)
+	with kimai_errors():
+		return operations.project_fields_on(of, named, seen)
+
+
+@frappe.whitelist(methods=["POST"])
+def project_fields_off(company: str | None = None, group: str | None = None) -> dict:
+	"""Switch a group of project fields off; Kimai keeps the values it has."""
+	check_access(SYNC)
+	of = _named_company(company)
+	with contract():
+		named = api_contract.read_group(group)
+	return operations.project_fields_off(of, named)
