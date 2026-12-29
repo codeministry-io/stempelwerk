@@ -416,3 +416,31 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		result = self.run_a()
 
 		self.assertEqual((self.held(project).end, result.failed), (END, 0))
+
+	def test_a_project_that_was_missing_in_the_list_of_kimai_gets_its_fields_once_it_is_back(self):
+		self.on(Group.PERIOD)
+		projects = KimaiClient.projects
+
+		def unseen(client):
+			return tuple(one for one in projects(client) if one.id != self.mapped_id())
+
+		with patch.object(KimaiClient, "projects", unseen):
+			self.told(self.run_a(), code="kimai_record_gone")
+			self.quiet()
+
+		result = self.run_a()
+
+		self.assertEqual((self.held().end, result.updated, result.failed), (END, 1, 0))
+		self.assertEqual(frappe.db.count(NOTE), 0)
+
+	def test_a_project_the_sync_created_keeps_its_claim_when_another_group_goes_on(self):
+		self.on(Group.PERIOD)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		project = self.new_project("Invented New Project", expected_end_date=END, **{HOURS: 3})
+		reconcile.carry_out(self.a.company)
+
+		self.on(Group.HOURS)
+		self.run_a()
+
+		self.assertEqual((self.held(project).end, self.held(project).time_budget), (END, 10800))

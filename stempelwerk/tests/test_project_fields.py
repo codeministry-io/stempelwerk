@@ -17,7 +17,9 @@ from stempelwerk.sync.project_fields import (
 	Field,
 	Group,
 	Order,
+	Sent,
 	Source,
+	digests,
 	numbers_held,
 	plan,
 	still_due,
@@ -491,3 +493,34 @@ def test_of_a_project_that_was_sent_only_the_fields_that_waited_go_later():
 	assert [(one.field, one.reason) for one in outcome.blocked] == [
 		(Field.ORDER_NUMBER, project_fields.ORDER_NUMBER_TOO_LONG)
 	]
+
+
+# --- what a mapping keeps -----------------------------------------------------------------------------------------
+
+
+def test_what_was_sent_is_kept_for_each_group_and_fits_the_field():
+	whole = digests(replace(SOURCE, hours=2, order=ORDER), Group)
+	for sent in (
+		Sent(),
+		Sent(created=True),
+		Sent(digests(SOURCE, [Group.PERIOD])),
+		Sent(whole, frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}), True),
+	):
+		assert Sent.read(str(sent)) == sent
+		assert len(str(sent)) <= 140
+	assert str(Sent()) == ""
+	assert str(Sent(created=True)) == project_fields.CREATED
+
+
+@pytest.mark.parametrize("stored", [None, "", "a" * 64, "waiting=invented", "other=1;waiting="])
+def test_what_no_version_of_the_app_wrote_says_that_nothing_was_sent(stored):
+	assert Sent.read(stored) == Sent()
+
+
+def test_a_group_is_judged_by_its_own_values_whatever_the_others_have():
+	sent = Sent(digests(replace(SOURCE, hours=2), Group))
+	later = replace(SOURCE, hours=3)
+
+	assert sent.covers(digests(later, [Group.PERIOD, Group.NUMBERS]))
+	assert not sent.covers(digests(later, [Group.PERIOD, Group.HOURS]))
+	assert not Sent(digests(SOURCE, [Group.PERIOD])).covers(digests(SOURCE, [Group.PERIOD, Group.HOURS]))

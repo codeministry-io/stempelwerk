@@ -5,6 +5,7 @@ from datetime import date
 
 import frappe
 
+from stempelwerk.sync import run
 from stempelwerk.sync.project_fields import Field, Group
 from stempelwerk.tests.project_fields_case import ProjectFieldsCase
 
@@ -114,6 +115,24 @@ class SyncProjectFieldsOffTest(ProjectFieldsCase):
 				)
 				self.off(*Group)
 				self.save(self.a.project, stempelwerk_hours_budget=12.5)
+
+	def test_a_change_in_a_group_that_is_off_sends_no_other_group_again(self):
+		self.save(self.a.project, **CHANGES[0])
+		self.on(*Group)
+		self.run_a()
+		self.a.kimai.project(self.mapped_id()).end = None
+		kept = self.held()
+		self.off(Group.HOURS, Group.NUMBERS)
+		self.forget_requests()
+
+		self.save(self.a.project, stempelwerk_hours_budget=99)
+		self.run_a()
+		frappe.db.set_value("Project", self.a.project, "stempelwerk_hours_budget", 98)
+		run.note_drift(self.a.company)
+		self.run_a()
+
+		self.assertEqual(self.held(), kept)
+		self.assertEqual((self.a.kimai.requests, frappe.db.count("Kimai Sync Item")), ([], 0))
 
 	def test_switching_all_off_and_one_on_again_compares_with_kimai_anew(self):
 		self.save(self.a.project, **CHANGES[0])

@@ -14,9 +14,9 @@ from frappe import client
 from frappe.desk.form.save import savedocs
 
 from stempelwerk import api, api_contract, operations
-from stempelwerk.kimai.client import ErrorCode
+from stempelwerk.kimai.client import ErrorCode, KimaiClient, KimaiError
 from stempelwerk.stempelwerk.doctype.kimai_connection import kimai_connection
-from stempelwerk.sync import project_fields, project_fields_plan
+from stempelwerk.sync import hooks, project_fields, project_fields_plan, run
 from stempelwerk.tests import site_data
 from stempelwerk.tests.fake_kimai import TOKEN
 from stempelwerk.tests.test_reconcile_plan import (
@@ -197,6 +197,60 @@ class PlanTest(ProjectFieldsCase):
 		)
 		self.kimai.projects[kimai_id].end = datetime(2027, 2, 1)
 		self.assertEqual(self.on("hours", answer["plan"])["status"], "stale")
+
+	def test_a_project_the_run_refuses_before_its_fields_is_named_with_the_reason_and_no_change(self):
+		"""What the plan says of a project is what the run then does: each of them keeps its end in Kimai."""
+		end = {"expected_end_date": "2027-03-31"}
+		customers = {
+			name: site_data.customer(f"Invented {name} Customer Ltd")
+			for name in ("Unreleased", "Disabled", "Unnamed", "Doubled")
+		}
+		self.take_release("Customer", customers["Unreleased"])
+		frappe.db.set_value("Customer", customers["Disabled"], "disabled", 1)
+		frappe.db.set_value("Customer", customers["Unnamed"], "customer_name", "Invented = Customer")
+		for number in range(2):
+			self.map("Customer", self.kimai.add_customer(f"Invented Doubled {number}"), customers["Doubled"])
+		expected = {}
+		for reason, values in {
+			"name_forbidden_character": {"project_name": "Invented = Website"},
+			"project_without_customer": {"customer": None},
+			"customer_not_released": {"customer": customers["Unreleased"]},
+			"customer_disabled": {"customer": customers["Disabled"]},
+			"customer_not_synced": {"customer": customers["Unnamed"]},
+			"customer_ambiguous": {"customer": customers["Doubled"]},
+		}.items():
+			record, kimai_id = self.project(f"Invented Website {len(expected)}", **end)
+			frappe.db.set_value("Project", record, values)
+			expected[record] = (reason, kimai_id)
+		record, kimai_id = self.project("Invented Hidden Website", **end)
+		self.kimai.projects[kimai_id].visible = False
+		expected[record] = ("hide_switched_off", kimai_id)
+		frappe.db.set_value(CONNECTION, self.company, "sync_hide", 0)
+		kept, kept_id = self.project("Invented Kept Website", **end)
+
+		answer = self.plan()
+
+		self.assertEqual([row["record"] for row in answer["changes"]], [kept])
+		self.assertEqual(
+			{row["record"]: (row["reason"], row["kimai_id"]) for row in answer["blocked"]}, expected
+		)
+		self.assertTrue(all(row["text"] and row["field"] is None for row in answer["blocked"]))
+		self.on("period", answer["plan"])
+		run.run_locked(self.company)
+		held = {one.id: one.end for one in self.kimai.client().projects()}
+		self.assertEqual([id for id, day in held.items() if day], [kept_id])
+
+	def test_a_project_kimai_refused_as_it_is_has_no_change_in_the_plan(self):
+		record, _ = self.project("Invented Refused Website", expected_end_date="2027-03-31")
+		refused = KimaiError(ErrorCode.RECORD_REFUSED, status=400, detail="name: an invented reason")
+		hooks.note(self.company, "Project", record)
+		with patch.object(KimaiClient, "update_project", side_effect=refused):
+			self.assertEqual(run.run_locked(self.company).failed, 1)
+
+		answer = self.plan()
+
+		self.assertEqual(answer["changes"], [])
+		self.assertEqual([row["reason"] for row in answer["blocked"]], ["record_refused"])
 
 	def test_a_project_kimai_hides_because_it_is_out_of_use_is_left_out(self):
 		for number, values in enumerate(
