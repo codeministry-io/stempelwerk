@@ -1729,7 +1729,7 @@ def _fields(state: _State, note) -> Outcome:
 	]
 	named = {field for fields, _error in refusals for field in fields}
 	lost = [one.field for one in project_fields.plan(target, held, numbers).changes if one.field not in named]
-	if held is not None and lost:
+	if lost:
 		failed.append((FIELD_NOT_STORED, sync_result.fields_not_stored_text(lost, _)))
 	waits = any(one.reason in _KIMAI_DECIDES for one in plan.blocked)
 	mapping_site.note_fields_sent(state.company, kimai_id, (_WAITING if waits else "") + fingerprint)
@@ -1780,8 +1780,8 @@ def _send_fields(state: _State, kimai_id: int, record: str, plan, refusals: list
 		except KimaiError as error:
 			if error.code is not ErrorCode.RECORD_REFUSED:
 				raise
-			fields = [field for field in part if field in changed]
-			refusals.append(([field for field in fields if field in error.fields] or fields, error))
+			# All of the part, whichever of them Kimai names: none of them went.
+			refusals.append(([field for field in part if field in changed], error))
 	return held
 
 
