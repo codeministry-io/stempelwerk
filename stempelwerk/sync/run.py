@@ -300,6 +300,8 @@ class _State:
 	# The outcomes of the customers that the note at hand sent ahead of its project, and the customers this run
 	# could not send, which no project of the run tries again.
 	along: list = field(default_factory=list)
+	# How many of `along` are durable already, whatever becomes of the note at hand (`_keep`).
+	kept: int = 0
 	failed_customers: set = field(default_factory=set)
 	# How many notes in a row Kimai refused each call for a missing permission (rules.refusals_in_a_row), by the
 	# kind and the call; the calls it refused for the note at hand (`_describe`); and the calls, by the kind as
@@ -886,7 +888,11 @@ def run(company: str, outcomes: list[Outcome] | None = None) -> Result:
 				break
 			state.taken.add(note.name)
 			state.fields = None
-			outcome = _work_guarded(state, note)
+			try:
+				outcome = _work_guarded(state, note)
+			except site.queue_timeout():
+				outcomes.extend(state.along)
+				raise
 			# A customer sent ahead of its project stands before the project, as it was sent.
 			done = [*state.along, outcome]
 			state.along.clear()
@@ -977,26 +983,23 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	import frappe
 	from frappe import _
 
+	state.kept = 0
 	frappe.db.savepoint(_SAVEPOINT)
 	try:
 		outcome = (work or _work)(state, note)
 	except site.queue_timeout():
 		# The job's time is up: what this note wrote is taken back, the run ends here, and `run_locked` writes
 		# the record of the run and frees the lock.
-		_take_back()
+		_take_back(state)
 		raise
 	except _Contested:
 		# Nothing is mapped, and the note stays: the next run sees whose the customer is.
-		_take_back()
-		state.along.clear()
+		_take_back(state)
 		return Outcome(
 			note.kind, note.record, FAILED, CUSTOMER_CONTESTED, sync_result.record_text(CUSTOMER_CONTESTED, _)
 		)
 	except Exception:
-		_take_back()
-		# The mapping of a customer sent ahead went with the savepoint; Kimai holds the customer, and the next
-		# run takes it over by its name.
-		state.along.clear()
+		_take_back(state)
 		# A refused save leaves its messages behind; they belong to no request of a person.
 		frappe.clear_messages()
 		_log_error(state.company)
@@ -1006,11 +1009,13 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	return outcome
 
 
-def _take_back() -> None:
-	"""Undo what the note at hand wrote. A deadlock this run lost took the whole transaction back already, and the
+def _take_back(state: _State) -> None:
+	"""Undo what the note at hand wrote, and forget what was to be told of it; a customer sent ahead of its project
+	is durable by then and stays (`_keep`). A deadlock this run lost took the whole transaction back already, and the
 	savepoint with it; the notes before were committed."""
 	import frappe
 
+	del state.along[state.kept :]
 	try:
 		frappe.db.rollback(save_point=_SAVEPOINT)
 	except frappe.db.OperationalError:
@@ -1024,6 +1029,18 @@ def _commit() -> None:
 
 	if not frappe.in_test:
 		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see the docstring
+
+
+def _keep(state: _State) -> None:
+	"""Make durable what the note at hand did so far, before it asks Kimai for more. A customer that goes to a shared
+	Kimai is claimed under a lock on every connection to it (`_claim_customer`); held during the next request, it
+	would keep a person from saving one of them for as long as Kimai takes to answer."""
+	import frappe
+
+	frappe.db.release_savepoint(_SAVEPOINT)
+	_commit()
+	frappe.db.savepoint(_SAVEPOINT)
+	state.kept = len(state.along)
 
 
 def _work(state: _State, note) -> Outcome:
@@ -1417,6 +1434,7 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	if sent.result != SKIPPED:
 		state.along.append(sent)
 	if sent.result in (CREATED, ADOPTED):
+		_keep(state)
 		return _kimai_ids_of(state.company, rules.Kind.CUSTOMER, customer)[0]
 	return _customer_unsent(state.company, customer)
 
@@ -1693,6 +1711,9 @@ def _send(
 	)
 	if kind == rules.Kind.PROJECT and result == CREATED and site.project_field_groups(state.company):
 		mapping_site.note_fields_sent(state.company, held.id, project_fields.CREATED)
+	if kind == rules.Kind.CUSTOMER and show and not held.visible:
+		# The show below asks Kimai.
+		_keep(state)
 	# A record taken over while Kimai hides it is shown at once: the record of ERPNext is in use, or it would not
 	# be sent. Where that does not happen its note stays, and the next run goes the way of a mapped record, which
 	# shows it or says why not.
