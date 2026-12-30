@@ -122,6 +122,51 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		self.assertEqual((result.updated, result.failed), (1, 0))
 		self.assertEqual(frappe.db.count(NOTE), 0)
 
+	def test_a_number_that_is_taken_arrives_where_kimai_allows_duplicates(self):
+		self.a.kimai.duplicate_numbers = True
+		self.a.kimai.add_project("Invented Other Project", number=self.a.project)
+		self.on(Group.PERIOD, Group.NUMBERS)
+		new = self.new_project("Invented New Project", expected_end_date=END)
+		self.a.kimai.add_project("Invented Third Project", number=new)
+
+		result = self.run_a()
+
+		self.assertEqual(result.failed, 0)
+		for project in (self.a.project, new):
+			self.assertEqual((self.held(project).number, self.held(project).end), (project, END))
+		self.quiet(notes=0)
+
+	def test_kimai_is_asked_once_for_a_number_that_is_taken(self):
+		self.a.kimai.add_project("Invented Other Project", number=self.a.project)
+		self.on(Group.PERIOD, Group.NUMBERS)
+
+		self.told(self.run_a(), "number of the project", code="number_taken")
+
+		self.assertEqual([body.get("number") for body in self.named()], [None, self.a.project])
+		self.assertEqual(self.held().end, END)
+		self.quiet()
+		# A change of another field sends that one alone and tells the number no second time.
+		self.save(self.a.project, expected_end_date=date(2027, 2, 28))
+		self.forget_requests()
+		result = self.run_a()
+		self.assertEqual((result.updated, result.failed), (1, 0))
+		self.assertEqual([body.get("number") for body in self.named()], [None])
+
+	def test_a_number_an_earlier_version_never_sent_goes_once(self):
+		self.a.kimai.add_project("Invented Other Project", number=self.a.project)
+		self.on(Group.NUMBERS)
+		self.run_a()
+		mapping = {"company": self.a.company, "kind": "Project", "target": self.a.project}
+		stored = frappe.db.get_value("Kimai Mapping", mapping, "sent_fields_fingerprint")
+		self.assertIn("taken;", stored)
+		frappe.db.set_value("Kimai Mapping", mapping, "sent_fields_fingerprint", stored.replace("taken;", ""))
+		self.a.kimai.duplicate_numbers = True
+
+		self.assertEqual(self.run_a().failed, 0)
+
+		self.assertEqual(self.held().number, self.a.project)
+		self.assertEqual(frappe.db.count(NOTE), 0)
+
 	def test_a_number_the_run_itself_set_free_is_free(self):
 		self.on(Group.NUMBERS)
 		self.a.kimai.project(self.mapped_id()).number = "ZNV-1"

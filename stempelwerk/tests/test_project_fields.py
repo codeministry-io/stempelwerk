@@ -499,6 +499,24 @@ def test_a_number_another_project_of_kimai_has_cannot_go():
 	)
 
 
+def test_a_number_that_is_taken_goes_in_a_request_of_its_own_when_kimai_is_to_decide():
+	"""Kimai does not say whether it allows duplicate numbers, and refuses every field of a request for one."""
+	target = wanted(FULL, Group)
+	numbers = numbers_held([held(id=201, number="PROJ-0001")])
+
+	outcome = plan(target, held(), numbers, ask_taken=True)
+
+	assert outcome.blocked == ()
+	assert outcome.apart == {Field.NUMBER: "PROJ-0001"}
+	assert set(outcome.send) == set(Field) - {Field.NUMBER}
+	assert {Field.NUMBER: "PROJ-0001"} not in outcome.parts
+	assert still_due(outcome, {Field.NUMBER}).apart == outcome.apart
+	assert still_due(outcome, {Field.START}).apart == {}
+	assert plan(target, held(), {}, ask_taken=True).apart == {}
+	alone = plan(wanted(ordered(None), [Group.NUMBERS]), held(), numbers, ask_taken=True)
+	assert (alone.send, alone.parts, alone.apart) == ({}, (), {Field.NUMBER: "PROJ-0001"})
+
+
 def test_a_number_two_projects_share_already_is_left_alone():
 	"""Kimai allows it with project.allow_duplicate_number; there is nothing to change and nothing to report."""
 	mine, other = held(number="PROJ-0001"), held(id=201, number="PROJ-0001")
@@ -693,7 +711,13 @@ def test_what_was_sent_is_kept_for_each_group_and_fits_the_field():
 		Sent(created=True),
 		Sent(digests(SOURCE, [Group.PERIOD])),
 		Sent(whole, frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}), True),
-		Sent(whole, frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}), True, frozenset(Field)),
+		Sent(
+			whole,
+			frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}),
+			True,
+			frozenset(Field),
+			True,
+		),
 	):
 		assert Sent.read(str(sent)) == sent
 		assert len(str(sent)) <= room
