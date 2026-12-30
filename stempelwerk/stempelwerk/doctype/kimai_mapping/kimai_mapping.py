@@ -11,7 +11,9 @@ from frappe.model.document import Document
 
 from stempelwerk import company_restriction, keys
 from stempelwerk.kimai import site as kimai_site
+from stempelwerk.kimai.client import KimaiError
 from stempelwerk.mapping import rules, site
+from stempelwerk.sync import run
 
 
 class KimaiMapping(Document):
@@ -46,6 +48,13 @@ class KimaiMapping(Document):
 
 	def _connection_id(self) -> str:
 		return kimai_site.connection(self.company).connection_id
+
+	def check_if_latest(self):
+		# The step after Frappe checked the right to the row, on insert and save alike, and the one that locks a saved
+		# row (load_doc_before_save, frappe/model/document.py at v16.68.0). Kimai is asked before that, so that a slow
+		# one holds up nobody else.
+		self.check_customer_in_kimai()
+		super().check_if_latest()
 
 	def _validate_links(self):
 		# Frappe checks the links on insert and save before any hook of the controller runs, and the Dynamic Link
@@ -181,6 +190,36 @@ class KimaiMapping(Document):
 				frappe.DuplicateEntryError,
 			)
 
+	def check_customer_in_kimai(self):
+		"""Refuse a new row, or one with another target, for a Kimai project whose customer belongs to another connection
+		to the same Kimai, as the sync puts no project under such a customer. A row does not know the customer of its
+		project, so Kimai is asked, and only where a second connection leads there. Without an answer about this very
+		project the row is refused. A row that is there stays, and the sync does not ask again (write_synced)."""
+		if self.flags.get(site.SYNC_WRITES):
+			return
+		row = self
+		if not self.is_new():
+			# What the request names for a saved row besides its target is refused later (check_kind_and_kimai_id_unchanged).
+			row = frappe.db.get_value(
+				self.doctype, self.name, ["company", "kind", "kimai_id", "target"], as_dict=True
+			)
+			if not row or row.target == self.target:
+				return
+		if row.kind != rules.MappingKind.PROJECT or not kimai_site.siblings(row.company):
+			return
+		try:
+			kimai_id = rules.read_kimai_id(row.kimai_id)
+		except rules.MappingError:
+			return  # validate refuses it with its reason
+		customer = _customer_in_kimai(row.company, kimai_id)
+		if customer in run._customers_elsewhere(row.company):
+			frappe.throw(
+				_(
+					"Project {0} of Kimai belongs to a customer of another connection to the same Kimai, so it cannot be mapped in this one."
+				).format(kimai_id),
+				frappe.ValidationError,
+			)
+
 	def check_target(self):
 		"""The target exists in the DocType of the kind and is not disabled, so no later fetch books time on a
 		record nobody may use any more. Frappe's own link check is skipped with ignore_links, this one is not."""
@@ -220,3 +259,23 @@ class KimaiMapping(Document):
 				),
 				frappe.ValidationError,
 			)
+
+
+def _customer_in_kimai(company: str, project: int) -> int:
+	"""The Kimai id of the customer a project of Kimai has there, or the refusal of the mapping with its reason. Raised
+	outside the except block, so that no traceback carries the KimaiError."""
+	try:
+		projects = kimai_site.client(company).projects()
+	except KimaiError as error:
+		reason = kimai_site.describe(error)
+	else:
+		for held in projects:
+			if held.id == project:
+				return held.customer
+		reason = _("Kimai does not show project {0} to the API token of this connection.").format(project)
+	frappe.throw(
+		_(
+			"Another connection leads to the same Kimai, so a project is mapped only once Kimai has said whose customer it belongs to. {0}"
+		).format(reason),
+		frappe.ValidationError,
+	)

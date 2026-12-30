@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import frappe
 
 from stempelwerk.kimai.client import KimaiClient
+from stempelwerk.mapping import site as mapping_site
 from stempelwerk.stempelwerk.doctype.kimai_connection import kimai_connection
 from stempelwerk.sync import run
 from stempelwerk.sync.project_fields import Group
@@ -114,7 +115,10 @@ class SharedProjectFieldsRepeatTest(SharedKimaiCase):
 		frappe.db.delete(
 			"Kimai Mapping", {"company": self.b.company, "kind": "Project", "target": self.b.project}
 		)
-		self.map(self.b, "Project", self.a.kimai_project, self.b.project)
+		# A row by hand is refused here since 0.4.2. One made before stays, and is written past that check.
+		mapping_site.write_synced(
+			self.b.company, "Project", self.a.kimai_project, "Invented Project a", self.b.project
+		)
 		for number, side in enumerate(self.sides, start=1):
 			self.change(side, sync_customers=1, sync_projects=1)
 			self.release(side, "Project", side.project)
