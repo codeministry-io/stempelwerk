@@ -111,10 +111,12 @@ stehen lässt. Die ganze Dokumentation mit den interaktiven Diagrammen steht als
   Kimai bestätigt ist noch keine.
 - [docs/development.md](docs/development.md): Schichten, Prüfungen und das nachgebaute Kimai der Tests.
 
-## Aktualisierung von Version 0.4.0
+## Aktualisierung von Version 0.4.0 oder 0.4.1
 
-Führen Sie `bench --site <site> migrate` und `bench build --app stempelwerk` aus. Nach Kimai geht nichts Neues, bis Sie
-es einschalten.
+Führen Sie `bench --site <site> migrate` und `bench build --app stempelwerk` aus. Von 0.4.0 aus geht nichts
+Neues nach Kimai, bis Sie es einschalten. Von 0.4.1 aus bleiben Zeitraum, Stunden und Nummern der Projekte ein- oder
+ausgeschaltet, wie sie sind. Sind die Nummern eingeschaltet, sendet der Sync eine Projektnummer, die bisher wartete, weil
+ein anderes Projekt in Kimai sie hat, jetzt einmal, und Kimai entscheidet, ob es sie annimmt.
 
 ## Umstellung von Version 0.3.0
 
