@@ -2,6 +2,7 @@
 helps, and keeps nothing else away: neither the project nor its other fields. All data is invented."""
 
 import dataclasses
+import re
 from datetime import date
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -158,8 +159,10 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		self.run_a()
 		mapping = {"company": self.a.company, "kind": "Project", "target": self.a.project}
 		stored = frappe.db.get_value("Kimai Mapping", mapping, "sent_fields_fingerprint")
-		self.assertIn("taken;", stored)
-		frappe.db.set_value("Kimai Mapping", mapping, "sent_fields_fingerprint", stored.replace("taken;", ""))
+		self.assertRegex(stored, "taken=[0-9a-f]+;")
+		frappe.db.set_value(
+			"Kimai Mapping", mapping, "sent_fields_fingerprint", re.sub("taken=[0-9a-f]+;", "", stored)
+		)
 		self.a.kimai.duplicate_numbers = True
 
 		self.assertEqual(self.run_a().failed, 0)
@@ -634,6 +637,66 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		self.assertEqual(
 			(self.held(owing).start, self.held(owing).end), (date(2027, 3, 1), date(2027, 4, 30))
 		)
+
+	def test_what_was_sent_and_waits_for_a_right_does_not_become_owed_while_its_group_is_off(self):
+		self.on(Group.HOURS, Group.NUMBERS)
+		self.run_a()
+		order = self.order("INV-" + "7" * 47)
+		project = self.new_project("Invented New Project", sales_order=order, **{HOURS: 3})
+		self.told(self.run_a(), code="order_number_too_long", project=project)
+		self.a.kimai.permissions.discard("time_project")
+		self.save(project, **{HOURS: 5})
+		self.assertIn("time_right_missing", [one.code for one in self.failures([self.run_a()])])
+
+		self.off(Group.HOURS)
+		self.on(Group.PERIOD)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		self.a.kimai.permissions.add("time_project")
+		self.on(Group.HOURS)
+		self.run_a()
+
+		self.assertEqual(self.held(project).time_budget, 10800)
+		self.change(self.a, sync_update=1)
+		self.on(Group.HOURS)
+		self.run_a()
+		self.assertEqual(self.held(project).time_budget, 18000)
+
+	def test_what_is_owed_and_waited_for_a_right_goes_once_its_group_is_on_again(self):
+		"""The note says all the while what is held back in the other group."""
+		self.on(Group.HOURS, Group.NUMBERS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		self.a.kimai.permissions.discard("time_project")
+		order = self.order("INV-" + "7" * 47)
+		project = self.new_project("Invented New Project", sales_order=order, **{HOURS: 3})
+		self.assertEqual(
+			sorted(one.code for one in self.failures([self.run_a()])),
+			["order_number_too_long", "time_right_missing"],
+		)
+
+		self.off(Group.HOURS)
+		self.save(project)
+		self.run_a()
+		self.a.kimai.permissions.add("time_project")
+		self.on(Group.HOURS)
+		self.run_a()
+
+		self.assertEqual(self.held(project).time_budget, 10800)
+
+	def test_a_number_that_is_new_is_sent_once_although_the_one_before_was_refused(self):
+		self.a.kimai.add_project("Invented Other Project", number=self.a.project)
+		self.on(Group.NUMBERS)
+		self.told(self.run_a(), code="number_taken")
+		self.a.kimai.add_project("Invented Third Project", number="ZNV-2")
+		self.a.kimai.duplicate_numbers = True
+
+		frappe.rename_doc("Project", self.a.project, "ZNV-2", force=True)
+		self.a.project = "ZNV-2"
+		self.save("ZNV-2")
+		self.assertEqual(self.run_a().failed, 0)
+
+		self.assertEqual(self.held().number, "ZNV-2")
 
 	def test_a_number_kimai_refused_for_another_reason_is_not_told_as_taken(self):
 		self.a.kimai.duplicate_numbers = True

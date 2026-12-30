@@ -268,7 +268,7 @@ class ProjectFieldSwitchesTest(TwoConnectionsCase):
 
 	def test_what_was_sent_counts_no_more_where_nothing_proves_the_kimai_to_be_the_same(self):
 		"""Every value of a project is held against the Kimai there once a group goes on again, switched on now or not."""
-		sent = "created;taken;waiting=number;owed=number;numbers=1;off.period=2"
+		sent = "created;taken=1;waiting=number;owed=number;numbers=1;off.period=2"
 		mine = {"company": self.a.company, "kind": "Project"}
 		name = self.a.kimai.customers[IDS["customer"]].name
 		for known, kept in ((name, sent), (None, None)):

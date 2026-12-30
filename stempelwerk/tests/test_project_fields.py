@@ -729,9 +729,9 @@ def test_what_was_sent_is_kept_for_each_group_and_fits_the_field():
 			frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}),
 			True,
 			frozenset(Field),
-			True,
+			"0" * 8,
 		),
-		Sent({}, frozenset(Field), True, frozenset(Field), True, whole),
+		Sent({}, frozenset(Field), True, frozenset(Field), "0" * 8, whole),
 	):
 		assert Sent.read(str(sent)) == sent
 		assert len(str(sent)) <= room
@@ -748,16 +748,16 @@ def test_a_group_that_is_off_keeps_what_was_sent_and_what_is_owed_of_it():
 
 	assert (some.groups, set(some.off)) == ({Group.HOURS: whole[Group.HOURS]}, {Group.PERIOD, Group.NUMBERS})
 	assert some.due(wanted(LONG, [Group.HOURS])) == set()
-	again = some.renewed(digests(LONG, [Group.HOURS]), set(), set(), taken=False)
+	again = some.renewed(digests(LONG, [Group.HOURS]), set(), set(), taken="")
 	assert Sent.read(str(again)) == again
 	assert again.for_groups(Group) == sent
 	assert sent.for_groups(Group) == sent
 	# A mapping of an earlier version names no fields as owed; there the ones that wait are.
 	legacy = Sent.read("created;waiting=number;numbers=1;period=2").for_groups([Group.PERIOD])
-	kept = legacy.renewed({Group.PERIOD: "3"}, set(), set(), taken=False)
+	kept = legacy.renewed({Group.PERIOD: "3"}, set(), set(), taken="")
 	assert (kept.created, kept.owed, kept.waiting) == (True, {Field.NUMBER}, {Field.NUMBER})
 	# What is on is judged anew.
-	done = sent.renewed(whole, set(), set(), taken=True)
+	done = sent.renewed(whole, set(), set(), taken="1")
 	assert done == Sent(whole)
 
 
@@ -768,8 +768,27 @@ def test_what_counts_anew_leaves_out_the_groups_that_are_off():
 	assert str(sent.anew(Group)) == project_fields.CREATED
 	hours = sent.anew([Group.HOURS])
 	assert (hours.groups, set(hours.off)) == ({}, {Group.PERIOD, Group.NUMBERS})
-	assert (hours.created, hours.owed, hours.taken) == (True, {Field.START, Field.NUMBER}, True)
+	assert (hours.created, hours.owed, hours.taken) == (True, {Field.START, Field.NUMBER}, "1")
 	assert hours.due(wanted(LONG, [Group.HOURS])) == {Field.TIME_BUDGET, Field.BUDGET_TYPE}
+
+
+def test_what_waits_is_owed_only_where_the_mapping_says_so():
+	"""The hours went with the create and changed while the token had lost the right to them."""
+	hours = frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE})
+	sent = Sent(digests(LONG, Group), hours, True, frozenset({Field.ORDER_NUMBER}))
+
+	off = Sent.read(str(sent.anew([Group.NUMBERS])))
+	assert (off.waiting, off.owed) == (hours, set())
+	later = off.renewed(digests(LONG, [Group.NUMBERS]), set(), {Field.ORDER_NUMBER}, taken="")
+	assert later.for_groups([Group.HOURS]).due(wanted(LONG, [Group.HOURS])) == set()
+
+
+def test_a_refused_number_is_known_by_itself():
+	mark = wanted(SOURCE, Group).number_mark
+
+	assert len(mark) == 8
+	assert mark != wanted(replace(SOURCE, name="PROJ-0002"), Group).number_mark
+	assert wanted(SOURCE, [Group.PERIOD]).number_mark == ""
 
 
 def test_the_type_of_the_hours_is_owed_with_them():
