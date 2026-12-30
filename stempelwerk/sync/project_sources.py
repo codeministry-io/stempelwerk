@@ -60,9 +60,15 @@ def sources(projects: Iterable[str]) -> dict[str, Source]:
 	}
 
 
+def foreign(order_company: str | None, project_company: str | None) -> bool:
+	"""Whether an order belongs to another company than a project linked to it, so that nothing of it goes to Kimai. A
+	project without a company has no order of its own."""
+	return not project_company or order_company != project_company
+
+
 def _order(order, company: str | None) -> Order | None:
 	if order is None:
 		return None
-	if not company or order.company != company:
+	if foreign(order.company, company):
 		return Order(order.docstatus, foreign=True)
 	return Order(order.docstatus, order.po_no, order.po_date)
