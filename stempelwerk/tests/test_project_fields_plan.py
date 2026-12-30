@@ -448,6 +448,73 @@ class PlanTest(ProjectFieldsCase):
 		answer = self.plan()
 
 		self.assertEqual((answer["waits"], answer["values"]), (True, 1))
+		self.assertEqual([row["waits"] for row in answer["changes"]], [True])
+
+	def test_with_change_in_kimai_off_the_plan_tells_what_waits_from_what_the_next_run_sends(self):
+		self.on("period", self.plan()["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		created, _none = self.project(
+			"Invented Created Website",
+			mapped=False,
+			expected_start_date="2026-12-10",
+			expected_end_date="2026-12-01",
+			stempelwerk_hours_budget=2,
+		)
+		hooks.note(self.company, "Project", created)
+		run.run_locked(self.company)
+		frappe.db.set_value("Project", created, "expected_end_date", "2026-12-31")
+		old, old_id = self.project(
+			"Invented Old Website", expected_start_date="2026-12-01", stempelwerk_hours_budget=3
+		)
+		created_id = frappe.db.get_value(MAPPING, {"kind": "Project", "target": created}, "kimai_id")
+
+		answer = self.plan("hours")
+
+		self.assertEqual(
+			sorted((row["record"], row["field"], row["waits"]) for row in answer["changes"]),
+			sorted(
+				[
+					(created, "start", False),
+					(created, "end", False),
+					(created, "timeBudget", False),
+					(old, "start", True),
+					(old, "timeBudget", True),
+				]
+			),
+		)
+		self.assertTrue(answer["waits"])
+		self.on("hours", answer["plan"])
+		run.run_locked(self.company)
+		held = {one.id: one for one in self.kimai.client().projects()}
+		self.assertEqual(
+			[
+				(str(held[one].start), str(held[one].end), held[one].time_budget)
+				for one in (created_id, old_id)
+			],
+			[("2026-12-10", "2026-12-31", 7200), ("None", "None", 0)],
+		)
+
+	def test_a_number_that_only_a_waiting_project_gives_away_is_shown_as_taken(self):
+		"""The one that has it now keeps it until the switch is on, so the created project may not get it before."""
+		self.on("numbers", self.plan("numbers")["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		order = self.order("X" * 51)
+		created, _none = self.project("Invented Created Website", mapped=False, sales_order=order)
+		old, _old_id = self.project("Invented Old Website", held={"number": created})
+		hooks.note(self.company, "Project", created)
+		run.run_locked(self.company)
+		frappe.db.set_value("Sales Order", order, "po_no", "INV-7")
+
+		answer = self.plan("numbers")
+
+		self.assertEqual(
+			sorted((row["record"], row["field"], row["waits"]) for row in answer["changes"]),
+			sorted([(created, "orderNumber", False), (old, "number", True)]),
+		)
+		self.assertEqual(
+			[(row["record"], row["reason"]) for row in answer["blocked"]], [(created, "number_taken")]
+		)
+		self.assertIn("once", answer["blocked"][0]["text"])
 
 	def test_a_connection_that_sends_no_projects_has_no_plan(self):
 		self.switch()

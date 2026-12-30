@@ -388,6 +388,19 @@ def test_the_plans_of_a_run_leave_everything_but_the_numbers_to_each_project():
 	assert plans({"one": (target, record)}, [record]) == {"one": plan(target, record, {})}
 
 
+def test_a_number_a_waiting_project_would_give_away_is_not_free_yet():
+	first, second = held(id=1, number="PROJ-0002"), held(id=2)
+	targets = {
+		"first": (wanted(Source("PROJ-0001"), [Group.NUMBERS]), first),
+		"second": (wanted(Source("PROJ-0002"), [Group.NUMBERS]), second),
+	}
+
+	found = plans(targets, [first, second], goes=lambda key, _change: key != "first")
+
+	assert [one.reason for one in found["second"].blocked] == [project_fields.NUMBER_TAKEN]
+	assert plans(targets, [first, second])["second"].blocked == ()
+
+
 @pytest.mark.parametrize("group", Group)
 def test_each_field_names_the_group_it_is_switched_on_with(group):
 	fields = dict(wanted(FULL, [group]).values)
