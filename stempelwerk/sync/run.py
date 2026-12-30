@@ -1535,8 +1535,8 @@ def refused_before_fields(
 	its period, its hours and its numbers, as the code of the refusal; None when it would come to them. For the plan a
 	person confirms (stempelwerk.sync.project_fields_plan): nothing is sent or written here, and `customers` reads the
 	customers of Kimai only for a project whose customer has no mapping yet. It follows `_work`
-	and `_update`. That "Change in Kimai" is off is said by the plan as a whole, and what Kimai answers to a change of
-	the project that was never sent cannot be known."""
+	and `_update`. A change that "Change in Kimai" holds back is no refusal here (`waits_before_fields`), and what Kimai
+	answers to a change of the project that was never sent cannot be known."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
@@ -1575,6 +1575,32 @@ def refused_before_fields(
 		):
 			return RECORD_REFUSED
 	return None
+
+
+def waits_before_fields(company: str, record: str, name: str, kimai_id: int) -> bool:
+	"""Whether a run ends at the name or the customer of a project that is mapped, because they changed and "Change in
+	Kimai" is off (`_update`), and so sends none of its fields. For a project `refused_before_fields` has no reason
+	against."""
+	import frappe
+
+	kind = rules.Kind.PROJECT
+	update = site.sync_action(company, settings_rules.SYNC_UPDATE)
+	if update:
+		return False
+	customer = frappe.db.get_value(rules.doctype_of(kind), record, "customer")
+	under = _kimai_ids_of(company, rules.Kind.CUSTOMER, customer)
+	if not under:
+		# The run brings the customer to Kimai first, and the project then belongs under another one.
+		return True
+	known = _known(company, kind, kimai_id)
+	parts = rules.parts(
+		rules.payload(kind, name, visible=True, customer=under[0]),
+		known=known.sent_fingerprint,
+		hidden=bool(known.hidden_in_kimai),
+		update=update,
+		hide=site.sync_action(company, settings_rules.SYNC_HIDE),
+	)
+	return parts.off == rules.UPDATE_SWITCHED_OFF
 
 
 def _customer_can_go(company: str, customer: str, name: object, customers: Callable[[], Iterable]) -> bool:

@@ -276,7 +276,8 @@ it could not bring to Kimai, is named with the reason instead of a change. A num
 gives away counts as free. One that is taken otherwise is sent once and else goes by itself once it is free in Kimai, so
 the plan shows what Kimai holds there now. With "Change in Kimai" off each value says whether it waits for that switch
 or goes with the next run, because the sync still owes it to a project it created (`next_step` in `project_fields.py`,
-which the run asks as well). It also counts the projects that hold a date of a group that is off, since Kimai may show that
+which the run asks as well). A project whose own name or customer changed waits with all its values, since the run ends
+at that change (`waits_before_fields` in `run.py`). It also counts the projects that hold a date of a group that is off, since Kimai may show that
 one a day off afterwards (docs/kimai.md). "Switch on and send" switches the group on for exactly this plan and notes
 every released project; when anything changed in ERPNext, in Kimai or in the connection since, it switches nothing on
 and asks to look again. No other way switches a group on: a save of the form, REST and an import are refused

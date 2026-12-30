@@ -132,6 +132,9 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 				targets[about] = project_fields.wanted(sources[record], groups), held
 				now[about] = project_fields.digests(sources[record], groups)
 				sent[about] = _sent(stored.get(ids[0]), groups, may_change)
+				if sent[about].created and run.waits_before_fields(company, *about):
+					# The run does not come to what it owes the project, so all of it waits for the switch.
+					sent[about] = project_fields.Sent()
 			except rules.SyncRuleError as error:
 				reason = error.code
 		if reason:
