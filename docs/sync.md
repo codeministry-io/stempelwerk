@@ -293,7 +293,8 @@ beside that of the record: while those of the groups that are on are the ones of
 and nothing is sent. Submitting, changing or
 cancelling a Sales Order notes its projects, and the scheduled run compares the checksum with ERPNext for changes that
 came without an event. With "Change in Kimai" off the fields of a project that is in Kimai already wait. One the sync
-created gets each field that never went, also when that takes a later run or a correction in ERPNext; a value that went
+created gets each field that never went or that Kimai did not store, also when that takes a later run or a correction
+in ERPNext; a value that went
 and is changed later waits like any other. The row names the fields that are still owed,
 and keeps them and the checksum of a group that is switched off, so that switching it on again changes nothing about it. After a reconciliation created a project, they follow with the next
 scheduled run.

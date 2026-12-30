@@ -1899,8 +1899,8 @@ def _fields(state: _State, note) -> Outcome:
 	lost = [one.field for one in after.plan.changes if one.field not in named]
 	switched = {one.field for one in step.waits}
 	waiting = {one.field for one in cannot if one.reason in project_fields.KIMAI_DECIDES}
-	# What the create still owes: what this run did not look at, and what could not go.
-	owed = due & ((due - step.looked) | {one.field for one in cannot} | named)
+	# What the create still owes: what this run did not look at, what could not go and what Kimai did not store.
+	owed = due & ((due - step.looked) | {one.field for one in cannot} | named | set(lost))
 	# A group with a value that waits for the switch keeps the checksum it had, so that it counts as changed.
 	stands = digests | {field.group: sent.groups[field.group] for field in switched}
 	kept = sent.renewed(
