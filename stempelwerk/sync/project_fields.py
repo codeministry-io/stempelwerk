@@ -94,6 +94,9 @@ TIME_RIGHT_MISSING = "time_right_missing"
 NUMBER_TOO_LONG = "number_too_long"
 NUMBER_CHARACTERS = "number_characters"
 NUMBER_TAKEN = "number_taken"
+# What the plan says instead of NUMBER_TAKEN of a number the next run does not send (project_fields_plan).
+NUMBER_REFUSED = "number_refused"
+NUMBER_WAITS = "number_waits"
 ORDER_NUMBER_TOO_LONG = "order_number_too_long"
 ORDER_OF_OTHER_COMPANY = "order_of_other_company"
 # The reasons that end once something changes in Kimai, and not in ERPNext.

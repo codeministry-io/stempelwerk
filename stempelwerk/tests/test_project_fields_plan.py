@@ -559,7 +559,8 @@ class PlanTest(ProjectFieldsCase):
 		self.on("hours", answer["plan"])
 		run.run_locked(self.company)
 		kimai_id = frappe.db.get_value(MAPPING, {"kind": "Project", "target": record}, "kimai_id")
-		self.assertEqual(str(self.kimai.project(kimai_id).end), "2026-12-31")
+		held = {one.id: str(one.end) for one in self.kimai.client().projects()}
+		self.assertEqual(held[kimai_id], "2026-12-31")
 
 	def test_the_plan_says_of_a_number_that_is_taken_whether_the_sync_still_sends_it(self):
 		self.on("numbers", self.plan("numbers")["plan"])
@@ -608,9 +609,8 @@ class PlanTest(ProjectFieldsCase):
 			sorted([(created, "orderNumber", False), (old, "number", True)]),
 		)
 		self.assertEqual(
-			[(row["record"], row["reason"]) for row in answer["blocked"]], [(created, "number_taken")]
+			[(row["record"], row["reason"]) for row in answer["blocked"]], [(created, "number_refused")]
 		)
-		self.assertIn("once", answer["blocked"][0]["text"])
 
 	def test_a_connection_that_sends_no_projects_has_no_plan(self):
 		self.switch()

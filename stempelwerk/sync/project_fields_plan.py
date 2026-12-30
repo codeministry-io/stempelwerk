@@ -132,9 +132,9 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 				targets[about] = project_fields.wanted(sources[record], groups), held
 				now[about] = project_fields.digests(sources[record], groups)
 				sent[about] = _sent(stored.get(ids[0]), groups, may_change)
-				if sent[about].created and run.waits_before_fields(company, *about):
+				if sent[about].created and run.waits_before_fields(company, *about, customers):
 					# The run does not come to what it owes the project, so all of it waits for the switch.
-					sent[about] = project_fields.Sent()
+					sent[about] = project_fields.Sent(taken=sent[about].taken)
 			except rules.SyncRuleError as error:
 				reason = error.code
 		if reason:
@@ -158,12 +158,15 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 			for ones, waits in ((plan.changes, False), (step.waits, True))
 			for one in ones
 		]
-		blocked += [
-			ProjectFieldBlocked(
-				*about, one.field.value, one.value, one.reason, reason_text(one.reason, _), one.held
+		for one in plan.blocked:
+			reason = one.reason
+			if reason == project_fields.NUMBER_TAKEN:
+				reason = _taken(targets[about][0], sent[about], may_change)
+			blocked.append(
+				ProjectFieldBlocked(
+					*about, one.field.value, one.value, reason, reason_text(reason, _), one.held
+				)
 			)
-			for one in plan.blocked
-		]
 	found = ProjectFieldsPlan(
 		"",
 		group.value,
@@ -211,6 +214,16 @@ def _sent(stored: str | None, groups: set[Group], may_change: bool) -> project_f
 	sync still owes a project it created is known (mapping.site.forget_fields_sent)."""
 	sent = project_fields.Sent.read(stored).for_groups(groups)
 	return sent if sent.created and not may_change else project_fields.Sent()
+
+
+def _taken(target: project_fields.Wanted, sent: project_fields.Sent, may_change: bool) -> str:
+	"""Why the number of a project that another one in Kimai has does not simply go: the next run asks Kimai for it once,
+	unless Kimai refused this very number before or it waits for "Change in Kimai"."""
+	if sent.taken == target.number_mark:
+		return project_fields.NUMBER_REFUSED
+	if may_change or project_fields.Field.NUMBER in sent.due(target):
+		return project_fields.NUMBER_TAKEN
+	return project_fields.NUMBER_WAITS
 
 
 def _mapped(company: str) -> tuple[dict[str, list[int]], dict[int, str]]:
@@ -263,6 +276,18 @@ def reason_text(code: object, _: Callable[[str], str]) -> str:
 				"Another project in Kimai has this project number already. The sync sends it once all the same, and Kimai "
 				"takes it only where it allows duplicate numbers. Otherwise change or empty the number of the other "
 				"project in Kimai; the next run then replaces the number Kimai holds for this one."
+			)
+		case project_fields.NUMBER_REFUSED:
+			return _(
+				"Another project in Kimai has this project number, and Kimai refused it for this one before. Change or "
+				"empty the number of the other project in Kimai; the next run then replaces the number Kimai holds for "
+				"this one."
+			)
+		case project_fields.NUMBER_WAITS:
+			return _(
+				'Another project in Kimai has this project number already, and "Change in Kimai" is off, so the sync does '
+				"not send it. Once the switch is on it sends the number once, and Kimai takes it only where it allows "
+				"duplicate numbers."
 			)
 		case project_fields.ORDER_NUMBER_TOO_LONG:
 			return _(

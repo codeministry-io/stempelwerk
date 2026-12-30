@@ -1577,7 +1577,9 @@ def refused_before_fields(
 	return None
 
 
-def waits_before_fields(company: str, record: str, name: str, kimai_id: int) -> bool:
+def waits_before_fields(
+	company: str, record: str, name: str, kimai_id: int, customers: Callable[[], Iterable]
+) -> bool:
 	"""Whether a run ends at the name or the customer of a project that is mapped, because they changed and "Change in
 	Kimai" is off (`_update`), and so sends none of its fields. For a project `refused_before_fields` has no reason
 	against."""
@@ -1590,8 +1592,13 @@ def waits_before_fields(company: str, record: str, name: str, kimai_id: int) -> 
 	customer = frappe.db.get_value(rules.doctype_of(kind), record, "customer")
 	under = _kimai_ids_of(company, rules.Kind.CUSTOMER, customer)
 	if not under:
-		# The run brings the customer to Kimai first, and the project then belongs under another one.
-		return True
+		# The run brings the customer to Kimai first. That may be the one the project is under already.
+		doctype = rules.doctype_of(rules.Kind.CUSTOMER)
+		name_of_customer = frappe.db.get_value(doctype, customer, NAME_FIELDS[doctype])
+		found = _customer_found(company, name_of_customer, customers).kimai_id
+		if found is None:
+			return True
+		under = [found]
 	known = _known(company, kind, kimai_id)
 	parts = rules.parts(
 		rules.payload(kind, name, visible=True, customer=under[0]),
@@ -1616,15 +1623,21 @@ def _customer_can_go(company: str, customer: str, name: object, customers: Calla
 	refused = (REFUSED, RECORD_REFUSED, rules.fingerprint(payload))
 	if note and (note.state, note.error_code, note.sent_fingerprint) == refused:
 		return False
-	elsewhere = _customers_elsewhere(company)
-	found = rules.adoption(
-		payload.name,
-		[(listed.id, listed.name) for listed in customers() if listed.id not in elsewhere],
-		mapped=_mapped_ids(company, kind),
-	)
+	found = _customer_found(company, payload.name, customers)
 	if found.ambiguous:
 		return False
 	return found.kimai_id is not None or site.sync_action(company, settings_rules.SYNC_CREATE)
+
+
+def _customer_found(company: str, name: str, customers: Callable[[], Iterable]) -> rules.Adoption:
+	"""The customer of Kimai `_send` would take over for one of this name that has no mapping."""
+	kind = rules.Kind.CUSTOMER
+	elsewhere = _customers_elsewhere(company)
+	return rules.adoption(
+		rules.payload(kind, name, visible=True).name,
+		[(listed.id, listed.name) for listed in customers() if listed.id not in elsewhere],
+		mapped=_mapped_ids(company, kind),
+	)
 
 
 def _customer_unsent(company: str, customer: str) -> _Unsent:
