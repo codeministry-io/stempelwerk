@@ -7,6 +7,7 @@ from unittest.mock import patch
 import frappe
 import frappe.client
 from frappe.desk.form.save import savedocs
+from frappe.handler import run_doc_method
 
 from stempelwerk import api
 from stempelwerk.kimai import site
@@ -17,6 +18,7 @@ from stempelwerk.tests import site_data
 from stempelwerk.tests.shared_connections import SharedKimaiCase
 
 DOCTYPE = "Kimai Mapping"
+USER = "stempelwerk-map-one-company@example.com"
 ELSEWHERE = "belongs to a customer of another connection"
 
 
@@ -59,6 +61,30 @@ class SharedProjectMappingTest(SharedKimaiCase):
 			["name", "target"],
 			as_dict=True,
 		)
+
+	def test_no_request_has_the_kimai_of_a_company_asked_the_user_may_not_see(self):
+		"""Frappe judges the stored row of the name in a request and hands on the document of the request."""
+		frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": USER,
+				"first_name": "Invented One Company",
+				"send_welcome_email": 0,
+				"roles": [{"role": "Accounts Manager"}],
+			}
+		).insert(ignore_permissions=True)
+		frappe.get_doc(
+			{"doctype": "User Permission", "user": USER, "allow": "Company", "for_value": self.a.company}
+		).insert(ignore_permissions=True)
+		mine = self.row(self.a.kimai_project).name
+		self.addCleanup(frappe.set_user, "Administrator")
+		frappe.set_user(USER)
+
+		forged = {**self.values(999), "name": mine, "__islocal": 1, "company": self.b.company}
+		with self.assertRaises(frappe.PermissionError):
+			run_doc_method("invented", docs=frappe.as_json(forged))
+
+		self.assertEqual(self.kimai.requests, [])
 
 	def by_map(self, kimai_id: int, target: str):
 		return api.map(company=self.a.company, kind="Project", kimai_id=str(kimai_id), target=target)

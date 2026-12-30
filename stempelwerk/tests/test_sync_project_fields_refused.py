@@ -610,6 +610,31 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 
 		self.assertEqual(self.held(project).end, theirs)
 
+	def test_switching_one_group_on_forgets_nothing_of_another_that_is_off(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		self.run_a()
+		sent = self.new_project("Invented Sent Project", expected_end_date=END)
+		self.a.kimai.add_project("Invented Other Project", number=sent)
+		owing = self.new_project("Invented Owing Project", expected_start_date=date(2027, 3, 1))
+		frappe.db.set_value("Project", owing, "expected_end_date", date(2027, 2, 1))
+		self.assertEqual(self.run_a().failed, 2)
+		theirs = date(2027, 6, 30)
+		self.a.kimai.client().change_project_fields(self.held(sent).id, {"end": theirs})
+		self.a.kimai.permissions.discard("time_project")
+
+		self.off(Group.PERIOD)
+		self.on(Group.HOURS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		self.save(owing, expected_end_date=date(2027, 4, 30))
+		self.on(Group.PERIOD)
+		self.run_a()
+
+		self.assertEqual(self.held(sent).end, theirs)
+		self.assertEqual(
+			(self.held(owing).start, self.held(owing).end), (date(2027, 3, 1), date(2027, 4, 30))
+		)
+
 	def test_a_number_kimai_refused_for_another_reason_is_not_told_as_taken(self):
 		self.a.kimai.duplicate_numbers = True
 		self.a.kimai.add_project("Invented Other Project", number=self.a.project)

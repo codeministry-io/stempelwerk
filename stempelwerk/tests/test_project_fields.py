@@ -761,6 +761,17 @@ def test_a_group_that_is_off_keeps_what_was_sent_and_what_is_owed_of_it():
 	assert done == Sent(whole)
 
 
+def test_what_counts_anew_leaves_out_the_groups_that_are_off():
+	whole = digests(LONG, Group)
+	sent = Sent(whole, frozenset({Field.NUMBER}), True, frozenset({Field.START, Field.NUMBER}), True)
+
+	assert str(sent.anew(Group)) == project_fields.CREATED
+	hours = sent.anew([Group.HOURS])
+	assert (hours.groups, set(hours.off)) == ({}, {Group.PERIOD, Group.NUMBERS})
+	assert (hours.created, hours.owed, hours.taken) == (True, {Field.START, Field.NUMBER}, True)
+	assert hours.due(wanted(LONG, [Group.HOURS])) == {Field.TIME_BUDGET, Field.BUDGET_TYPE}
+
+
 def test_the_type_of_the_hours_is_owed_with_them():
 	sent = Sent(digests(SOURCE, [Group.HOURS]), created=True, owed=frozenset({Field.TIME_BUDGET}))
 

@@ -266,6 +266,23 @@ class ProjectFieldSwitchesTest(TwoConnectionsCase):
 			frappe.db.rollback(save_point="invented_case")
 			self.a.kimai.base_url, self.a.kimai.token = address, token
 
+	def test_what_was_sent_counts_no_more_where_nothing_proves_the_kimai_to_be_the_same(self):
+		"""Every value of a project is held against the Kimai there once a group goes on again, switched on now or not."""
+		sent = "created;taken;waiting=number;owed=number;numbers=1;off.period=2"
+		mine = {"company": self.a.company, "kind": "Project"}
+		name = self.a.kimai.customers[IDS["customer"]].name
+		for known, kept in ((name, sent), (None, None)):
+			with self.subTest(known=known):
+				frappe.db.set_value(MAPPING, {"kind": "Project"}, "sent_fields_fingerprint", sent)
+				self.name_mapped_customer(known)
+				self.move()
+				self.assertEqual(frappe.db.get_value(MAPPING, mine, "sent_fields_fingerprint"), kept)
+				self.assertEqual(self.sent(self.b), sent)
+		frappe.db.set_value(MAPPING, mine, "sent_fields_fingerprint", sent)
+		frappe.db.set_value(CONNECTION, self.a.company, "kimai_url", None)
+		self.change(self.a, kimai_url=self.a.kimai.base_url, api_token=self.a.kimai.token)
+		self.assertIsNone(frappe.db.get_value(MAPPING, mine, "sent_fields_fingerprint"))
+
 	def test_a_move_that_has_nothing_to_switch_off_says_nothing_of_it(self):
 		self.move()
 		self.assertNotIn("switched off", str(frappe.get_message_log()))

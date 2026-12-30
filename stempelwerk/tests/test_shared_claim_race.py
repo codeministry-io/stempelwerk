@@ -246,6 +246,38 @@ class SharedClaimRaceTest(SharedKimaiCase):
 		)
 		self.assertEqual(len(self.mapped(self.a, "Customer", customer)), 1)
 
+	def test_a_hidden_customer_taken_over_ahead_is_told_when_its_project_or_its_show_fails(self):
+		for number, call in enumerate(("create_project", "set_customer_visible")):
+			with self.subTest(call):
+				name = f"Invented Hidden Customer {number} Ltd"
+				kimai_id = self.kimai.add_customer(name, visible=False)
+				customer = site_data.customer(name)
+				project = site_data.project(
+					f"Invented Project Of Hidden {number}", customer=customer, company=self.a.company
+				)
+				self.change(self.a, sync_projects=1)
+				self.release(self.a, "Customer", customer)
+				self.release(self.a, "Project", project)
+				frappe.db.delete(ITEM, {"company": self.a.company})
+				hooks.note(self.a.company, "Project", project)
+				frappe.db.commit()
+
+				with patch.object(KimaiClient, call, side_effect=RuntimeError("invented")):
+					result = self.sync(self.a)
+
+				self.assertEqual(
+					[(one.kind, one.result) for one in result.outcomes],
+					[("Customer", "adopted"), ("Project", "failed")],
+				)
+				self.assertEqual(self.mapped(self.a, "Customer", customer), [kimai_id])
+				hidden = frappe.db.get_value(
+					"Kimai Mapping",
+					{"company": self.a.company, "kind": "Customer", "target": customer},
+					"hidden_in_kimai",
+				)
+				self.assertEqual(bool(hidden), not self.kimai.customers[kimai_id].visible)
+				frappe.db.rollback()
+
 	def test_a_deadlock_the_run_loses_ends_one_record_and_not_the_run(self):
 		"""The database takes the whole transaction of the loser back, and its savepoints with it."""
 		locked = "select name from tabCompany where name = %s for update"
