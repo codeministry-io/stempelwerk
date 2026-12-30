@@ -131,7 +131,7 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 			try:
 				targets[about] = project_fields.wanted(sources[record], groups), held
 				now[about] = project_fields.digests(sources[record], groups)
-				sent[about] = _sent(stored.get(ids[0]), may_change)
+				sent[about] = _sent(stored.get(ids[0]), groups, may_change)
 			except rules.SyncRuleError as error:
 				reason = error.code
 		if reason:
@@ -203,10 +203,10 @@ def _released(company: str) -> dict:
 	return {row.name: row for row in rows}
 
 
-def _sent(stored: str | None, may_change: bool) -> project_fields.Sent:
+def _sent(stored: str | None, groups: set[Group], may_change: bool) -> project_fields.Sent:
 	"""What counts as sent once the group is on: with "Change in Kimai" on nothing does, and with it off only what the
 	sync still owes a project it created is known (mapping.site.forget_fields_sent)."""
-	sent = project_fields.Sent.read(stored)
+	sent = project_fields.Sent.read(stored).for_groups(groups)
 	return sent if sent.created and not may_change else project_fields.Sent()
 
 

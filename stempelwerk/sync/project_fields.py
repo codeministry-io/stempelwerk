@@ -102,6 +102,7 @@ KIMAI_DECIDES = (TIME_RIGHT_MISSING, NUMBER_TAKEN)
 # What a mapping holds of a project the sync created in Kimai and has sent none of these fields yet (`Sent`).
 CREATED = "created"
 _TAKEN = "taken"
+_OFF = "off."
 # How much of the checksum of a group a mapping keeps: enough to tell a change, and short enough for the three groups
 # and the fields that wait to fit the 140 characters of the field.
 _DIGEST = 16
@@ -363,18 +364,21 @@ class Sent:
 	change first. `created` says that the sync created the project and still owes it something: what never went belongs
 	to the create, whatever "Change in Kimai" says (`due`). `owed` names those fields; without it, as in a mapping from
 	before 0.4.2, they are the ones that wait. `taken` says that Kimai refused the number that waits; without it the
-	number was only seen at another project, and Kimai is still to be asked."""
+	number was only seen at another project, and Kimai is still to be asked. `off` holds the checksums of the groups that
+	are switched off, so that one that goes on again is known as it was (`for_groups`)."""
 
 	groups: Mapping[Group, str] = field(default_factory=dict)
 	waiting: frozenset[Field] = frozenset()
 	created: bool = False
 	owed: frozenset[Field] = frozenset()
 	taken: bool = False
+	off: Mapping[Group, str] = field(default_factory=dict)
 
 	@classmethod
 	def read(cls, stored: str | None) -> Sent:
 		"""A text the app did not write says that nothing was sent, and the project is held against Kimai anew."""
 		created, taken, named, groups = False, False, {"waiting": frozenset(), "owed": frozenset()}, {}
+		off = {}
 		names = {group.value for group in Group}
 		fields = {one.value for one in Field}
 		for part in (stored or "").split(";"):
@@ -387,7 +391,9 @@ class Sent:
 				named[name] = frozenset(Field(one) for one in value.split(",") if one in fields)
 			elif name in names and value:
 				groups[Group(name)] = value
-		return cls(groups, named["waiting"], created, named["owed"], taken)
+			elif name.removeprefix(_OFF) in names and value:
+				off[Group(name.removeprefix(_OFF))] = value
+		return cls(groups, named["waiting"], created, named["owed"], taken, off)
 
 	def __str__(self) -> str:
 		parts = [CREATED] if self.created else []
@@ -397,7 +403,36 @@ class Sent:
 			parts.append("waiting=" + ",".join(sorted(self.waiting)))
 		if self.owed:
 			parts.append("owed=" + ",".join(sorted(self.owed)))
-		return ";".join([*parts, *(f"{group.value}={value}" for group, value in self.groups.items())])
+		parts += [f"{group.value}={value}" for group, value in self.groups.items()]
+		return ";".join([*parts, *(f"{_OFF}{group.value}={value}" for group, value in self.off.items())])
+
+	def for_groups(self, on: Collection[Group]) -> Sent:
+		"""The same, given the groups that are switched on now."""
+		known = {**self.off, **self.groups}
+		return replace(
+			self,
+			groups={group: value for group, value in known.items() if group in on},
+			off={group: value for group, value in known.items() if group not in on},
+		)
+
+	def renewed(
+		self, groups: Mapping[Group, str], waiting: Iterable[Field], owed: Iterable[Field], *, taken: bool
+	) -> Sent:
+		"""What is kept after a run, given the checksums of the groups that are on, the fields of theirs that wait or are
+		owed, and whether Kimai refused the number. What is known of the groups that are off stays."""
+		never = (self.owed or self.waiting) if self.created else ()
+		waiting = {*waiting, *(field for field in self.waiting if field.group not in groups)}
+		owed = {*owed, *(field for field in never if field.group not in groups)}
+		if Group.NUMBERS not in groups:
+			taken = self.taken
+		return Sent(
+			groups,
+			frozenset(waiting),
+			bool(owed),
+			frozenset(owed),
+			taken and Field.NUMBER in waiting,
+			self.off,
+		)
 
 	def covers(self, wanted: Mapping[Group, str]) -> bool:
 		"""Whether every group of `wanted` was sent as it is now; a group that was sent and is off since counts for
@@ -410,6 +445,9 @@ class Sent:
 		if not self.created:
 			return frozenset()
 		never = self.owed or self.waiting
+		if Field.TIME_BUDGET in never:
+			# Without hours the type is no wanted field, so nothing says of it that it is owed.
+			never |= {Field.BUDGET_TYPE}
 		return frozenset(
 			field for field, _ in target.values if field in never or field.group not in self.groups
 		)
