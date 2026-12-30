@@ -16,9 +16,10 @@ also keeps the released customers, projects and activity types in Kimai, so the 
 > themes and with the keyboard alone. The master data sync and its reconciliation are built and tested the same way;
 > their dialogs were not driven in a browser by the tests. **Version 0.4.0 was the first to run against a real Kimai,
 > 2.78.0, on a single productive site.** Version 0.4.1 was tried on a copy of a site against a Kimai 2.78.0 with
-> invented entries: the migration, the fetch, the export mark, and the period and the hours of a project. The numbers
-> of a project and two connections were not part of that. Try it on a site made for testing before you let it near
-> real data.
+> invented entries: the migration, the fetch, the export mark, and the period and the hours of a project. Version 0.4.2
+> was tried on a copy as well, with the update, the fetch, the period and the hours of a project, a draft invoice and
+> the way back to 0.4.1, and runs on that productive site. The numbers of a project, two connections and a move to a new
+> Kimai address have not been tried like that. Try it on a site made for testing before you let it near real data.
 
 ## Essentials
 
