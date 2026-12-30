@@ -24,7 +24,7 @@ function section(doc = {}, state = {}) {
 }
 
 function change(values = {}) {
-	return { record: "PROJ-0001", name: "Invented Bridge", kimai_id: 7, field: "start", old: null, new: null, clears: false, ...values };
+	return { record: "PROJ-0001", name: "Invented Bridge", kimai_id: 7, field: "start", old: null, new: null, clears: false, waits: false, ...values };
 }
 
 function blocked(values = {}) {
@@ -271,8 +271,52 @@ test("the plan says when the values wait and how many projects Kimai does not ho
 	expect(dialog.lines).toEqual([
 		"Nothing changes in Kimai now.",
 		"Change in Kimai is switched off in the section Master data sync. Kimai gets these values only once it is on.",
-		"Released projects that are not in Kimai yet: 2. They get the values as soon as the sync creates them there or takes over a project of the same name.",
+		"Released projects that are not in Kimai yet: 2. Those the sync creates there get the values at once. Where it takes over a project of the same name, they go only once Change in Kimai is on.",
 	]);
+});
+
+test("with the switch on a project that is not in Kimai yet gets the values however it comes there", async () => {
+	const { dialog } = await open(plan({ uncreated: 2 }));
+
+	expect(dialog.lines).toContain(
+		"Released projects that are not in Kimai yet: 2. They get the values as soon as the sync creates them there or takes over a project of the same name."
+	);
+});
+
+test("values that wait for the switch stand apart from those the next run sends", async () => {
+	const { dialog } = await open(
+		plan({
+			projects: 2,
+			waits: true,
+			changes: [
+				change({ record: "P-2", name: "Invented Tunnel", field: "end", old: "2027-01-31", clears: true, waits: true }),
+				change({ new: "2026-12-01" }),
+				change({ record: "P-2", name: "Invented Tunnel", new: "2026-12-02", waits: true }),
+			],
+		})
+	);
+
+	expect(dialog.lines).toEqual([
+		"Values that change in Kimai: 3, in 2 of 2 projects.",
+		"Change in Kimai is switched off in the section Master data sync. With the next run Kimai gets only what a project the sync created there did not get yet, 1 of these values. The others go once it is on.",
+		"Changed in Kimai (1)",
+		"Project", "Field", "Value in Kimai", "From ERPNext",
+		"Invented Bridge (PROJ-0001)", "Start", "(empty)", "01.12.2026",
+		"Waits for Change in Kimai (2)",
+		"Project", "Field", "Value in Kimai", "From ERPNext",
+		"Invented Tunnel (P-2)", "End", "31.01.2027", "will be cleared",
+		"Start", "(empty)", "02.12.2026",
+	]);
+});
+
+test("where every value waits the plan says so once and keeps its tables", async () => {
+	const { dialog } = await open(plan({ waits: true, changes: [change({ new: "2026-12-01", waits: true })] }));
+
+	expect(dialog.lines).toContain(
+		"Change in Kimai is switched off in the section Master data sync. Kimai gets these values only once it is on."
+	);
+	expect(dialog.lines).toContain("Changed in Kimai (1)");
+	expect(dialog.lines.join()).not.toContain("Waits for");
 });
 
 test("a field that waits for Kimai is shown with what Kimai holds, and dates that may move are announced", async () => {

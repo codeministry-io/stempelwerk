@@ -14,7 +14,7 @@ What Kimai takes was read at Kimai 2.78.0 (docs/kimai.md, "The period, the hours
 import hashlib
 import json
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -94,6 +94,9 @@ TIME_RIGHT_MISSING = "time_right_missing"
 NUMBER_TOO_LONG = "number_too_long"
 NUMBER_CHARACTERS = "number_characters"
 NUMBER_TAKEN = "number_taken"
+# What the plan says instead of NUMBER_TAKEN of a number the next run does not send (project_fields_plan).
+NUMBER_REFUSED = "number_refused"
+NUMBER_WAITS = "number_waits"
 ORDER_NUMBER_TOO_LONG = "order_number_too_long"
 ORDER_OF_OTHER_COMPANY = "order_of_other_company"
 # The reasons that end once something changes in Kimai, and not in ERPNext.
@@ -101,6 +104,8 @@ KIMAI_DECIDES = (TIME_RIGHT_MISSING, NUMBER_TAKEN)
 
 # What a mapping holds of a project the sync created in Kimai and has sent none of these fields yet (`Sent`).
 CREATED = "created"
+_TAKEN = "taken"
+_OFF = "off."
 # How much of the checksum of a group a mapping keeps: enough to tell a change, and short enough for the three groups
 # and the fields that wait to fit the 140 characters of the field.
 _DIGEST = 16
@@ -165,6 +170,12 @@ class Wanted:
 		)
 		return hashlib.sha256(canonical.encode()).hexdigest()
 
+	@property
+	def number_mark(self) -> str:
+		"""A short checksum of the number of the project, for `Sent.taken`; empty while the numbers are off."""
+		number = dict(self.values).get(Field.NUMBER)
+		return hashlib.sha256(number.encode()).hexdigest()[:8] if number else ""
+
 
 @dataclass(frozen=True, slots=True)
 class Change:
@@ -197,34 +208,50 @@ class Plan:
 	"""What becomes of the wanted fields of one project: `allowed` are the values Kimai can take, `changes` those of
 	them Kimai does not hold yet, and `blocked` the fields that cannot go. `kept` are the dates among the blocked ones
 	with the value Kimai holds: a request that names another date names them too, so that none moves (_PARTS). `beside`
-	says that a request names a date while Kimai holds one of a group that is off, which is never named and may move."""
+	says that a request names a date while Kimai holds one of a group that is off, which is never named and may move.
+	`taken` says that the number is among the changes although another project has it: only Kimai knows whether it allows
+	that, and it refuses every field of a request where it does not, so the number goes alone (`apart`)."""
 
 	allowed: tuple[tuple[Field, Value], ...]
 	changes: tuple[Change, ...]
 	blocked: tuple[Blocked, ...]
 	kept: tuple[tuple[Field, Value], ...] = ()
 	beside: bool = False
+	taken: bool = False
 
 	@property
 	def _named(self) -> dict[Field, Value]:
-		"""What a request may name: every date as soon as one of them changes, and none otherwise."""
+		"""What a request may name: every date as soon as one of them changes, and none otherwise; no number that is
+		taken."""
+		named = dict(self.allowed)
+		if self.taken:
+			del named[Field.NUMBER]
 		if any(change.field in _PARTS[0] for change in self.changes):
-			return dict(self.allowed) | dict(self.kept)
-		return {field: value for field, value in self.allowed if field not in _PARTS[0]}
+			return named | dict(self.kept)
+		return {field: value for field, value in named.items() if field not in _PARTS[0]}
+
+	@property
+	def _changed(self) -> set[Field]:
+		return {change.field for change in self.changes} - set(self.apart)
 
 	@property
 	def send(self) -> dict[Field, Value]:
 		"""The fields of the one request, for `KimaiClient.change_project_fields`; empty when Kimai holds everything
 		already and no request is needed. As soon as one field differs, every allowed one is named, but the dates
 		only when one of them differs, and then all of them (_PARTS)."""
-		return self._named if self.changes else {}
+		return self._named if self._changed else {}
+
+	@property
+	def apart(self) -> dict[Field, Value]:
+		"""The number that is taken, for a request of its own after the others; empty where there is none."""
+		return {Field.NUMBER: dict(self.allowed)[Field.NUMBER]} if self.taken else {}
 
 	@property
 	def parts(self) -> tuple[dict[Field, Value], ...]:
 		"""The same fields in requests of their own, for the case that Kimai refused `send`: Kimai takes all fields of
 		a request or none, so one refused field would keep the others away. A part Kimai holds already is left out."""
 		named = self._named
-		changed = {change.field for change in self.changes}
+		changed = self._changed
 		return tuple(
 			{field: named[field] for field in part if field in named}
 			for part in _PARTS
@@ -269,12 +296,24 @@ def numbers_held(projects: Iterable[KimaiProjectRecord]) -> dict[str, set[int]]:
 	return found
 
 
-def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collection[int]]) -> Plan:
+def plan(
+	target: Wanted,
+	held: KimaiProjectRecord,
+	numbers: Mapping[str, Collection[int]],
+	*,
+	ask_taken: bool = False,
+) -> Plan:
 	"""What of the wanted fields goes to Kimai, given the project as Kimai holds it and the numbers its projects have
 	(`numbers_held`). The same for what a person is shown beforehand and for the run. After a request the answer of
-	Kimai can be held against the same wanted fields: a change that is left is one Kimai did not store."""
+	Kimai can be held against the same wanted fields: a change that is left is one Kimai did not store.
+
+	A number another project has cannot go, unless `ask_taken` says that Kimai was not asked for it yet: then it is a
+	change like the others, and Kimai decides (Plan.taken)."""
 	values = dict(target.values)
 	reasons = {field: _reason(field, values, held, numbers) for field in values}
+	taken = ask_taken and reasons.get(Field.NUMBER) == NUMBER_TAKEN
+	if taken:
+		reasons[Field.NUMBER] = None
 	if target.foreign_order:
 		reasons |= dict.fromkeys((Field.ORDER_NUMBER, Field.ORDER_DATE), ORDER_OF_OTHER_COMPANY)
 	allowed = tuple((field, value) for field, value in values.items() if reasons[field] is None)
@@ -292,15 +331,19 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 		kept=tuple((field, _held(held, field)) for field in _PARTS[0] if reasons.get(field) is not None),
 		beside=any(change.field in _PARTS[0] for change in changes)
 		and any(field not in values and _held(held, field) is not None for field in _PARTS[0]),
+		taken=taken,
 	)
 
 
 def plans[Key](
-	targets: Mapping[Key, tuple[Wanted, KimaiProjectRecord]], records: Iterable[KimaiProjectRecord]
+	targets: Mapping[Key, tuple[Wanted, KimaiProjectRecord]],
+	records: Iterable[KimaiProjectRecord],
+	goes: Callable[[Key, Change], bool] = lambda _key, _change: True,
 ) -> dict[Key, Plan]:
 	"""The plan of each project of a run that sends them all, given what Kimai holds of each and all `records` of its
 	list. A number that one project gives away is free for the next one, in the same run or the one after it, so it is
-	no reason to call the next one taken: what is shown beforehand would miss a value that is replaced."""
+	no reason to call the next one taken: what is shown beforehand would miss a value that is replaced. `goes` leaves out a change
+	that does not go for now: its project keeps the number it has."""
 	stands = {record.id: record for record in records}
 	found = {
 		key: plan(target, held, numbers_held(stands.values())) for key, (target, held) in targets.items()
@@ -308,7 +351,7 @@ def plans[Key](
 	while True:
 		for key, (_target, held) in targets.items():
 			for change in found[key].changes:
-				if change.field is Field.NUMBER:
+				if change.field is Field.NUMBER and goes(key, change):
 					stands[held.id] = replace(held, number=change.new)
 		numbers = numbers_held(stands.values())
 		freed = {
@@ -327,39 +370,112 @@ class Sent:
 	"""What the mapping of a project keeps of these fields, as the text `str` writes and `read` reads. `groups` holds the
 	checksum of what was sent of each group (`digests`); each group has its own, so what happens to the fields of a
 	group that is off says nothing about the others. `waiting` are the fields that were left out because Kimai has to
-	change first. `created` says that the sync created the project and owes it the fields since: they belong to the
-	create."""
+	change first. `created` says that the sync created the project and still owes it something: what never went belongs
+	to the create, whatever "Change in Kimai" says (`due`). `owed` names those fields; a text without that part, from
+	before 0.4.2, means the ones that wait. `taken` is the mark of the number Kimai refused (`Wanted.number_mark`),
+	empty while Kimai was asked for none: another one was only seen at another project, and Kimai is still to be asked
+	for it. `off` holds the checksums of the groups that are switched off, so that one that goes on again is known as it
+	was (`for_groups`)."""
 
 	groups: Mapping[Group, str] = field(default_factory=dict)
 	waiting: frozenset[Field] = frozenset()
 	created: bool = False
+	owed: frozenset[Field] = frozenset()
+	taken: str = ""
+	off: Mapping[Group, str] = field(default_factory=dict)
 
 	@classmethod
 	def read(cls, stored: str | None) -> Sent:
 		"""A text the app did not write says that nothing was sent, and the project is held against Kimai anew."""
-		created, waiting, groups = False, frozenset(), {}
+		created, taken, named, groups = False, "", {}, {}
+		off = {}
 		names = {group.value for group in Group}
 		fields = {one.value for one in Field}
 		for part in (stored or "").split(";"):
 			name, _, value = part.partition("=")
 			if part == CREATED:
 				created = True
-			elif name == "waiting":
-				waiting = frozenset(Field(one) for one in value.split(",") if one in fields)
+			elif name == _TAKEN:
+				taken = value
+			elif name in ("waiting", "owed"):
+				named[name] = frozenset(Field(one) for one in value.split(",") if one in fields)
 			elif name in names and value:
 				groups[Group(name)] = value
-		return cls(groups, waiting, created)
+			elif name.removeprefix(_OFF) in names and value:
+				off[Group(name.removeprefix(_OFF))] = value
+		waiting = named.get("waiting", frozenset())
+		return cls(
+			groups, waiting, created, named.get("owed", waiting if created else frozenset()), taken, off
+		)
 
 	def __str__(self) -> str:
 		parts = [CREATED] if self.created else []
+		if self.taken:
+			parts.append(f"{_TAKEN}={self.taken}")
 		if self.waiting:
 			parts.append("waiting=" + ",".join(sorted(self.waiting)))
-		return ";".join([*parts, *(f"{group.value}={value}" for group, value in self.groups.items())])
+		if self.owed or (self.created and self.waiting):
+			# Also when nothing is owed, or what waits would count as owed.
+			parts.append("owed=" + ",".join(sorted(self.owed)))
+		parts += [f"{group.value}={value}" for group, value in self.groups.items()]
+		return ";".join([*parts, *(f"{_OFF}{group.value}={value}" for group, value in self.off.items())])
+
+	def for_groups(self, on: Collection[Group]) -> Sent:
+		"""The same, given the groups that are switched on now."""
+		known = {**self.off, **self.groups}
+		return replace(
+			self,
+			groups={group: value for group, value in known.items() if group in on},
+			off={group: value for group, value in known.items() if group not in on},
+		)
+
+	def anew(self, on: Collection[Group]) -> Sent:
+		"""What is left when every value of the groups that are on is to be held against Kimai again: that the sync created
+		the project, and what is known of the groups that are off."""
+		waiting = frozenset(field for field in self.waiting if field.group not in on)
+		return Sent(
+			waiting=waiting,
+			created=self.created,
+			owed=frozenset(field for field in self.owed if field.group not in on),
+			taken=self.taken if Field.NUMBER in waiting else "",
+			off=self.for_groups(on).off,
+		)
+
+	def renewed(
+		self, groups: Mapping[Group, str], waiting: Iterable[Field], owed: Iterable[Field], *, taken: str
+	) -> Sent:
+		"""What is kept after a run, given the checksums of the groups that are on, the fields of theirs that wait or are
+		owed, and the mark of the number Kimai refused. What is known of the groups that are off stays."""
+		waiting = {*waiting, *(field for field in self.waiting if field.group not in groups)}
+		owed = {*owed, *(field for field in self.owed if field.group not in groups)}
+		if Group.NUMBERS not in groups:
+			taken = self.taken
+		return Sent(
+			groups,
+			frozenset(waiting),
+			bool(owed),
+			frozenset(owed),
+			taken if Field.NUMBER in waiting else "",
+			self.off,
+		)
 
 	def covers(self, wanted: Mapping[Group, str]) -> bool:
 		"""Whether every group of `wanted` was sent as it is now; a group that was sent and is off since counts for
 		nothing."""
 		return all(self.groups.get(group) == value for group, value in wanted.items())
+
+	def due(self, target: Wanted) -> frozenset[Field]:
+		"""The wanted fields that belong to the create of the project, because none of them ever went; none for a project
+		that was there before, or that has everything."""
+		if not self.created:
+			return frozenset()
+		never = self.owed
+		if Field.TIME_BUDGET in never:
+			# Without hours the type is no wanted field, so nothing says of it that it is owed.
+			never |= {Field.BUDGET_TYPE}
+		return frozenset(
+			field for field, _ in target.values if field in never or field.group not in self.groups
+		)
 
 
 def digests(source: Source, groups: Iterable[Group]) -> dict[Group, str]:
@@ -372,9 +488,10 @@ def still_due(found: Plan, waited: Collection[Field]) -> Plan:
 	change in Kimai or for their group: only these go, and only these go on waiting. Everything else was sent, and a value
 	a person changed in Kimai since stays until ERPNext has another one, a date also in a request that names another."""
 	olds = {change.field: change.old for change in found.changes}
+	changes = tuple(change for change in found.changes if change.field in waited)
 	return Plan(
 		allowed=tuple((field, value) for field, value in found.allowed if field in waited),
-		changes=tuple(change for change in found.changes if change.field in waited),
+		changes=changes,
 		blocked=tuple(one for one in found.blocked if one.field in waited or one.reason not in KIMAI_DECIDES),
 		kept=found.kept
 		+ tuple(
@@ -382,6 +499,47 @@ def still_due(found: Plan, waited: Collection[Field]) -> Plan:
 			for field, value in found.allowed
 			if field in _PARTS[0] and field not in waited
 		),
+		beside=found.beside and any(change.field in _PARTS[0] for change in changes),
+		taken=found.taken and Field.NUMBER in waited,
+	)
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+	"""What the next run does with the fields of a project: `plan` goes, `waits` are the changes that go only with
+	"Change in Kimai" on, and `looked` are the fields that were held against Kimai at all."""
+
+	plan: Plan
+	waits: tuple[Change, ...]
+	looked: frozenset[Field]
+
+
+def next_step(found: Plan, target: Wanted, now: Mapping[Group, str], sent: Sent, may_change: bool) -> Step:
+	"""The next step for a project, given the plan of all its fields, the checksums they have `now` (`digests`), what was
+	`sent` before and whether "Change in Kimai" is on. The run asks it, and the plan a person is shown.
+
+	With the switch off only what the create still owes goes. What was sent before and is as it was then is left alone,
+	also where a person changed it in Kimai since; what was changed in ERPNext waits."""
+	fields = frozenset(field for field, _ in target.values)
+	due = sent.due(target)
+	if sent.covers(now):
+		looked = sent.waiting & fields
+	elif may_change or not due:
+		looked = fields
+	else:
+		looked = frozenset(
+			field
+			for field in fields
+			if field in sent.waiting or sent.groups.get(field.group) != now[field.group]
+		)
+	if looked != fields:
+		found = still_due(found, looked)
+	if may_change:
+		return Step(found, (), looked)
+	return Step(
+		replace(still_due(found, due), blocked=found.blocked),
+		tuple(change for change in found.changes if change.field not in due),
+		looked,
 	)
 
 

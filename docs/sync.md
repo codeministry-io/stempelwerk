@@ -176,7 +176,10 @@ sources are in [kimai.md](kimai.md#what-the-master-data-sync-needs).
    of Kimai needs its customer; inside a kind the notes that send a record before the ones that hide one, by the
    name of the record (`in_order` in `rules.py`, `_notes` in `run.py`). Each note is worked in a savepoint and
    committed on its own, so the mapping of a record Kimai holds is durable before the next record is sent, and a
-   note that fails takes nothing back but its own writes.
+   note that fails takes nothing back but its own writes. One commit comes earlier: a customer that is entered in the
+   list of a shared Kimai is durable before the run asks Kimai for more, its project for instance, since the lock on the
+   connections would otherwise keep a person from saving one (`_keep` in `run.py`,
+   `stempelwerk/tests/test_shared_claim_race.py`).
 6. **The note goes when its record is in Kimai.** It is deleted in the transaction that writes the mapping. A note
    whose record was saved again while the run was sending it stays for the next run, by the count of its saves
    (`_forget_note` in `run.py`, `stempelwerk/tests/test_sync_no_duplicates.py`).
@@ -259,7 +262,8 @@ ERPNext is emptied in Kimai (`stempelwerk/tests/test_sync_project_fields_win.py`
 not watched: it is replaced with the next change of one of these fields in ERPNext. The type of the budget stays when
 the hours are empty, since Kimai uses it for a budget of money as well. Only a submitted Sales Order counts; the fields
 of a draft or a cancelled one are empty. An order of another company than that of the project sends nothing and
-changes nothing in Kimai: ERPNext offers only orders of the same company in the form, but takes any. Hours are sent
+changes nothing in Kimai, and a change of it notes no project of another company: ERPNext offers only orders of the same
+company in the form, but takes any. Hours are sent
 to the minute, half a minute and more rounded up.
 
 **Switching on** is a step of its own on the tab "Master data sync", for the System Manager alone, since a tick saved
@@ -269,8 +273,12 @@ which value stands there and which one comes, the ones that are emptied first, a
 shown as well, since the run holds them against Kimai again too. Projects Kimai hides because they are out of use are
 left out: the run sends them no field. A project the run would refuse before its fields, for its name or for a customer
 it could not bring to Kimai, is named with the reason instead of a change. A number that another project of the plan
-gives away counts as free. One that is taken otherwise goes by itself once it is free in Kimai, so the plan shows what
-Kimai holds there now. It also counts the projects that hold a date of a group that is off, since Kimai may show that
+gives away counts as free. One that is taken otherwise is sent once and else goes by itself once it is free in Kimai, so
+the plan shows what Kimai holds there now, and says so where Kimai refused this number before or where it waits for
+"Change in Kimai". With "Change in Kimai" off each value says whether it waits for that switch
+or goes with the next run, because the sync still owes it to a project it created (`next_step` in `project_fields.py`,
+which the run asks as well). A project whose own name or customer changed waits with all its values, since the run ends
+at that change (`waits_before_fields` in `run.py`). It also counts the projects that hold a date of a group that is off, since Kimai may show that
 one a day off afterwards (docs/kimai.md). "Switch on and send" switches the group on for exactly this plan and notes
 every released project; when anything changed in ERPNext, in Kimai or in the connection since, it switches nothing on
 and asks to look again. No other way switches a group on: a save of the form, REST and an import are refused
@@ -284,14 +292,20 @@ those Kimai holds, without a plan. So look at the dates and numbers in ERPNext b
 beside that of the record: while those of the groups that are on are the ones of the values in ERPNext, nothing is asked
 and nothing is sent. Submitting, changing or
 cancelling a Sales Order notes its projects, and the scheduled run compares the checksum with ERPNext for changes that
-came without an event. With "Change in Kimai" off the fields of a project that is in Kimai already wait; one the sync
-created gets them, also when that takes a later run. After a reconciliation created a project, they follow with the next
+came without an event. With "Change in Kimai" off the fields of a project that is in Kimai already wait. One the sync
+created gets each field that never went or that Kimai did not store, also when that takes a later run or a correction
+in ERPNext; a value that went
+and is changed later waits like any other. The row names the fields that are still owed,
+and keeps them and the checksum of a group that is switched off, so that switching it on again changes nothing about it. After a reconciliation created a project, they follow with the next
 scheduled run.
 
 **A field that cannot go holds nothing else back.** The app leaves it out of the request, and where Kimai refuses all
 fields together it sends them once more in parts: the dates, the hours, the project number, the order number. Each
 reason is written into the sync log once ([below](#about-a-field-of-a-project)). Where a field waits for a change in
-Kimai, a right or a number that is taken, every run looks again and then sends this field alone. The dates
+Kimai, a right or a number that is taken, every run looks again and then sends this field alone.
+A number another project has is sent once in a request of its own, after the other fields: Kimai's API does not say
+whether it allows duplicate numbers, so Kimai decides. When it refuses, the row keeps a checksum of that
+number, which is not sent again while the other project has it; another number is sent once like the first. The dates
 always go together, because
 Kimai keeps one time zone for all dates of a project. A date a person keeps there for a group that is off can shift by a
 day when the user of the token has another time zone than that person.
@@ -566,7 +580,7 @@ listed, until they are renamed, mapped by hand or taken out of use.
 |---|---|---|---|
 | `sync_plan` | POST | `company` | `plan`, the checksum that names the plan (SHA-256 over every row of it, `Plan.digest` in `reconcile_rules.py`); `writes`, how many records a confirmation maps or creates, which are the rows of `map` and `create`; `remaining`, how many more records to map or to create wait for the plans after it; `kinds`, per kind `takes_part` and the lists `map`, `create` and `open`, each with at most 100 rows, `<list>_total` with the rows left out counted in, and `<list>_more`. A project to map or to create names the Kimai customer it goes under as `kimai_customer`, which is empty while the plan creates that customer; the dialog shows it. It writes nothing, on the site or in Kimai. It is a POST although it only reads: it sends the stored token to Kimai, as "Check Connection" does, and no link may start that. |
 | `sync_confirm` | POST | `company`, and `plan`, the checksum of the plan on the screen | `status`: `done`, `stale` or `busy`; `mapped`, `created`, `failed`; `stopped` and `message` when it ended early; `failures`, the failed records with code and sentence, cut at 100. |
-| `project_fields_plan` | POST | `company`, `group` (`period`, `hours` or `numbers`) | `plan`, the checksum that names the plan; `projects`, how many were compared, `changed`, `unchanged`, `values`, `cleared`; `uncreated`, the released projects Kimai does not hold yet; `waits`, whether "Change in Kimai" is off; `dates_beside`, how many projects hold a date of a group that is off, which may move; `changes`, each with the project, `field`, `old`, `new` and `clears`; `blocked`, each with `reason`, `text` and `held`, what Kimai holds where the run replaces it once something changes there. It writes nothing. |
+| `project_fields_plan` | POST | `company`, `group` (`period`, `hours` or `numbers`) | `plan`, the checksum that names the plan; `projects`, how many were compared, `changed`, `unchanged`, `values`, `cleared`; `uncreated`, the released projects Kimai does not hold yet; `waits`, whether "Change in Kimai" is off; `dates_beside`, how many projects hold a date of a group that is off, which may move; `changes`, each with the project, `field`, `old`, `new`, `clears` and `waits`, whether it goes only with "Change in Kimai" on; `blocked`, each with `reason`, `text` and `held`, what Kimai holds where the run replaces it once something changes there. It writes nothing. |
 | `project_fields_on` | POST | `company`, `group`, `plan` | `status`: `done` or `stale`; `noted`, how many projects the next run looks at; `message`. |
 | `project_fields_off` | POST | `company`, `group` | `was_on`. Kimai is not asked. |
 | `sync_now` | POST | `company` | `queued`, `job`: queues the run a save queues, unless one is queued or running already. `noted`: how many notes the connection holds at that moment. A run works the notes off and leaves a record in the Kimai Sync Log only when it had something to do, so the form says after "Sync master data now" how many records wait, or that none does and the run will leave no record. |
@@ -736,7 +750,7 @@ The project itself is in Kimai as it should be; only the named field did not go.
 | `time_right_missing` | The user of the token may not see or change the hours of the project in Kimai. | Give its role the permission `time_project`; the next run sends the hours. |
 | `number_too_long` | The project number has more than the 10 characters Kimai allows. | Rename the project, or switch the numbers off. |
 | `number_characters` | The project number holds `<`, `>`, `"` or `=`. | Rename the project. |
-| `number_taken` | Another project in Kimai has this number. | Give that one another number in Kimai; the next run sends it. |
+| `number_taken` | Another project in Kimai has this number, and Kimai refused it for this one. | Give that one another number in Kimai; the next run sends it. |
 | `order_number_too_long` | The order number has more than the 50 characters Kimai allows. | Shorten it in the Sales Order. |
 | `order_of_other_company` | The sales order of the project belongs to another company, so its number and its date do not go. | Choose an order of the project's company, or none. |
 | `project_value_unreadable` | A value of the project or its order cannot be read with certainty, so none of the fields goes. | Enter the value again and save. |
@@ -787,6 +801,8 @@ The project itself is in Kimai as it should be; only the named field did not go.
   well (`record_refused`).
 - **A field Kimai refused by itself is tried again only with the next change in ERPNext,** for instance a number that a
   project has which the token cannot see.
+- **Duplicate numbers allowed in Kimai later are not noticed.** A number Kimai refused before goes once the other project
+  gives it up, when the project in ERPNext gets another number, or after the numbers were switched off and on again in the connection while "Change in Kimai" is on.
 - **A change of a name that came without a save is not noticed.** The scheduled run compares the visibility alone.
 - **A mapping blocks the delete in ERPNext while its kind is switched off.** The app removes the rows of a deleted
   record only for a kind that goes to Kimai; otherwise Frappe refuses the delete for the link, as it did before the

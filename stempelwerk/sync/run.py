@@ -300,6 +300,10 @@ class _State:
 	# The outcomes of the customers that the note at hand sent ahead of its project, and the customers this run
 	# could not send, which no project of the run tries again.
 	along: list = field(default_factory=list)
+	# How many of `along` are durable already, whatever becomes of the note at hand (`_keep`).
+	kept: int = 0
+	# Whether the note at hand took the lock on the connections to a shared Kimai (`_claim_customer`).
+	claimed: bool = False
 	failed_customers: set = field(default_factory=set)
 	# How many notes in a row Kimai refused each call for a missing permission (rules.refusals_in_a_row), by the
 	# kind and the call; the calls it refused for the note at hand (`_describe`); and the calls, by the kind as
@@ -612,7 +616,7 @@ def _customers_elsewhere(company: str) -> set[int]:
 	return (others | set(mapped)) - own
 
 
-def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
+def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> bool:
 	"""Name a customer this connection created or took over in a shared Kimai, or while it has a list, as one of its own, so that its time
 	entries are imported here and by no other company. The connection counts as changed, so a form a person has open
 	cannot save the customer away unseen.
@@ -620,7 +624,8 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	The connections to this Kimai and their lists are read under a lock, as a save of the form reads them
 	(KimaiConnection._check_taken), so that a person who names the customer elsewhere at this moment either comes
 	first or finds it taken. The lock is not waited for: the save that holds it wants the row of this connection
-	next, and two that wait for each other end in a deadlock. Whoever comes second here gives way (`_Contested`)."""
+	next, and two that wait for each other end in a deadlock. Whoever comes second here gives way (`_Contested`).
+	Answers whether the lock was taken, which lasts until the commit (`_keep`)."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_connection_customer.kimai_connection_customer import (
@@ -630,7 +635,7 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	own = site.customers_of([company])
 	if kimai_id in own or not (own or site.siblings(company)):
 		# Alone with its Kimai a connection needs no list; one it has must be whole when a second one joins.
-		return
+		return False
 	instance = frappe.db.get_value(site.CONNECTION, company, "instance_id")
 	try:
 		connections = frappe.db.get_values(
@@ -643,7 +648,7 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 		# where innodb_snapshot_isolation is on (error 1020).
 		raise _Contested from None
 	if kimai_id in own:
-		return
+		return True
 	if kimai_id in others:
 		raise _Contested
 	row = frappe.get_doc(
@@ -660,6 +665,7 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	row.flags[SYNC_WRITES] = True
 	row.insert(ignore_permissions=True)
 	frappe.db.set_value(site.CONNECTION, company, "modified", frappe.utils.now())
+	return True
 
 
 def lock_seconds() -> int:
@@ -886,7 +892,11 @@ def run(company: str, outcomes: list[Outcome] | None = None) -> Result:
 				break
 			state.taken.add(note.name)
 			state.fields = None
-			outcome = _work_guarded(state, note)
+			try:
+				outcome = _work_guarded(state, note)
+			except site.queue_timeout():
+				outcomes.extend(state.along)
+				raise
 			# A customer sent ahead of its project stands before the project, as it was sent.
 			done = [*state.along, outcome]
 			state.along.clear()
@@ -977,26 +987,23 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	import frappe
 	from frappe import _
 
+	state.kept, state.claimed = 0, False
 	frappe.db.savepoint(_SAVEPOINT)
 	try:
 		outcome = (work or _work)(state, note)
 	except site.queue_timeout():
 		# The job's time is up: what this note wrote is taken back, the run ends here, and `run_locked` writes
 		# the record of the run and frees the lock.
-		_take_back()
+		_take_back(state)
 		raise
 	except _Contested:
 		# Nothing is mapped, and the note stays: the next run sees whose the customer is.
-		_take_back()
-		state.along.clear()
+		_take_back(state)
 		return Outcome(
 			note.kind, note.record, FAILED, CUSTOMER_CONTESTED, sync_result.record_text(CUSTOMER_CONTESTED, _)
 		)
 	except Exception:
-		_take_back()
-		# The mapping of a customer sent ahead went with the savepoint; Kimai holds the customer, and the next
-		# run takes it over by its name.
-		state.along.clear()
+		_take_back(state)
 		# A refused save leaves its messages behind; they belong to no request of a person.
 		frappe.clear_messages()
 		_log_error(state.company)
@@ -1006,11 +1013,13 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	return outcome
 
 
-def _take_back() -> None:
-	"""Undo what the note at hand wrote. A deadlock this run lost took the whole transaction back already, and the
+def _take_back(state: _State) -> None:
+	"""Undo what the note at hand wrote, and forget what was to be told of it; a customer sent ahead of its project
+	is durable by then and stays (`_keep`). A deadlock this run lost took the whole transaction back already, and the
 	savepoint with it; the notes before were committed."""
 	import frappe
 
+	del state.along[state.kept :]
 	try:
 		frappe.db.rollback(save_point=_SAVEPOINT)
 	except frappe.db.OperationalError:
@@ -1024,6 +1033,22 @@ def _commit() -> None:
 
 	if not frappe.in_test:
 		frappe.db.commit()  # nosemgrep: frappe-manual-commit -- see the docstring
+
+
+def _keep(state: _State) -> None:
+	"""Make durable what the note at hand did so far, before it asks Kimai for more. A customer that goes to a shared
+	Kimai is claimed under a lock on every connection to it (`_claim_customer`); held during the next request, it
+	would keep a person from saving one of them for as long as Kimai takes to answer. Without that lock nothing is
+	held, and the note stays whole."""
+	import frappe
+
+	if not state.claimed:
+		return
+	frappe.db.release_savepoint(_SAVEPOINT)
+	_commit()
+	frappe.db.savepoint(_SAVEPOINT)
+	# The note counts as claimed until its end, so that what comes later of the customer is kept as well.
+	state.kept = len(state.along)
 
 
 def _work(state: _State, note) -> Outcome:
@@ -1417,6 +1442,7 @@ def _customer_in_kimai(state: _State, customer: str) -> int | _Unsent:
 	if sent.result != SKIPPED:
 		state.along.append(sent)
 	if sent.result in (CREATED, ADOPTED):
+		_keep(state)
 		return _kimai_ids_of(state.company, rules.Kind.CUSTOMER, customer)[0]
 	return _customer_unsent(state.company, customer)
 
@@ -1509,8 +1535,8 @@ def refused_before_fields(
 	its period, its hours and its numbers, as the code of the refusal; None when it would come to them. For the plan a
 	person confirms (stempelwerk.sync.project_fields_plan): nothing is sent or written here, and `customers` reads the
 	customers of Kimai only for a project whose customer has no mapping yet. It follows `_work`
-	and `_update`. That "Change in Kimai" is off is said by the plan as a whole, and what Kimai answers to a change of
-	the project that was never sent cannot be known."""
+	and `_update`. A change that "Change in Kimai" holds back is no refusal here (`waits_before_fields`), and what Kimai
+	answers to a change of the project that was never sent cannot be known."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
@@ -1551,6 +1577,39 @@ def refused_before_fields(
 	return None
 
 
+def waits_before_fields(
+	company: str, record: str, name: str, kimai_id: int, customers: Callable[[], Iterable]
+) -> bool:
+	"""Whether a run ends at the name or the customer of a project that is mapped, because they changed and "Change in
+	Kimai" is off (`_update`), and so sends none of its fields. For a project `refused_before_fields` has no reason
+	against."""
+	import frappe
+
+	kind = rules.Kind.PROJECT
+	update = site.sync_action(company, settings_rules.SYNC_UPDATE)
+	if update:
+		return False
+	customer = frappe.db.get_value(rules.doctype_of(kind), record, "customer")
+	under = _kimai_ids_of(company, rules.Kind.CUSTOMER, customer)
+	if not under:
+		# The run brings the customer to Kimai first. That may be the one the project is under already.
+		doctype = rules.doctype_of(rules.Kind.CUSTOMER)
+		name_of_customer = frappe.db.get_value(doctype, customer, NAME_FIELDS[doctype])
+		found = _customer_found(company, name_of_customer, customers).kimai_id
+		if found is None:
+			return True
+		under = [found]
+	known = _known(company, kind, kimai_id)
+	parts = rules.parts(
+		rules.payload(kind, name, visible=True, customer=under[0]),
+		known=known.sent_fingerprint,
+		hidden=bool(known.hidden_in_kimai),
+		update=update,
+		hide=site.sync_action(company, settings_rules.SYNC_HIDE),
+	)
+	return parts.off == rules.UPDATE_SWITCHED_OFF
+
+
 def _customer_can_go(company: str, customer: str, name: object, customers: Callable[[], Iterable]) -> bool:
 	"""Whether `_send` would take over or create a released customer without a mapping, as far as it can be told without
 	sending it."""
@@ -1564,15 +1623,21 @@ def _customer_can_go(company: str, customer: str, name: object, customers: Calla
 	refused = (REFUSED, RECORD_REFUSED, rules.fingerprint(payload))
 	if note and (note.state, note.error_code, note.sent_fingerprint) == refused:
 		return False
-	elsewhere = _customers_elsewhere(company)
-	found = rules.adoption(
-		payload.name,
-		[(listed.id, listed.name) for listed in customers() if listed.id not in elsewhere],
-		mapped=_mapped_ids(company, kind),
-	)
+	found = _customer_found(company, payload.name, customers)
 	if found.ambiguous:
 		return False
 	return found.kimai_id is not None or site.sync_action(company, settings_rules.SYNC_CREATE)
+
+
+def _customer_found(company: str, name: str, customers: Callable[[], Iterable]) -> rules.Adoption:
+	"""The customer of Kimai `_send` would take over for one of this name that has no mapping."""
+	kind = rules.Kind.CUSTOMER
+	elsewhere = _customers_elsewhere(company)
+	return rules.adoption(
+		rules.payload(kind, name, visible=True).name,
+		[(listed.id, listed.name) for listed in customers() if listed.id not in elsewhere],
+		mapped=_mapped_ids(company, kind),
+	)
 
 
 def _customer_unsent(company: str, customer: str) -> _Unsent:
@@ -1687,16 +1752,23 @@ def _send(
 	# fingerprint of what Kimai holds.
 	mapping_site.write_synced(state.company, kind, held.id, held.name, record)
 	if kind == rules.Kind.CUSTOMER:
-		_claim_customer(state.company, held.id, held.name)
+		state.claimed = _claim_customer(state.company, held.id, held.name)
 	mapping_site.note_sent(
 		state.company, kind, held.id, held.name, _held(kind, held), hidden=not held.visible
 	)
 	if kind == rules.Kind.PROJECT and result == CREATED and site.project_field_groups(state.company):
 		mapping_site.note_fields_sent(state.company, held.id, project_fields.CREATED)
+	ahead = kind == rules.Kind.CUSTOMER and show and not held.visible
+	if ahead:
+		# The show below asks Kimai. Should it end the note, the customer is told all the same.
+		state.along.append(Outcome(kind, record, result))
+		_keep(state)
 	# A record taken over while Kimai hides it is shown at once: the record of ERPNext is in use, or it would not
 	# be sent. Where that does not happen its note stays, and the next run goes the way of a mapped record, which
 	# shows it or says why not.
 	in_line = bool(held.visible) or (show and _show(state, kind, held.id))
+	if ahead:
+		state.along.pop()
 	if note and not show:
 		_forget_note(note)
 	elif note and in_line:
@@ -1722,8 +1794,8 @@ def _fields(state: _State, note) -> Outcome:
 
 	Nothing is asked while the mapping holds the fingerprint of the fields as they are in ERPNext. Otherwise the list
 	of Kimai, read once per run, says what differs, and nothing is sent when nothing does. With "Change in Kimai" off
-	the fields of a project that was there before wait like a changed name; one the sync created gets them, in this run
-	or a later one, as they belong to the create (`project_fields.Sent.created`).
+	the fields of a project that was there before wait like a changed name; one the sync created gets those that never
+	went, in this run or a later one, as they belong to the create (`project_fields.Sent.due`).
 
 	A field that cannot go is left out of the request and told once, the rest is sent (`_send_fields`). The note then
 	stays, refused, with a checksum of what the rules hold back, so that it is told again only when that is another
@@ -1748,13 +1820,14 @@ def _fields(state: _State, note) -> Outcome:
 		digests = project_fields.digests(source, groups)
 	except rules.SyncRuleError as error:
 		return _refuse(state.company, kind, record, note, error.code, {"source": repr(source)})
-	sent = project_fields.Sent.read(mapping_site.fields_sent(state.company, kimai_id))
+	stored = project_fields.Sent.read(mapping_site.fields_sent(state.company, kimai_id))
+	sent = stored.for_groups(groups)
 	settled = sent.covers(digests)
 	waited = sent.waiting.intersection(dict(target.values))
-	if settled and (sent.groups != digests or waited != sent.waiting):
-		# A group was switched off since. What is left was sent as it is, and what the note says may be about the
-		# other one.
-		sent = project_fields.Sent(digests, waited, sent.created and bool(waited))
+	due = sent.due(target)
+	if settled and sent != stored:
+		# A group was switched off since, or on again. What is on was sent as it is, and what the note says may be about
+		# the other one.
 		mapping_site.note_fields_sent(state.company, kimai_id, str(sent))
 		if not waited:
 			_forget_note(note)
@@ -1764,23 +1837,19 @@ def _fields(state: _State, note) -> Outcome:
 			return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
 		_forget_note(note)
 		return Outcome(kind, record, SKIPPED, UNCHANGED)
-	# What changed in ERPNext after the fields of a new project were sent is a change like any other.
-	unchanged = {group: value for group, value in digests.items() if group in sent.groups}
-	created = sent.created and sent.covers(unchanged)
 	may_change = site.sync_action(state.company, settings_rules.SYNC_UPDATE)
-	# What is left to send of a project whose fields went before: what waited and, for one the sync created, a group
-	# that went on since. Everything else counts as sent, unless it changed or is held against Kimai anew.
-	owed = settled or (created and bool(sent.groups) and not may_change)
-	added = {field for field, _value in target.values if field.group not in sent.groups}
 
-	def planned():
-		found = project_fields.plan(target, held, numbers)
-		return project_fields.still_due(found, waited | added) if owed else found
+	# Whether Kimai refused this very number before, and not the one the project had then.
+	refused = bool(sent.taken) and sent.taken == target.number_mark
+
+	def planned(sent, taken: bool):
+		found = project_fields.plan(target, held, numbers, ask_taken=not taken)
+		return project_fields.next_step(found, target, digests, sent, may_change)
 
 	fingerprint = target.fingerprint
 	about = {"kimai_id": kimai_id, "fields": fingerprint}
 	gone = rules.refusal_fingerprint(kind, KIMAI_RECORD_GONE, about)
-	held_back = not created and not may_change
+	held_back = not due and not may_change
 	off = rules.refusal_fingerprint(kind, FIELDS_SWITCHED_OFF, about)
 	if held_back and (note.state, note.error_code, note.sent_fingerprint) == (
 		REFUSED,
@@ -1797,19 +1866,15 @@ def _fields(state: _State, note) -> Outcome:
 			# without a change in ERPNext.
 			return _refuse(state.company, kind, record, note, KIMAI_RECORD_GONE, about)
 		numbers = project_fields.numbers_held(_listed(state, kind))
-		plan = planned()
-		blocked = rules.refusal_fingerprint(
-			kind,
-			FIELD_REFUSED,
-			{"blocked": [(one.field, str(one.value), one.reason) for one in plan.blocked]},
-		)
-		told = note.state == REFUSED and note.error_code in _FIELD_CODES and note.sent_fingerprint == blocked
-		if settled and told:
-			# What waited for Kimai still does, and the rest was sent before.
+		step = planned(sent, refused)
+		plan = step.plan
+		blocked, told = _said_of_fields(note, step)
+		if told and (step.waits or (settled and not plan.changes)):
+			# What waited for Kimai or for the switch still does, and the rest was sent before or refused as it is.
 			return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
+		if step.waits and held_back:
+			return _refuse(state.company, kind, record, note, FIELDS_SWITCHED_OFF, about)
 		if plan.changes:
-			if held_back:
-				return _refuse(state.company, kind, record, note, FIELDS_SWITCHED_OFF, about)
 			if _left(state, kind):
 				return _left_out(kind, record)
 			held = _send_fields(state, kimai_id, record, plan, refusals)
@@ -1822,21 +1887,43 @@ def _fields(state: _State, note) -> Outcome:
 	except _NotConfigured as error:
 		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 
-	failed = [] if told else [(one.reason, None) for one in plan.blocked]
+	number = project_fields.Field.NUMBER
+	taken = refused
+	if plan.taken and any(number in fields and number in error.fields for fields, error in refusals):
+		# Asked, Kimai allows no second project of this number. It waits, and Kimai is not asked again.
+		taken = True
+		refusals = [one for one in refusals if number not in one[0]]
+	after = planned(sent, taken)
+	cannot = after.plan.blocked
+	named = {field for fields, _error in refusals for field in fields}
+	lost = [one.field for one in after.plan.changes if one.field not in named]
+	switched = {one.field for one in step.waits}
+	waiting = {one.field for one in cannot if one.reason in project_fields.KIMAI_DECIDES}
+	# What the create still owes: what this run did not look at, what could not go and what Kimai did not store.
+	owed = due & ((due - step.looked) | {one.field for one in cannot} | named | set(lost))
+	# A group with a value that waits for the switch keeps the checksum it had, so that it counts as changed.
+	stands = digests | {field.group: sent.groups[field.group] for field in switched}
+	kept = sent.renewed(
+		stands, waiting | (switched & sent.waiting), owed, taken=target.number_mark if taken else ""
+	)
+	mapping_site.note_fields_sent(state.company, kimai_id, str(kept))
+	# What the next run finds when nothing changes until then.
+	blocked, told = _said_of_fields(note, planned(kept, taken))
+	failed = [] if told else [(one.reason, None) for one in cannot]
 	failed += [
 		(FIELD_REFUSED, sync_result.fields_refused_text(fields, error.detail, _))
 		for fields, error in refusals
 	]
-	named = {field for fields, _error in refusals for field in fields}
-	lost = [one.field for one in planned().changes if one.field not in named]
 	if lost:
 		failed.append((FIELD_NOT_STORED, sync_result.fields_not_stored_text(lost, _)))
-	waiting = frozenset(one.field for one in plan.blocked if one.reason in project_fields.KIMAI_DECIDES)
-	mapping_site.note_fields_sent(
-		state.company, kimai_id, str(project_fields.Sent(digests, waiting, created and bool(waiting)))
-	)
-	codes = [one.reason for one in plan.blocked] + [code for code, _text in failed]
-	if codes:
+	if switched and not told:
+		failed.append((FIELDS_SWITCHED_OFF, None))
+	codes = [one.reason for one in cannot] + [code for code, _text in failed]
+	if switched and not owed:
+		# Nothing goes any more before the switch is on, and no run asks Kimai until then.
+		_mark(state.company, kind, record, note, REFUSED, FIELDS_SWITCHED_OFF, off)
+	elif codes or switched:
+		codes = codes or [FIELDS_SWITCHED_OFF]
 		_mark(state.company, kind, record, note, REFUSED, codes[0], blocked)
 	else:
 		_forget_note(note)
@@ -1847,12 +1934,31 @@ def _fields(state: _State, note) -> Outcome:
 	)
 	if state.along:
 		return state.along.pop()
-	return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED if codes else UNCHANGED)
+	return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED if codes or switched else UNCHANGED)
+
+
+def _said_of_fields(note, step) -> tuple[str, bool]:
+	"""The checksum of what a note says of the fields that do not go, and whether the note says that already."""
+	from stempelwerk.stempelwerk.doctype.kimai_sync_item.kimai_sync_item import REFUSED
+
+	said = {"blocked": [(one.field, str(one.value), one.reason) for one in step.plan.blocked]}
+	if step.waits:
+		said["waits"] = [(one.field, str(one.new)) for one in step.waits]
+		# The group of what waits counts as changed, so what Kimai refused or did not keep would be sent by every run.
+		said["undone"] = [(one.field, str(one.new)) for one in step.plan.changes]
+	fingerprint = rules.refusal_fingerprint(rules.Kind.PROJECT, FIELD_REFUSED, said)
+	told = (
+		note.state == REFUSED
+		and note.error_code in (*_FIELD_CODES, FIELDS_SWITCHED_OFF)
+		and note.sent_fingerprint == fingerprint
+	)
+	return fingerprint, told
 
 
 def _send_fields(state: _State, kimai_id: int, record: str, plan, refusals: list):
 	"""Send the fields of a project that may go, and answer the project as Kimai holds it then. Kimai takes all fields
-	of a request or none, so after a refusal each part goes alone (Plan.parts); the parts Kimai refuses even so are
+	of a request or none, so after a refusal each part goes alone (Plan.parts), as a number another project has does from
+	the start (Plan.apart); the parts Kimai refuses even so are
 	added to `refusals`, each with its fields and the answer. What Kimai took is counted once as a change of the
 	project (`_State.along`), also when a later part ends at an outage."""
 	client, kind = _client(state), rules.Kind.PROJECT
@@ -1872,11 +1978,11 @@ def _send_fields(state: _State, kimai_id: int, record: str, plan, refusals: list
 	if len(parts) > 1:
 		try:
 			send(plan.send)
-			return held
+			parts = ()
 		except KimaiError as error:
 			if error.code is not ErrorCode.RECORD_REFUSED:
 				raise
-	for part in parts:
+	for part in (*parts, *([plan.apart] if plan.apart else [])):
 		try:
 			send(part)
 		except KimaiError as error:

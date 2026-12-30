@@ -409,6 +409,8 @@ class PlanTest(ProjectFieldsCase):
 				"NUMBER_TOO_LONG",
 				"NUMBER_CHARACTERS",
 				"NUMBER_TAKEN",
+				"NUMBER_REFUSED",
+				"NUMBER_WAITS",
 				"ORDER_NUMBER_TOO_LONG",
 				"ORDER_OF_OTHER_COMPANY",
 				"VALUE_UNREADABLE",
@@ -448,6 +450,167 @@ class PlanTest(ProjectFieldsCase):
 		answer = self.plan()
 
 		self.assertEqual((answer["waits"], answer["values"]), (True, 1))
+		self.assertEqual([row["waits"] for row in answer["changes"]], [True])
+
+	def test_with_change_in_kimai_off_the_plan_tells_what_waits_from_what_the_next_run_sends(self):
+		self.on("period", self.plan()["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		created, _none = self.project(
+			"Invented Created Website",
+			mapped=False,
+			expected_start_date="2026-12-10",
+			expected_end_date="2026-12-01",
+			stempelwerk_hours_budget=2,
+		)
+		hooks.note(self.company, "Project", created)
+		run.run_locked(self.company)
+		frappe.db.set_value("Project", created, "expected_end_date", "2026-12-31")
+		old, old_id = self.project(
+			"Invented Old Website", expected_start_date="2026-12-01", stempelwerk_hours_budget=3
+		)
+		created_id = frappe.db.get_value(MAPPING, {"kind": "Project", "target": created}, "kimai_id")
+
+		answer = self.plan("hours")
+
+		self.assertEqual(
+			sorted((row["record"], row["field"], row["waits"]) for row in answer["changes"]),
+			sorted(
+				[
+					(created, "start", False),
+					(created, "end", False),
+					(created, "timeBudget", False),
+					(old, "start", True),
+					(old, "timeBudget", True),
+				]
+			),
+		)
+		self.assertTrue(answer["waits"])
+		self.on("hours", answer["plan"])
+		run.run_locked(self.company)
+		held = {one.id: one for one in self.kimai.client().projects()}
+		self.assertEqual(
+			[
+				(str(held[one].start), str(held[one].end), held[one].time_budget)
+				for one in (created_id, old_id)
+			],
+			[("2026-12-10", "2026-12-31", 7200), ("None", "None", 0)],
+		)
+
+	def test_nothing_of_a_project_goes_next_whose_name_or_customer_waits_for_change_in_kimai(self):
+		"""The run refuses the change of the project itself and does not come to its fields."""
+		self.on("period", self.plan()["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		mapped = site_data.customer("Invented Next Customer Ltd")
+		self.map("Customer", self.kimai.add_customer("Invented Next Customer Ltd"), mapped)
+		unknown = site_data.customer("Invented Unknown Customer Ltd")
+		changes = {
+			"Invented Renamed Website": {"project_name": "Invented Website With Another Name"},
+			"Invented Moved Website": {"customer": mapped},
+			"Invented Website Of An Unknown Customer": {"customer": unknown},
+			"Invented Same Website": {},
+		}
+		records = {}
+		for name in changes:
+			records[name], _none = self.project(
+				name, mapped=False, expected_start_date="2026-12-10", expected_end_date="2026-12-01"
+			)
+			hooks.note(self.company, "Project", records[name])
+		run.run_locked(self.company)
+		for name, values in changes.items():
+			frappe.db.set_value("Project", records[name], {"expected_end_date": "2026-12-31", **values})
+
+		answer = self.plan("hours")
+
+		same = records["Invented Same Website"]
+		self.assertEqual(
+			sorted((row["record"], row["field"], row["waits"]) for row in answer["changes"]),
+			sorted((one, field, one != same) for one in records.values() for field in ("start", "end")),
+		)
+		self.on("hours", answer["plan"])
+		run.run_locked(self.company)
+		held = {one.id: str(one.end) for one in self.kimai.client().projects()}
+		ids = {
+			one: frappe.db.get_value(MAPPING, {"kind": "Project", "target": one}, "kimai_id")
+			for one in records.values()
+		}
+		self.assertEqual(
+			{one: held[ids[one]] for one in ids},
+			{one: "2026-12-31" if one == same else "None" for one in ids},
+		)
+
+	def test_a_project_whose_customer_is_found_again_by_its_name_goes_next(self):
+		"""Its mapping was deleted; the run takes over the customer the project is under already, so nothing changed."""
+		self.on("period", self.plan()["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		record, _none = self.project(
+			"Invented Website", mapped=False, expected_start_date="2026-12-10", expected_end_date="2026-12-01"
+		)
+		hooks.note(self.company, "Project", record)
+		run.run_locked(self.company)
+		frappe.db.set_value("Project", record, "expected_end_date", "2026-12-31")
+		frappe.db.delete(MAPPING, {"kind": "Customer", "target": self.customer})
+
+		answer = self.plan("hours")
+
+		self.assertEqual(
+			sorted((row["field"], row["waits"]) for row in answer["changes"]),
+			[("end", False), ("start", False)],
+		)
+		self.on("hours", answer["plan"])
+		run.run_locked(self.company)
+		kimai_id = frappe.db.get_value(MAPPING, {"kind": "Project", "target": record}, "kimai_id")
+		held = {one.id: str(one.end) for one in self.kimai.client().projects()}
+		self.assertEqual(held[kimai_id], "2026-12-31")
+
+	def test_the_plan_says_of_a_number_that_is_taken_whether_the_sync_still_sends_it(self):
+		self.on("numbers", self.plan("numbers")["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		created = {}
+		for name in ("Asked", "Renamed"):
+			created[name], _none = self.project(f"Invented {name} Website", mapped=False)
+			self.kimai.add_project(f"Invented Holder Of {name}", number=created[name])
+			hooks.note(self.company, "Project", created[name])
+		run.run_locked(self.company)
+		old, _old_id = self.project("Invented Old Website")
+		self.kimai.add_project("Invented Holder Of Old", number=old)
+		self.kimai.add_project("Invented Holder Of The New One", number="ZNV-9")
+		frappe.rename_doc("Project", created["Renamed"], "ZNV-9", force=True)
+
+		def told() -> dict:
+			return {row["record"]: (row["reason"], row["text"]) for row in self.plan("numbers")["blocked"]}
+
+		found = told()
+		self.assertEqual(
+			{record: reason for record, (reason, _text) in found.items()},
+			{created["Asked"]: "number_refused", "ZNV-9": "number_taken", old: "number_waits"},
+		)
+		self.assertIn("sends it once", found["ZNV-9"][1])
+		self.assertIn("refused", found[created["Asked"]][1])
+		self.assertIn("Change in Kimai", found[old][1])
+
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 1)
+		self.assertEqual({reason for reason, _text in told().values()}, {"number_taken"})
+
+	def test_a_number_that_only_a_waiting_project_gives_away_is_shown_as_taken(self):
+		"""The one that has it now keeps it until the switch is on, so the created project may not get it before."""
+		self.on("numbers", self.plan("numbers")["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		order = self.order("X" * 51)
+		created, _none = self.project("Invented Created Website", mapped=False, sales_order=order)
+		old, _old_id = self.project("Invented Old Website", held={"number": created})
+		hooks.note(self.company, "Project", created)
+		run.run_locked(self.company)
+		frappe.db.set_value("Sales Order", order, "po_no", "INV-7")
+
+		answer = self.plan("numbers")
+
+		self.assertEqual(
+			sorted((row["record"], row["field"], row["waits"]) for row in answer["changes"]),
+			sorted([(created, "orderNumber", False), (old, "number", True)]),
+		)
+		self.assertEqual(
+			[(row["record"], row["reason"]) for row in answer["blocked"]], [(created, "number_refused")]
+		)
 
 	def test_a_connection_that_sends_no_projects_has_no_plan(self):
 		self.switch()

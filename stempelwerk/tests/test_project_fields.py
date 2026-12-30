@@ -2,9 +2,11 @@
 project of ERPNext, whether that changed since it was sent, what cannot go and why, and what differs from what Kimai
 holds. All data is invented."""
 
+import json
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,7 @@ from stempelwerk.sync.project_fields import (
 	Sent,
 	Source,
 	digests,
+	next_step,
 	numbers_held,
 	plan,
 	plans,
@@ -29,6 +32,7 @@ from stempelwerk.sync.project_fields import (
 from stempelwerk.sync.rules import SyncRuleError
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 
+APP = Path(project_fields.__file__).parents[1]
 FIRST, LAST = date(2026, 3, 1), date(2026, 9, 30)
 SOURCE = Source(name="PROJ-0001", start=FIRST, end=LAST)
 
@@ -384,6 +388,19 @@ def test_the_plans_of_a_run_leave_everything_but_the_numbers_to_each_project():
 	assert plans({"one": (target, record)}, [record]) == {"one": plan(target, record, {})}
 
 
+def test_a_number_a_waiting_project_would_give_away_is_not_free_yet():
+	first, second = held(id=1, number="PROJ-0002"), held(id=2)
+	targets = {
+		"first": (wanted(Source("PROJ-0001"), [Group.NUMBERS]), first),
+		"second": (wanted(Source("PROJ-0002"), [Group.NUMBERS]), second),
+	}
+
+	found = plans(targets, [first, second], goes=lambda key, _change: key != "first")
+
+	assert [one.reason for one in found["second"].blocked] == [project_fields.NUMBER_TAKEN]
+	assert plans(targets, [first, second])["second"].blocked == ()
+
+
 @pytest.mark.parametrize("group", Group)
 def test_each_field_names_the_group_it_is_switched_on_with(group):
 	fields = dict(wanted(FULL, [group]).values)
@@ -495,6 +512,24 @@ def test_a_number_another_project_of_kimai_has_cannot_go():
 	)
 
 
+def test_a_number_that_is_taken_goes_in_a_request_of_its_own_when_kimai_is_to_decide():
+	"""Kimai does not say whether it allows duplicate numbers, and refuses every field of a request for one."""
+	target = wanted(FULL, Group)
+	numbers = numbers_held([held(id=201, number="PROJ-0001")])
+
+	outcome = plan(target, held(), numbers, ask_taken=True)
+
+	assert outcome.blocked == ()
+	assert outcome.apart == {Field.NUMBER: "PROJ-0001"}
+	assert set(outcome.send) == set(Field) - {Field.NUMBER}
+	assert {Field.NUMBER: "PROJ-0001"} not in outcome.parts
+	assert still_due(outcome, {Field.NUMBER}).apart == outcome.apart
+	assert still_due(outcome, {Field.START}).apart == {}
+	assert plan(target, held(), {}, ask_taken=True).apart == {}
+	alone = plan(wanted(ordered(None), [Group.NUMBERS]), held(), numbers, ask_taken=True)
+	assert (alone.send, alone.parts, alone.apart) == ({}, (), {Field.NUMBER: "PROJ-0001"})
+
+
 def test_a_number_two_projects_share_already_is_left_alone():
 	"""Kimai allows it with project.allow_duplicate_number; there is nothing to change and nothing to report."""
 	mine, other = held(number="PROJ-0001"), held(id=201, number="PROJ-0001")
@@ -594,21 +629,175 @@ def test_of_a_project_that_was_sent_only_the_fields_that_waited_go_later():
 	]
 
 
+# --- what goes next, with "Change in Kimai" on or off ---------------------------------------------------------------
+
+LONG = replace(FULL, order=Order(1, "X" * 51, ORDERED))
+FIXED = replace(FULL, order=Order(1, "PO 4711", LAST))
+
+
+def step(source: Source, sent: Sent, theirs, *, may_change: bool = False, groups=Group):
+	target = wanted(source, groups)
+	return next_step(plan(target, theirs, {}), target, digests(source, groups), sent, may_change)
+
+
+def fields_of(changes) -> list[Field]:
+	return [change.field for change in changes]
+
+
+def test_a_project_that_was_there_before_waits_for_the_switch_with_every_value():
+	after = step(FULL, Sent(), held())
+
+	assert (after.plan.changes, after.plan.send) == ((), {})
+	assert fields_of(after.waits) == [
+		change.field for change in plan(wanted(FULL, Group), held(), {}).changes
+	]
+	on = step(FULL, Sent(), held(), may_change=True)
+	assert (on.plan, on.waits) == (plan(wanted(FULL, Group), held(), {}), ())
+
+
+def test_a_created_project_gets_what_it_never_got_whatever_the_switch_says():
+	new = step(FULL, Sent(created=True), held())
+	assert (new.waits, set(new.plan.send)) == ((), set(Field))
+
+	# The order number was too long; it is shorter now, and the date of the order, which went, is another one.
+	sent = Sent(digests(LONG, Group), created=True, owed=frozenset({Field.ORDER_NUMBER}))
+	after = step(FIXED, sent, held(start=LAST, end=LAST, number="PROJ-0001", order_date=ORDERED))
+	assert after.plan.send == {Field.ORDER_NUMBER: "PO 4711"}
+	assert fields_of(after.waits) == [Field.ORDER_DATE]
+	# The period was sent as it is; what Kimai holds of it now is what a person made of it there.
+	assert after.looked == {Field.NUMBER, Field.ORDER_NUMBER, Field.ORDER_DATE}
+
+
+def test_a_group_that_went_on_since_belongs_to_the_create_while_something_of_it_is_owed():
+	sent = Sent(digests(LONG, [Group.NUMBERS]), created=True, owed=frozenset({Field.ORDER_NUMBER}))
+
+	assert sent.due(wanted(LONG, Group)) == {
+		Field.START,
+		Field.END,
+		Field.TIME_BUDGET,
+		Field.BUDGET_TYPE,
+		Field.ORDER_NUMBER,
+	}
+	assert Sent(digests(LONG, [Group.NUMBERS])).due(wanted(LONG, Group)) == set()
+
+
+def test_what_waited_in_a_mapping_of_an_earlier_version_is_owed_to_the_create():
+	sent = Sent.read("created;waiting=number;numbers=" + digests(FULL, Group)[Group.NUMBERS])
+
+	assert sent.due(wanted(FULL, [Group.NUMBERS])) == {Field.NUMBER}
+
+
+def test_what_waited_and_was_sent_before_waits_for_the_switch_once_kimai_changed():
+	"""The hours went with the create and were changed while the token had lost the right to them."""
+	everything = digests(LONG, Group)
+	sent = Sent(everything, frozenset({Field.TIME_BUDGET}), True, frozenset({Field.ORDER_NUMBER}))
+
+	after = step(LONG, sent, held(start=FIRST, end=LAST, order_date=ORDERED, budget_type="month"))
+
+	assert (after.plan.changes, fields_of(after.waits)) == ((), [Field.TIME_BUDGET])
+
+
+def test_a_date_that_waits_is_named_as_kimai_holds_it_and_one_beside_it_is_announced():
+	sent = Sent(digests(replace(FULL, end=FIRST), [Group.PERIOD]), created=True)
+	source = replace(FULL, end=LAST)
+	target = wanted(source, [Group.PERIOD, Group.NUMBERS])
+	found = plan(target, held(start=FIRST, end=FIRST), {})
+
+	after = next_step(found, target, digests(source, [Group.PERIOD, Group.NUMBERS]), sent, False)
+
+	assert after.plan.send[Field.END] == FIRST
+	assert fields_of(after.waits) == [Field.END]
+	period = plan(wanted(FULL, [Group.PERIOD]), held(order_date=ORDERED), {})
+	assert still_due(period, {Field.START}).beside
+	assert not still_due(period, set()).beside
+
+
 # --- what a mapping keeps -----------------------------------------------------------------------------------------
 
 
 def test_what_was_sent_is_kept_for_each_group_and_fits_the_field():
 	whole = digests(replace(SOURCE, hours=2, order=ORDER), Group)
+	mapping = json.loads((APP / "stempelwerk/doctype/kimai_mapping/kimai_mapping.json").read_text())
+	room = next(one for one in mapping["fields"] if one["fieldname"] == "sent_fields_fingerprint")["length"]
 	for sent in (
 		Sent(),
 		Sent(created=True),
 		Sent(digests(SOURCE, [Group.PERIOD])),
 		Sent(whole, frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}), True),
+		Sent(
+			whole,
+			frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}),
+			True,
+			frozenset(Field),
+			"0" * 8,
+		),
+		Sent({}, frozenset(Field), True, frozenset(Field), "0" * 8, whole),
 	):
 		assert Sent.read(str(sent)) == sent
-		assert len(str(sent)) <= 140
+		assert len(str(sent)) <= room
 	assert str(Sent()) == ""
 	assert str(Sent(created=True)) == project_fields.CREATED
+
+
+def test_a_group_that_is_off_keeps_what_was_sent_and_what_is_owed_of_it():
+	whole = digests(LONG, Group)
+	owed = frozenset({Field.START, Field.END, Field.ORDER_NUMBER})
+	sent = Sent(whole, frozenset({Field.NUMBER}), True, owed, "1")
+
+	some = sent.for_groups([Group.HOURS])
+
+	assert (some.groups, set(some.off)) == ({Group.HOURS: whole[Group.HOURS]}, {Group.PERIOD, Group.NUMBERS})
+	assert some.due(wanted(LONG, [Group.HOURS])) == set()
+	again = some.renewed(digests(LONG, [Group.HOURS]), set(), set(), taken="")
+	assert Sent.read(str(again)) == again
+	assert again.for_groups(Group) == sent
+	assert sent.for_groups(Group) == sent
+	# A mapping of an earlier version names no fields as owed; there the ones that wait are.
+	legacy = Sent.read("created;waiting=number;numbers=1;period=2").for_groups([Group.PERIOD])
+	kept = legacy.renewed({Group.PERIOD: "3"}, set(), set(), taken="")
+	assert (kept.created, kept.owed, kept.waiting) == (True, {Field.NUMBER}, {Field.NUMBER})
+	# What is on is judged anew.
+	done = sent.renewed(whole, set(), set(), taken="1")
+	assert done == Sent(whole)
+
+
+def test_what_counts_anew_leaves_out_the_groups_that_are_off():
+	whole = digests(LONG, Group)
+	sent = Sent(whole, frozenset({Field.NUMBER}), True, frozenset({Field.START, Field.NUMBER}), "1")
+
+	assert str(sent.anew(Group)) == project_fields.CREATED
+	hours = sent.anew([Group.HOURS])
+	assert (hours.groups, set(hours.off)) == ({}, {Group.PERIOD, Group.NUMBERS})
+	assert (hours.created, hours.owed, hours.taken) == (True, {Field.START, Field.NUMBER}, "1")
+	assert hours.due(wanted(LONG, [Group.HOURS])) == {Field.TIME_BUDGET, Field.BUDGET_TYPE}
+
+
+def test_what_waits_is_owed_only_where_the_mapping_says_so():
+	"""The hours went with the create and changed while the token had lost the right to them."""
+	hours = frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE})
+	sent = Sent(digests(LONG, Group), hours, True, frozenset({Field.ORDER_NUMBER}))
+
+	off = Sent.read(str(sent.anew([Group.NUMBERS])))
+	assert (off.waiting, off.owed) == (hours, set())
+	later = off.renewed(digests(LONG, [Group.NUMBERS]), set(), {Field.ORDER_NUMBER}, taken="")
+	assert later.for_groups([Group.HOURS]).due(wanted(LONG, [Group.HOURS])) == set()
+
+
+def test_a_refused_number_is_known_by_itself():
+	mark = wanted(SOURCE, Group).number_mark
+
+	assert len(mark) == 8
+	assert mark != wanted(replace(SOURCE, name="PROJ-0002"), Group).number_mark
+	assert wanted(SOURCE, [Group.PERIOD]).number_mark == ""
+
+
+def test_the_type_of_the_hours_is_owed_with_them():
+	sent = Sent(digests(SOURCE, [Group.HOURS]), created=True, owed=frozenset({Field.TIME_BUDGET}))
+
+	assert sent.due(wanted(replace(SOURCE, hours=3, monthly=True), [Group.HOURS])) == {
+		Field.TIME_BUDGET,
+		Field.BUDGET_TYPE,
+	}
 
 
 @pytest.mark.parametrize("stored", [None, "", "a" * 64, "waiting=invented", "other=1;waiting="])

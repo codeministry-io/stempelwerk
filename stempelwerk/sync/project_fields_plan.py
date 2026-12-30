@@ -98,14 +98,15 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 		frappe.throw(_('Switch "Sync released projects" on first: without it no project goes to Kimai.'))
 	groups = {group} | site.project_field_groups(company)
 	projects = _released(company)
-	mapped = _mapped(company)
+	may_change = site.sync_action(company, SYNC_UPDATE)
+	mapped, stored = _mapped(company)
 	sources = project_sources.sources(name for name in projects if name in mapped)
 	client = site.client(company)
 	records = {record.id: record for record in client.projects()}
 	customers = functools.cache(client.customers)
 	changes: list[ProjectFieldChange] = []
 	blocked: list[ProjectFieldBlocked] = []
-	targets = {}
+	targets, now, sent = {}, {}, {}
 	compared = uncreated = 0
 	for record, project in projects.items():
 		ids = mapped.get(record)
@@ -129,30 +130,52 @@ def _read(company: str, group: Group) -> ProjectFieldsPlan:
 		if not reason:
 			try:
 				targets[about] = project_fields.wanted(sources[record], groups), held
+				now[about] = project_fields.digests(sources[record], groups)
+				sent[about] = _sent(stored.get(ids[0]), groups, may_change)
+				if sent[about].created and run.waits_before_fields(company, *about, customers):
+					# The run does not come to what it owes the project, so all of it waits for the switch.
+					sent[about] = project_fields.Sent(taken=sent[about].taken)
 			except rules.SyncRuleError as error:
 				reason = error.code
 		if reason:
 			blocked.append(ProjectFieldBlocked(*about, None, None, reason, reason_text(reason, _)))
+	due = {about: sent[about].due(target) for about, (target, _held) in targets.items()}
 	plans = project_fields.plans(targets, records.values())
-	for about, plan in plans.items():
+	if not may_change:
+		# A number a waiting project gives away later is not free for one whose number goes now.
+		at_once = project_fields.plans(
+			targets, records.values(), goes=lambda about, change: change.field in due[about]
+		)
+		plans = {about: at_once[about] if due[about] else plan for about, plan in plans.items()}
+	steps = {
+		about: project_fields.next_step(plan, targets[about][0], now[about], sent[about], may_change)
+		for about, plan in plans.items()
+	}
+	for about, step in steps.items():
+		plan = step.plan
 		changes += [
-			ProjectFieldChange(*about, one.field.value, one.old, one.new, one.clears) for one in plan.changes
+			ProjectFieldChange(*about, one.field.value, one.old, one.new, one.clears, waits)
+			for ones, waits in ((plan.changes, False), (step.waits, True))
+			for one in ones
 		]
-		blocked += [
-			ProjectFieldBlocked(
-				*about, one.field.value, one.value, one.reason, reason_text(one.reason, _), one.held
+		for one in plan.blocked:
+			reason = one.reason
+			if reason == project_fields.NUMBER_TAKEN:
+				reason = _taken(targets[about][0], sent[about], may_change)
+			blocked.append(
+				ProjectFieldBlocked(
+					*about, one.field.value, one.value, reason, reason_text(reason, _), one.held
+				)
 			)
-			for one in plan.blocked
-		]
 	found = ProjectFieldsPlan(
 		"",
 		group.value,
 		compared,
 		tuple(changes),
 		tuple(blocked),
-		waits=not site.sync_action(company, SYNC_UPDATE),
+		waits=not may_change,
 		uncreated=uncreated,
-		dates_beside=sum(plan.beside for plan in plans.values()),
+		dates_beside=sum(plans[about].beside for about in steps),
 	)
 	return dataclasses.replace(found, plan=_digest(found))
 
@@ -186,21 +209,40 @@ def _released(company: str) -> dict:
 	return {row.name: row for row in rows}
 
 
-def _mapped(company: str) -> dict[str, list[int]]:
-	"""The ids of Kimai the mappings of the company give for each project."""
+def _sent(stored: str | None, groups: set[Group], may_change: bool) -> project_fields.Sent:
+	"""What counts as sent once the group is on: with "Change in Kimai" on nothing does, and with it off only what the
+	sync still owes a project it created is known (mapping.site.forget_fields_sent)."""
+	sent = project_fields.Sent.read(stored).for_groups(groups)
+	return sent if sent.created and not may_change else project_fields.Sent()
+
+
+def _taken(target: project_fields.Wanted, sent: project_fields.Sent, may_change: bool) -> str:
+	"""Why the number of a project that another one in Kimai has does not simply go: the next run asks Kimai for it once,
+	unless Kimai refused this very number before or it waits for "Change in Kimai"."""
+	if sent.taken == target.number_mark:
+		return project_fields.NUMBER_REFUSED
+	if may_change or project_fields.Field.NUMBER in sent.due(target):
+		return project_fields.NUMBER_TAKEN
+	return project_fields.NUMBER_WAITS
+
+
+def _mapped(company: str) -> tuple[dict[str, list[int]], dict[int, str]]:
+	"""The ids of Kimai the mappings of the company give for each project, and what each keeps of the fields sent."""
 	import frappe
 
 	from stempelwerk.mapping import site as mapping_site
 
 	found: dict[str, list[int]] = {}
+	stored: dict[int, str] = {}
 	for row in frappe.get_all(
 		mapping_site.DOCTYPE,
 		filters={"company": company, "kind": rules.Kind.PROJECT.value},
-		fields=["target", "kimai_id"],
+		fields=["target", "kimai_id", "sent_fields_fingerprint"],
 		order_by="kimai_id asc",
 	):
 		found.setdefault(row.target, []).append(row.kimai_id)
-	return found
+		stored[row.kimai_id] = row.sent_fields_fingerprint
+	return found, stored
 
 
 def reason_text(code: object, _: Callable[[str], str]) -> str:
@@ -231,8 +273,21 @@ def reason_text(code: object, _: Callable[[str], str]) -> str:
 			)
 		case project_fields.NUMBER_TAKEN:
 			return _(
-				"Another project in Kimai has this project number already. Change or empty the number of the other "
+				"Another project in Kimai has this project number already. The sync sends it once all the same, and Kimai "
+				"takes it only where it allows duplicate numbers. Otherwise change or empty the number of the other "
 				"project in Kimai; the next run then replaces the number Kimai holds for this one."
+			)
+		case project_fields.NUMBER_REFUSED:
+			return _(
+				"Another project in Kimai has this project number, and Kimai refused it for this one before. Change or "
+				"empty the number of the other project in Kimai; the next run then replaces the number Kimai holds for "
+				"this one."
+			)
+		case project_fields.NUMBER_WAITS:
+			return _(
+				'Another project in Kimai has this project number already, and "Change in Kimai" is off, so the sync does '
+				"not send it. Once the switch is on it sends the number once, and Kimai takes it only where it allows "
+				"duplicate numbers."
 			)
 		case project_fields.ORDER_NUMBER_TOO_LONG:
 			return _(

@@ -312,7 +312,8 @@
 			"field",
 			"old",
 			"new",
-			"clears"
+			"clears",
+			"waits"
 		],
 		"project_fields_blocked": [
 			"record",
