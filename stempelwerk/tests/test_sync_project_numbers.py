@@ -7,6 +7,7 @@ from unittest.mock import patch
 import frappe
 
 from stempelwerk.sync import hooks as sync_hooks
+from stempelwerk.sync import run
 from stempelwerk.sync.project_fields import Group
 from stempelwerk.tests import site_data
 from stempelwerk.tests.project_fields_case import ProjectFieldsCase
@@ -183,6 +184,30 @@ class SyncProjectNumbersTest(ProjectFieldsCase):
 		order.reload()
 		order.update({"po_no": "INV-4712"}).save()
 		self.assertEqual(self.noted(), [])
+
+	def test_an_order_is_nothing_to_a_project_of_another_company_or_of_none(self):
+		"""Nothing of such an order goes to Kimai, so there is nothing to note a project for."""
+		for company in (self.b.company, None):
+			with self.subTest(company=company):
+				order = self.order()
+				self.save(self.b.project, sales_order=order.name)
+				frappe.db.set_value("Project", self.b.project, "company", company)
+				for side in self.sides:
+					self.on(Group.NUMBERS, side=side)
+					self.sync(side)
+				frappe.db.delete(NOTE)
+				steps = {
+					"submitted": lambda order=order: order.submit(),
+					"changed": lambda order=order: order.update({"po_no": "INV-4712"}).save(),
+					"cancelled": lambda order=order: order.cancel(),
+				}
+				for step, act in steps.items():
+					with self.subTest(step), patch.object(run, "queue") as queue:
+						order.reload()
+						act()
+						self.assertEqual(frappe.get_all(NOTE, fields=["company", "record"]), [])
+						queue.assert_not_called()
+					frappe.db.delete(NOTE)
 
 	def test_an_order_is_saved_even_when_its_projects_cannot_be_noted(self):
 		order = self.order()

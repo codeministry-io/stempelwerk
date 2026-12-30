@@ -48,7 +48,7 @@ def order_changed(doc, method=None) -> None:
 	"""Sales Order on_submit, on_update_after_submit and on_cancel: note the released projects linked to the order for
 	every connection that sends the numbers of its projects, among them the number and the date of the order
 	(stempelwerk.sync.project_fields). ERPNext saves no project for it. The run then finds out whether anything
-	differs.
+	differs. A project of another company than the order is left alone, as nothing of the order goes to Kimai with it.
 
 	An order is no business of the sync, so what fails here goes to the Error Log and the order is saved all the
 	same; the comparison of the scheduled run brings its numbers later (stempelwerk.sync.run.note_drift). Only when
@@ -60,7 +60,7 @@ def order_changed(doc, method=None) -> None:
 
 	frappe.db.savepoint(_ORDER_SAVEPOINT)
 	try:
-		_note_projects_of(doc.name)
+		_note_projects_of(doc.name, doc.company)
 	except site.queue_timeout():
 		raise
 	except Exception:
@@ -70,10 +70,11 @@ def order_changed(doc, method=None) -> None:
 	frappe.db.release_savepoint(_ORDER_SAVEPOINT)
 
 
-def _note_projects_of(order: str) -> None:
+def _note_projects_of(order: str, order_company: str) -> None:
 	import frappe
 
 	from stempelwerk.kimai import site
+	from stempelwerk.sync import project_sources
 	from stempelwerk.sync.project_fields import Group
 
 	companies = [
@@ -85,11 +86,13 @@ def _note_projects_of(order: str) -> None:
 	if not companies:
 		return
 	for project in frappe.get_all(
-		"Project", filters={"sales_order": order}, pluck="name", order_by="name asc"
+		"Project", filters={"sales_order": order}, fields=["name", "company"], order_by="name asc"
 	):
+		if project_sources.foreign(order_company, project.company):
+			continue
 		for company in companies:
-			if site.released(company, "Project", project):
-				note_for(company, "Project", project)
+			if site.released(company, "Project", project.name):
+				note_for(company, "Project", project.name)
 
 
 def note_for(company: str, doctype: str, record: str) -> None:
