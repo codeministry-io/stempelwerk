@@ -175,16 +175,14 @@ class SharedClaimRaceTest(SharedKimaiCase):
 		self.other.rollback()
 		self.assertEqual(self.lists(), [True, False])
 
-	def with_a_save_during(self, call: str) -> list[str]:
+	def with_a_save_during(self, method: str, call: str) -> list[str]:
 		"""Save both connections in the other session while Kimai answers a call of the run, and answer the names of
 		those that met a lock."""
 		held_up, inner = [], site.transport
 
 		def saves(request):
-			if (request.method, request.url.split("/api/")[1].split("/")[0]) == (
-				"POST",
-				call,
-			) and not held_up:
+			asked = (request.method, request.url.split("/api/")[1].split("/")[0])
+			if asked == (method, call) and not held_up:
 				held_up.append("asked")
 				for side in self.sides:
 					try:
@@ -214,11 +212,19 @@ class SharedClaimRaceTest(SharedKimaiCase):
 				hooks.note(self.a.company, "Project", project)
 				frappe.db.commit()
 
-				self.assertEqual(self.with_a_save_during("projects"), ["asked"])
+				self.assertEqual(self.with_a_save_during("POST", "projects"), ["asked"])
 
 				self.assertEqual([one.code for one in self.results.outcomes if one.result == "failed"], [])
 				self.assertEqual(len(self.mapped(self.a, "Project", project)), 1)
 				frappe.db.rollback()
+
+	def test_a_customer_shown_when_it_is_taken_over_holds_up_no_save_of_a_connection(self):
+		self.kimai.customers[self.wanted].visible = False
+
+		self.assertEqual(self.with_a_save_during("PATCH", "customers"), ["asked"])
+
+		self.assertEqual([one.result for one in self.results.outcomes], ["adopted"])
+		self.assertTrue(self.kimai.customers[self.wanted].visible)
 
 	def test_a_customer_sent_ahead_is_told_when_its_project_fails(self):
 		"""Kimai holds the customer and the site keeps its mapping, whatever becomes of the project."""
