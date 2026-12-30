@@ -101,6 +101,7 @@ KIMAI_DECIDES = (TIME_RIGHT_MISSING, NUMBER_TAKEN)
 
 # What a mapping holds of a project the sync created in Kimai and has sent none of these fields yet (`Sent`).
 CREATED = "created"
+_TAKEN = "taken"
 # How much of the checksum of a group a mapping keeps: enough to tell a change, and short enough for the three groups
 # and the fields that wait to fit the 140 characters of the field.
 _DIGEST = 16
@@ -197,34 +198,50 @@ class Plan:
 	"""What becomes of the wanted fields of one project: `allowed` are the values Kimai can take, `changes` those of
 	them Kimai does not hold yet, and `blocked` the fields that cannot go. `kept` are the dates among the blocked ones
 	with the value Kimai holds: a request that names another date names them too, so that none moves (_PARTS). `beside`
-	says that a request names a date while Kimai holds one of a group that is off, which is never named and may move."""
+	says that a request names a date while Kimai holds one of a group that is off, which is never named and may move.
+	`taken` says that the number is among the changes although another project has it: only Kimai knows whether it allows
+	that, and it refuses every field of a request where it does not, so the number goes alone (`apart`)."""
 
 	allowed: tuple[tuple[Field, Value], ...]
 	changes: tuple[Change, ...]
 	blocked: tuple[Blocked, ...]
 	kept: tuple[tuple[Field, Value], ...] = ()
 	beside: bool = False
+	taken: bool = False
 
 	@property
 	def _named(self) -> dict[Field, Value]:
-		"""What a request may name: every date as soon as one of them changes, and none otherwise."""
+		"""What a request may name: every date as soon as one of them changes, and none otherwise; no number that is
+		taken."""
+		named = dict(self.allowed)
+		if self.taken:
+			del named[Field.NUMBER]
 		if any(change.field in _PARTS[0] for change in self.changes):
-			return dict(self.allowed) | dict(self.kept)
-		return {field: value for field, value in self.allowed if field not in _PARTS[0]}
+			return named | dict(self.kept)
+		return {field: value for field, value in named.items() if field not in _PARTS[0]}
+
+	@property
+	def _changed(self) -> set[Field]:
+		return {change.field for change in self.changes} - set(self.apart)
 
 	@property
 	def send(self) -> dict[Field, Value]:
 		"""The fields of the one request, for `KimaiClient.change_project_fields`; empty when Kimai holds everything
 		already and no request is needed. As soon as one field differs, every allowed one is named, but the dates
 		only when one of them differs, and then all of them (_PARTS)."""
-		return self._named if self.changes else {}
+		return self._named if self._changed else {}
+
+	@property
+	def apart(self) -> dict[Field, Value]:
+		"""The number that is taken, for a request of its own after the others; empty where there is none."""
+		return {Field.NUMBER: dict(self.allowed)[Field.NUMBER]} if self.taken else {}
 
 	@property
 	def parts(self) -> tuple[dict[Field, Value], ...]:
 		"""The same fields in requests of their own, for the case that Kimai refused `send`: Kimai takes all fields of
 		a request or none, so one refused field would keep the others away. A part Kimai holds already is left out."""
 		named = self._named
-		changed = {change.field for change in self.changes}
+		changed = self._changed
 		return tuple(
 			{field: named[field] for field in part if field in named}
 			for part in _PARTS
@@ -269,12 +286,24 @@ def numbers_held(projects: Iterable[KimaiProjectRecord]) -> dict[str, set[int]]:
 	return found
 
 
-def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collection[int]]) -> Plan:
+def plan(
+	target: Wanted,
+	held: KimaiProjectRecord,
+	numbers: Mapping[str, Collection[int]],
+	*,
+	ask_taken: bool = False,
+) -> Plan:
 	"""What of the wanted fields goes to Kimai, given the project as Kimai holds it and the numbers its projects have
 	(`numbers_held`). The same for what a person is shown beforehand and for the run. After a request the answer of
-	Kimai can be held against the same wanted fields: a change that is left is one Kimai did not store."""
+	Kimai can be held against the same wanted fields: a change that is left is one Kimai did not store.
+
+	A number another project has cannot go, unless `ask_taken` says that Kimai was not asked for it yet: then it is a
+	change like the others, and Kimai decides (Plan.taken)."""
 	values = dict(target.values)
 	reasons = {field: _reason(field, values, held, numbers) for field in values}
+	taken = ask_taken and reasons.get(Field.NUMBER) == NUMBER_TAKEN
+	if taken:
+		reasons[Field.NUMBER] = None
 	if target.foreign_order:
 		reasons |= dict.fromkeys((Field.ORDER_NUMBER, Field.ORDER_DATE), ORDER_OF_OTHER_COMPANY)
 	allowed = tuple((field, value) for field, value in values.items() if reasons[field] is None)
@@ -292,6 +321,7 @@ def plan(target: Wanted, held: KimaiProjectRecord, numbers: Mapping[str, Collect
 		kept=tuple((field, _held(held, field)) for field in _PARTS[0] if reasons.get(field) is not None),
 		beside=any(change.field in _PARTS[0] for change in changes)
 		and any(field not in values and _held(held, field) is not None for field in _PARTS[0]),
+		taken=taken,
 	)
 
 
@@ -329,31 +359,37 @@ class Sent:
 	group that is off says nothing about the others. `waiting` are the fields that were left out because Kimai has to
 	change first. `created` says that the sync created the project and still owes it something: what never went belongs
 	to the create, whatever "Change in Kimai" says (`due`). `owed` names those fields; without it, as in a mapping from
-	before 0.4.2, they are the ones that wait."""
+	before 0.4.2, they are the ones that wait. `taken` says that Kimai refused the number that waits; without it the
+	number was only seen at another project, and Kimai is still to be asked."""
 
 	groups: Mapping[Group, str] = field(default_factory=dict)
 	waiting: frozenset[Field] = frozenset()
 	created: bool = False
 	owed: frozenset[Field] = frozenset()
+	taken: bool = False
 
 	@classmethod
 	def read(cls, stored: str | None) -> Sent:
 		"""A text the app did not write says that nothing was sent, and the project is held against Kimai anew."""
-		created, named, groups = False, {"waiting": frozenset(), "owed": frozenset()}, {}
+		created, taken, named, groups = False, False, {"waiting": frozenset(), "owed": frozenset()}, {}
 		names = {group.value for group in Group}
 		fields = {one.value for one in Field}
 		for part in (stored or "").split(";"):
 			name, _, value = part.partition("=")
 			if part == CREATED:
 				created = True
+			elif part == _TAKEN:
+				taken = True
 			elif name in named:
 				named[name] = frozenset(Field(one) for one in value.split(",") if one in fields)
 			elif name in names and value:
 				groups[Group(name)] = value
-		return cls(groups, named["waiting"], created, named["owed"])
+		return cls(groups, named["waiting"], created, named["owed"], taken)
 
 	def __str__(self) -> str:
 		parts = [CREATED] if self.created else []
+		if self.taken:
+			parts.append(_TAKEN)
 		if self.waiting:
 			parts.append("waiting=" + ",".join(sorted(self.waiting)))
 		if self.owed:
@@ -398,6 +434,7 @@ def still_due(found: Plan, waited: Collection[Field]) -> Plan:
 			if field in _PARTS[0] and field not in waited
 		),
 		beside=found.beside and any(change.field in _PARTS[0] for change in changes),
+		taken=found.taken and Field.NUMBER in waited,
 	)
 
 
