@@ -2,9 +2,11 @@
 project of ERPNext, whether that changed since it was sent, what cannot go and why, and what differs from what Kimai
 holds. All data is invented."""
 
+import json
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -20,6 +22,7 @@ from stempelwerk.sync.project_fields import (
 	Sent,
 	Source,
 	digests,
+	next_step,
 	numbers_held,
 	plan,
 	plans,
@@ -29,6 +32,7 @@ from stempelwerk.sync.project_fields import (
 from stempelwerk.sync.rules import SyncRuleError
 from stempelwerk.tests.fake_kimai import BASE_URL, DEFAULT_PERMISSIONS, SYNC_PERMISSIONS, TOKEN, FakeKimai
 
+APP = Path(project_fields.__file__).parents[1]
 FIRST, LAST = date(2026, 3, 1), date(2026, 9, 30)
 SOURCE = Source(name="PROJ-0001", start=FIRST, end=LAST)
 
@@ -594,19 +598,105 @@ def test_of_a_project_that_was_sent_only_the_fields_that_waited_go_later():
 	]
 
 
+# --- what goes next, with "Change in Kimai" on or off ---------------------------------------------------------------
+
+LONG = replace(FULL, order=Order(1, "X" * 51, ORDERED))
+FIXED = replace(FULL, order=Order(1, "PO 4711", LAST))
+
+
+def step(source: Source, sent: Sent, theirs, *, may_change: bool = False, groups=Group):
+	target = wanted(source, groups)
+	return next_step(plan(target, theirs, {}), target, digests(source, groups), sent, may_change)
+
+
+def fields_of(changes) -> list[Field]:
+	return [change.field for change in changes]
+
+
+def test_a_project_that_was_there_before_waits_for_the_switch_with_every_value():
+	after = step(FULL, Sent(), held())
+
+	assert (after.plan.changes, after.plan.send) == ((), {})
+	assert fields_of(after.waits) == [
+		change.field for change in plan(wanted(FULL, Group), held(), {}).changes
+	]
+	on = step(FULL, Sent(), held(), may_change=True)
+	assert (on.plan, on.waits) == (plan(wanted(FULL, Group), held(), {}), ())
+
+
+def test_a_created_project_gets_what_it_never_got_whatever_the_switch_says():
+	new = step(FULL, Sent(created=True), held())
+	assert (new.waits, set(new.plan.send)) == ((), set(Field))
+
+	# The order number was too long; it is shorter now, and the date of the order, which went, is another one.
+	sent = Sent(digests(LONG, Group), created=True, owed=frozenset({Field.ORDER_NUMBER}))
+	after = step(FIXED, sent, held(start=LAST, end=LAST, number="PROJ-0001", order_date=ORDERED))
+	assert after.plan.send == {Field.ORDER_NUMBER: "PO 4711"}
+	assert fields_of(after.waits) == [Field.ORDER_DATE]
+	# The period was sent as it is; what Kimai holds of it now is what a person made of it there.
+	assert after.looked == {Field.NUMBER, Field.ORDER_NUMBER, Field.ORDER_DATE}
+
+
+def test_a_group_that_went_on_since_belongs_to_the_create_while_something_of_it_is_owed():
+	sent = Sent(digests(LONG, [Group.NUMBERS]), created=True, owed=frozenset({Field.ORDER_NUMBER}))
+
+	assert sent.due(wanted(LONG, Group)) == {
+		Field.START,
+		Field.END,
+		Field.TIME_BUDGET,
+		Field.BUDGET_TYPE,
+		Field.ORDER_NUMBER,
+	}
+	assert Sent(digests(LONG, [Group.NUMBERS])).due(wanted(LONG, Group)) == set()
+
+
+def test_what_waited_in_a_mapping_of_an_earlier_version_is_owed_to_the_create():
+	sent = Sent.read("created;waiting=number;numbers=" + digests(FULL, Group)[Group.NUMBERS])
+
+	assert sent.due(wanted(FULL, [Group.NUMBERS])) == {Field.NUMBER}
+
+
+def test_what_waited_and_was_sent_before_waits_for_the_switch_once_kimai_changed():
+	"""The hours went with the create and were changed while the token had lost the right to them."""
+	everything = digests(LONG, Group)
+	sent = Sent(everything, frozenset({Field.TIME_BUDGET}), True, frozenset({Field.ORDER_NUMBER}))
+
+	after = step(LONG, sent, held(start=FIRST, end=LAST, order_date=ORDERED, budget_type="month"))
+
+	assert (after.plan.changes, fields_of(after.waits)) == ((), [Field.TIME_BUDGET])
+
+
+def test_a_date_that_waits_is_named_as_kimai_holds_it_and_one_beside_it_is_announced():
+	sent = Sent(digests(replace(FULL, end=FIRST), [Group.PERIOD]), created=True)
+	source = replace(FULL, end=LAST)
+	target = wanted(source, [Group.PERIOD, Group.NUMBERS])
+	found = plan(target, held(start=FIRST, end=FIRST), {})
+
+	after = next_step(found, target, digests(source, [Group.PERIOD, Group.NUMBERS]), sent, False)
+
+	assert after.plan.send[Field.END] == FIRST
+	assert fields_of(after.waits) == [Field.END]
+	period = plan(wanted(FULL, [Group.PERIOD]), held(order_date=ORDERED), {})
+	assert still_due(period, {Field.START}).beside
+	assert not still_due(period, set()).beside
+
+
 # --- what a mapping keeps -----------------------------------------------------------------------------------------
 
 
 def test_what_was_sent_is_kept_for_each_group_and_fits_the_field():
 	whole = digests(replace(SOURCE, hours=2, order=ORDER), Group)
+	mapping = json.loads((APP / "stempelwerk/doctype/kimai_mapping/kimai_mapping.json").read_text())
+	room = next(one for one in mapping["fields"] if one["fieldname"] == "sent_fields_fingerprint")["length"]
 	for sent in (
 		Sent(),
 		Sent(created=True),
 		Sent(digests(SOURCE, [Group.PERIOD])),
 		Sent(whole, frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}), True),
+		Sent(whole, frozenset({Field.TIME_BUDGET, Field.BUDGET_TYPE, Field.NUMBER}), True, frozenset(Field)),
 	):
 		assert Sent.read(str(sent)) == sent
-		assert len(str(sent)) <= 140
+		assert len(str(sent)) <= room
 	assert str(Sent()) == ""
 	assert str(Sent(created=True)) == project_fields.CREATED
 

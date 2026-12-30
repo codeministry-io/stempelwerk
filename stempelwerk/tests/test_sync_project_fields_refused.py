@@ -406,6 +406,80 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		self.told(self.run_a(), code="project_fields_switched_off", project=project)
 		self.assertEqual(self.held(project).end, END)
 
+	def test_a_corrected_value_of_a_project_the_sync_created_goes_with_change_in_kimai_off(self):
+		self.on(Group.PERIOD, Group.HOURS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		project = self.new_project(
+			"Invented New Project",
+			expected_start_date=date(2027, 3, 1),
+			expected_end_date=date(2027, 3, 31),
+			**{HOURS: 3},
+		)
+		# Past the save, which ERPNext refuses for such a period.
+		frappe.db.set_value("Project", project, "expected_end_date", date(2027, 2, 1))
+		self.told(self.run_a(), code="end_before_start", project=project)
+		self.assertEqual((self.held(project).start, self.held(project).time_budget), (None, 10800))
+		self.a.kimai.client().change_project_fields(self.held(project).id, {"timeBudget": 7200})
+
+		self.save(project, expected_end_date=date(2027, 4, 30))
+		result = self.run_a()
+
+		held = self.held(project)
+		self.assertEqual((held.start, held.end), (date(2027, 3, 1), date(2027, 4, 30)))
+		self.assertEqual((result.updated, result.failed), (1, 0))
+		# The hours were sent with the create, so what a person made of them in Kimai since stays.
+		self.assertEqual(held.time_budget, 7200)
+		self.save(project, expected_end_date=date(2027, 5, 31))
+		self.told(self.run_a(), code="project_fields_switched_off", project=project)
+		self.assertEqual(self.held(project).end, date(2027, 4, 30))
+
+	def test_a_value_sent_before_waits_beside_a_corrected_one_with_change_in_kimai_off(self):
+		"""Both stand in one group: the order number never went, the order date did."""
+		self.on(Group.NUMBERS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		order = self.order("INV-" + "7" * 47)
+		project = self.new_project("Invented New Project", sales_order=order)
+		self.told(self.run_a(), code="order_number_too_long", project=project)
+		self.assertEqual(self.held(project).order_date, date(2026, 11, 30))
+
+		frappe.db.set_value("Sales Order", order, {"po_no": "INV-7", "po_date": date(2026, 12, 15)})
+		self.save(project)
+		self.told(self.run_a(), code="project_fields_switched_off", project=project)
+
+		self.assertEqual(
+			(self.held(project).order_number, self.held(project).order_date), ("INV-7", date(2026, 11, 30))
+		)
+		self.forget_requests()
+		self.assertEqual((self.run_a().failed, self.bodies), (0, []))
+		self.change(self.a, sync_update=1)
+		self.assertEqual(self.run_a().failed, 0)
+		self.assertEqual(self.held(project).order_date, date(2026, 12, 15))
+		self.assertEqual(frappe.db.count(NOTE, {"record": project}), 0)
+
+	def test_a_value_that_waits_is_told_once_while_another_one_is_still_held_back(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		order = self.order("INV-" + "7" * 47)
+		project = self.new_project("Invented New Project", sales_order=order, expected_end_date=END)
+		self.told(self.run_a(), code="order_number_too_long", project=project)
+
+		self.save(project, expected_end_date=date(2027, 5, 31))
+		result = self.run_a()
+		self.assertEqual(
+			sorted(one.code for one in self.failures([result])),
+			["order_number_too_long", "project_fields_switched_off"],
+		)
+		self.forget_requests()
+		self.assertEqual((self.run_a().failed, self.bodies), (0, []))
+
+		frappe.db.set_value("Sales Order", order, "po_no", "INV-7")
+		self.save(project)
+		self.run_a()
+		self.assertEqual((self.held(project).order_number, self.held(project).end), ("INV-7", END))
+
 	def test_a_project_of_the_reconciliation_gets_its_fields_with_change_in_kimai_off(self):
 		self.on(Group.PERIOD)
 		self.run_a()
