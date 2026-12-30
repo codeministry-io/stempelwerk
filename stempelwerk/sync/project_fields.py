@@ -327,39 +327,53 @@ class Sent:
 	"""What the mapping of a project keeps of these fields, as the text `str` writes and `read` reads. `groups` holds the
 	checksum of what was sent of each group (`digests`); each group has its own, so what happens to the fields of a
 	group that is off says nothing about the others. `waiting` are the fields that were left out because Kimai has to
-	change first. `created` says that the sync created the project and owes it the fields since: they belong to the
-	create."""
+	change first. `created` says that the sync created the project and still owes it something: what never went belongs
+	to the create, whatever "Change in Kimai" says (`due`). `owed` names those fields; without it, as in a mapping from
+	before 0.4.2, they are the ones that wait."""
 
 	groups: Mapping[Group, str] = field(default_factory=dict)
 	waiting: frozenset[Field] = frozenset()
 	created: bool = False
+	owed: frozenset[Field] = frozenset()
 
 	@classmethod
 	def read(cls, stored: str | None) -> Sent:
 		"""A text the app did not write says that nothing was sent, and the project is held against Kimai anew."""
-		created, waiting, groups = False, frozenset(), {}
+		created, named, groups = False, {"waiting": frozenset(), "owed": frozenset()}, {}
 		names = {group.value for group in Group}
 		fields = {one.value for one in Field}
 		for part in (stored or "").split(";"):
 			name, _, value = part.partition("=")
 			if part == CREATED:
 				created = True
-			elif name == "waiting":
-				waiting = frozenset(Field(one) for one in value.split(",") if one in fields)
+			elif name in named:
+				named[name] = frozenset(Field(one) for one in value.split(",") if one in fields)
 			elif name in names and value:
 				groups[Group(name)] = value
-		return cls(groups, waiting, created)
+		return cls(groups, named["waiting"], created, named["owed"])
 
 	def __str__(self) -> str:
 		parts = [CREATED] if self.created else []
 		if self.waiting:
 			parts.append("waiting=" + ",".join(sorted(self.waiting)))
+		if self.owed:
+			parts.append("owed=" + ",".join(sorted(self.owed)))
 		return ";".join([*parts, *(f"{group.value}={value}" for group, value in self.groups.items())])
 
 	def covers(self, wanted: Mapping[Group, str]) -> bool:
 		"""Whether every group of `wanted` was sent as it is now; a group that was sent and is off since counts for
 		nothing."""
 		return all(self.groups.get(group) == value for group, value in wanted.items())
+
+	def due(self, target: Wanted) -> frozenset[Field]:
+		"""The wanted fields that belong to the create of the project, because none of them ever went; none for a project
+		that was there before, or that has everything."""
+		if not self.created:
+			return frozenset()
+		never = self.owed or self.waiting
+		return frozenset(
+			field for field, _ in target.values if field in never or field.group not in self.groups
+		)
 
 
 def digests(source: Source, groups: Iterable[Group]) -> dict[Group, str]:
@@ -372,9 +386,10 @@ def still_due(found: Plan, waited: Collection[Field]) -> Plan:
 	change in Kimai or for their group: only these go, and only these go on waiting. Everything else was sent, and a value
 	a person changed in Kimai since stays until ERPNext has another one, a date also in a request that names another."""
 	olds = {change.field: change.old for change in found.changes}
+	changes = tuple(change for change in found.changes if change.field in waited)
 	return Plan(
 		allowed=tuple((field, value) for field, value in found.allowed if field in waited),
-		changes=tuple(change for change in found.changes if change.field in waited),
+		changes=changes,
 		blocked=tuple(one for one in found.blocked if one.field in waited or one.reason not in KIMAI_DECIDES),
 		kept=found.kept
 		+ tuple(
@@ -382,6 +397,46 @@ def still_due(found: Plan, waited: Collection[Field]) -> Plan:
 			for field, value in found.allowed
 			if field in _PARTS[0] and field not in waited
 		),
+		beside=found.beside and any(change.field in _PARTS[0] for change in changes),
+	)
+
+
+@dataclass(frozen=True, slots=True)
+class Step:
+	"""What the next run does with the fields of a project: `plan` goes, `waits` are the changes that go only with
+	"Change in Kimai" on, and `looked` are the fields that were held against Kimai at all."""
+
+	plan: Plan
+	waits: tuple[Change, ...]
+	looked: frozenset[Field]
+
+
+def next_step(found: Plan, target: Wanted, now: Mapping[Group, str], sent: Sent, may_change: bool) -> Step:
+	"""The next step for a project, given the plan of all its fields, the checksums they have `now` (`digests`), what was
+	`sent` before and whether "Change in Kimai" is on. The run asks it, and the plan a person is shown.
+
+	With the switch off only what the create still owes goes. What was sent before and is as it was then is left alone,
+	also where a person changed it in Kimai since; what was changed in ERPNext waits."""
+	fields = frozenset(field for field, _ in target.values)
+	due = sent.due(target)
+	if sent.covers(now):
+		looked = sent.waiting & fields
+	elif may_change or not due:
+		looked = fields
+	else:
+		looked = frozenset(
+			field
+			for field in fields
+			if field in sent.waiting or sent.groups.get(field.group) != now[field.group]
+		)
+	if looked != fields:
+		found = still_due(found, looked)
+	if may_change:
+		return Step(found, (), looked)
+	return Step(
+		replace(still_due(found, due), blocked=found.blocked),
+		tuple(change for change in found.changes if change.field not in due),
+		looked,
 	)
 
 
