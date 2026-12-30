@@ -302,7 +302,7 @@ class _State:
 	along: list = field(default_factory=list)
 	# How many of `along` are durable already, whatever becomes of the note at hand (`_keep`).
 	kept: int = 0
-	# Whether the note at hand holds the lock on the connections to a shared Kimai (`_claim_customer`).
+	# Whether the note at hand took the lock on the connections to a shared Kimai (`_claim_customer`).
 	claimed: bool = False
 	failed_customers: set = field(default_factory=set)
 	# How many notes in a row Kimai refused each call for a missing permission (rules.refusals_in_a_row), by the
@@ -1047,7 +1047,8 @@ def _keep(state: _State) -> None:
 	frappe.db.release_savepoint(_SAVEPOINT)
 	_commit()
 	frappe.db.savepoint(_SAVEPOINT)
-	state.kept, state.claimed = len(state.along), False
+	# The note counts as claimed until its end, so that what comes later of the customer is kept as well.
+	state.kept = len(state.along)
 
 
 def _work(state: _State, note) -> Outcome:
@@ -1718,13 +1719,17 @@ def _send(
 	)
 	if kind == rules.Kind.PROJECT and result == CREATED and site.project_field_groups(state.company):
 		mapping_site.note_fields_sent(state.company, held.id, project_fields.CREATED)
-	if kind == rules.Kind.CUSTOMER and show and not held.visible:
-		# The show below asks Kimai.
+	ahead = kind == rules.Kind.CUSTOMER and show and not held.visible
+	if ahead:
+		# The show below asks Kimai. Should it end the note, the customer is told all the same.
+		state.along.append(Outcome(kind, record, result))
 		_keep(state)
 	# A record taken over while Kimai hides it is shown at once: the record of ERPNext is in use, or it would not
 	# be sent. Where that does not happen its note stays, and the next run goes the way of a mapped record, which
 	# shows it or says why not.
 	in_line = bool(held.visible) or (show and _show(state, kind, held.id))
+	if ahead:
+		state.along.pop()
 	if note and not show:
 		_forget_note(note)
 	elif note and in_line:

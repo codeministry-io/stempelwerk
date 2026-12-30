@@ -369,28 +369,46 @@ def note_fields_sent(company: str, kimai_id: int, fingerprint: str | None) -> No
 
 def forget_fields_sent(company: str) -> None:
 	"""Take the checksum of the sent fields off every project of a connection, so that a run holds each against Kimai
-	again. That the sync created a project and still owes it some of its fields stays: they belong to the create. With
-	"Change in Kimai" off the whole text of such a project stays, since then only what is owed may go (run._fields)."""
+	again. That the sync created a project and still owes it some of its fields stays: they belong to the create, and so
+	does what is known of the groups that are off (project_fields.Sent.anew). With "Change in Kimai" off the whole text of
+	such a project stays, since then only what is owed may go (run._fields)."""
 	import frappe
 
 	from stempelwerk.kimai import site as kimai_site
 	from stempelwerk.settings_rules import SYNC_UPDATE
-	from stempelwerk.sync.project_fields import CREATED
+	from stempelwerk.sync.project_fields import CREATED, Sent
 
 	projects = {"company": company, "kind": MappingKind.PROJECT.value}
 
-	def reset(rows: list, value: str | None) -> None:
-		frappe.db.set_value(
-			DOCTYPE,
-			{**projects, "sent_fields_fingerprint": rows},
-			"sent_fields_fingerprint",
-			value,
-			update_modified=False,
-		)
-
 	if kimai_site.sync_action(company, SYNC_UPDATE):
-		reset(["like", f"{CREATED};%"], CREATED)
-	reset(["not like", f"{CREATED}%"], None)
+		on = kimai_site.project_field_groups(company)
+		for row in frappe.get_all(
+			DOCTYPE,
+			filters={**projects, "sent_fields_fingerprint": ["like", f"{CREATED};%"]},
+			fields=["kimai_id", "sent_fields_fingerprint"],
+		):
+			note_fields_sent(company, row.kimai_id, str(Sent.read(row.sent_fields_fingerprint).anew(on)))
+	frappe.db.set_value(
+		DOCTYPE,
+		{**projects, "sent_fields_fingerprint": ["not like", f"{CREATED}%"]},
+		"sent_fields_fingerprint",
+		None,
+		update_modified=False,
+	)
+
+
+def forget_former_kimai(company: str) -> None:
+	"""Take everything that is known of the sent fields off the projects of a connection whose Kimai may be another one:
+	neither what was sent nor what is owed says anything about that one, so each value waits for "Change in Kimai"."""
+	import frappe
+
+	frappe.db.set_value(
+		DOCTYPE,
+		{"company": company, "kind": MappingKind.PROJECT.value},
+		"sent_fields_fingerprint",
+		None,
+		update_modified=False,
+	)
 
 
 def save_mapping(request: MappingRequest) -> MapResult:

@@ -50,7 +50,7 @@ class KimaiMapping(Document):
 		return kimai_site.connection(self.company).connection_id
 
 	def check_if_latest(self):
-		# The step after Frappe checked the right to the row, on insert and save alike, and the one that locks a saved
+		# On insert and save this is the step after Frappe checked the right to the row, and the one that locks a saved
 		# row (load_doc_before_save, frappe/model/document.py at v16.68.0). Kimai is asked before that, so that a slow
 		# one holds up nobody else.
 		self.check_customer_in_kimai()
@@ -211,6 +211,9 @@ class KimaiMapping(Document):
 			kimai_id = rules.read_kimai_id(row.kimai_id)
 		except rules.MappingError:
 			return  # validate refuses it with its reason
+		# A request for a method of the controller comes here too, with a document of its own making and only the right
+		# to read a stored row of its name (run_doc_method, frappe/handler.py:310-332 at v16.68.0).
+		self.check_permission("create" if self.is_new() else "write")
 		customer = _customer_in_kimai(row.company, kimai_id)
 		if customer in run._customers_elsewhere(row.company):
 			frappe.throw(

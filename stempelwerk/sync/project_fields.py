@@ -415,6 +415,19 @@ class Sent:
 			off={group: value for group, value in known.items() if group not in on},
 		)
 
+	def anew(self, on: Collection[Group]) -> Sent:
+		"""What is left when every value of the groups that are on is to be held against Kimai again: that the sync created
+		the project, and what is known of the groups that are off."""
+		never = self.owed or self.waiting
+		waiting = frozenset(field for field in self.waiting if field.group not in on)
+		return Sent(
+			waiting=waiting,
+			created=self.created,
+			owed=frozenset(field for field in never if field.group not in on),
+			taken=self.taken and Field.NUMBER in waiting,
+			off=self.for_groups(on).off,
+		)
+
 	def renewed(
 		self, groups: Mapping[Group, str], waiting: Iterable[Field], owed: Iterable[Field], *, taken: bool
 	) -> Sent:

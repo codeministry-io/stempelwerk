@@ -275,6 +275,8 @@ class ProjectFieldSwitchesTest(TwoConnectionsCase):
 			with self.subTest(known=known):
 				frappe.db.set_value(MAPPING, {"kind": "Project"}, "sent_fields_fingerprint", sent)
 				self.name_mapped_customer(known)
+				# Each case moves from the first address.
+				frappe.db.set_value(CONNECTION, self.a.company, "kimai_url", self.a.url)
 				self.move()
 				self.assertEqual(frappe.db.get_value(MAPPING, mine, "sent_fields_fingerprint"), kept)
 				self.assertEqual(self.sent(self.b), sent)

@@ -206,7 +206,7 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   its name. The last check is left out where no customer is mapped with a name or the token may not list customers.
   Every Timesheet, mapping and release stays; nothing is imported twice. The three switches of the project fields stay
   on only where a mapped customer was recognised. Where that check was left out they go off with a message, since nothing
-  shows that their plan was one of this Kimai. A new token for the same address changes nothing about them. A customer
+  shows that their plan was one of this Kimai, and what was sent of these fields before counts no more. A new token for the same address changes nothing about them. A customer
   that was mapped on the import overview has no stored name and is not recognised. Where another company uses the same Kimai, only
   someone who may see all of its connections can move one: they count as one Kimai by their Instance ID, and at a
   server of someone's own one would speak for the entries and customers of the others. Only the connection the move is

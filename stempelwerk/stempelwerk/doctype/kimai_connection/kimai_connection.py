@@ -168,7 +168,7 @@ class KimaiConnection(Document):
 			if not before.kimai_url:
 				# Its Kimai was never named, as after a migration of settings without an address: it is named now.
 				if not self._check_same_kimai(self.kimai_url, self._token()):
-					self._switch_project_fields_off(_unrecognised())
+					self._leave_former_kimai()
 				return False
 			frappe.throw(
 				_(
@@ -197,6 +197,11 @@ class KimaiConnection(Document):
 					alert=True,
 				)
 		return True
+
+	def _leave_former_kimai(self):
+		"""The Kimai at the new address was not recognised: nothing of the project fields goes on there unseen."""
+		mapping_site.forget_former_kimai(self.name)
+		self._switch_project_fields_off(_unrecognised())
 
 	def _switch_project_fields_off(self, message: str):
 		"""What a person confirmed was a plan of the former Kimai; the new one, or one that may be another, may hold other
@@ -391,7 +396,7 @@ class KimaiConnection(Document):
 			)
 		recognised = doc._check_same_kimai(kimai_url, api_token)
 		if not recognised and not keys.same_instance(doc.kimai_url, kimai_url):
-			doc._switch_project_fields_off(_unrecognised())
+			doc._leave_former_kimai()
 		doc.update({"kimai_url": kimai_url, "api_token": api_token})
 		frappe.flags[MOVING] = doc.name
 		try:
