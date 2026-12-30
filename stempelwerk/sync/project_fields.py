@@ -167,6 +167,12 @@ class Wanted:
 		)
 		return hashlib.sha256(canonical.encode()).hexdigest()
 
+	@property
+	def number_mark(self) -> str:
+		"""A short checksum of the number of the project, for `Sent.taken`; empty while the numbers are off."""
+		number = dict(self.values).get(Field.NUMBER)
+		return hashlib.sha256(number.encode()).hexdigest()[:8] if number else ""
+
 
 @dataclass(frozen=True, slots=True)
 class Change:
@@ -362,22 +368,23 @@ class Sent:
 	checksum of what was sent of each group (`digests`); each group has its own, so what happens to the fields of a
 	group that is off says nothing about the others. `waiting` are the fields that were left out because Kimai has to
 	change first. `created` says that the sync created the project and still owes it something: what never went belongs
-	to the create, whatever "Change in Kimai" says (`due`). `owed` names those fields; without it, as in a mapping from
-	before 0.4.2, they are the ones that wait. `taken` says that Kimai refused the number that waits; without it the
-	number was only seen at another project, and Kimai is still to be asked. `off` holds the checksums of the groups that
-	are switched off, so that one that goes on again is known as it was (`for_groups`)."""
+	to the create, whatever "Change in Kimai" says (`due`). `owed` names those fields; a text without that part, from
+	before 0.4.2, means the ones that wait. `taken` is the mark of the number Kimai refused (`Wanted.number_mark`),
+	empty while Kimai was asked for none: another one was only seen at another project, and Kimai is still to be asked
+	for it. `off` holds the checksums of the groups that are switched off, so that one that goes on again is known as it
+	was (`for_groups`)."""
 
 	groups: Mapping[Group, str] = field(default_factory=dict)
 	waiting: frozenset[Field] = frozenset()
 	created: bool = False
 	owed: frozenset[Field] = frozenset()
-	taken: bool = False
+	taken: str = ""
 	off: Mapping[Group, str] = field(default_factory=dict)
 
 	@classmethod
 	def read(cls, stored: str | None) -> Sent:
 		"""A text the app did not write says that nothing was sent, and the project is held against Kimai anew."""
-		created, taken, named, groups = False, False, {"waiting": frozenset(), "owed": frozenset()}, {}
+		created, taken, named, groups = False, "", {}, {}
 		off = {}
 		names = {group.value for group in Group}
 		fields = {one.value for one in Field}
@@ -385,23 +392,27 @@ class Sent:
 			name, _, value = part.partition("=")
 			if part == CREATED:
 				created = True
-			elif part == _TAKEN:
-				taken = True
-			elif name in named:
+			elif name == _TAKEN:
+				taken = value
+			elif name in ("waiting", "owed"):
 				named[name] = frozenset(Field(one) for one in value.split(",") if one in fields)
 			elif name in names and value:
 				groups[Group(name)] = value
 			elif name.removeprefix(_OFF) in names and value:
 				off[Group(name.removeprefix(_OFF))] = value
-		return cls(groups, named["waiting"], created, named["owed"], taken, off)
+		waiting = named.get("waiting", frozenset())
+		return cls(
+			groups, waiting, created, named.get("owed", waiting if created else frozenset()), taken, off
+		)
 
 	def __str__(self) -> str:
 		parts = [CREATED] if self.created else []
 		if self.taken:
-			parts.append(_TAKEN)
+			parts.append(f"{_TAKEN}={self.taken}")
 		if self.waiting:
 			parts.append("waiting=" + ",".join(sorted(self.waiting)))
-		if self.owed:
+		if self.owed or (self.created and self.waiting):
+			# Also when nothing is owed, or what waits would count as owed.
 			parts.append("owed=" + ",".join(sorted(self.owed)))
 		parts += [f"{group.value}={value}" for group, value in self.groups.items()]
 		return ";".join([*parts, *(f"{_OFF}{group.value}={value}" for group, value in self.off.items())])
@@ -418,24 +429,22 @@ class Sent:
 	def anew(self, on: Collection[Group]) -> Sent:
 		"""What is left when every value of the groups that are on is to be held against Kimai again: that the sync created
 		the project, and what is known of the groups that are off."""
-		never = self.owed or self.waiting
 		waiting = frozenset(field for field in self.waiting if field.group not in on)
 		return Sent(
 			waiting=waiting,
 			created=self.created,
-			owed=frozenset(field for field in never if field.group not in on),
-			taken=self.taken and Field.NUMBER in waiting,
+			owed=frozenset(field for field in self.owed if field.group not in on),
+			taken=self.taken if Field.NUMBER in waiting else "",
 			off=self.for_groups(on).off,
 		)
 
 	def renewed(
-		self, groups: Mapping[Group, str], waiting: Iterable[Field], owed: Iterable[Field], *, taken: bool
+		self, groups: Mapping[Group, str], waiting: Iterable[Field], owed: Iterable[Field], *, taken: str
 	) -> Sent:
 		"""What is kept after a run, given the checksums of the groups that are on, the fields of theirs that wait or are
-		owed, and whether Kimai refused the number. What is known of the groups that are off stays."""
-		never = (self.owed or self.waiting) if self.created else ()
+		owed, and the mark of the number Kimai refused. What is known of the groups that are off stays."""
 		waiting = {*waiting, *(field for field in self.waiting if field.group not in groups)}
-		owed = {*owed, *(field for field in never if field.group not in groups)}
+		owed = {*owed, *(field for field in self.owed if field.group not in groups)}
 		if Group.NUMBERS not in groups:
 			taken = self.taken
 		return Sent(
@@ -443,7 +452,7 @@ class Sent:
 			frozenset(waiting),
 			bool(owed),
 			frozenset(owed),
-			taken and Field.NUMBER in waiting,
+			taken if Field.NUMBER in waiting else "",
 			self.off,
 		)
 
@@ -457,7 +466,7 @@ class Sent:
 		that was there before, or that has everything."""
 		if not self.created:
 			return frozenset()
-		never = self.owed or self.waiting
+		never = self.owed
 		if Field.TIME_BUDGET in never:
 			# Without hours the type is no wanted field, so nothing says of it that it is owed.
 			never |= {Field.BUDGET_TYPE}

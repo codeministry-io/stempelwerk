@@ -742,7 +742,7 @@ def test_what_was_sent_is_kept_for_each_group_and_fits_the_field():
 def test_a_group_that_is_off_keeps_what_was_sent_and_what_is_owed_of_it():
 	whole = digests(LONG, Group)
 	owed = frozenset({Field.START, Field.END, Field.ORDER_NUMBER})
-	sent = Sent(whole, frozenset({Field.NUMBER}), True, owed, True)
+	sent = Sent(whole, frozenset({Field.NUMBER}), True, owed, "1")
 
 	some = sent.for_groups([Group.HOURS])
 
@@ -763,7 +763,7 @@ def test_a_group_that_is_off_keeps_what_was_sent_and_what_is_owed_of_it():
 
 def test_what_counts_anew_leaves_out_the_groups_that_are_off():
 	whole = digests(LONG, Group)
-	sent = Sent(whole, frozenset({Field.NUMBER}), True, frozenset({Field.START, Field.NUMBER}), True)
+	sent = Sent(whole, frozenset({Field.NUMBER}), True, frozenset({Field.START, Field.NUMBER}), "1")
 
 	assert str(sent.anew(Group)) == project_fields.CREATED
 	hours = sent.anew([Group.HOURS])

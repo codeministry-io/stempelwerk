@@ -1800,6 +1800,9 @@ def _fields(state: _State, note) -> Outcome:
 		return Outcome(kind, record, SKIPPED, UNCHANGED)
 	may_change = site.sync_action(state.company, settings_rules.SYNC_UPDATE)
 
+	# Whether Kimai refused this very number before, and not the one the project had then.
+	refused = bool(sent.taken) and sent.taken == target.number_mark
+
 	def planned(sent, taken: bool):
 		found = project_fields.plan(target, held, numbers, ask_taken=not taken)
 		return project_fields.next_step(found, target, digests, sent, may_change)
@@ -1824,10 +1827,10 @@ def _fields(state: _State, note) -> Outcome:
 			# without a change in ERPNext.
 			return _refuse(state.company, kind, record, note, KIMAI_RECORD_GONE, about)
 		numbers = project_fields.numbers_held(_listed(state, kind))
-		step = planned(sent, sent.taken)
+		step = planned(sent, refused)
 		plan = step.plan
 		blocked, told = _said_of_fields(note, step)
-		if told and (settled or step.waits):
+		if told and (step.waits or (settled and not plan.changes)):
 			# What waited for Kimai or for the switch still does, and the rest was sent before or refused as it is.
 			return Outcome(kind, record, SKIPPED, REFUSED_UNCHANGED)
 		if step.waits and held_back:
@@ -1846,7 +1849,7 @@ def _fields(state: _State, note) -> Outcome:
 		return _outage(state, note, error.code, sync_result.run_text(error.code, _))
 
 	number = project_fields.Field.NUMBER
-	taken = sent.taken
+	taken = refused
 	if plan.taken and any(number in fields and number in error.fields for fields, error in refusals):
 		# Asked, Kimai allows no second project of this number. It waits, and Kimai is not asked again.
 		taken = True
@@ -1861,10 +1864,12 @@ def _fields(state: _State, note) -> Outcome:
 	owed = due & ((due - step.looked) | {one.field for one in cannot} | named)
 	# A group with a value that waits for the switch keeps the checksum it had, so that it counts as changed.
 	stands = digests | {field.group: sent.groups[field.group] for field in switched}
-	kept = sent.renewed(stands, waiting | (switched & sent.waiting), owed, taken=taken)
+	kept = sent.renewed(
+		stands, waiting | (switched & sent.waiting), owed, taken=target.number_mark if taken else ""
+	)
 	mapping_site.note_fields_sent(state.company, kimai_id, str(kept))
 	# What the next run finds when nothing changes until then.
-	blocked, told = _said_of_fields(note, planned(kept, kept.taken))
+	blocked, told = _said_of_fields(note, planned(kept, taken))
 	failed = [] if told else [(one.reason, None) for one in cannot]
 	failed += [
 		(FIELD_REFUSED, sync_result.fields_refused_text(fields, error.detail, _))
