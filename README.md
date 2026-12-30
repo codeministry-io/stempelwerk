@@ -166,14 +166,16 @@ bench --site <site> install-app stempelwerk
 
 ERPNext must be installed on the site first; the app declares it as a required app.
 
-### Upgrading from version 0.4.0
+### Upgrading from version 0.4.0 or 0.4.1
 
 ```sh
 bench --site <site> migrate
 bench build --app stempelwerk
 ```
 
-Nothing new goes to Kimai until a person switches it on.
+Coming from 0.4.0, nothing new goes to Kimai until a person switches it on. Coming from 0.4.1, the period, the hours and
+the numbers of the projects stay on or off as they are. Where the numbers are on, a project number that waited because
+another project in Kimai has it is now sent once, and Kimai decides whether it takes it.
 
 ### Upgrading from version 0.3.0
 
