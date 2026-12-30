@@ -494,6 +494,48 @@ class PlanTest(ProjectFieldsCase):
 			[("2026-12-10", "2026-12-31", 7200), ("None", "None", 0)],
 		)
 
+	def test_nothing_of_a_project_goes_next_whose_name_or_customer_waits_for_change_in_kimai(self):
+		"""The run refuses the change of the project itself and does not come to its fields."""
+		self.on("period", self.plan()["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		mapped = site_data.customer("Invented Next Customer Ltd")
+		self.map("Customer", self.kimai.add_customer("Invented Next Customer Ltd"), mapped)
+		unknown = site_data.customer("Invented Unknown Customer Ltd")
+		changes = {
+			"Invented Renamed Website": {"project_name": "Invented Website With Another Name"},
+			"Invented Moved Website": {"customer": mapped},
+			"Invented Website Of An Unknown Customer": {"customer": unknown},
+			"Invented Same Website": {},
+		}
+		records = {}
+		for name in changes:
+			records[name], _none = self.project(
+				name, mapped=False, expected_start_date="2026-12-10", expected_end_date="2026-12-01"
+			)
+			hooks.note(self.company, "Project", records[name])
+		run.run_locked(self.company)
+		for name, values in changes.items():
+			frappe.db.set_value("Project", records[name], {"expected_end_date": "2026-12-31", **values})
+
+		answer = self.plan("hours")
+
+		same = records["Invented Same Website"]
+		self.assertEqual(
+			sorted((row["record"], row["field"], row["waits"]) for row in answer["changes"]),
+			sorted((one, field, one != same) for one in records.values() for field in ("start", "end")),
+		)
+		self.on("hours", answer["plan"])
+		run.run_locked(self.company)
+		held = {one.id: str(one.end) for one in self.kimai.client().projects()}
+		ids = {
+			one: frappe.db.get_value(MAPPING, {"kind": "Project", "target": one}, "kimai_id")
+			for one in records.values()
+		}
+		self.assertEqual(
+			{one: held[ids[one]] for one in ids},
+			{one: "2026-12-31" if one == same else "None" for one in ids},
+		)
+
 	def test_a_number_that_only_a_waiting_project_gives_away_is_shown_as_taken(self):
 		"""The one that has it now keeps it until the switch is on, so the created project may not get it before."""
 		self.on("numbers", self.plan("numbers")["plan"])
