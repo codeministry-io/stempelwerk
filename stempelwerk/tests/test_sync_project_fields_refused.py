@@ -525,6 +525,109 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		self.run_a()
 		self.assertEqual((self.held(project).order_number, self.held(project).end), ("INV-7", END))
 
+	def test_the_hours_a_created_project_is_owed_go_with_their_type(self):
+		"""The project had no hours when they could not go, so nothing was said of a budget per month then."""
+		self.on(Group.HOURS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		self.a.kimai.permissions.discard("time_project")
+		project = self.new_project("Invented New Project")
+		self.told(self.run_a(), code="time_right_missing", project=project)
+
+		self.a.kimai.permissions.add("time_project")
+		self.save(project, **{HOURS: 3, "stempelwerk_hours_monthly": 1})
+		self.assertEqual(self.run_a().failed, 0)
+
+		self.assertEqual((self.held(project).time_budget, self.held(project).budget_type), (10800, "month"))
+
+	def test_a_field_kimai_refused_is_not_sent_again_beside_one_that_waits_for_the_switch(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		order = self.order("INV-7")
+		project = self.new_project("Invented New Project", sales_order=order)
+		hidden = self.a.kimai.add_project("Invented Hidden Project", number=project)
+		projects = KimaiClient.projects
+
+		def without_the_hidden_one(client):
+			return tuple(one for one in projects(client) if one.id != hidden)
+
+		with patch.object(KimaiClient, "projects", without_the_hidden_one):
+			self.told(self.run_a(), code="project_field_refused", project=project)
+			frappe.db.set_value("Sales Order", order, "po_date", date(2026, 12, 15))
+			self.save(project)
+			self.assertEqual(
+				sorted(one.code for one in self.failures([self.run_a()])),
+				["project_field_refused", "project_fields_switched_off"],
+			)
+			for _ in range(2):
+				self.forget_requests()
+				self.assertEqual((self.run_a().failed, self.bodies), (0, []))
+
+			# The next change in ERPNext tries it once more.
+			self.a.kimai.project(hidden).number = None
+			frappe.db.set_value("Sales Order", order, "po_date", date(2026, 12, 16))
+			self.save(project)
+			self.run_a()
+
+			self.assertEqual(self.held(project).number, project)
+			self.assertEqual(self.held(project).order_date, date(2026, 11, 30))
+
+	def test_what_is_owed_outlives_switching_its_group_off_and_on(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		project = self.new_project("Invented New Project", expected_start_date=date(2027, 3, 1))
+		frappe.db.set_value("Project", project, "expected_end_date", date(2027, 2, 1))
+		self.told(self.run_a(), code="end_before_start", project=project)
+
+		self.off(Group.PERIOD)
+		self.save(project, expected_end_date=date(2027, 4, 30))
+		self.run_a()
+		self.assertIsNone(self.held(project).end)
+		self.on(Group.PERIOD)
+		self.assertEqual(self.run_a().failed, 0)
+
+		self.assertEqual(
+			(self.held(project).start, self.held(project).end), (date(2027, 3, 1), date(2027, 4, 30))
+		)
+
+	def test_what_was_sent_stays_as_it_is_in_kimai_after_switching_its_group_off_and_on(self):
+		self.on(Group.PERIOD, Group.NUMBERS)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		order = self.order("INV-" + "7" * 47)
+		project = self.new_project("Invented New Project", sales_order=order, expected_end_date=END)
+		self.told(self.run_a(), code="order_number_too_long", project=project)
+		theirs = date(2027, 6, 30)
+		self.a.kimai.client().change_project_fields(self.held(project).id, {"end": theirs})
+
+		self.off(Group.PERIOD)
+		self.save(project)
+		self.run_a()
+		self.on(Group.PERIOD)
+		self.run_a()
+
+		self.assertEqual(self.held(project).end, theirs)
+
+	def test_a_number_kimai_refused_for_another_reason_is_not_told_as_taken(self):
+		self.a.kimai.duplicate_numbers = True
+		self.a.kimai.add_project("Invented Other Project", number=self.a.project)
+		self.on(Group.PERIOD, Group.NUMBERS)
+		change = KimaiClient.change_project_fields
+
+		def refuses_the_number(client, project, fields):
+			if "number" in fields:
+				raise KimaiError(ErrorCode.RECORD_REFUSED, detail="Invented reason", fields=("name",))
+			return change(client, project, fields)
+
+		with patch.object(KimaiClient, "change_project_fields", refuses_the_number):
+			self.told(self.run_a(), "Invented reason", code="project_field_refused")
+
+		self.save(self.a.project, expected_end_date=date(2027, 2, 28))
+		self.assertEqual(self.run_a().failed, 0)
+		self.assertEqual(self.held().number, self.a.project)
+
 	def test_a_project_of_the_reconciliation_gets_its_fields_with_change_in_kimai_off(self):
 		self.on(Group.PERIOD)
 		self.run_a()

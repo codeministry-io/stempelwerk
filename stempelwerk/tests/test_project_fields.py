@@ -731,11 +731,43 @@ def test_what_was_sent_is_kept_for_each_group_and_fits_the_field():
 			frozenset(Field),
 			True,
 		),
+		Sent({}, frozenset(Field), True, frozenset(Field), True, whole),
 	):
 		assert Sent.read(str(sent)) == sent
 		assert len(str(sent)) <= room
 	assert str(Sent()) == ""
 	assert str(Sent(created=True)) == project_fields.CREATED
+
+
+def test_a_group_that_is_off_keeps_what_was_sent_and_what_is_owed_of_it():
+	whole = digests(LONG, Group)
+	owed = frozenset({Field.START, Field.END, Field.ORDER_NUMBER})
+	sent = Sent(whole, frozenset({Field.NUMBER}), True, owed, True)
+
+	some = sent.for_groups([Group.HOURS])
+
+	assert (some.groups, set(some.off)) == ({Group.HOURS: whole[Group.HOURS]}, {Group.PERIOD, Group.NUMBERS})
+	assert some.due(wanted(LONG, [Group.HOURS])) == set()
+	again = some.renewed(digests(LONG, [Group.HOURS]), set(), set(), taken=False)
+	assert Sent.read(str(again)) == again
+	assert again.for_groups(Group) == sent
+	assert sent.for_groups(Group) == sent
+	# A mapping of an earlier version names no fields as owed; there the ones that wait are.
+	legacy = Sent.read("created;waiting=number;numbers=1;period=2").for_groups([Group.PERIOD])
+	kept = legacy.renewed({Group.PERIOD: "3"}, set(), set(), taken=False)
+	assert (kept.created, kept.owed, kept.waiting) == (True, {Field.NUMBER}, {Field.NUMBER})
+	# What is on is judged anew.
+	done = sent.renewed(whole, set(), set(), taken=True)
+	assert done == Sent(whole)
+
+
+def test_the_type_of_the_hours_is_owed_with_them():
+	sent = Sent(digests(SOURCE, [Group.HOURS]), created=True, owed=frozenset({Field.TIME_BUDGET}))
+
+	assert sent.due(wanted(replace(SOURCE, hours=3, monthly=True), [Group.HOURS])) == {
+		Field.TIME_BUDGET,
+		Field.BUDGET_TYPE,
+	}
 
 
 @pytest.mark.parametrize("stored", [None, "", "a" * 64, "waiting=invented", "other=1;waiting="])
