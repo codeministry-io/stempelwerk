@@ -409,6 +409,8 @@ class PlanTest(ProjectFieldsCase):
 				"NUMBER_TOO_LONG",
 				"NUMBER_CHARACTERS",
 				"NUMBER_TAKEN",
+				"NUMBER_REFUSED",
+				"NUMBER_WAITS",
 				"ORDER_NUMBER_TOO_LONG",
 				"ORDER_OF_OTHER_COMPANY",
 				"VALUE_UNREADABLE",
@@ -535,6 +537,58 @@ class PlanTest(ProjectFieldsCase):
 			{one: held[ids[one]] for one in ids},
 			{one: "2026-12-31" if one == same else "None" for one in ids},
 		)
+
+	def test_a_project_whose_customer_is_found_again_by_its_name_goes_next(self):
+		"""Its mapping was deleted; the run takes over the customer the project is under already, so nothing changed."""
+		self.on("period", self.plan()["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		record, _none = self.project(
+			"Invented Website", mapped=False, expected_start_date="2026-12-10", expected_end_date="2026-12-01"
+		)
+		hooks.note(self.company, "Project", record)
+		run.run_locked(self.company)
+		frappe.db.set_value("Project", record, "expected_end_date", "2026-12-31")
+		frappe.db.delete(MAPPING, {"kind": "Customer", "target": self.customer})
+
+		answer = self.plan("hours")
+
+		self.assertEqual(
+			sorted((row["field"], row["waits"]) for row in answer["changes"]),
+			[("end", False), ("start", False)],
+		)
+		self.on("hours", answer["plan"])
+		run.run_locked(self.company)
+		kimai_id = frappe.db.get_value(MAPPING, {"kind": "Project", "target": record}, "kimai_id")
+		self.assertEqual(str(self.kimai.project(kimai_id).end), "2026-12-31")
+
+	def test_the_plan_says_of_a_number_that_is_taken_whether_the_sync_still_sends_it(self):
+		self.on("numbers", self.plan("numbers")["plan"])
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 0)
+		created = {}
+		for name in ("Asked", "Renamed"):
+			created[name], _none = self.project(f"Invented {name} Website", mapped=False)
+			self.kimai.add_project(f"Invented Holder Of {name}", number=created[name])
+			hooks.note(self.company, "Project", created[name])
+		run.run_locked(self.company)
+		old, _old_id = self.project("Invented Old Website")
+		self.kimai.add_project("Invented Holder Of Old", number=old)
+		self.kimai.add_project("Invented Holder Of The New One", number="ZNV-9")
+		frappe.rename_doc("Project", created["Renamed"], "ZNV-9", force=True)
+
+		def told() -> dict:
+			return {row["record"]: (row["reason"], row["text"]) for row in self.plan("numbers")["blocked"]}
+
+		found = told()
+		self.assertEqual(
+			{record: reason for record, (reason, _text) in found.items()},
+			{created["Asked"]: "number_refused", "ZNV-9": "number_taken", old: "number_waits"},
+		)
+		self.assertIn("sends it once", found["ZNV-9"][1])
+		self.assertIn("refused", found[created["Asked"]][1])
+		self.assertIn("Change in Kimai", found[old][1])
+
+		frappe.db.set_value(CONNECTION, self.company, "sync_update", 1)
+		self.assertEqual({reason for reason, _text in told().values()}, {"number_taken"})
 
 	def test_a_number_that_only_a_waiting_project_gives_away_is_shown_as_taken(self):
 		"""The one that has it now keeps it until the switch is on, so the created project may not get it before."""
