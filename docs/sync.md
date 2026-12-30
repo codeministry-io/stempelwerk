@@ -301,8 +301,8 @@ fields together it sends them once more in parts: the dates, the hours, the proj
 reason is written into the sync log once ([below](#about-a-field-of-a-project)). Where a field waits for a change in
 Kimai, a right or a number that is taken, every run looks again and then sends this field alone.
 A number another project has is sent once in a request of its own, after the other fields: Kimai's API does not say
-whether it allows duplicate numbers, so Kimai decides. When it refuses, the row keeps that, and the number is not sent
-again while the other project has it. The dates
+whether it allows duplicate numbers, so Kimai decides. When it refuses, the row keeps a checksum of that
+number, which is not sent again while the other project has it; another number is sent once like the first. The dates
 always go together, because
 Kimai keeps one time zone for all dates of a project. A date a person keeps there for a group that is off can shift by a
 day when the user of the token has another time zone than that person.
@@ -799,7 +799,7 @@ The project itself is in Kimai as it should be; only the named field did not go.
 - **A field Kimai refused by itself is tried again only with the next change in ERPNext,** for instance a number that a
   project has which the token cannot see.
 - **Duplicate numbers allowed in Kimai later are not noticed.** A number Kimai refused before goes once the other project
-  gives it up, or after the numbers were switched off and on again in the connection while "Change in Kimai" is on.
+  gives it up, when the project in ERPNext gets another number, or after the numbers were switched off and on again in the connection while "Change in Kimai" is on.
 - **A change of a name that came without a save is not noticed.** The scheduled run compares the visibility alone.
 - **A mapping blocks the delete in ERPNext while its kind is switched off.** The app removes the rows of a deleted
   record only for a kind that goes to Kimai; otherwise Frappe refuses the delete for the link, as it did before the
