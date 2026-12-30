@@ -302,6 +302,8 @@ class _State:
 	along: list = field(default_factory=list)
 	# How many of `along` are durable already, whatever becomes of the note at hand (`_keep`).
 	kept: int = 0
+	# Whether the note at hand holds the lock on the connections to a shared Kimai (`_claim_customer`).
+	claimed: bool = False
 	failed_customers: set = field(default_factory=set)
 	# How many notes in a row Kimai refused each call for a missing permission (rules.refusals_in_a_row), by the
 	# kind and the call; the calls it refused for the note at hand (`_describe`); and the calls, by the kind as
@@ -614,7 +616,7 @@ def _customers_elsewhere(company: str) -> set[int]:
 	return (others | set(mapped)) - own
 
 
-def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
+def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> bool:
 	"""Name a customer this connection created or took over in a shared Kimai, or while it has a list, as one of its own, so that its time
 	entries are imported here and by no other company. The connection counts as changed, so a form a person has open
 	cannot save the customer away unseen.
@@ -622,7 +624,8 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	The connections to this Kimai and their lists are read under a lock, as a save of the form reads them
 	(KimaiConnection._check_taken), so that a person who names the customer elsewhere at this moment either comes
 	first or finds it taken. The lock is not waited for: the save that holds it wants the row of this connection
-	next, and two that wait for each other end in a deadlock. Whoever comes second here gives way (`_Contested`)."""
+	next, and two that wait for each other end in a deadlock. Whoever comes second here gives way (`_Contested`).
+	Answers whether the lock was taken, which lasts until the commit (`_keep`)."""
 	import frappe
 
 	from stempelwerk.stempelwerk.doctype.kimai_connection_customer.kimai_connection_customer import (
@@ -632,7 +635,7 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	own = site.customers_of([company])
 	if kimai_id in own or not (own or site.siblings(company)):
 		# Alone with its Kimai a connection needs no list; one it has must be whole when a second one joins.
-		return
+		return False
 	instance = frappe.db.get_value(site.CONNECTION, company, "instance_id")
 	try:
 		connections = frappe.db.get_values(
@@ -645,7 +648,7 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 		# where innodb_snapshot_isolation is on (error 1020).
 		raise _Contested from None
 	if kimai_id in own:
-		return
+		return True
 	if kimai_id in others:
 		raise _Contested
 	row = frappe.get_doc(
@@ -662,6 +665,7 @@ def _claim_customer(company: str, kimai_id: int, kimai_name: str) -> None:
 	row.flags[SYNC_WRITES] = True
 	row.insert(ignore_permissions=True)
 	frappe.db.set_value(site.CONNECTION, company, "modified", frappe.utils.now())
+	return True
 
 
 def lock_seconds() -> int:
@@ -983,7 +987,7 @@ def _work_guarded(state: _State, note, work=None) -> Outcome:
 	import frappe
 	from frappe import _
 
-	state.kept = 0
+	state.kept, state.claimed = 0, False
 	frappe.db.savepoint(_SAVEPOINT)
 	try:
 		outcome = (work or _work)(state, note)
@@ -1034,13 +1038,16 @@ def _commit() -> None:
 def _keep(state: _State) -> None:
 	"""Make durable what the note at hand did so far, before it asks Kimai for more. A customer that goes to a shared
 	Kimai is claimed under a lock on every connection to it (`_claim_customer`); held during the next request, it
-	would keep a person from saving one of them for as long as Kimai takes to answer."""
+	would keep a person from saving one of them for as long as Kimai takes to answer. Without that lock nothing is
+	held, and the note stays whole."""
 	import frappe
 
+	if not state.claimed:
+		return
 	frappe.db.release_savepoint(_SAVEPOINT)
 	_commit()
 	frappe.db.savepoint(_SAVEPOINT)
-	state.kept = len(state.along)
+	state.kept, state.claimed = len(state.along), False
 
 
 def _work(state: _State, note) -> Outcome:
@@ -1705,7 +1712,7 @@ def _send(
 	# fingerprint of what Kimai holds.
 	mapping_site.write_synced(state.company, kind, held.id, held.name, record)
 	if kind == rules.Kind.CUSTOMER:
-		_claim_customer(state.company, held.id, held.name)
+		state.claimed = _claim_customer(state.company, held.id, held.name)
 	mapping_site.note_sent(
 		state.company, kind, held.id, held.name, _held(kind, held), hidden=not held.visible
 	)
