@@ -16,9 +16,11 @@ Tätigkeitsarten in Kimai aktuell, damit die dort gebuchte Zeit zugeordnet ankom
 > Dialoge prüfen die Tests nicht im Browser. **Mit Version 0.4.0 lief Stempelwerk zum ersten Mal gegen ein echtes
 > Kimai, 2.78.0, auf einer einzigen produktiven Instanz.** Version 0.4.1 wurde an
 > der Kopie einer Instanz mit einem Kimai 2.78.0 und erfundenen Einträgen erprobt: Umstellung, Abruf, Exportmarkierung
-> sowie Zeitraum und Stundenkontingent eines Projekts. Die Nummern eines Projekts und zwei Verbindungen waren nicht
-> dabei. Probieren Sie die App auf einer
-> Testinstanz aus, bevor Sie sie an echte Daten lassen.
+> sowie Zeitraum und Stundenkontingent eines Projekts. Auch Version 0.4.2 wurde an einer Kopie erprobt, mit
+> Aktualisierung, Abruf, Zeitraum und Stundenkontingent eines Projekts, einem Rechnungsentwurf und dem Rückweg auf
+> 0.4.1, und läuft auf dieser produktiven Instanz. Die Nummern eines Projekts, zwei Verbindungen und der Umzug auf eine
+> neue Kimai-Adresse sind so noch nicht erprobt. Probieren Sie die App auf einer Testinstanz aus, bevor Sie sie an echte
+> Daten lassen.
 
 ## Das Wichtigste
 
