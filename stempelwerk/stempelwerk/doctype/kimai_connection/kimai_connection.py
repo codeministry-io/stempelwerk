@@ -167,7 +167,8 @@ class KimaiConnection(Document):
 		if before and _in_use(self.name):
 			if not before.kimai_url:
 				# Its Kimai was never named, as after a migration of settings without an address: it is named now.
-				self._check_same_kimai(self.kimai_url, self._token())
+				if not self._check_same_kimai(self.kimai_url, self._token()):
+					self._switch_project_fields_off(_unrecognised())
 				return False
 			frappe.throw(
 				_(
@@ -177,7 +178,11 @@ class KimaiConnection(Document):
 		if before:
 			# The same holds for the ids in the notes that wait to hide a deleted record there.
 			frappe.db.delete("Kimai Sync Item", {"company": self.name, "action": HIDE})
-			self._switch_project_fields_off()
+			self._switch_project_fields_off(
+				_(
+					"The project fields in Kimai were switched off, because what they change was shown for the former Kimai. Switch them on again to see what changes in this one."
+				)
+			)
 		if before and self.kimai_customers:
 			# Every Kimai counts its customers from 1, so the ids of the former one name others here.
 			former = {row.kimai_customer_id for row in before.kimai_customers}
@@ -193,19 +198,14 @@ class KimaiConnection(Document):
 				)
 		return True
 
-	def _switch_project_fields_off(self):
-		"""What a person confirmed was a plan of the former Kimai; the new one may hold other values to overwrite."""
+	def _switch_project_fields_off(self, message: str):
+		"""What a person confirmed was a plan of the former Kimai; the new one, or one that may be another, may hold other
+		values to overwrite. `message` says why, where one was on."""
 		on = [fieldname for fieldname in PROJECT_FIELD_SWITCHES.values() if cint(self.get(fieldname))]
 		for fieldname in on:
 			self.set(fieldname, 0)
 		if on:
-			frappe.msgprint(
-				_(
-					"The project fields in Kimai were switched off, because what they change was shown for the former Kimai. Switch them on again to see what changes in this one."
-				),
-				indicator="orange",
-				alert=True,
-			)
+			frappe.msgprint(message, indicator="orange", alert=True)
 
 	def _token(self) -> str | None:
 		"""The token of this save: the one typed, or the stored one where the form sends its asterisks. An emptied
@@ -370,7 +370,9 @@ class KimaiConnection(Document):
 	def move_address(self, kimai_url: str, api_token: str) -> dict[str, str]:
 		"""Take over a new address of the same Kimai, with a token typed for it, and keep everything imported and
 		mapped. That it is the same Kimai is what the person confirms; what can be checked is checked: Kimai answers
-		there with the new token, no other Kimai of this site has that address, and it knows the mapped customers."""
+		there with the new token, no other Kimai of this site has that address, and it knows the mapped customers. Where
+		there is no customer to know it by, the person's word is enough to move, but not to go on overwriting the project
+		fields there: they go off. The other connections to this Kimai stay at their address and keep theirs."""
 		doc = self._stored("write")
 		if not isinstance(kimai_url, str) or not isinstance(api_token, str) or not kimai_url.strip():
 			frappe.throw(_("Enter the new Kimai address and the API token."))
@@ -387,7 +389,9 @@ class KimaiConnection(Document):
 				),
 				frappe.PermissionError,
 			)
-		doc._check_same_kimai(kimai_url, api_token)
+		recognised = doc._check_same_kimai(kimai_url, api_token)
+		if not recognised and not keys.same_instance(doc.kimai_url, kimai_url):
+			doc._switch_project_fields_off(_unrecognised())
 		doc.update({"kimai_url": kimai_url, "api_token": api_token})
 		frappe.flags[MOVING] = doc.name
 		try:
@@ -396,8 +400,9 @@ class KimaiConnection(Document):
 			frappe.flags.pop(MOVING, None)
 		return {"kimai_url": doc.kimai_url}
 
-	def _check_same_kimai(self, kimai_url: str, token: str | None):
-		"""Refuse an address that is not the one of the Kimai this connection imported from, as far as that can be told."""
+	def _check_same_kimai(self, kimai_url: str, token: str | None) -> bool:
+		"""Refuse an address that is not the one of the Kimai this connection imported from, as far as that can be told, and
+		answer whether the Kimai there was recognised by a mapped customer."""
 		others = frappe.get_all(
 			DOCTYPE,
 			filters={"instance_id": ["!=", self.instance_id], "name": ["!=", self.name]},
@@ -408,10 +413,12 @@ class KimaiConnection(Document):
 		if not token:
 			frappe.throw(_("Enter the new Kimai address and the API token."))
 		client = _asked(lambda: _answering(site.client_for(kimai_url, token)))
-		if not _knows_mapped_customers(self.name, client):
+		known = _knows_mapped_customers(self.name, client)
+		if known is Answer.NO:
 			frappe.throw(
 				_("The Kimai at this address knows none of the mapped customers, so it is a different one.")
 			)
+		return known is Answer.YES
 
 	@frappe.whitelist(methods=["POST"])
 	def kimai_customer_choices(self) -> list[dict]:
@@ -544,10 +551,16 @@ def _answering(client):
 	return client
 
 
-def _knows_mapped_customers(company: str, client) -> bool:
+def _unrecognised() -> str:
+	return _(
+		"The project fields in Kimai were switched off, because no mapped customer shows that the Kimai at this address is the same one. Switch them on again to see what changes there."
+	)
+
+
+def _knows_mapped_customers(company: str, client) -> Answer:
 	"""Whether a Kimai holds at least one customer this connection has mapped, under its id and the name it had
 	then. Every Kimai counts its customers from 1, so an id alone proves nothing. Without a named mapping, or where
-	the token may not list customers, there is nothing to compare, and the person's word stands."""
+	the token may not list customers, there is nothing to compare, which is UNKNOWN: the person's word stands then."""
 	mapped = {
 		row.kimai_id: row.kimai_name
 		for row in frappe.get_all(
@@ -557,14 +570,15 @@ def _knows_mapped_customers(company: str, client) -> bool:
 		)
 	}
 	if not mapped:
-		return True
+		return Answer.UNKNOWN
 	try:
 		held = client.customers()
 	except KimaiError as error:
 		if error.code is ErrorCode.PERMISSION_MISSING:
-			return True
-		return _asked(client.customers)
-	return any(mapped.get(customer.id) == customer.name for customer in held)
+			return Answer.UNKNOWN
+		held = _asked(client.customers)
+	known = any(mapped.get(customer.id) == customer.name for customer in held)
+	return Answer.YES if known else Answer.NO
 
 
 def _access(client) -> Access:
