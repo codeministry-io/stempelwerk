@@ -299,6 +299,33 @@ class SyncProjectFieldsRefusedTest(ProjectFieldsCase):
 		self.told(result, "the end", code="project_field_not_stored")
 		self.quiet()
 
+	def test_a_value_kimai_did_not_store_of_a_project_the_sync_created_goes_once_it_is_corrected(self):
+		self.on(Group.PERIOD)
+		self.run_a()
+		self.change(self.a, sync_update=0)
+		project = self.new_project("Invented New Project", expected_end_date=END)
+		change = KimaiClient.change_project_fields
+
+		def without_the_end(client, project_id, fields):
+			fields = {name: value for name, value in fields.items() if name != "end"}
+			return change(client, project_id, fields) if fields else client.projects()[-1]
+
+		with patch.object(KimaiClient, "change_project_fields", without_the_end):
+			self.told(self.run_a(), "the end", code="project_field_not_stored", project=project)
+			self.assertIsNone(self.held(project).end)
+		for _ in range(2):
+			self.forget_requests()
+			self.assertEqual((self.run_a().failed, self.bodies), (0, []))
+
+		self.save(project, expected_end_date=date(2027, 2, 28))
+		self.assertEqual(self.run_a().failed, 0)
+		self.assertEqual(self.held(project).end, date(2027, 2, 28))
+
+		# It is there now, so the next change waits like any other.
+		self.save(project, expected_end_date=date(2027, 3, 31))
+		self.told(self.run_a(), code="project_fields_switched_off", project=project)
+		self.assertEqual(self.held(project).end, date(2027, 2, 28))
+
 	def test_a_project_with_several_such_fields_fails_once_and_names_each(self):
 		self.a.kimai.permissions.discard("time_project")
 		project = self.numbered("INV-2026-0002")
