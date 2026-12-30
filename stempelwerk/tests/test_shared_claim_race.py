@@ -11,6 +11,8 @@ from unittest.mock import patch
 import frappe
 from frappe.database import get_db
 
+from stempelwerk.kimai import site
+from stempelwerk.kimai.client import KimaiClient
 from stempelwerk.mapping import site as mapping_site
 from stempelwerk.sync import hooks, run
 from stempelwerk.tests import site_data
@@ -172,6 +174,71 @@ class SharedClaimRaceTest(SharedKimaiCase):
 			self.in_the_other_session(self.the_person_saves)
 		self.other.rollback()
 		self.assertEqual(self.lists(), [True, False])
+
+	def with_a_save_during(self, call: str) -> list[str]:
+		"""Save both connections in the other session while Kimai answers a call of the run, and answer the names of
+		those that met a lock."""
+		held_up, inner = [], site.transport
+
+		def saves(request):
+			if (request.method, request.url.split("/api/")[1].split("/")[0]) == (
+				"POST",
+				call,
+			) and not held_up:
+				held_up.append("asked")
+				for side in self.sides:
+					try:
+						self.in_the_other_session(self.change, side, fetch_interval="Daily")
+					except frappe.QueryTimeoutError, frappe.QueryDeadlockError:
+						held_up.append(side.company)
+					self.other.commit()
+			return inner(request)
+
+		with patch.object(site, "transport", saves):
+			self.results = self.sync(self.a)
+		return held_up
+
+	def test_a_customer_sent_ahead_of_its_project_holds_up_no_save_of_a_connection(self):
+		for title, kimai_holds_it in (("taken over", True), ("created", False)):
+			with self.subTest(title):
+				customer = site_data.customer(f"Invented Customer {title} Ahead Ltd")
+				if kimai_holds_it:
+					self.kimai.add_customer(customer)
+				project = site_data.project(
+					f"Invented Project {title}", customer=customer, company=self.a.company
+				)
+				self.change(self.a, sync_projects=1)
+				self.release(self.a, "Customer", customer)
+				self.release(self.a, "Project", project)
+				frappe.db.delete(ITEM, {"company": self.a.company})
+				hooks.note(self.a.company, "Project", project)
+				frappe.db.commit()
+
+				self.assertEqual(self.with_a_save_during("projects"), ["asked"])
+
+				self.assertEqual([one.code for one in self.results.outcomes if one.result == "failed"], [])
+				self.assertEqual(len(self.mapped(self.a, "Project", project)), 1)
+				frappe.db.rollback()
+
+	def test_a_customer_sent_ahead_is_told_when_its_project_fails(self):
+		"""Kimai holds the customer and the site keeps its mapping, whatever becomes of the project."""
+		customer = site_data.customer("Invented Customer Told Ahead Ltd")
+		project = site_data.project("Invented Project That Fails", customer=customer, company=self.a.company)
+		self.change(self.a, sync_projects=1)
+		self.release(self.a, "Customer", customer)
+		self.release(self.a, "Project", project)
+		frappe.db.delete(ITEM, {"company": self.a.company})
+		hooks.note(self.a.company, "Project", project)
+		frappe.db.commit()
+
+		with patch.object(KimaiClient, "create_project", side_effect=RuntimeError("invented")):
+			result = self.sync(self.a)
+
+		self.assertEqual(
+			[(one.kind, one.result) for one in result.outcomes],
+			[("Customer", "created"), ("Project", "failed")],
+		)
+		self.assertEqual(len(self.mapped(self.a, "Customer", customer)), 1)
 
 	def test_a_deadlock_the_run_loses_ends_one_record_and_not_the_run(self):
 		"""The database takes the whole transaction of the loser back, and its savepoints with it."""
