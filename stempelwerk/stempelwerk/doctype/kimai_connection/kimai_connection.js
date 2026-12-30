@@ -754,18 +754,31 @@ function fields_plan_of(plan) {
 	} else {
 		said(__("Nothing changes in Kimai now."));
 	}
+	// Of a project the sync created, what it did not get yet goes with the switch off as well.
+	const at_once = plan.changes.filter((row) => !row.waits);
+	const apart = plan.waits && at_once.length > 0;
 	if (plan.waits) {
 		said(
-			__("Change in Kimai is switched off in the section Master data sync. Kimai gets these values only once it is on."),
+			apart
+				? __(
+						"Change in Kimai is switched off in the section Master data sync. With the next run Kimai gets only what a project the sync created there did not get yet, {0} of these values. The others go once it is on.",
+						[at_once.length]
+					)
+				: __("Change in Kimai is switched off in the section Master data sync. Kimai gets these values only once it is on."),
 			"alert alert-info"
 		);
 	}
 	if (plan.uncreated) {
 		said(
-			__(
-				"Released projects that are not in Kimai yet: {0}. They get the values as soon as the sync creates them there or takes over a project of the same name.",
-				[plan.uncreated]
-			)
+			plan.waits
+				? __(
+						"Released projects that are not in Kimai yet: {0}. Those the sync creates there get the values at once. Where it takes over a project of the same name, they go only once Change in Kimai is on.",
+						[plan.uncreated]
+					)
+				: __(
+						"Released projects that are not in Kimai yet: {0}. They get the values as soon as the sync creates them there or takes over a project of the same name.",
+						[plan.uncreated]
+					)
 		);
 	}
 	if (plan.dates_beside) {
@@ -778,11 +791,14 @@ function fields_plan_of(plan) {
 		);
 	}
 	// A value Kimai loses cannot be brought back, so these stand first.
-	const cleared = plan.changes.filter((row) => row.clears);
-	const changed = plan.changes.filter((row) => !row.clears);
+	const shown = apart ? at_once : plan.changes;
+	const cleared = shown.filter((row) => row.clears);
+	const changed = shown.filter((row) => !row.clears);
+	const waiting = apart ? plan.changes.filter((row) => row.waits) : [];
 	if (cleared.length) box.append(element("h5", __("Cleared in Kimai ({0})", [cleared.length])), changes_table(cleared));
 	if (changed.length) box.append(element("h5", __("Changed in Kimai ({0})", [changed.length])), changes_table(changed));
-	if (changed.some((row) => row.field === "budgetType")) {
+	if (waiting.length) box.append(element("h5", __("Waits for Change in Kimai ({0})", [waiting.length])), changes_table(waiting));
+	if (plan.changes.some((row) => row.field === "budgetType")) {
 		said(__("In Kimai this also counts for a budget of money someone keeps there by hand."), "text-muted");
 	}
 	if (plan.blocked.length) {

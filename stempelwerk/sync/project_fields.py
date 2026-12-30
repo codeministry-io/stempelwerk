@@ -14,7 +14,7 @@ What Kimai takes was read at Kimai 2.78.0 (docs/kimai.md, "The period, the hours
 import hashlib
 import json
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
@@ -326,11 +326,14 @@ def plan(
 
 
 def plans[Key](
-	targets: Mapping[Key, tuple[Wanted, KimaiProjectRecord]], records: Iterable[KimaiProjectRecord]
+	targets: Mapping[Key, tuple[Wanted, KimaiProjectRecord]],
+	records: Iterable[KimaiProjectRecord],
+	goes: Callable[[Key, Change], bool] = lambda _key, _change: True,
 ) -> dict[Key, Plan]:
 	"""The plan of each project of a run that sends them all, given what Kimai holds of each and all `records` of its
 	list. A number that one project gives away is free for the next one, in the same run or the one after it, so it is
-	no reason to call the next one taken: what is shown beforehand would miss a value that is replaced."""
+	no reason to call the next one taken: what is shown beforehand would miss a value that is replaced. `goes` leaves out a change
+	that does not go for now: its project keeps the number it has."""
 	stands = {record.id: record for record in records}
 	found = {
 		key: plan(target, held, numbers_held(stands.values())) for key, (target, held) in targets.items()
@@ -338,7 +341,7 @@ def plans[Key](
 	while True:
 		for key, (_target, held) in targets.items():
 			for change in found[key].changes:
-				if change.field is Field.NUMBER:
+				if change.field is Field.NUMBER and goes(key, change):
 					stands[held.id] = replace(held, number=change.new)
 		numbers = numbers_held(stands.values())
 		freed = {

@@ -943,7 +943,7 @@ class SyncQueued:
 
 # How a confirmation ended: `done` when the group is on, `stale` when the plan it named is not the one of this moment.
 PROJECT_FIELDS_STATES = ("done", "stale")
-PROJECT_FIELD_CHANGE_KEYS = ("record", "name", "kimai_id", "field", "old", "new", "clears")
+PROJECT_FIELD_CHANGE_KEYS = ("record", "name", "kimai_id", "field", "old", "new", "clears", "waits")
 PROJECT_FIELD_BLOCKED_KEYS = ("record", "name", "kimai_id", "field", "value", "reason", "text", "held")
 
 
@@ -963,7 +963,7 @@ class ProjectFieldChange:
 	person reads and `kimai_id` the project of Kimai; `field` is one of PROJECT_FIELD_NAMES. `old` is what Kimai holds
 	and `new` what ERPNext wants: a date as "YYYY-MM-DD", the hours as seconds with 0 for none, the type of the budget
 	as "month" or None for the whole project, a number as text, and None for an empty one. `clears` says that Kimai
-	loses a value and gets none in its place. Names and numbers are data: whoever shows a row writes them as text."""
+	loses a value and gets none in its place, and `waits` that it goes only once "Change in Kimai" is on. Names and numbers are data: whoever shows a row writes them as text."""
 
 	record: str
 	name: str
@@ -972,6 +972,7 @@ class ProjectFieldChange:
 	old: datetime.date | str | int | None
 	new: datetime.date | str | int | None
 	clears: bool = False
+	waits: bool = False
 
 	def as_json(self) -> dict:
 		return {
@@ -982,6 +983,7 @@ class ProjectFieldChange:
 			"old": _value(self.old),
 			"new": _value(self.new),
 			"clears": bool(self.clears),
+			"waits": bool(self.waits),
 		}
 
 
@@ -1020,7 +1022,8 @@ class ProjectFieldsPlan:
 	"""The answer of project_fields_plan: `plan`, the checksum a confirmation names; the group; `projects`, how many
 	projects were compared, `changed`, how many of them have a value that changes, and `unchanged`, how many have
 	neither that nor a field that cannot go; `values`, how many values change, and `cleared`, how many of those Kimai
-	loses. `waits` says that "Change in Kimai" is off in the connection, so that the values go once it is on. `uncreated`
+	loses. `waits` says that "Change in Kimai" is off in the connection, so that the values go once it is on,
+	but for those the sync still owes a project it created: the rows of `changes` say which. `uncreated`
 	counts the released projects Kimai does not hold yet, which `projects` leaves out: they have no value there to
 	compare and get theirs once Kimai has them. `dates_beside` counts the projects that hold a date of a group that is
 	off, which Kimai may show a day off once another date of the project is sent. The rows of `changes` that clear a value come first, the others in the
