@@ -204,7 +204,10 @@ Timesheets or mappings holds on to its Kimai (`stempelwerk/tests/test_connection
   before it saves anything that the address is allowed and Kimai answers there with this token, that no other connection
   uses the address for a different Kimai, and that this Kimai knows at least one of the mapped customers by its id *and*
   its name. The last check is left out where no customer is mapped with a name or the token may not list customers.
-  Every Timesheet, mapping and release stays; nothing is imported twice. Where another company uses the same Kimai, only
+  Every Timesheet, mapping and release stays; nothing is imported twice. The three switches of the project fields stay
+  on only where a mapped customer was recognised. Where that check was left out they go off with a message, since nothing
+  shows that their plan was one of this Kimai. A new token for the same address changes nothing about them. A customer
+  that was mapped on the import overview has no stored name and is not recognised. Where another company uses the same Kimai, only
   someone who may see all of its connections can move one: they count as one Kimai by their Instance ID, and at a
   server of someone's own one would speak for the entries and customers of the others. Only the connection the move is
   made in gets the new address and token; move the others one by one.
@@ -524,6 +527,12 @@ came from version 0.3.0 keep their old names. Company, Kind and Kimai ID cannot 
 Several rows may point at the same ERPNext record, but a project or an employee of another company than the row's is
 refused, and so is a customer restricted to other companies. Two companies that share a Kimai map each for itself: a user or an activity both work with needs a row in each
 connection.
+
+Where another connection leads to the same Kimai, a project mapped by hand is checked there: the row does not know the
+customer of the project, so saving a new row, or another target, asks Kimai and is refused when the customer belongs to
+the other connection or Kimai cannot say. A customer that both map and neither lists counts as one of the other; name it
+in the list of its own connection first. Rows that exist stay (`check_customer_in_kimai` in `kimai_mapping.py`,
+`stempelwerk/tests/test_shared_project_mapping.py`).
 
 An unmapped entry is kept, not skipped: its draft Timesheet holds the hours, every part that is mapped, the Mapping
 State "Unmapped", the missing kinds under "Missing Mapping" (such as `Project,User`) and the Kimai ids and names of

@@ -7,6 +7,29 @@ notes.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-30
+
+Run `bench migrate` and `bench build --app stempelwerk` after the update.
+
+### Changed
+
+- With "Change in Kimai" off, the dialog that switches on the period, the hours budget or the numbers says which values
+  the next run sends all the same, because the sync created the project, and which wait for the switch.
+- A project number that another project in Kimai has is sent once, so it arrives where Kimai allows duplicate numbers.
+  Where it does not, the other fields go as before and the sync log names the reason.
+- After a move to a new Kimai address the period, the hours budget and the numbers go off, with a message, unless Kimai
+  knows a mapped customer there by its number and its name. Switch them on again after a look at the changes.
+
+### Fixed
+
+- Saving a Kimai Connection no longer waits or fails while the sync sends a customer and its project to a Kimai that
+  several companies share.
+- A value of a project the sync created that could not go at first, such as an end before the start, goes once it is
+  corrected, also with "Change in Kimai" off. For projects created with 0.4.1 it still waits for the switch.
+- A project of a shared Kimai can no longer be mapped by hand in one company when its customer belongs to the connection
+  of another. Mappings that exist stay as they are.
+- A Sales Order no longer has the sync look at projects of another company.
+
 ## [0.4.1] - 2026-12-29
 
 Run `bench migrate` and `bench build --app stempelwerk` after the update. Nothing new goes to Kimai until a person
@@ -348,7 +371,8 @@ source at 2.74.0; it has never run against a real Kimai or a productive ERPNext,
   what Frappe would otherwise leave of it. The Timesheets and invoices stay, and so do the columns of the app's
   fields on Timesheet with the Kimai IDs, because Frappe keeps the column of a deleted custom field.
 
-[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.4.1...main
+[Unreleased]: https://github.com/codeministry-io/stempelwerk/compare/v0.4.2...main
+[0.4.2]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.2
 [0.4.1]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.1
 [0.4.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.4.0
 [0.3.0]: https://github.com/codeministry-io/stempelwerk/releases/tag/v0.3.0
